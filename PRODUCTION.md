@@ -55,7 +55,7 @@ docker compose up --build -d      # api + postgres + chromadb, health-checked, A
 **Kubernetes (Helm):**
 ```bash
 helm install axiom k8s/helm/axiom \
-  --set image.repository=ghcr.io/PRATHVI9607/axiom --set image.tag=1.0.0 \
+  --set image.repository=ghcr.io/prathvi9607/axiom --set image.tag=2.0.0 \
   --set env.AXIOM_AUTH_REQUIRED=true --set ingress.enabled=true --set ingress.host=axiom.yourco.com
 ```
 Put the DB password and JWT keys in a Kubernetes Secret, not `values.yaml`.
@@ -75,7 +75,7 @@ runs static-only automatically.
 
 ## 6. Models
 
-- The bundled numpy GNN (`axiom/models/gnn_v1.npz`) ships for CPU inference — no torch needed.
+- Risk scoring is transparent and CPU-only (calibrated security signals + capped complexity); no model weights or torch needed.
 - For the learned torch-geometric model: `pip install ".[ml]"`, train, and drop weights in.
 - ChromaDB persists embeddings; back up its volume.
 

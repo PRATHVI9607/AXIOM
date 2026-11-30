@@ -25,7 +25,6 @@ def test_wheel_ships_runtime_data(tmp_path: Path) -> None:
     wheel = next(tmp_path.glob("loki_axiom-*.whl"))
     names = set(zipfile.ZipFile(wheel).namelist())
     required = {
-        "axiom/models/gnn_v1.npz",
         "axiom/migrations/env.py",
         "axiom/migrations/script.py.mako",
         "axiom/ebpf/syscall_tracer.bpf.c",

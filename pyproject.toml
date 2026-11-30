@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "loki-axiom"
-version = "1.1.0"
+version = "2.0.0"
 description = "AXIOM — Semantic Runtime Code Intelligence Platform"
 authors = [{ name = "Rakshak S", email = "rakshaksujith@gmail.com" }]
 readme = "README.md"
@@ -92,7 +92,6 @@ namespaces = false
 [tool.setuptools.package-data]
 # axiom/migrations has no __init__.py, so list its files explicitly.
 axiom = [
-    "models/*.npz",
     "migrations/*.py",
     "migrations/*.mako",
     "migrations/versions/*.py",

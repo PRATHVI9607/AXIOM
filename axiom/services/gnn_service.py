@@ -8,185 +8,383 @@ All passes are O(V+E) and vectorised with numpy.
 
 from __future__ import annotations
 
+import io
 import itertools
 import logging
 import re
+import tokenize
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from axiom.services.ast_service import ParsedFunction
+from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
 
 logger = logging.getLogger(__name__)
 
-NPZ_WEIGHTS_PATH = Path(__file__).resolve().parent.parent / "models" / "gnn_v1.npz"
-FEATURE_DIM = 8
 MAX_AMBIGUOUS = 5
 
 _ALL = ("python", "javascript", "typescript", "go", "cpp", "rust", "java")
 _JS = ("javascript", "typescript")
 _SQL = r"(?:select|insert\s+into|update|delete\s+from)\b"
 
-# name -> (weight, languages, compiled regex). Token/word-boundary based: no bare substrings.
+# name -> (severity, languages, regex). Matched on comment/string-masked code, except the
+# _STRING_SIGNALS which inherently involve literals (run on comment-stripped text, code-anchored).
+# Severities are calibrated per-signal probabilities; combined as 1 - prod(1 - sev).
+_STRING_SIGNALS = frozenset(
+    {"sql_format", "sql_concat", "hardcoded_secret", "path_traversal", "weak_hash_js"}
+)
 _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
-    ("eval_call", 0.35, ("python", *_JS), r"(?<![\w.])eval\s*\("),
-    ("exec_call", 0.35, ("python",), r"(?<![\w.])exec\s*\("),
-    ("os_system", 0.30, ("python",), r"\bos\.(?:system|popen)\s*\("),
+    # Severity bands (CWE-style): critical 0.85, high 0.75-0.80, medium 0.5-0.6, low 0.3-0.4.
+    # The default gate (0.7) fails on high and critical findings only.
+    ("eval_call", 0.85, ("python", *_JS), r"(?<![\w.])eval\s*\("),
+    ("exec_call", 0.85, ("python",), r"(?<![\w.])exec\s*\("),
+    ("os_system", 0.85, ("python",), r"\bos\.(?:system|popen)\s*\("),
     (
         "shell_true",
-        0.40,
+        0.85,
         ("python",),
         r"\bsubprocess\.(?:run|call|Popen|check_output|check_call)\s*\((?s:.){0,300}?shell\s*=\s*True",
     ),
-    ("pickle_load", 0.30, ("python",), r"\b(?:pickle|cPickle|marshal|dill)\.loads?\s*\("),
+    ("pickle_load", 0.80, ("python",), r"\b(?:pickle|cPickle|marshal|dill)\.loads?\s*\("),
     (
         "yaml_unsafe_load",
-        0.30,
+        0.80,
         ("python",),
         r"\byaml\.load\s*\((?!.*Loader\s*=\s*(?:yaml\.)?(?:Safe|CSafe)Loader)",
     ),
     (
         "sql_format",
-        0.35,
+        0.85,
         ("python",),
         rf"""(?i)\.execute(?:many)?\s*\(\s*(?:f["']\s*{_SQL}|["']\s*{_SQL}[^"']*["']\s*(?:%|\+|\.format\s*\())""",
     ),
     (
         "sql_concat",
-        0.30,
+        0.80,
         (*_JS, "go", "java", "rust", "cpp"),
         rf"""(?i)["'`]\s*{_SQL}[^"'`]*(?:["'`]\s*\+|%[sdv]|\$\{{|\{{\}})""",
     ),
-    ("weak_hash", 0.20, ("python",), r"\bhashlib\.(?:md5|sha1)\s*\("),
+    ("weak_hash", 0.30, ("python",), r"\bhashlib\.(?:md5|sha1)\s*\("),
     (
-        "weak_hash",
-        0.20,
+        "weak_hash_js",
+        0.30,
         (*_JS, "java", "go", "rust", "cpp"),
         r"""(?i)(?:createHash\s*\(\s*["'](?:md5|sha1)|getInstance\s*\(\s*["'](?:md5|sha-?1)|\b(?:md5|sha1)\.(?:New|Sum)\b)""",
     ),
     (
         "hardcoded_secret",
-        0.25,
+        0.75,
         _ALL,
         r"""(?i)\b(?:\w+_)?(?:password|passwd|secret|api_?key|token)\s*(?::|=|:=)\s*[r]?["'][^"'\s]{6,}["']""",
     ),
-    ("path_traversal", 0.15, _ALL, r"""["'][^"'\n]*\.\./"""),
-    ("tls_verify_off", 0.25, ("python",), r"\bverify\s*=\s*False\b"),
-    ("js_dynamic_code", 0.35, _JS, r"\bnew\s+Function\s*\("),
-    ("js_child_process", 0.30, _JS, r"\b(?:child_process\.)?(?:exec|execSync)\s*\(\s*[^)\s]"),
+    (
+        "path_traversal",
+        0.75,
+        _ALL,
+        r"""\b(?:open|join|readFile\w*|ReadFile|Open|Path|File)\s*\([^)\n]*["'][^"'\n]*\.\./""",
+    ),
+    ("tls_verify_off", 0.55, ("python",), r"\bverify\s*=\s*False\b"),
+    ("js_dynamic_code", 0.85, _JS, r"\bnew\s+Function\s*\("),
+    ("js_child_process", 0.80, _JS, r"\b(?:child_process\.)?(?:exec|execSync)\s*\(\s*[^)\s]"),
     (
         "js_inner_html",
-        0.25,
+        0.60,
         _JS,
         r"\.(?:innerHTML|outerHTML)\s*=(?!=)|\bdocument\.write\s*\(|\bdangerouslySetInnerHTML\b",
     ),
-    ("go_exec_command", 0.25, ("go",), r"\bexec\.Command\s*\("),
-    ("c_unsafe_string", 0.35, ("cpp",), r"(?<![\w.])(?:strcpy|strcat|sprintf|gets)\s*\("),
-    ("c_system", 0.30, ("cpp",), r"(?<![\w.:])system\s*\("),
+    ("go_exec_command", 0.50, ("go",), r"\bexec\.Command\s*\("),
+    ("c_unsafe_string", 0.75, ("cpp",), r"(?<![\w.])(?:strcpy|strcat|sprintf|gets)\s*\("),
+    ("c_system", 0.85, ("cpp",), r"(?<![\w.:])system\s*\("),
     (
         "java_exec",
-        0.30,
+        0.80,
         ("java",),
         r"\bRuntime\.getRuntime\s*\(\)\s*\.exec\b|\bnew\s+ProcessBuilder\b",
     ),
-    ("java_deserialize", 0.25, ("java",), r"\bnew\s+ObjectInputStream\b"),
-    ("rust_unsafe", 0.20, ("rust",), r"\bunsafe\s*\{"),
-    ("rust_command", 0.20, ("rust",), r"\bCommand::new\s*\("),
+    ("java_deserialize", 0.80, ("java",), r"\bnew\s+ObjectInputStream\b"),
+    ("rust_unsafe", 0.30, ("rust",), r"\bunsafe\s*\{"),
+    ("rust_command", 0.40, ("rust",), r"\bCommand::new\s*\("),
 ]
-_SIGNALS: dict[str, list[tuple[str, float, re.Pattern[str]]]] = {lang: [] for lang in _ALL}
+_SIGNALS: dict[str, list[tuple[str, float, re.Pattern[str] | SecretMatcher, bool]]] = {
+    lang: [] for lang in _ALL
+}
+_SEV: dict[str, float] = {}
 for _name, _w, _langs, _rx in _SIGNAL_DEFS:
-    _pat = re.compile(_rx)
+    # Credential names alone aren't enough: the value must look like a real secret.
+    _pat: re.Pattern[str] | SecretMatcher = (
+        SECRET_MATCHER if _name == "hardcoded_secret" else re.compile(_rx)
+    )
+    _public = _name.removesuffix("_js")
     for _lang in _langs:
-        _SIGNALS[_lang].append((_name, _w, _pat))
+        _SIGNALS[_lang].append((_public, _w, _pat, _name in _STRING_SIGNALS))
+    _SEV[_public] = _w
+
+_C_RX = re.compile(
+    r"""(?P<c>//[^\n]*|/\*.*?\*/)|(?P<s>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)""",
+    re.S,
+)
+_PY_RX = re.compile(
+    r"""(?P<c>\#[^\n]*)|(?P<s>[rRbBuUfF]{0,2}(?:\"\"\".*?\"\"\"|\'\'\'.*?\'\'\'|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'))""",
+    re.S,
+)
+_QUOTE_RX = re.compile(r"""[A-Za-z]*(\"\"\"|\'\'\'|["'`])""")
+
+
+def _blank(t: str) -> str:
+    """Replace every non-newline char with a space."""
+    return re.sub(r"[^\n]", " ", t)
+
+
+def _mask_rx(text: str, language: str) -> tuple[str, str]:
+    """Regex masker -> (code, nocomment): code has comments and string contents blanked."""
+    rx = _PY_RX if language == "python" else _C_RX
+    code: list[str] = []
+    nocom: list[str] = []
+    pos = 0
+    for m in rx.finditer(text):
+        code.append(text[pos : m.start()])
+        nocom.append(text[pos : m.start()])
+        piece = m.group(0)
+        if m.lastgroup == "c":
+            code.append(_blank(piece))
+            nocom.append(_blank(piece))
+        else:
+            q = _QUOTE_RX.match(piece)
+            ql = len(q.group(1)) if q else 1
+            head = q.end() if q else 1
+            code.append(
+                piece[:head] + _blank(piece[head : len(piece) - ql]) + piece[len(piece) - ql :]
+            )
+            nocom.append(piece)
+        pos = m.end()
+    code.append(text[pos:])
+    nocom.append(text[pos:])
+    return "".join(code), "".join(nocom)
+
+
+def _mask_py(text: str) -> tuple[str, str]:
+    """Python masker via stdlib tokenize; falls back to the regex masker on tokenize errors."""
+    try:
+        toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return _mask_rx(text, "python")
+    starts = [0]
+    for ln in text.splitlines(keepends=True):
+        starts.append(starts[-1] + len(ln))
+    code, nocom = list(text), list(text)
+    fmid = getattr(tokenize, "FSTRING_MIDDLE", -1)
+
+    def blank(buf: list[str], a: int, b: int) -> None:
+        for k in range(a, min(b, len(buf))):
+            if buf[k] != "\n":
+                buf[k] = " "
+
+    for t in toks:
+        if t.type not in (tokenize.COMMENT, tokenize.STRING, fmid):
+            continue
+        a, b = starts[t.start[0] - 1] + t.start[1], starts[t.end[0] - 1] + t.end[1]
+        if t.type == tokenize.COMMENT:
+            blank(code, a, b)
+            blank(nocom, a, b)
+        elif t.type == tokenize.STRING:
+            q = _QUOTE_RX.match(t.string)
+            blank(code, a + (q.end() if q else 1), b - (len(q.group(1)) if q else 1))
+        else:
+            blank(code, a, b)
+    return "".join(code), "".join(nocom)
+
+
+def mask_source(text: str, language: str) -> tuple[str, str]:
+    """Return same-length (code, nocomment) texts.
+
+    `code` blanks comments and string contents; `nocomment` blanks only comments. Quotes are
+    kept so call syntax stays intact.
+    """
+    if not any(c in text for c in "#\"'/`"):
+        return text, text
+    return _mask_py(text) if language == "python" else _mask_rx(text, language)
+
 
 _BRANCH_RE = re.compile(r"\b(?:if|elif|for|while|case|catch|except|match)\b|&&|\|\||\band\b|\bor\b")
 _COMMON_METHODS = frozenset(
-    [
-        "get",
-        "set",
-        "add",
-        "update",
-        "items",
-        "keys",
-        "values",
-        "append",
-        "extend",
-        "pop",
-        "remove",
-        "clear",
-        "copy",
-        "join",
-        "split",
-        "strip",
-        "format",
-        "read",
-        "write",
-        "close",
-        "open",
-        "run",
-        "start",
-        "stop",
-        "send",
-        "resolve",
-        "exists",
-        "load",
-        "dump",
-        "dumps",
-        "loads",
-        "parse",
-        "encode",
-        "decode",
-        "lower",
-        "upper",
-        "replace",
-        "find",
-        "sort",
-        "filter",
-        "map",
-        "then",
-        "catch",
-        "push",
-        "slice",
-        "forEach",
-        "toString",
-        "equals",
-        "hashCode",
-        "len",
-        "size",
-        "String",
-        "Error",
-        "apply",
-        "call",
-        "bind",
-        "next",
-        "emit",
-        "on",
-        "info",
-        "debug",
-        "warning",
-        "error",
-        "exception",
-        "log",
-        "commit",
-        "execute",
-        "fetchall",
-        "fetchone",
-        "query",
-        "delete",
-        "insert",
-        "save",
-        "flush",
-        "wait",
-        "cancel",
-        "result",
-        "done",
-        "list",
-        "dict",
-        "str",
-        "int",
-    ]
+    {
+        m
+        for t in (list, str, dict, set, frozenset, bytes, bytearray, int, float, tuple, object)
+        for m in dir(t)
+        if not m.startswith("_")
+    }
+    | set(
+        [
+            "get",
+            "set",
+            "add",
+            "update",
+            "items",
+            "keys",
+            "values",
+            "append",
+            "extend",
+            "pop",
+            "remove",
+            "clear",
+            "copy",
+            "join",
+            "split",
+            "strip",
+            "format",
+            "read",
+            "write",
+            "close",
+            "open",
+            "run",
+            "start",
+            "stop",
+            "send",
+            "resolve",
+            "exists",
+            "load",
+            "dump",
+            "dumps",
+            "loads",
+            "parse",
+            "encode",
+            "decode",
+            "lower",
+            "upper",
+            "replace",
+            "find",
+            "sort",
+            "filter",
+            "map",
+            "then",
+            "catch",
+            "push",
+            "slice",
+            "forEach",
+            "toString",
+            "equals",
+            "hashCode",
+            "len",
+            "size",
+            "String",
+            "Error",
+            "apply",
+            "call",
+            "bind",
+            "next",
+            "emit",
+            "on",
+            "info",
+            "debug",
+            "warning",
+            "error",
+            "exception",
+            "log",
+            "commit",
+            "execute",
+            "fetchall",
+            "fetchone",
+            "query",
+            "delete",
+            "insert",
+            "save",
+            "flush",
+            "wait",
+            "cancel",
+            "result",
+            "done",
+            "list",
+            "dict",
+            "str",
+            "int",
+            "concat",
+            "every",
+            "some",
+            "reduce",
+            "reduceRight",
+            "reverse",
+            "shift",
+            "unshift",
+            "splice",
+            "includes",
+            "indexOf",
+            "lastIndexOf",
+            "flat",
+            "flatMap",
+            "fill",
+            "findIndex",
+            "findLast",
+            "entries",
+            "from",
+            "of",
+            "isArray",
+            "at",
+            "charAt",
+            "charCodeAt",
+            "codePointAt",
+            "endsWith",
+            "startsWith",
+            "match",
+            "matchAll",
+            "padEnd",
+            "padStart",
+            "repeat",
+            "search",
+            "substring",
+            "substr",
+            "trim",
+            "trimStart",
+            "trimEnd",
+            "toLowerCase",
+            "toUpperCase",
+            "localeCompare",
+            "normalize",
+            "assign",
+            "freeze",
+            "hasOwnProperty",
+            "fromEntries",
+            "getOwnPropertyNames",
+            "create",
+            "defineProperty",
+            "is",
+            "has",
+            "valueOf",
+            "toJSON",
+            "stringify",
+            "all",
+            "allSettled",
+            "race",
+            "reject",
+            "finally",
+            "length",
+            "compare",
+            "contains",
+            "containsKey",
+            "put",
+            "putAll",
+            "isEmpty",
+            "stream",
+            "collect",
+            "getKey",
+            "getValue",
+            "entrySet",
+            "keySet",
+            "iterator",
+            "hasNext",
+            "addAll",
+            "subList",
+            "toArray",
+            "getClass",
+            "notify",
+            "notifyAll",
+            "compareTo",
+            "getOrDefault",
+            "computeIfAbsent",
+            "putIfAbsent",
+        ]
+    )
 )
 _ASSIGN_RE: dict[str, re.Pattern[str]] = {}
 
@@ -389,27 +587,7 @@ class GNNEngine:
     """Constructs intent graphs and produces node risk scores."""
 
     def __init__(self) -> None:
-        self._weights: dict[str, np.ndarray] | None = None
-        self._model_ready = self._try_load_model()
-
-    def _try_load_model(self) -> bool:
-        """Load bundled numpy weights; require shapes matching the 2*FEATURE_DIM MLP."""
-        if not NPZ_WEIGHTS_PATH.exists():
-            logger.info("GNN weights %s missing - heuristic scorer.", NPZ_WEIGHTS_PATH.name)
-            return False
-        try:
-            with np.load(NPZ_WEIGHTS_PATH) as data:
-                w = {k: np.asarray(data[k], dtype=np.float32) for k in ("w1", "b1", "w2", "b2")}
-        except (OSError, KeyError, ValueError) as exc:
-            logger.warning("Failed to load GNN weights, heuristic fallback: %s", exc)
-            return False
-        h = w["w1"].shape[1] if w["w1"].ndim == 2 else -1
-        if w["w1"].shape != (2 * FEATURE_DIM, h) or w["b1"].shape != (h,) or w["w2"].size != h:
-            logger.warning("GNN weight shapes mismatch, heuristic fallback")
-            return False
-        w["w2"] = w["w2"].reshape(h)
-        self._weights = w
-        return True
+        self._model_ready = True  # transparent rule-based scorer is always available
 
     # ── graph construction ──────────────────────────────
     def build_graph(
@@ -421,16 +599,16 @@ class GNNEngine:
         runtime = runtime or {}
         n = len(functions)
         graph = IntentGraph()
-        sig_scores = np.zeros(n, np.float32)
+        sev_lists: list[list[float]] = []
         loc = np.zeros(n, np.float32)
         branches = np.zeros(n, np.float32)
         rt = np.zeros((n, 4), np.float32)
         rt_keys = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
         signal_names: list[list[str]] = []
         for i, fn in enumerate(functions):
-            names, total = self._signals(fn)
+            names, sevs = self._signals(fn)
             signal_names.append(names)
-            sig_scores[i] = total
+            sev_lists.append(sevs)
             loc[i] = fn.end_line - fn.start_line + 1
             branches[i] = len(_BRANCH_RE.findall(fn.source_text)) if fn.source_text else 0
             extra = runtime.get(fn.id) or {}
@@ -470,26 +648,43 @@ class GNNEngine:
             f["fan_in"] = int(fan_in[i])
             f["fan_out"] = int(fan_out[i])
 
-        risk = self._score(sig_scores, loc, branches, fan_in, fan_out, rt, src, dst, wts)
+        cx, rtm = self._extras(loc, branches, rt)
         for i, fn in enumerate(functions):
-            graph.nodes[fn.id].risk_score = float(risk[i])
+            node = graph.nodes[fn.id]
+            keep, contribs = 1.0, {}
+            for name, sv in zip(signal_names[i], sev_lists[i], strict=False):
+                contribs[name] = round(keep * sv, 4)
+                keep *= 1.0 - sv
+            contribs["complexity"] = round(float(cx[i]), 4)
+            contribs["runtime"] = round(float(rtm[i]), 4)
+            node.features["risk_breakdown"] = contribs
+            node.risk_score = round(min(1.0, (1.0 - keep) + float(cx[i]) + float(rtm[i])), 4)
         if len(graph.nodes) == n:  # unique ids: positions line up with `functions`
             graph._idx = _Index(graph.nodes, graph.edges, (src, dst, wts.astype(np.float64)))
             graph._idx_key = graph.version_key[1:]
         return graph
 
     @staticmethod
-    def _signals(fn: ParsedFunction) -> tuple[list[str], float]:
-        """Matched risk-signal names and summed weight for a function."""
+    def _signals(fn: ParsedFunction) -> tuple[list[str], list[float]]:
+        """Matched signal names and severities (comments/string contents are ignored)."""
         rules = _SIGNALS.get(fn.language)
         text = fn.source_text
         if not rules or not text:
-            return [], 0.0
+            return [], []
+        code, nocomment = mask_source(text, fn.language)
         seen: dict[str, float] = {}
-        for name, weight, pat in rules:
-            if name not in seen and pat.search(text):
-                seen[name] = weight
-        return list(seen), sum(seen.values())
+        for name, sev, pat, needs_str in rules:
+            if name in seen:
+                continue
+            if not needs_str:
+                if pat.search(code):
+                    seen[name] = sev
+                continue
+            for m in pat.finditer(nocomment):  # must start in code, not inside a literal
+                if code[m.start()] == nocomment[m.start()] != " ":
+                    seen[name] = sev
+                    break
+        return list(seen), list(seen.values())
 
     @staticmethod
     def _resolve_calls(functions: list[ParsedFunction]) -> dict[tuple[int, int], float]:
@@ -606,58 +801,20 @@ class GNNEngine:
         return edges
 
     # ── scoring ─────────────────────────────────────────
-    def _score(
-        self,
-        sig: np.ndarray,
-        loc: np.ndarray,
-        branches: np.ndarray,
-        fan_in: np.ndarray,
-        fan_out: np.ndarray,
-        rt: np.ndarray,
-        src: np.ndarray,
-        dst: np.ndarray,
-        wts: np.ndarray,
-    ) -> np.ndarray:
-        """Risk in [0,1] per node from the MLP (or heuristic) over self + neighbour features."""
-        n = len(sig)
+    @staticmethod
+    def _extras(
+        loc: np.ndarray, branches: np.ndarray, rt: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Complexity (<=0.15) and runtime (<=0.1) risk terms. Fan-in/out never feed risk."""
+        n = len(loc)
         if n == 0:
-            return np.zeros(0, np.float32)
-        feats = np.stack(
-            [
-                np.minimum(sig, 2.0) / 2.0,
-                np.maximum(np.minimum(loc / 100.0, 1.0), np.minimum(branches / 15.0, 1.0)),
-                np.minimum(fan_in / 10.0, 1.0),
-                np.minimum(fan_out / 10.0, 1.0),
-                np.minimum(rt[:, 0] / 10.0, 1.0),
-                np.minimum(rt[:, 1] / 10.0, 1.0),
-                np.minimum(rt[:, 2] / 5.0, 1.0),
-                np.minimum(rt[:, 3] / 3.0, 1.0),
-            ],
-            axis=1,
-        ).astype(np.float32)
-        if self._weights is not None:
-            # undirected one-hop mean aggregation
-            agg = np.zeros_like(feats)
-            deg = np.bincount(src, minlength=n) + np.bincount(dst, minlength=n)
-            for c in range(FEATURE_DIM):
-                agg[:, c] = np.bincount(src, weights=feats[dst, c], minlength=n) + np.bincount(
-                    dst, weights=feats[src, c], minlength=n
-                )
-            agg /= np.maximum(deg, 1)[:, None]
-            w = self._weights
-            h = np.maximum(np.concatenate([feats, agg], axis=1) @ w["w1"] + w["b1"], 0.0)
-            logit = h @ w["w2"] + w["b2"].reshape(-1)[0]
-            out: np.ndarray = np.round(1.0 / (1.0 + np.exp(-np.clip(logit, -30, 30))), 4)
-            return out
-        raw = (
-            sig
-            + np.minimum(fan_in * 0.03, 0.2)
-            + 0.1 * (branches > 15)
-            + 0.1 * (loc > 100)
-            + 0.3 * feats[:, 4:].max(axis=1)
-        )
-        sq: np.ndarray = np.round(1.0 / (1.0 + np.exp(-3.0 * (raw - 0.5))), 4)
-        return sq.astype(np.float32)
+            return np.zeros(0), np.zeros(0)
+        size = np.maximum(branches / 20.0, loc / 150.0)
+        pct = np.searchsorted(np.sort(size), size, side="left") / n  # ties rank lowest
+        cx = 0.15 * np.minimum(np.minimum(size, 1.0), pct)
+        scale = np.array([10.0, 10.0, 5.0, 3.0], np.float32)  # file, net, spawn, priv
+        rtm = 0.1 * np.minimum(rt / scale, 1.0).max(axis=1)
+        return cx, rtm
 
     @staticmethod
     def codebase_health(graph: IntentGraph) -> float:

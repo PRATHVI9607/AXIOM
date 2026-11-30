@@ -155,3 +155,38 @@ def test_self_call_links_only_within_own_class_and_ctor_receiver():
     foo, baz = fn("bar", cls="Foo", file="f.py"), fn("bar", cls="Baz", file="g.py")
     g = get_gnn().build_graph([mk, foo, baz])
     assert [(e.source, e.target) for e in g.edges] == [(mk.id, foo.id)]
+
+
+def test_signals_ignore_comments_and_string_data_but_catch_real_code():
+    for src in (
+        'x = "eval(x)"',
+        "# os.system(cmd)\nreturn 1",
+        '"""docs: pickle.loads(b)"""\nreturn 1',
+        "msg = f'call os.system() now'",
+        "x = \"cur.execute(f'SELECT {a}')\"",
+        "# token = 'abcdef123456'",
+    ):
+        assert signals(src).features["signals"] == [], src
+    assert "eval_call" in signals("# note\nreturn eval(x)").features["signals"]
+    assert "os_system" in signals('def f():\n    """d"""\n    os.system(c)').features["signals"]
+    assert "hardcoded_secret" in signals("token = 'abcdef123456'").features["signals"]
+    assert "eval_call" not in signals("// eval(x)\nreturn 1", "javascript").features["signals"]
+    assert "eval_call" in signals("return eval(x)", "javascript").features["signals"]
+
+
+def test_no_signal_hub_stays_low_and_breakdown_sums():
+    hub = fn("make_user", "return 1")
+    callers = [fn(f"c{i}", calls=["make_user"], file=f"c{i}.py") for i in range(50)]
+    bad = fn("bad", "eval(x)\nos.system(y)", file="b.py")
+    g = get_gnn().build_graph([hub, *callers, bad])
+    assert g.nodes[hub.id].features["fan_in"] == 50 and g.nodes[hub.id].risk_score < 0.35
+    assert g.nodes[bad.id].risk_score >= 0.7
+    for n in g.nodes.values():
+        assert abs(sum(n.features["risk_breakdown"].values()) - n.risk_score) < 0.01
+
+
+def test_builtin_method_name_unknown_receiver_does_not_link():
+    c = fn("c", refs=[["count", "x"], ["unique_thing", "x"]])
+    s = fn("count", file="s.py", cls="S")
+    u = fn("unique_thing", file="u.py", cls="U")
+    assert edges(get_gnn().build_graph([c, s, u])) == {("c", "unique_thing")}

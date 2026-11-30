@@ -1,0 +1,76 @@
+# Changelog
+
+## 2.0.0 — 2026-11-30
+
+### Breaking changes
+- **Function IDs changed.** IDs are now `sha256(file, qualified name, ordinal)` and no longer
+  include line numbers, so they stay stable when code moves. Re-scan existing projects
+  (`POST /api/v1/analyze/workspace`).
+- **`POST /api/v1/auth/refresh`** takes a JSON body `{"refresh_token": ...}` instead of a query
+  parameter. Refresh tokens are single-use and rotate on every refresh.
+- **Patch generation:** `POST /api/v1/patches/{project}/generate` takes a JSON body
+  `{"file_path": ...}`, which must be inside the project root.
+- **WebSocket auth:** send `{"type":"auth","token":...}` as the first frame. `?token=` still
+  works. Refresh tokens are rejected (close code 4401), as are foreign projects (4404) and
+  foreign `Origin`s (4403).
+- **Secure by default:** the server binds to 127.0.0.1. A non-loopback bind requires
+  `AXIOM_AUTH_REQUIRED=true`, RS256 keys and `AXIOM_ALLOWED_ROOTS`. Override with
+  `AXIOM_ALLOW_INSECURE=true` only if you accept the risk.
+- **Bundled GNN weights removed.** Risk scoring is transparent: calibrated security-signal
+  severities plus capped complexity, explained by `risk_breakdown`.
+- **Python grammars:** `tree-sitter-languages` is replaced by per-language grammar wheels, which
+  work on Python 3.11–3.14.
+
+### Security
+- Ownership checks on every project route and on the WebSocket. Foreign IDs return 404.
+- File paths are confined to the project root, including against symlink escapes. Arbitrary
+  file reads are no longer possible.
+- API keys (`axk_…`, `Bearer` or `X-API-Key`) now authenticate, can be listed and revoked, and
+  can be scoped to a project.
+- Trusted-host check (blocks DNS rebinding) and a bind guard that checks the real listen address.
+- GitHub OAuth `state` is bound to a cookie. Sign-ups are gated by
+  `AXIOM_GITHUB_ALLOWED_USERS`/`_ORGS`.
+- SQLite foreign keys are enforced, and deletes cascade.
+- Raw source is never sent to non-loopback embedding providers or stored in Chroma metadata.
+- The eBPF tracer is loopback-only, uses a shared token, and traces only your uid by default.
+
+### Accuracy
+- **Blast radius:** now follows callers (upstream), includes only reachable functions, and
+  reports only real paths.
+- **Saving a file:** merges that file into the project graph instead of replacing the whole
+  graph. Deleted and renamed files are removed.
+- **Parsers:** correct grammar for `.tsx`/`.jsx`, real C++ names, and new Rust and Java support.
+  Methods get qualified names.
+- **Call resolution:** receiver-aware (`self`, imports, constructors). Built-in method names
+  like `.get()` and `.count()` no longer create false edges.
+- **Risk signals:** ignore comments and string data, and use word boundaries.
+- **Patches:** minimal AST edits. A patch is marked `verified` only when the file compiles, the
+  finding is gone and nothing else changed. SQL fixes are verified only when the database
+  driver is known.
+
+### New
+- **`axiom check`:** an offline PR gate. Supports diffs against `--base`, the formats
+  `text`/`json`/`sarif`/`github`, test exclusion, `--exclude` and `.axiomignore`.
+- **GitHub Action:** rewritten around `axiom check`, with SARIF upload to code scanning.
+- **Persistent graphs:** graphs are stored in the DB and survive restarts. Re-analysis is
+  incremental, keyed on content hash.
+- **Live updates:** the dashboard and the VS Code extension update over the WebSocket
+  (progress, health, failures).
+- **Dashboard:** Barnes-Hut graph, search and risk filter, a function panel (callers, callees,
+  signals, blast radius) and patch diffs.
+- **VS Code extension:** real `Show Blast Radius` and `Analyze Workspace` commands, request
+  timeouts and backend lifecycle fixes.
+- **Endpoints:** `/ready`, `GET /api/v1/analyze/jobs/{id}`,
+  `GET /api/v1/graph/{project}/function/{id}`.
+
+### Performance
+- Graph build is O(V+E): 10k functions take about 0.5 s. Blast-radius queries take about 0.02 ms
+  on a typical repo and are cached.
+- `axiom check` no longer imports the server stack.
+
+### Platform
+- Dependencies upgraded (FastAPI, SQLAlchemy 2.1, React 19, Vite 8, Tailwind 4, TypeScript 7).
+- The wheel ships its migrations and the eBPF source. CI runs Python 3.11–3.13 with an 80%
+  coverage gate.
+- Non-root Docker image. The Helm chart runs a single replica with a migration Job and
+  secrets in a Secret.

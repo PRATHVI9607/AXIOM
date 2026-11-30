@@ -13,7 +13,6 @@ hidden = (
 # Ship migration scripts (inside the axiom package), the GNN weights, and the eBPF program alongside the binary.
 datas = [
     ("../axiom/migrations", "axiom/migrations"),
-    ("../axiom/models/gnn_v1.npz", "axiom/models"),
     ("../axiom/ebpf/syscall_tracer.bpf.c", "axiom/ebpf"),
 ] + collect_data_files("chromadb", include_py_files=False)
 

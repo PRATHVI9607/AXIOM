@@ -168,3 +168,64 @@ def test_github_annotation_escapes_hostile_filename(tmp_path: Path, capsys) -> N
     cli.main(["check", str(tmp_path), "--threshold", "0.3", "--format", "github"])
     line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("::warning"))
     assert "file=we%3A%3Aird%2Cname.py," in line
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "tests/a.py", "pkg/test/a.py", "web/__tests__/a.js", "x/fixtures/a.py", "testdata/a.go",
+        "spec/a.rb", "test_a.py", "a_test.py", "a_test.go", "a.test.ts", "a.test.jsx",
+        "a.spec.tsx", "FooTest.java", "FooTests.java", "pkg/conftest.py",
+    ],
+)  # fmt: skip
+def test_is_test_path_matches(rel: str) -> None:
+    assert cli.is_test_path(rel)
+
+
+@pytest.mark.parametrize(
+    "rel", ["src/app.py", "latest.py", "contest.py", "pkg/testing/a.py", "a.ts"]
+)
+def test_is_test_path_rejects_prod(rel: str) -> None:
+    assert not cli.is_test_path(rel)
+
+
+def test_tests_excluded_by_default_and_opt_in(tmp_path: Path, capsys) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_x.py").write_text(VULN)
+    (tmp_path / "ok.py").write_text(SAFE)
+    args = ["check", str(tmp_path), "--threshold", "0.3", "--format", "json"]
+    assert cli.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["findings"] == []
+    assert cli.main([*args, "--include-tests"]) == 1
+
+
+def test_exclude_flag_and_axiomignore(tmp_path: Path) -> None:
+    (tmp_path / "gen").mkdir()
+    (tmp_path / "gen" / "v.py").write_text(VULN)
+    args = ["check", str(tmp_path), "--threshold", "0.3"]
+    assert cli.main(args) == 1
+    assert cli.main([*args, "--exclude", "gen/*"]) == 0
+    (tmp_path / ".axiomignore").write_text("# generated\ngen/*\n\n")
+    assert cli.main(args) == 0
+
+
+def test_base_report_mentions_excluded_tests(repo: Path, capsys) -> None:
+    (repo / "test_new.py").write_text(VULN)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "tests")
+    cli.main(["check", str(repo), "--base", "main", "--threshold", "1.01"])
+    assert "excluded as tests" in capsys.readouterr().out
+
+
+def test_module_level_secret_fails_gate_but_weak_hash_does_not(tmp_path: Path, capsys) -> None:
+    (tmp_path / "cfg.py").write_text('API_KEY = "sk_live_abcdef1234567890abcdef"\n')
+    assert cli.main(["check", str(tmp_path), "--threshold", "0.7", "--format", "json"]) == 1
+    rep = json.loads(capsys.readouterr().out)
+    row = next(f for f in rep["findings"] if f["function"] == "<module>")
+    assert row["risk"] == 0.75 and row["signals"] == ["hardcoded_credentials"]
+    assert row["blast_radius"] == 0 and row["line"] == 1
+
+    other = tmp_path / "h"
+    other.mkdir()
+    (other / "h.py").write_text("import hashlib\nDIGEST = hashlib.md5(b'x').hexdigest()\n")
+    assert cli.main(["check", str(other), "--threshold", "0.7"]) == 0

@@ -28,7 +28,6 @@ PyPI refuses to re-upload a version, so always bump.
 Pure-Python wheel (`py3-none-any`), license `LicenseRef-Proprietary` (SPDX, needs setuptools >= 77). Besides the
 `axiom/` modules it ships, via `[tool.setuptools.package-data]`:
 
-- `axiom/models/gnn_v1.npz` (bundled GNN weights)
 - `axiom/migrations/` (`env.py`, `script.py.mako`, `versions/*.py`), so `axiom serve` / `axiom migrate` work after a bare install
 - `axiom/ebpf/syscall_tracer.bpf.c` (compiled at runtime by BCC)
 

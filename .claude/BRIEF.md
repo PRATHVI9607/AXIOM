@@ -12,8 +12,8 @@ files you already read, and do not Read files back after editing them.
 - Only edit files your task owns. Never git commit/stash/reset unless you are the lead.
 
 ## What it is
-Code-intelligence server: tree-sitter parse → call graph + risk scoring (numpy MLP over
-lexical/structural features) → blast radius (who breaks upstream when a function fails) →
+Code-intelligence server: tree-sitter parse → call graph + risk scoring (calibrated security
+signals with comments/strings masked, + capped complexity) → blast radius (who breaks upstream when a function fails) →
 AST-verified security patches. Optional eBPF runtime features (Linux, separate process).
 FastAPI + SQLAlchemy async (SQLite local / Postgres prod), Chroma vectors, React dashboard,
 VS Code extension, `axiom check` CLI + GitHub Action.
@@ -24,13 +24,13 @@ VS Code extension, `axiom check` CLI + GitHub Action.
 - `axiom/api/` routers: auth, projects, analysis, graph, patches, health; `deps.py`
   (`get_owned_project`, `resolve_in_project`) guards every project-scoped route.
 - `axiom/services/` ast_service (parsers: py, js/jsx, ts/tsx, go, cpp, rust, java),
-  gnn_service (IntentGraph, build_graph, risk), predict_service (blast radius),
+  gnn_service (IntentGraph, build_graph, transparent signal-based risk + risk_breakdown), predict_service (blast radius),
   patch_service (AST patches + compile gate), embed_service, vector_store, ebpf_service,
   graph_store (zlib JSON snapshots in `graph_snapshots`).
 - `axiom/workers/` analysis_worker (per-project file→functions state, per-file merge,
   incremental by content hash, persists snapshots, WS events), ebpf_worker (root daemon,
   loopback only).
-- `axiom/migrations/` Alembic (packaged). `axiom/ebpf/*.bpf.c`. `axiom/models/gnn_v1.npz`.
+- `axiom/migrations/` Alembic (packaged). `axiom/ebpf/*.bpf.c`.
 - `axiom/cli.py` `axiom serve|migrate|check|analyze`.
 - `dashboard/` React+Vite+Tailwind (+Playwright e2e). `vscode-extension/`. `axiom-action/`.
 - `tests/unit`, `tests/integration`, `tests/e2e` (real uvicorn subprocess, marker `e2e`).

@@ -16,10 +16,12 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from string import Formatter
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
+
+from axiom.services.credentials import SECRET_MATCHER, looks_like_secret
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +65,20 @@ class PatternRule:
 
 
 _NOT_LOADER = r"(?!.*Loader)"
+# Gate severity per pattern (same bands as the GNN lexical signals); others default to 0.5.
+PATTERN_SEVERITY: dict[str, float] = {
+    "sql_injection": 0.85,
+    "command_injection": 0.85,
+    "unsafe_eval": 0.85,
+    "deserialization": 0.80,
+    "path_traversal": 0.75,
+    "hardcoded_credentials": 0.75,
+    "weak_hash": 0.30,
+    "race_condition": 0.40,
+    "unchecked_none": 0.30,
+    "unchecked_null": 0.30,
+}
+
 PATTERNS: list[PatternRule] = [
     PatternRule(
         "sql_injection",
@@ -1011,7 +1027,7 @@ def _cred_value(node: ast.expr, name: str) -> bool:
         and not re.search(r"\s", v)
         and not re.match(r"https?://", v)
         and not _CRED_VALUE_SKIP.match(v)
-        and v.lower() != name.lower()
+        and looks_like_secret(name, v)
     )
 
 
@@ -1330,11 +1346,14 @@ def _verify(
 # ── Non-Python detection (regex only) ─────────────────────
 
 _SQLW = r"(?:SELECT|INSERT|UPDATE|DELETE)"
-_CRED = re.compile(
-    r"""\b\w*(?:password|passwd|secret|api_?key|token)\w*\s*(?::=|=|:)\s*["'`](?!https?://)[^"'`\s]{6,}["'`]""",
-    re.IGNORECASE,
-)
-_LANG_RULES: dict[str, list[tuple[str, re.Pattern[str], str]]] = {
+_CRED = SECRET_MATCHER  # value must look like a real secret, not a storage key
+
+
+class _Searcher(Protocol):
+    def search(self, string: str) -> re.Match[str] | None: ...
+
+
+_LANG_RULES: dict[str, list[tuple[str, _Searcher, str]]] = {
     "javascript": [
         (
             "sql_injection",
@@ -1431,7 +1450,7 @@ _LANG_ALIASES = {
 
 
 def _line_findings(
-    code: str, rules: list[tuple[str, re.Pattern[str], str]], desc_prefix: str = ""
+    code: str, rules: Sequence[tuple[str, _Searcher, str]], desc_prefix: str = ""
 ) -> list[_Finding]:
     out: list[_Finding] = []
     seen: set[tuple[str, int]] = set()

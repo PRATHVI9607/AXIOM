@@ -30,6 +30,10 @@ inputs:
     description: "Upload SARIF to GitHub code scanning (needs security-events: write)"
     required: false
     default: "false"
+  include-tests:
+    description: "Also analyze test/fixture code (skipped by default; use a root .axiomignore for custom excludes)"
+    required: false
+    default: "false"
   package:
     description: "pip requirement to install. Default: the AXIOM source this action was checked out from."
     required: false
@@ -74,11 +78,13 @@ runs:
         THRESHOLD: ${{ inputs.risk-threshold }}
         FAIL_ON_NEW: ${{ inputs.fail-on-new }}
         BLOCK: ${{ inputs.block-on-high-risk }}
+        INCLUDE_TESTS: ${{ inputs.include-tests }}
       run: |
         args=("$PROJECT_PATH" --threshold "$THRESHOLD" --format github \
               --sarif axiom.sarif --json axiom-report.json)
         [ -n "$BASE" ] && args+=(--base "$BASE")
         [ "$FAIL_ON_NEW" = "true" ] && args+=(--fail-on-new)
+        [ "$INCLUDE_TESTS" = "true" ] && args+=(--include-tests)
         set +e
         axiom check "${args[@]}"
         rc=$?

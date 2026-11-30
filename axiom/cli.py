@@ -10,6 +10,7 @@ axiom version
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import logging
 import subprocess
@@ -155,14 +156,52 @@ def _signals(features: dict[str, Any]) -> list[str]:
     return [str(s) for s in raw]
 
 
+_TEST_DIRS = {"tests", "test", "__tests__", "fixtures", "testdata", "spec"}
+_TEST_FILE_GLOBS = (
+    "test_*.py", "*_test.py", "*_test.go", "*.test.js", "*.test.jsx", "*.test.ts",
+    "*.test.tsx", "*.spec.js", "*.spec.jsx", "*.spec.ts", "*.spec.tsx", "*Test.java",
+    "*Tests.java", "conftest.py",
+)  # fmt: skip
+
+
+def is_test_path(rel: str) -> bool:
+    """True for test/fixture code, judged on the posix path relative to the project root."""
+    parts = rel.split("/")
+    if any(d in _TEST_DIRS for d in parts[:-1]):
+        return True
+    return any(fnmatch.fnmatchcase(parts[-1], g) for g in _TEST_FILE_GLOBS)
+
+
+def load_ignore_globs(root: Path) -> list[str]:
+    """Globs from `<root>/.axiomignore` (one per line, `#` comments, blanks skipped)."""
+    try:
+        text = (root / ".axiomignore").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return [
+        ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+
+
+def is_excluded(rel: str, include_tests: bool, globs: list[str]) -> bool:
+    """Excluded by the test matcher (unless opted in) or by any --exclude/.axiomignore glob."""
+    if not include_tests and is_test_path(rel):
+        return True
+    return any(fnmatch.fnmatch(rel, g) for g in globs)
+
+
 def run_check(
-    root: Path, base: str | None, top_n: int
+    root: Path,
+    base: str | None,
+    top_n: int,
+    include_tests: bool = False,
+    exclude: list[str] | None = None,
 ) -> tuple[list[Finding], dict[str, Any], Path]:
     """Parse the repo, build the graph, and score the in-scope functions. Returns
     (findings sorted by risk desc, summary, path-base used for relative paths)."""
-    from axiom.services.ast_service import collect_source_files, get_parser
+    from axiom.services.ast_service import collect_source_files, detect_language, get_parser
     from axiom.services.gnn_service import get_gnn
-    from axiom.services.patch_service import PatchGenerator
+    from axiom.services.patch_service import PATTERN_SEVERITY, PatchGenerator
     from axiom.services.predict_service import get_predictor
 
     rel_base = root
@@ -172,7 +211,19 @@ def run_check(
 
     parser = get_parser()
     functions = []
-    files = collect_source_files(str(root))
+    globs = [*(exclude or []), *load_ignore_globs(root)]
+    files: list[str] = []
+    excluded: list[str] = []
+    for path in collect_source_files(str(root)):
+        rel_path = Path(path).resolve().relative_to(root).as_posix()
+        (excluded if is_excluded(rel_path, include_tests, globs) else files).append(path)
+    excluded_changed_functions = 0
+    for path in excluded:
+        if scope is not None and Path(path).resolve() in scope:
+            try:
+                excluded_changed_functions += len(parser.parse_file(path))
+            except Exception as exc:  # counting only; never fatal
+                logger.warning("skipping %s: %s", path, exc)
     for path in files:
         try:
             functions.extend(parser.parse_file(path))
@@ -195,8 +246,9 @@ def run_check(
 
     # Patch detection per in-scope file (text only; one pass per file).
     patches_by_file: dict[str, list[Any]] = {}
-    for fp in sorted({n.file_path for n in in_scope}):
-        lang = next((n.language for n in in_scope if n.file_path == fp), "python")
+    scan = [f for f in files if scope is None or Path(f).resolve() in scope]
+    for fp in sorted(scan):
+        lang = detect_language(fp) or "python"
         try:
             code = Path(fp).read_text(encoding="utf-8", errors="replace")
             patches_by_file[fp] = patcher.generate(code, file_path=fp, language=lang)
@@ -238,10 +290,45 @@ def run_check(
             f.blast_top = [r["function_name"] for r in radius[:3]]
         findings.append(f)
 
+    # Module-level findings: patch hits outside every function (e.g. a hardcoded API key).
+    # shortcut: with --base the whole changed file counts, not just the changed hunks.
+    spans: dict[str, list[tuple[int, int]]] = {}
+    for n in graph.nodes.values():
+        spans.setdefault(n.file_path, []).append((n.start_line, n.end_line))
+    for fp, cands in patches_by_file.items():
+        for c in cands:
+            line = int(getattr(c, "line", 0) or 0)
+            if any(s <= line <= e for s, e in spans.get(fp, [])):
+                continue
+            sev = PATTERN_SEVERITY.get(c.pattern, 0.5)
+            findings.append(
+                Finding(
+                    function_id=f"module:{fp}:{line}",
+                    name="<module>",
+                    file=rel(fp),
+                    line=line,
+                    end_line=line,
+                    risk=sev,
+                    signals=[c.pattern],
+                    patches=[
+                        {
+                            "pattern": c.pattern,
+                            "line": line,
+                            "description": getattr(c, "description", ""),
+                            "verified": bool(c.verified),
+                            "confidence": c.confidence,
+                        }
+                    ],
+                )
+            )
+    findings.sort(key=lambda f: f.risk, reverse=True)
+
     summary = {
         "version": __version__,
         "root": str(root),
         "base": base,
+        "excluded_files": len(excluded),
+        "excluded_changed_functions": excluded_changed_functions,
         "files_scanned": len(files),
         "functions": len(graph.nodes),
         "functions_in_scope": len(in_scope),
@@ -337,7 +424,13 @@ def _render_text(
     lines = [
         f"AXIOM {summary['version']}: {summary['functions']} functions in "
         f"{summary['files_scanned']} files, health {summary['health']} ({scope}: "
-        f"{summary['functions_in_scope']} functions)",
+        f"{summary['functions_in_scope']} functions"
+        + (
+            f", {summary['excluded_changed_functions']} excluded as tests"
+            if summary["base"]
+            else ""
+        )
+        + ")",
         f"{over} at/above risk {threshold}; {n_patch} patch candidates ({n_ver} verified)",
     ]
     for f in findings[:top]:
@@ -360,7 +453,13 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
         print(f"error: path does not exist: {root}", file=sys.stderr)
         return EXIT_ERROR
     try:
-        findings, summary, _ = run_check(root, getattr(args, "base", None), args.top)
+        findings, summary, _ = run_check(
+            root,
+            getattr(args, "base", None),
+            args.top,
+            getattr(args, "include_tests", False),
+            getattr(args, "exclude", None),
+        )
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
@@ -445,6 +544,11 @@ def main(argv: list[str] | None = None) -> int:
     p_chk.add_argument("--fail-on-new", action="store_true", help="Also fail on verified patches")
     p_chk.add_argument("--sarif", default="", help="Also write SARIF 2.1.0 to this file")
     p_chk.add_argument("--json", default="", help="Also write the JSON report to this file")
+    p_chk.add_argument(
+        "--include-tests", action="store_true", help="Also analyze test/fixture code"
+    )
+    p_chk.add_argument("--exclude", action="append", default=[], metavar="GLOB",
+                       help="Skip paths matching GLOB (relative to root; repeatable)")  # fmt: skip
     p_chk.add_argument("--top", type=int, default=10, help="Rows in the text report")
     p_chk.set_defaults(func=cmd_check)
 

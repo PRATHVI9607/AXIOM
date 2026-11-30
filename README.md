@@ -30,6 +30,7 @@ axiom check . --format github                                # ::warning annotat
 
 Only functions in files changed vs `--base` are gated; their callers' blast radius is computed on the
 full repo graph. `--fail-on-new` also fails on new vulnerabilities that have a verified patch.
+Test/fixture code is skipped by default; `--include-tests` opts back in, `--exclude GLOB` (repeatable) and a root `.axiomignore` skip more.
 Exit codes: 0 pass, 1 gate tripped, 2 error. GitHub Action:
 
 ```yaml

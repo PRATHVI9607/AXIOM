@@ -1,12 +1,15 @@
 # AXIOM — Semantic Runtime Code Intelligence
 
 AXIOM parses code with tree-sitter, builds a function-level call graph, scores each function's risk
-with a small GNN plus lexical signals, optionally fuses live eBPF syscall counts, and predicts the
-blast radius of a change (who breaks upstream if this function fails). It also proposes template
-patches for seven vulnerability patterns and verifies they compile.
+from calibrated security signals (comments and strings ignored) plus capped complexity, optionally
+fuses live eBPF syscall counts, and predicts the blast radius of a change (who breaks upstream if
+this function fails). It also proposes AST-verified patches for seven vulnerability patterns.
 
-Scores are a ranking heuristic: the bundled GNN is not trained on data (see
-[ARCHITECTURE.md](ARCHITECTURE.md) section 7 for the honest limits).
+There is no trained model: scores are transparent and explained per function. They are a ranking
+heuristic, not taint analysis (see [ARCHITECTURE.md](ARCHITECTURE.md) section 7).
+
+**Default deployment is free and local:** `axiom check` on your machine or in CI through the GitHub
+Action, plus a local `axiom serve`. Docker Compose and Helm are only for shared servers.
 
 ## Quickstart
 

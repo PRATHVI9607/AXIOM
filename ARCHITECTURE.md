@@ -2,7 +2,7 @@
 
 This document explains how AXIOM is built and how it works, based on the code in this repository. It also covers the AI/ML ideas behind each stage.
 
-AXIOM reads a codebase, splits it into functions, embeds each function as a vector, optionally adds live kernel telemetry from eBPF, builds a graph of functions, scores each function's risk with a small graph neural network, and predicts how a failure in one function could cascade to others ("blast radius"). It can also suggest template-based patches for 7 common vulnerability patterns.
+AXIOM reads a codebase, splits it into functions, embeds each function as a vector, optionally adds live kernel telemetry from eBPF, builds a graph of functions, scores each function's risk with transparent, calibrated security signals, and predicts how a failure in one function could cascade to others ("blast radius"). It can also suggest AST-verified, template-based patches for 7 common vulnerability patterns. There is no trained model anywhere in the pipeline.
 
 ---
 
@@ -15,8 +15,8 @@ flowchart LR
         direction TB
         VSC["VS Code Extension<br/><i>extension.ts · axiomClient.ts</i><br/>gutter risk · blast-radius view"]
         DASH["React Dashboard<br/><i>Vite · Tailwind</i><br/>Dashboard · GraphExplorer"]
-        CLI["CLI<br/><i>axiom serve · axiom analyze</i>"]
-        GHA["GitHub Action<br/><i>axiom-action/entrypoint.py</i><br/>PR risk gate"]
+        CLI["CLI<br/><i>axiom serve · axiom check</i>"]
+        GHA["GitHub Action<br/><i>axiom-action</i><br/>runs axiom check, offline"]
     end
 
     %% ───────── API ─────────
@@ -39,8 +39,8 @@ flowchart LR
         direction TB
         AST["1 · AST Parser<br/><i>ast_service.py</i><br/>tree-sitter → regex fallback"]
         EMB["2 · Semantic Embedder<br/><i>embed_service.py</i><br/>Ollama · OpenAI · hash fallback"]
-        GNN["3 · GNN Intent Graph<br/><i>gnn_service.py</i><br/>GraphSAGE-style numpy MLP"]
-        PRED["4 · Failure Predictor<br/><i>predict_service.py</i><br/>Personalized PageRank"]
+        GNN["3 · Intent Graph + Risk<br/><i>gnn_service.py</i><br/>call graph · signal scoring"]
+        PRED["4 · Failure Predictor<br/><i>predict_service.py</i><br/>damped max-product over callers"]
         PATCH["5 · Patch Generator<br/><i>patch_service.py</i><br/>7 regex rules + verify"]
         EBC["eBPF Client<br/><i>ebpf_service.py</i><br/>pulls events over TCP"]
     end
@@ -57,7 +57,7 @@ flowchart LR
         direction TB
         PG[("PostgreSQL / SQLite<br/>users · projects · functions<br/>jobs · patches · api_keys")]
         CHROMA[("ChromaDB<br/>function embeddings<br/>cosine HNSW")]
-        NPZ[["gnn_v1.npz<br/>bundled GNN weights"]]
+        SNAP[["graph_snapshots<br/>zlib JSON per project"]]
     end
 
     VSC -- "REST + JWT" --> ROUTES
@@ -80,7 +80,7 @@ flowchart LR
     EBC -- "TCP JSON" --> DAEMON
     BPF -- "perf buffer" --> DAEMON
     ORCH --> GNN
-    NPZ --> GNN
+    ORCH -- "persist snapshot" --> SNAP
     ORCH --> PRED
     ORCH -- "broadcast" --> WS
 
@@ -97,7 +97,7 @@ flowchart LR
     class ORCH worker
     class AST,EMB,GNN,PRED,PATCH,EBC ml
     class DAEMON,BPF kernel
-    class PG,CHROMA,NPZ store
+    class PG,CHROMA,SNAP store
 
     style CLIENTS fill:#0f172a,stroke:#3b82f6,color:#93c5fd
     style API fill:#0f172a,stroke:#10b981,color:#6ee7b7
@@ -113,7 +113,7 @@ flowchart LR
 
 ## 2. End-to-end analysis flow
 
-This is what happens when a user runs "Analyze Workspace" from VS Code. Single-file analysis (`POST /analyze/file`) **merges**: only that file's functions are replaced and the graph is rebuilt from the union with all other files. The final step persists the snapshot to the DB before the `health_update` WebSocket event is sent. Offline use (`axiom check`) skips this whole pipeline: it parses, builds the graph and scores it in-process with no embeddings, DB or server.
+This is what happens when a user runs "Analyze Workspace" from VS Code. Analysis is **incremental**: `AnalysisWorker` keeps a per-project map of file to functions plus a content hash per file, and re-parses only files whose hash changed. Single-file analysis (`POST /analyze/file`) **merges**: only that file's functions are replaced, deleted or renamed files are dropped, and the graph is rebuilt from the union. The last step persists a versioned snapshot to the DB before `health_update` is sent. WebSocket events: `analysis_started`, `analysis_progress`, `health_update`, `analysis_failed`, `blast_radius`, `runtime_events`. Offline use (`axiom check`) skips this whole pipeline: it parses, builds the graph and scores it in-process with no embeddings, DB or server.
 
 ```mermaid
 sequenceDiagram
@@ -127,7 +127,7 @@ sequenceDiagram
     participant C as ChromaDB
     participant T as eBPF Client
     participant D as eBPF Daemon
-    participant G as GNN Engine
+    participant G as Graph Engine
     participant WS as WebSocket
 
     Dev->>EXT: Analyze Workspace
@@ -149,7 +149,7 @@ sequenceDiagram
     note over W,C: Stage 2 — Embed
     loop every function
         W->>E: embed_text(build_prompt(fn))
-        E-->>W: vector (768-d fallback, or model dim)
+        E-->>W: vector (768-d fallback, or model dim; remote providers get a source-free descriptor)
         W->>C: upsert(fn.id, vector, metadata)
     end
     end
@@ -163,14 +163,14 @@ sequenceDiagram
     end
 
     rect rgb(6, 95, 70)
-    note over W,G: Stage 4 — Graph + GNN (thread pool)
+    note over W,G: Stage 4 — Graph + risk scoring (thread pool)
     W->>G: build_graph(functions, runtime)
-    G->>G: nodes + CALLS edges
-    G->>G: 8-d features → GraphSAGE forward → sigmoid
-    G-->>W: IntentGraph with risk_score per node
+    G->>G: nodes + CALLS edges (receiver-aware, weighted)
+    G->>G: masked signal match + complexity + runtime
+    G-->>W: IntentGraph with risk_score and risk_breakdown per node
     end
 
-    W->>W: cache_graph(project_id)
+    W->>W: cache graph, persist snapshot (version++)
     W->>WS: broadcast health_update {score, functions, elapsed_ms}
     WS-->>EXT: live update
     EXT->>API: GET /api/v1/graph/{project_id}
@@ -188,7 +188,7 @@ flowchart TB
 
     subgraph S1["Stage 1 · Structural representation"]
         TS["tree-sitter parse → AST"]
-        FN["Function units<br/>id = sha256(path:name:line)"]
+        FN["Function units<br/>id = sha256(file, qualified name, ordinal)"]
         CALLS["Call extraction<br/>identifier( ... )"]
     end
 
@@ -203,27 +203,30 @@ flowchart TB
         AGG["Per-process counts"]
     end
 
-    subgraph S4["Stage 4 · Graph learning"]
+    subgraph S4["Stage 4 · Graph + risk scoring"]
         GRAPH["Intent graph G = (V, E)<br/>V = functions · E = CALLS"]
-        FEAT["Node features x ∈ ℝ⁸"]
-        SAGE["GraphSAGE layer<br/>[xᵥ ‖ mean(x_N(v))]"]
-        MLP["MLP 16 → 1<br/>ReLU · sigmoid"]
-        RISK["risk(v) ∈ [0, 1]"]
+        MASK["Mask comments and strings"]
+        SIG["Signal severities s_i<br/>(regex, per language)"]
+        CX["Complexity ≤ 0.15"]
+        RT["Runtime ≤ 0.1"]
+        RISK["risk(v) in 0..1<br/>+ risk_breakdown"]
     end
 
     subgraph S5["Stage 5 · Propagation"]
-        PPR["Personalized PageRank<br/>from target function"]
-        BLAST["Blast radius<br/>0.5·PPR + 0.5·risk ≥ 0.35"]
-        PATH["BFS failure path"]
+        PROP["Damped max-product<br/>over callers, decay 0.85"]
+        BLAST["Blast radius<br/>ranked, impact ≥ 0.01"]
+        PATH["Real failure path<br/>via parent pointers"]
     end
 
     SRC --> TS --> FN --> CALLS
     FN --> PROMPT --> VEC --> VDB
     SYS --> AGG
     CALLS --> GRAPH
-    AGG --> FEAT
-    GRAPH --> FEAT --> SAGE --> MLP --> RISK
-    RISK --> PPR --> BLAST --> PATH
+    FN --> MASK --> SIG --> RISK
+    CX --> RISK
+    AGG --> RT --> RISK
+    GRAPH --> PROP
+    RISK --> PROP --> BLAST --> PATH
 
     classDef s1 fill:#1e3a8a,stroke:#60a5fa,color:#fff
     classDef s2 fill:#581c87,stroke:#c084fc,color:#fff
@@ -234,8 +237,8 @@ flowchart TB
     class TS,FN,CALLS s1
     class PROMPT,VEC,VDB s2
     class SYS,AGG s3
-    class GRAPH,FEAT,SAGE,MLP,RISK s4
-    class PPR,BLAST,PATH s5
+    class GRAPH,MASK,SIG,CX,RT,RISK s4
+    class PROP,BLAST,PATH s5
     class SRC src
 ```
 
@@ -243,10 +246,10 @@ flowchart TB
 
 **ML idea: structured input representation.** Raw text is a poor input for reasoning about code. An Abstract Syntax Tree (AST) exposes the grammar: which nodes are functions, where they start and end, and what they call.
 
-- `tree-sitter` parses 5 languages: Python, JavaScript, TypeScript, Go and C++.
+- `tree-sitter` parses Python, JavaScript/JSX, TypeScript/TSX, Go, C++, Rust and Java, using one grammar wheel per language.
 - The parser walks the tree and collects nodes of types such as `function_definition`, `method_definition` and `arrow_function`.
-- Each function becomes a `ParsedFunction` with a stable ID: `sha256(file_path:name:start_line)`.
-- Call names come from a regex over the function body (`\w+\s*\(`). Language keywords such as `if` and `for` are removed.
+- Each function becomes a `ParsedFunction` with an ID that survives code moving: `sha256(file, qualified name, ordinal)`. Methods get qualified names.
+- Call names come from a regex over the function body. Language keywords are removed. Call resolution is receiver-aware (`self`, imports, constructors), and built-in method names such as `.get()` create no edges.
 - **Fallback:** if tree-sitter is missing, per-language regexes find function headers. Each function is then given a fixed 20-line body.
 
 ### Stage 2 — Embedding: code as a vector ([embed_service.py](axiom/services/embed_service.py))
@@ -261,7 +264,7 @@ flowchart TB
 
 ### Stage 3 — Runtime tracing: code as behaviour ([syscall_tracer.bpf.c](axiom/ebpf/syscall_tracer.bpf.c), [ebpf_worker.py](axiom/workers/ebpf_worker.py), [ebpf_service.py](axiom/services/ebpf_service.py))
 
-**ML idea: multi-modal feature fusion.** Static code shows what a function *could* do. Kernel traces show what the process *actually* did. Combining both gives the model a richer signal than either one alone.
+**Idea: static and runtime fusion.** Static code shows what a function *could* do. Kernel traces show what the process *actually* did. Combining both gives the risk score a richer signal than either one alone.
 
 ```mermaid
 flowchart LR
@@ -297,100 +300,58 @@ flowchart LR
 - The daemon runs as root in its **own process**. The API never loads BCC and never needs root.
 - **Graceful degradation:** if the daemon is down, `fetch_events` returns `[]`. All runtime features become 0 and AXIOM runs in static-only mode.
 
-### Stage 4 — Graph neural network: risk scoring ([gnn_service.py](axiom/services/gnn_service.py))
+### Stage 4 — Intent graph and risk scoring ([gnn_service.py](axiom/services/gnn_service.py))
 
-**ML idea: message passing on graphs.** A function's risk depends on its own code and on its neighbours. A function that calls `subprocess` with `shell=True` is risky. The functions that call it inherit part of that risk. A GNN learns this by mixing each node's features with its neighbours' features.
+The file name is historical. It holds the graph (`IntentGraph`, `build_graph`) and the scorer. **There are no learned weights and no model.** Every score is explained by `risk_breakdown`.
 
-**Graph construction.** Nodes are functions. A `CALLS` edge goes from caller to callee when a call name matches a known function name.
+**Graph construction.** Nodes are functions. A weighted `CALLS` edge goes from caller to callee when the call resolves by name (receiver-aware; ambiguous names are capped). The build is O(V+E).
 
-**Node features (8 dimensions, each scaled to [0, 1]):**
+**Signals.** Per-language regex rules (`_SIGNAL_DEFS`) carry CWE-style severity bands: critical 0.85, high 0.75-0.80, medium 0.5-0.6, low 0.3-0.4. Matching runs on source with comments masked. Rules that look at literals (SQL building, secrets, path traversal, weak hashes) must start in code, not inside a string. Credential rules use `looks_like_secret` ([credentials.py](axiom/services/credentials.py)): placeholders, URLs and identifier-like values are ignored, password names need any real literal, and token/key/secret names need a known secret format or a random-looking value.
 
-| # | Feature | Source | Scaling |
-|---|---|---|---|
-| 0 | Lexical risk signal (`eval`, `pickle`, `shell=true`, `md5`, …) | static | sum of weights, ÷2, cap 1 |
-| 1 | Lines of code | static | ÷100 |
-| 2 | Fan-in (number of callers) | graph | ÷10 |
-| 3 | Fan-out (number of callees) | graph | ÷10 |
-| 4 | File accesses | eBPF | ÷10 |
-| 5 | Network connects | eBPF | ÷10 |
-| 6 | Process spawns | eBPF | ÷5 |
-| 7 | Privilege changes | eBPF | ÷3 |
-
-**Forward pass (one GraphSAGE layer with mean aggregation), in NumPy:**
+**Combination.**
 
 ```
-h_N(v) = mean{ x_u : u ∈ N(v) }          # neighbours, edges treated as undirected
-z      = [ x_v ‖ h_N(v) ]                # concatenate → 16-d
-h      = ReLU(z · W1 + b1)               # W1: 16×16
-risk   = σ(h · W2 + b2)                  # W2: 16×1, σ = sigmoid
+signal = 1 − Π(1 − s_i)                       # matched severities
+risk   = min(1, signal + complexity + runtime)
+complexity ≤ 0.15   (size and complexity percentile)
+runtime    ≤ 0.10   (eBPF counts, 0 in static-only mode)
 ```
 
-```mermaid
-flowchart LR
-    XV["x_v<br/>self · 8-d"]
-    XN["x_u1 … x_uk<br/>neighbours"]
-    MEAN["mean aggregate<br/>8-d"]
-    CAT["concat<br/>16-d"]
-    L1["Linear W1 16×16<br/>+ ReLU"]
-    L2["Linear W2 16×1"]
-    SIG["sigmoid"]
-    OUT["risk ∈ 0..1"]
-    XN --> MEAN --> CAT
-    XV --> CAT --> L1 --> L2 --> SIG --> OUT
-
-    classDef in fill:#1e3a8a,stroke:#60a5fa,color:#fff
-    classDef op fill:#581c87,stroke:#c084fc,color:#fff
-    classDef out fill:#065f46,stroke:#34d399,color:#fff
-    class XV,XN in
-    class MEAN,CAT,L1,L2,SIG op
-    class OUT out
-```
-
-- Weights live in `axiom/models/gnn_v1.npz` and are produced by [gen_gnn_weights.py](scripts/gen_gnn_weights.py).
-- **Codebase health** = `1 − mean(risk)` over all nodes.
-- **Fallback:** if the weights are missing or inference fails, a heuristic sums signal weights, adds `min(0.03 · fan_in, 0.2)`, and squashes with `σ(3 · (score − 0.5))`.
+The default gate (0.7) therefore fails on high and critical findings only. Fan-in and fan-out never feed risk; they only shape blast radius. **Codebase health** = `1 − mean(risk)`.
 
 ### Stage 5 — Failure prediction: blast radius ([predict_service.py](axiom/services/predict_service.py))
 
-**ML idea: graph propagation and random walks.** Personalized PageRank (PPR) asks: "If a random walker starts at function *t* and keeps following call edges, restarting at *t* with probability α, how often does it visit each other function?" Functions with a high visit rate are the most exposed to a failure in *t*.
+The question is: if function *t* fails, which callers break, and how?
 
 ```
-rank₀       = one-hot(t)
-rankₖ₊₁(v) = α · 1[v = t] + (1 − α) · Σ_{u → v} rankₖ(u) · w(u,v) / Σ w(u,·)
-α = 0.15, stop when the L1 change < 1e-6 or after 100 iterations
+impact(t) = 1
+impact(caller) = max over callees c of  impact(c) · 0.85 · w(caller → c)   (w capped at 1)
 ```
+
+This is exact max-product propagation over **callers** (upstream), run as Dijkstra because impacts only shrink. Nodes below `min_impact` (0.01) are dropped. Each result's displayed risk is `impact · (0.5 + 0.5 · node_risk)`. Because the best parent of each node is recorded, `failure_path` is the real call chain that produced the impact, not a separate search. Results (top 10 by default) carry `hops`, `impact`, `path_ids` and a reason that names the node's matched signals. Queries are cached per graph version and take about 0.02 ms on a typical repo.
 
 ```mermaid
 flowchart LR
-    T(("🎯 target t")) --> A["fn A<br/>PPR 0.30 · risk 0.70"]
-    T --> B["fn B<br/>PPR 0.25 · risk 0.20"]
-    A --> C["fn C<br/>PPR 0.12 · risk 0.90"]
-    B --> D["fn D<br/>PPR 0.05 · risk 0.10"]
-
-    A -. "0.5·0.30 + 0.5·0.70 = 0.50 ✅" .-> R1["in blast radius"]
-    C -. "0.5·0.12 + 0.5·0.90 = 0.51 ✅" .-> R1
-    B -. "0.225 ❌" .-> R2["filtered out"]
-    D -. "0.075 ❌" .-> R2
+    T(("target t")) -- "0.85" --> A["caller A<br/>impact 0.85"]
+    A -- "0.85" --> B["caller B<br/>impact 0.72"]
+    T -- "0.85 · w 0.5" --> C["caller C<br/>impact 0.43"]
+    B -. "failure_path" .-> P["t → A → B"]
 
     classDef target fill:#b91c1c,stroke:#fecaca,color:#fff
     classDef hi fill:#c2410c,stroke:#fdba74,color:#fff
     classDef lo fill:#334155,stroke:#94a3b8,color:#fff
-    classDef ok fill:#065f46,stroke:#34d399,color:#fff
     class T target
-    class A,C hi
-    class B,D lo
-    class R1 ok
-    class R2 lo
+    class A,B hi
+    class C,P lo
 ```
-
-- Combined score = `0.5 · PPR + 0.5 · node_risk`. Results below 0.35 are dropped. The top 10 are returned.
-- For each result, BFS finds the shortest call path from the target (max depth 6). This is shown to the user as the failure path.
 
 *(The numbers in the diagram are illustrative.)*
 
+---
+
 ### Stage 6 — Patch generation ([patch_service.py](axiom/services/patch_service.py))
 
-**Approach: rule-based detection with self-verification.** No ML model is used here. Each of 7 rules has a detector regex, a rewrite function and a fixed confidence value.
+**Approach: rule-based detection with AST-verified edits.** No ML model is used here. Each of 7 rules has a detector, a minimal rewrite and a fixed confidence value. Credential detection shares `looks_like_secret`.
 
 | Pattern | Detects | Rewrite | Confidence |
 |---|---|---|---|
@@ -402,7 +363,7 @@ flowchart LR
 | `unchecked_null` | `.get(...).attr` | prepend a `None` guard | 0.60 |
 | `race_condition` | `self.x +=` | wrap in a lock | 0.55 |
 
-**Verification:** the patched code is checked again with the same detector. If it no longer matches, the patch is `verified=True`. This proves the pattern is gone. It does not prove the code still compiles or behaves the same.
+**Verification:** a patch is `verified=True` only when the patched file still compiles, the finding is gone and nothing else changed. SQL fixes are verified only when the database driver is known. Tests are not run: review every diff.
 
 ---
 
@@ -415,7 +376,6 @@ flowchart TB
         P2["Ollama / OpenAI"]
         P3["ChromaDB HTTP"]
         P4["eBPF daemon"]
-        P5["GNN weights .npz"]
         P6["PostgreSQL"]
     end
     subgraph FALLBACK["Fallback path"]
@@ -423,20 +383,18 @@ flowchart TB
         F2["SHA-256 pseudo-embedding"]
         F3["in-process EphemeralClient<br/>or disabled"]
         F4["static-only mode<br/>runtime features = 0"]
-        F5["heuristic logistic scorer"]
         F6["SQLite .axiom/axiom.db"]
     end
     P1 -- "import fails" --> F1
     P2 -- "unreachable → circuit breaker" --> F2
     P3 -- "heartbeat fails" --> F3
     P4 -- "connection refused" --> F4
-    P5 -- "missing / error" --> F5
     P6 -- "default URL" --> F6
 
     classDef p fill:#065f46,stroke:#34d399,color:#fff
     classDef f fill:#78350f,stroke:#fbbf24,color:#fff
-    class P1,P2,P3,P4,P5,P6 p
-    class F1,F2,F3,F4,F5,F6 f
+    class P1,P2,P3,P4,P6 p
+    class F1,F2,F3,F4,F6 f
 ```
 
 The goal: `pip install axiom && axiom serve` works on a laptop with none of the optional services running.
@@ -506,6 +464,8 @@ Schema changes go through Alembic ([axiom/migrations/versions/](axiom/migrations
 
 ## 6. Deployment topology
 
+**Default (free, no server to run):** `axiom check` locally or in CI via the GitHub Action, plus a local `axiom serve` on 127.0.0.1 with SQLite for the dashboard and VS Code extension. `axiom check` parses, scores and gates in-process, with no DB, embeddings or server imports. **Docker Compose and Helm are for shared servers only.**
+
 ```mermaid
 flowchart LR
     subgraph DEV["docker-compose.yml"]
@@ -537,18 +497,19 @@ flowchart LR
 
 ---
 
-## 7. Current limits of the implementation
+## 7. Known limits
 
-These are gaps between the PRD vision and what the code does. They matter when you judge the results.
+These matter when you judge the results.
 
-1. **The GNN is not trained on data.** [gen_gnn_weights.py](scripts/gen_gnn_weights.py) creates seeded random weights and then hand-biases the risk-related feature channels. The architecture is a real GraphSAGE layer, but scores reflect hand-set priors plus lexical signals, not learned patterns. Treat risk as a ranking heuristic, not a probability.
-2. **Embeddings do not feed the GNN.** Vectors are stored in ChromaDB, but the GNN features are lexical, structural and runtime counts. Semantic similarity is not used in scoring, and only `CALLS` edges exist.
-3. **Call resolution is name-based.** Calls link to functions by (qualified) name without type or import resolution, so same-named functions in different modules can be conflated and dynamic dispatch is invisible.
-4. **Runtime mapping is coarse.** eBPF counts are tied to functions by process name (`comm`) and file name overlap, not by stack. eBPF needs Linux (or the WSL tracer daemon) and root; otherwise AXIOM runs static-only.
-5. **Patches are template-based.** Seven pattern rewrites. A patch is marked `verified` only if the patched file still compiles and the pattern no longer matches; it does not run your tests. Always review the diff.
-6. **Per-process caches.** Graph snapshots are shared through the DB, but the in-memory cache and per-project analysis locks are per process. Run one API replica (the Helm chart does) or use sticky sessions.
-7. **Embedding privacy.** With `AXIOM_EMBED_PROVIDER=openai`, function text is sent to OpenAI. `AXIOM_AIR_GAPPED=true` blocks all non-local providers; Ollama and the built-in hash embedder stay local.
-8. **Security model.** Auth may be off only on a loopback bind; `axiom serve` refuses a non-loopback bind without `AXIOM_AUTH_REQUIRED=true` and RS256 keys (unless `AXIOM_ALLOW_INSECURE=true`). Project paths and patch targets are confined to the project root. Optionally restrict project locations with `AXIOM_ALLOWED_ROOTS`.
+1. **Risk is regex-based, not taint analysis.** Signals match text patterns on masked source. AXIOM does not track data flow, so it can miss indirect vulnerabilities and flag safe uses. Treat risk as a ranking, not a probability.
+2. **Call resolution is name-based heuristics.** Receivers, imports and constructors help, but there is no type inference. Same-named functions can be conflated, and dynamic dispatch is invisible.
+3. **Embeddings do not feed scoring.** Vectors live in ChromaDB; risk uses signals, complexity and runtime counts only.
+4. **Runtime mapping is coarse.** eBPF counts are tied to functions by process name (`comm`) and file-name overlap, not by stack. eBPF needs Linux (or WSL) and root; otherwise AXIOM is static-only.
+5. **Patches are templates.** Seven patterns. `verified` means compiles, finding gone, nothing else changed. It does not run your tests.
+6. **Single replica.** Graph snapshots are in the DB, but the in-memory cache and per-project analysis locks are per process. Run one API replica (the Helm chart does).
+7. **Refresh-token deny list lives in the DB.** Rotated refresh tokens are tracked there, so revocation depends on the DB being shared and reachable.
+8. **Embedding privacy.** With `AXIOM_EMBED_PROVIDER=openai`, a source-free descriptor is sent, never raw source. `AXIOM_AIR_GAPPED=true` blocks all non-local providers.
+9. **Security model.** Auth may be off only on loopback; a non-loopback bind needs `AXIOM_AUTH_REQUIRED=true`, RS256 keys and `AXIOM_ALLOWED_ROOTS` (unless `AXIOM_ALLOW_INSECURE=true`). Paths are confined to the project root.
 
 ---
 
@@ -559,10 +520,10 @@ These are gaps between the PRD vision and what the code does. They matter when y
 | Entry points | [axiom/main.py](axiom/main.py), [axiom/cli.py](axiom/cli.py) |
 | API routers | [axiom/api/](axiom/api/) — `auth`, `projects`, `analysis`, `graph`, `patches`, `health` |
 | Core | [axiom/core/](axiom/core/) — `config`, `database`, `security`, `websocket` |
-| AI/ML services | [axiom/services/](axiom/services/) — `ast_service`, `embed_service`, `vector_store`, `gnn_service`, `predict_service`, `patch_service`, `ebpf_service` |
+| AI/ML services | [axiom/services/](axiom/services/) — `ast_service`, `embed_service`, `vector_store`, `gnn_service` (graph + scoring), `predict_service`, `patch_service`, `ebpf_service` |
 | Workers | [axiom/workers/analysis_worker.py](axiom/workers/analysis_worker.py), [axiom/workers/ebpf_worker.py](axiom/workers/ebpf_worker.py) |
 | Kernel probe | [syscall_tracer.bpf.c](axiom/ebpf/syscall_tracer.bpf.c) |
-| Models | [axiom/models/](axiom/models/) — `db_models`, `api_models`, `gnn_v1.npz` |
+| Models | [axiom/models/](axiom/models/) — `db_models`, `api_models` |
 | Dashboard | [dashboard/src/](dashboard/src/) — `Dashboard`, `GraphExplorer`, `ForceGraph` |
 | VS Code extension | [vscode-extension/src/](vscode-extension/src/) — `extension`, `axiomClient`, `RiskDecorations`, `RiskViewProvider` |
 | CI | [axiom-action/](axiom-action/), [.github/workflows/](.github/workflows/) |

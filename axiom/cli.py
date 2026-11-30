@@ -4,6 +4,7 @@ axiom serve [--host H] [--port P]   migrate the DB, then start the backend
 axiom migrate                       apply database migrations and exit
 axiom check [PATH] [--base REF]     offline risk gate for CI / pre-commit (no server, no DB)
 axiom analyze PATH                  like check, but never fails the build
+axiom insights|deadcode|impact      dead code, cycles, hotspots, duplicates; tests for a change
 axiom version
 """
 
@@ -11,10 +12,12 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import functools
 import json
 import logging
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -235,8 +238,11 @@ def run_check(
     files: list[str] = []
     excluded: list[str] = []
     ignored_count = 0
+    resolved_of: dict[str, Path] = (
+        {}
+    )  # one resolve() per file: realpath is the hot path on big repos
     for path in collect_source_files(str(root)):
-        resolved = Path(path).resolve()
+        resolved = resolved_of[path] = Path(path).resolve()
         if not resolved.is_relative_to(root):  # symlink pointing outside the project
             logger.warning("skipping %s: resolves outside %s", path, root)
             continue
@@ -249,7 +255,7 @@ def run_check(
             files.append(path)
     excluded_changed_functions = 0
     for path in excluded:
-        if scope is not None and Path(path).resolve() in scope:
+        if scope is not None and resolved_of[path] in scope:
             try:
                 excluded_changed_functions += len(parser.parse_file(path))
             except Exception as exc:  # counting only; never fatal
@@ -263,20 +269,25 @@ def run_check(
     predictor = get_predictor()
     patcher = PatchGenerator()
 
+    base_resolved = rel_base.resolve()
+
+    @functools.cache
+    def real(p: str) -> Path:
+        return resolved_of.get(p) or Path(p).resolve()
+
+    @functools.cache
     def rel(p: str) -> str:
         try:
-            return Path(p).resolve().relative_to(rel_base.resolve()).as_posix()
+            return real(p).relative_to(base_resolved).as_posix()
         except ValueError:
             return Path(p).as_posix()
 
-    in_scope = [
-        n for n in graph.nodes.values() if scope is None or Path(n.file_path).resolve() in scope
-    ]
+    in_scope = [n for n in graph.nodes.values() if scope is None or real(n.file_path) in scope]
     in_scope.sort(key=lambda n: n.risk_score, reverse=True)
 
     # Patch detection per in-scope file (text only; one pass per file).
     patches_by_file: dict[str, list[Any]] = {}
-    scan = [f for f in files if scope is None or Path(f).resolve() in scope]
+    scan = [f for f in files if scope is None or real(f) in scope]
     for fp in sorted(scan):
         lang = detect_language(fp) or "python"
         try:
@@ -368,8 +379,10 @@ def run_check(
     return findings, summary, rel_base
 
 
-def _sarif(findings: list[Finding], threshold: float) -> dict[str, Any]:
-    """Render findings as SARIF 2.1.0 (GitHub code scanning compatible)."""
+def _sarif(
+    findings: list[Finding], threshold: float, notes: list[Note] | None = None
+) -> dict[str, Any]:
+    """Render findings as SARIF 2.1.0 (GitHub code scanning compatible); notes are level "note"."""
     rules: dict[str, dict[str, Any]] = {
         "AXIOM-RISK": {
             "id": "AXIOM-RISK",
@@ -416,6 +429,18 @@ def _sarif(findings: list[Finding], threshold: float) -> dict[str, Any]:
                     "locations": loc(f.file, int(p["line"] or f.line)),
                 }
             )
+    for n in notes or []:
+        rules.setdefault(
+            n.rule, {"id": n.rule, "name": n.rule, "shortDescription": {"text": n.rule}}
+        )
+        results.append(
+            {
+                "ruleId": n.rule,
+                "level": "note",
+                "message": {"text": n.message},
+                "locations": loc(n.file, n.line),
+            }
+        )
     return {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
@@ -504,6 +529,12 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
         print(f"error: unexpected failure: {type(exc).__name__}: {exc}", file=sys.stderr)
         return EXIT_ERROR
 
+    notes: list[Note] = []
+    if getattr(args, "base", None):  # report-only: never touches `failed` / the exit code
+        try:
+            notes = _change_notes(Path(args.path).resolve(), args.base)
+        except (RuntimeError, OSError) as exc:
+            logger.warning("insight notes skipped: %s", exc)
     threshold = args.threshold
     over = [f for f in findings if f.risk >= threshold]
     new_vulns = [f for f in findings if any(p["verified"] for p in f.patches)]
@@ -516,12 +547,13 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
         "max_risk": round(max_risk, 4),
         "findings": [f.to_dict() for f in findings if f.risk >= threshold or f.patches],
         "failed": failed,
+        "notes": [n.to_dict() for n in notes],
     }
     fmt = args.format
     if fmt == "json":
         print(json.dumps(report, indent=2))
     elif fmt == "sarif":
-        print(json.dumps(_sarif(findings, threshold), indent=2))
+        print(json.dumps(_sarif(findings, threshold, notes), indent=2))
     elif fmt == "github":
         for f in findings:
             if f.risk >= threshold:
@@ -537,12 +569,16 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
                     f"::warning file={_gh_prop(f.file)},line={int(p['line'] or f.line)},"
                     f"title={_gh_prop('AXIOM ' + str(p['pattern']))}::{_gh_escape(msg)}"
                 )
+        _print_notes(notes, github=True)
         print(_render_text(findings, summary, threshold, args.top))
     else:
         print(_render_text(findings, summary, threshold, args.top))
+        _print_notes(notes)
 
     if getattr(args, "sarif", ""):
-        Path(args.sarif).write_text(json.dumps(_sarif(findings, threshold)), encoding="utf-8")
+        Path(args.sarif).write_text(
+            json.dumps(_sarif(findings, threshold, notes)), encoding="utf-8"
+        )
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=2), encoding="utf-8")
     return EXIT_GATE if failed else EXIT_OK
@@ -557,6 +593,367 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     """Report risk for a whole project without gating (alias of `check --no-gate`)."""
     args.base, args.format, args.sarif = None, "text", ""
     return _check(args, gate=False)
+
+
+# --------------------------------------------------------------------------- insights
+SECTIONS = ("dead", "imports", "cycles", "hotspots", "modules", "clones")
+_ROWS = 10  # rows per text section; the JSON format has everything
+_CONF = {"low": 0, "medium": 1, "high": 2}
+_DEAD_WHY = {
+    "high": "nothing calls it; safe to delete.",
+    "medium": "public, but nothing in this repo calls it; delete unless outside code uses it.",
+    "low": "probably unused, but it may be reached dynamically; check before deleting.",
+}
+_HELP = {
+    "dead": "Dead code: functions and files nothing calls. It misleads readers and hides bugs; "
+    "delete it, or add the test that proves it is needed.",
+    "imports": "Unused imports: names imported but never used. They slow startup and confuse "
+    "readers; remove them.",
+    "cycles": "Import cycles: files that depend on each other in a loop, so a change in one can "
+    "break all of them. Cut one edge to break the loop.",
+    "hotspots": "Hotspots: functions many others depend on, weighted by risk. A bug here spreads "
+    "far; test and review these first.",
+    "modules": "Unstable modules: files that depend on many others while few depend on them. "
+    "They break whenever a dependency changes.",
+    "clones": "Duplicates: near-identical functions. A fix applied to one copy is silently "
+    "missing from the others; extract a shared function.",
+}
+
+
+@dataclass
+class Note:
+    """A report-only insight (never gates): rule id, repo-relative file, line, plain message."""
+
+    rule: str
+    file: str
+    line: int
+    message: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"rule": self.rule, "file": self.file, "line": self.line, "message": self.message}
+
+
+def load_project(root: Path) -> tuple[list[Any], Any]:
+    """Parse every source file under `root` (tests included: test-only callers keep code alive)."""
+    from axiom.services.ast_service import collect_source_files, get_parser
+    from axiom.services.gnn_service import get_gnn
+
+    parser = get_parser()
+    functions: list[Any] = []
+    for path in collect_source_files(str(root)):
+        if not Path(path).resolve().is_relative_to(root):  # symlink pointing outside the project
+            continue
+        try:
+            functions.extend(parser.parse_file(path))
+        except Exception as exc:  # one unparsable file must not abort the run
+            logger.warning("skipping %s: %s", path, exc)
+    return functions, get_gnn().build_graph(functions)
+
+
+def compute_insights(
+    root: Path, functions: list[Any], graph: Any, only: set[str], include_tests: bool = False
+) -> dict[str, Any]:
+    """Run the requested analyses; every path in the result is relative to `root`."""
+    from axiom.services import insights as ins
+    from axiom.services.insights_view import present_cycles, present_dead, present_paths, stripper
+
+    r = str(root)
+    rel = stripper(r)
+    ignore = load_ignore_globs(root)
+
+    def keep(path: str) -> bool:
+        if any(fnmatch.fnmatch(path, g) for g in ignore):
+            return False
+        return include_tests or not (is_test_path(path) or is_nonprod_path(path))
+
+    out: dict[str, Any] = {}
+    if only & {"dead"}:
+        dead = ins.dead_code(graph, functions, root=r)
+        out["dead"] = [d for d in present_dead(dead, functions) if keep(d["file_path"])]
+        out["dead_files"] = [
+            d for d in ins.dead_files(graph, functions, dead, root=r) if keep(d["file_path"])
+        ]
+    if "imports" in only:
+        found: list[dict[str, Any]] = []
+        for fp in sorted({f.file_path for f in functions if f.language == "python"}):
+            if not keep(rel(fp)):
+                continue
+            try:
+                text = Path(fp).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            found.extend(ins.unused_imports(text, "python", rel(fp)))
+        out["unused_imports"] = found
+    if "cycles" in only:
+        cyc = present_cycles(ins.cycles(graph, level="file"), "file", r)
+        out["cycles"] = [c for c in cyc if any(keep(n) for n in c["nodes"])]
+    if "hotspots" in only:
+        hs = present_paths(ins.hotspots(graph, top=50), r, "file_path")
+        out["hotspots"] = [h for h in hs if keep(h["file_path"])][:_ROWS]
+    if "modules" in only:
+        mods = ins.modules(graph, root=r)
+        nodes = [n for n in mods["nodes"] if keep(n["file"])]
+        names = {n["file"] for n in nodes}
+        out["modules"] = {
+            "nodes": nodes,
+            "edges": [e for e in mods["edges"] if e["source"] in names and e["target"] in names],
+        }
+    if "clones" in only:
+        groups = []
+        for g in ins.clones(functions):
+            ms = [
+                {**m, "file_path": rel(m["file_path"])}
+                for m in g["members"]
+                if keep(rel(m["file_path"]))
+            ]
+            if len(ms) > 1:
+                groups.append({**g, "members": ms})
+        out["clones"] = groups
+    return out
+
+
+def _cycle_text(c: dict[str, Any]) -> str:
+    """'a.py → b.py → a.py. Cut b.py → a.py: <how>' in plain English."""
+    txt = f"cycle: {' → '.join(c['example_path'])}."
+    sug = c["break_suggestions"]
+    if sug:
+        more = f" (+{len(sug) - 1} more cut points)" if len(sug) > 1 else ""
+        txt += f" Cut {sug[0]['source']} → {sug[0]['target']}: {sug[0]['hint']}{more}"
+    return txt
+
+
+def _clone_text(g: dict[str, Any]) -> str:
+    where = ", ".join(
+        f"{m['name']} in {m['file_path']}:{m['start_line']}" for m in g["members"][:4]
+    )
+    extra = f" (+{len(g['members']) - 4} more)" if len(g["members"]) > 4 else ""
+    how = "same code" if g["kind"] == "exact" else f"{g['similarity']:.0%} similar"
+    n = len(g["members"])
+    return f"duplicate ({how}, {n} copies): {where}{extra}. Extract one shared function."
+
+
+def _dead_text(d: dict[str, Any]) -> str:
+    return (
+        f"dead ({d['confidence']}): {d['name']} in {d['file_path']}:{d['line']} "
+        f"— {_DEAD_WHY[d['confidence']]}"
+    )
+
+
+def notes_from(
+    data: dict[str, Any],
+    touched: Callable[[str], bool] = lambda _p: True,
+    show: Callable[[str], str] = lambda p: p,
+) -> list[Note]:
+    """Findings as notes; only those touching a file for which `touched(rel)` holds."""
+    notes: list[Note] = []
+    for d in data.get("dead", []):
+        if touched(d["file_path"]):
+            notes.append(Note("AXIOM-DEAD-CODE", show(d["file_path"]), d["line"], _dead_text(d)))
+    for u in data.get("unused_imports", []):
+        if touched(u["file_path"]):
+            msg = f"unused import: {u['name']} in {u['file_path']}:{u['line']} — remove it."
+            notes.append(Note("AXIOM-UNUSED-IMPORT", show(u["file_path"]), u["line"], msg))
+    for c in data.get("cycles", []):
+        hit = next((n for n in c["nodes"] if touched(n)), None)
+        if hit:
+            notes.append(Note("AXIOM-CYCLE", show(hit), 1, _cycle_text(c)))
+    for g in data.get("clones", []):
+        for m in g["members"]:
+            if touched(m["file_path"]):
+                notes.append(
+                    Note("AXIOM-DUPLICATE", show(m["file_path"]), m["start_line"], _clone_text(g))
+                )
+    return notes
+
+
+def _print_notes(notes: list[Note], github: bool = False) -> None:
+    """Report-only notes: `::notice` annotations for GitHub, else a plain-English section."""
+    if github:
+        for n in notes:
+            print(
+                f"::notice file={_gh_prop(n.file)},line={n.line},"
+                f"title={_gh_prop(n.rule)}::{_gh_escape(n.message)}"
+            )
+    elif notes:
+        print("\nNotes on the files you changed (report only; they never fail the build):")
+        for n in notes[: _ROWS * 2]:
+            print(f"  {n.message}")
+        if len(notes) > _ROWS * 2:
+            print(f"  ... {len(notes) - _ROWS * 2} more (use --format json)")
+
+
+def _change_notes(root: Path, base: str) -> list[Note]:
+    """Dead code / cycles / duplicates that touch the files changed vs `base`."""
+    scope, top = _changed_files(root, base)
+    functions, graph = load_project(root)
+    data = compute_insights(root, functions, graph, {"dead", "cycles", "clones"})
+
+    def touched(rel: str) -> bool:
+        return (root / rel).resolve() in scope
+
+    def show(rel: str) -> str:
+        return (root / rel).resolve().relative_to(top.resolve()).as_posix()
+
+    return notes_from(data, touched, show)
+
+
+def _section(title: str, rows: list[str], total: int | None = None) -> list[str]:
+    name, why = _HELP[title].split(": ", 1)
+    out = ["", f"== {name} ==", f"  {why[0].upper()}{why[1:]}"]
+    out += [f"  {r}" for r in rows[:_ROWS]] or ["  none found."]
+    n = total if total is not None else len(rows)
+    if n > _ROWS:
+        out.append(f"  ... {n - _ROWS} more (use --format json for all)")
+    return out
+
+
+def render_insights(data: dict[str, Any], root: Path, n_funcs: int, only: set[str]) -> str:
+    """Self-explanatory text: each section opens with what it is, why it matters, what to do."""
+    lines = [f"AXIOM insights for {root} ({n_funcs} functions analysed)"]
+    if "dead" in only:
+        rows = [_dead_text(d) for d in data["dead"]]
+        rows += [
+            f"dead file: {f['file_path']} — every function in it is unused and nothing imports it; "
+            "safe to delete the file."
+            for f in data["dead_files"]
+        ]
+        lines += _section("dead", rows)
+    if "imports" in only:
+        rows = [
+            f"unused import: {u['name']} in {u['file_path']}:{u['line']} — never used; remove it."
+            for u in data["unused_imports"]
+        ]
+        lines += _section("imports", rows)
+    if "cycles" in only:
+        lines += _section("cycles", [_cycle_text(c) for c in data["cycles"]])
+    if "hotspots" in only:
+        rows = [
+            f"hotspot: {h['name']} in {h['file_path']} — {h['fan_in']} caller(s), risk "
+            f"{h['risk_score']:.2f}; a bug here spreads far, so test it first."
+            for h in data["hotspots"]
+            if h["fan_in"]
+        ]
+        lines += _section("hotspots", rows)
+    if "modules" in only:
+        live = [n for n in data["modules"]["nodes"] if n["ce"] >= 2 and n["instability"] >= 0.7]
+        live.sort(key=lambda n: (-n["instability"], -n["ce"], n["file"]))
+        rows = [
+            f"unstable: {n['file']} — depends on {n['ce']} files, used by {n['ca']} "
+            f"(instability {n['instability']:.2f}); keep it thin or move logic to stable modules."
+            for n in live
+        ]
+        lines += _section("modules", rows)
+    if "clones" in only:
+        lines += _section("clones", [_clone_text(g) for g in data["clones"]])
+    return "\n".join(lines)
+
+
+def _parse_only(raw: str | None) -> set[str]:
+    """`--only a,b` -> set; ValueError names the unknown section."""
+    if not raw:
+        return set(SECTIONS)
+    picked = {p.strip() for p in raw.split(",") if p.strip()}
+    bad = picked - set(SECTIONS)
+    if bad:
+        raise ValueError(
+            f"unknown section(s) {', '.join(sorted(bad))}; choose from {', '.join(SECTIONS)}"
+        )
+    return picked
+
+
+def _insight_root(path: str) -> Path | None:
+    root = Path(path).resolve()
+    if not root.is_dir():
+        print(f"error: not a directory: {root}", file=sys.stderr)
+        return None
+    return root
+
+
+def cmd_insights(args: argparse.Namespace) -> int:
+    """Dead code, import cycles, hotspots, unstable modules and duplicates. Always exit 0."""
+    root = _insight_root(args.path)
+    if root is None:
+        return EXIT_ERROR
+    try:
+        only = _parse_only(args.only)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    functions, graph = load_project(root)
+    data = compute_insights(root, functions, graph, only, args.include_tests)
+    if args.format == "json":
+        print(json.dumps(data, indent=2))
+    elif args.format == "sarif":
+        print(json.dumps(_sarif([], 1.0, notes_from(data)), indent=2))
+    else:
+        print(render_insights(data, root, len(functions), only))
+    return EXIT_OK
+
+
+def cmd_deadcode(args: argparse.Namespace) -> int:
+    """List dead functions and files at or above --min-confidence. Always exit 0."""
+    root = _insight_root(args.path)
+    if root is None:
+        return EXIT_ERROR
+    functions, graph = load_project(root)
+    data = compute_insights(root, functions, graph, {"dead"}, args.include_tests)
+    keep = _CONF[args.min_confidence]
+    data["dead"] = [d for d in data["dead"] if _CONF[d["confidence"]] >= keep]
+    if args.format == "json":
+        print(json.dumps(data, indent=2))
+    else:
+        print(render_insights(data, root, len(functions), {"dead"}))
+    return EXIT_OK
+
+
+def cmd_impact(args: argparse.Namespace) -> int:
+    """Tests that exercise code changed vs --base. Exit 2 on git errors, else 0."""
+    from axiom.services import insights as ins
+    from axiom.services.insights_view import changed_ids, present_impact, stripper
+
+    root = _insight_root(args.path)
+    if root is None:
+        return EXIT_ERROR
+    try:
+        scope, _top = _changed_files(root, args.base)
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    functions, graph = load_project(root)
+    r = str(root)
+    rel = stripper(r)
+    files = {p.relative_to(root).as_posix() for p in scope if p.is_relative_to(root)}
+    res = present_impact(
+        ins.test_impact(
+            graph,
+            functions,
+            changed_ids(functions, files, set(), r),
+            is_test=lambda p: is_test_path(rel(p)),
+        ),
+        r,
+    )
+    names = {f.id: f"{f.function_name} in {rel(f.file_path)}:{f.start_line}" for f in functions}
+    res["unmapped"] = [names.get(u, u) for u in res["unmapped"]]
+    ids = sorted({t["node_id"] for t in res["tests"]})
+    if args.format == "json":
+        print(json.dumps(res, indent=2))
+    elif args.format in ("pytest", "list") and res["run_all"] and args.fail_safe:
+        print("ALL")  # an unmapped change with no tests: be conservative, run everything
+    elif args.format == "pytest":
+        print(" ".join(ids))
+    elif args.format == "list":
+        print("\n".join(ids))
+    else:
+        print(f"Tests that exercise the {len(files)} file(s) changed vs {args.base}.")
+        print("Run only these to save CI time; anything listed as 'no test' needs a new test.")
+        lines = [f"  test: {i}" for i in ids] or ["  no tests reach the changed code."]
+        lines += [
+            f"  no test: {u} — no test calls it, directly or indirectly." for u in res["unmapped"]
+        ]
+        print("\n".join(lines))
+        if res["run_all"]:
+            print("Some changed code has no tests at all: run the full suite to be safe.")
+    return EXIT_OK
 
 
 # --------------------------------------------------------------------------- entry
@@ -600,6 +997,29 @@ def main(argv: list[str] | None = None) -> int:
     p_an.add_argument("--top", type=int, default=15, help="How many top-risk functions to print")
     p_an.add_argument("--json", default="", help="Also write the JSON report to this file")
     p_an.set_defaults(func=cmd_analyze)
+
+    p_ins = sub.add_parser("insights", help="Dead code, cycles, hotspots, duplicates")
+    p_ins.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
+    p_ins.add_argument("--format", choices=["text", "json", "sarif"], default="text")
+    p_ins.add_argument("--only", default=None, help=f"Comma list of: {', '.join(SECTIONS)}")
+    p_ins.add_argument("--include-tests", action="store_true", help="Also report test/example code")
+    p_ins.set_defaults(func=cmd_insights)
+
+    p_dc = sub.add_parser("deadcode", help="Functions and files nothing uses")
+    p_dc.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
+    p_dc.add_argument("--min-confidence", choices=list(_CONF), default="medium")
+    p_dc.add_argument("--format", choices=["text", "json"], default="text")
+    p_dc.add_argument("--include-tests", action="store_true", help="Also report test/example code")
+    p_dc.set_defaults(func=cmd_deadcode)
+
+    p_imp = sub.add_parser("impact", help="Tests that exercise code changed vs a git ref")
+    p_imp.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
+    p_imp.add_argument("--base", required=True, help="Git ref to diff against")
+    p_imp.add_argument("--format", choices=["text", "json", "pytest", "list"], default="text")
+    p_imp.add_argument(
+        "--fail-safe", action="store_true", help="Print ALL when a change has no test"
+    )
+    p_imp.set_defaults(func=cmd_impact)
 
     p_ver = sub.add_parser("version", help="Print version")
     p_ver.set_defaults(func=lambda _a: (print(f"AXIOM {__version__}"), 0)[1])

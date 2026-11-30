@@ -904,8 +904,15 @@ def clones(
             h = h * np.uint64(1000003) + ids[k : len(ids) - 4 + k]
         sh = (h ^ (h >> np.uint64(32))) & np.uint64(0xFFFFFFFF)
         sets[r] = sh
-        sigs.append(((_MH_A[:, None] * sh[None, :] + _MH_B[:, None]) >> np.uint64(32)).min(axis=1))
-    sig = np.array(sigs) if sigs else np.zeros((0, 64), np.uint64)
+        sigs.append(sh)
+    sig = np.zeros((0, 64), np.uint64)
+    if sigs:  # one pass per hash function over all shingles, min per body via reduceat
+        allsh = np.concatenate(sigs)
+        starts = np.cumsum([0] + [len(x) for x in sigs[:-1]])
+        sig = np.empty((len(sigs), 64), np.uint64)
+        for k in range(64):
+            hv = (_MH_A[k] * allsh + _MH_B[k]) >> np.uint64(32)
+            sig[:, k] = np.minimum.reduceat(hv, starts)
     buckets: dict[tuple[int, tuple[int, ...]], list[int]] = defaultdict(list)
     for b in range(16):  # LSH: 16 bands x 4 rows
         for ri, row in enumerate(sig[:, 4 * b : 4 * b + 4].tolist()):

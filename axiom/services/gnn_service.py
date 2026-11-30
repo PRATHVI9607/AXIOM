@@ -174,9 +174,65 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
     ("rust_unsafe", 0.30, ("rust",), r"\bunsafe\s*\{"),
     ("rust_command", 0.40, ("rust",), r"\bCommand::new\s*\("),
 ]
-_SIGNALS: dict[str, list[tuple[str, float, re.Pattern[str] | SecretMatcher, bool]]] = {
-    lang: [] for lang in _ALL
+# Cheap necessary conditions per rule, keyed (name, first language): every group needs one of its
+# literals in the text (ci groups are matched against the lower-cased text). A rule whose
+# conditions fail cannot match, so its regex is skipped; a missing key means "no prefilter".
+_REQ: dict[tuple[str, str], tuple[tuple[bool, tuple[str, ...]], ...]] = {
+    ("eval_call", "python"): ((False, ("eval",)),),
+    ("js_deserialize", "javascript"): ((False, ("unserialize",)),),
+    ("exec_call", "python"): ((False, ("exec",)),),
+    ("os_system", "python"): ((False, ("os.system", "os.popen")),),
+    ("shell_true", "python"): ((False, ("subprocess.",)), (False, ("shell",))),
+    ("pickle_load", "python"): ((False, (".load",)),),
+    ("yaml_unsafe_load", "python"): ((False, ("yaml.load",)),),
+    ("sql_format", "python"): ((True, (".execute",)),),
+    ("sql_concat", "python"): ((True, ("select", "insert", "update", "delete")),),
+    ("sql_concat", "javascript"): ((True, ("select", "insert", "update", "delete")),),
+    ("weak_hash", "python"): ((False, ("hashlib.",)),),
+    ("weak_hash_js", "javascript"): ((True, ("createhash", "getinstance", "md5.", "sha1.")),),
+    ("hardcoded_secret", "python"): (
+        (True, ("password", "passwd", "pwd", "secret", "apikey", "api_key", "token",
+                "private_key", "privatekey", "credential")),
+    ),  # fmt: skip
+    ("path_traversal", "python"): ((False, ("../",)),),
+    ("file_inclusion", "python"): ((False, ("open", "send_file", "send_from_directory")),),
+    ("file_inclusion", "javascript"): (
+        (False, ("readFile", "createReadStream", "readdir", "sendFile", "sendfile", "download")),
+    ),
+    ("ssrf", "python"): ((False, ("requests.", "httpx.", "urlopen")),),
+    ("ssrf", "javascript"): (
+        (False, ("fetch", "axios", "needle", "got", "request", "superagent", "http")),
+    ),
+    ("open_redirect", "python"): ((False, ("redirect", "HttpResponseRedirect", ".send_header")),),
+    ("open_redirect", "javascript"): ((False, ("res.redirect",)),),
+    ("ssti", "python"): ((False, ("render_template_string", ".format")),),
+    ("xss", "python"): ((False, ("return", "+=", "Markup", "write")), (False, ("<",))),
+    ("xss", "javascript"): ((False, ("res.send", "res.write", "res.end")),),
+    ("xxe", "python"): ((False, ("XMLParser", "etree.", "minidom.")),),
+    ("xxe", "javascript"): ((False, ("parseXml",)),),
+    ("header_injection", "python"): ((False, (".headers", ".send_header", ".add_header")),),
+    ("header_injection", "javascript"): ((False, ("res.set", "res.header", "res.append")),),
+    ("nosql_injection", "javascript"): (
+        (False, (".find", ".updateOne", ".updateMany", ".deleteOne", ".deleteMany",
+                 ".countDocuments", "$where")),
+    ),  # fmt: skip
+    ("tls_verify_off", "python"): ((False, ("verify",)),),
+    ("js_dynamic_code", "javascript"): ((False, ("Function",)),),
+    ("js_child_process", "javascript"): ((False, ("exec",)),),
+    ("js_inner_html", "javascript"): (
+        (False, ("innerHTML", "outerHTML", "document.write", "dangerouslySetInnerHTML")),
+    ),
+    ("go_exec_command", "go"): ((False, ("exec.Command",)),),
+    ("c_unsafe_string", "cpp"): ((False, ("strcpy", "strcat", "sprintf", "gets")),),
+    ("c_system", "cpp"): ((False, ("system",)),),
+    ("java_exec", "java"): ((False, ("Runtime", "ProcessBuilder")),),
+    ("java_deserialize", "java"): ((False, ("ObjectInputStream",)),),
+    ("rust_unsafe", "rust"): ((False, ("unsafe",)),),
+    ("rust_command", "rust"): ((False, ("Command::new",)),),
 }
+_Req = tuple[tuple[bool, tuple[str, ...]], ...]
+_Rule = tuple[str, float, "re.Pattern[str] | SecretMatcher", bool, _Req]
+_SIGNALS: dict[str, list[_Rule]] = {lang: [] for lang in _ALL}
 _SEV: dict[str, float] = {}
 for _name, _w, _langs, _rx in _SIGNAL_DEFS:
     # Credential names alone aren't enough: the value must look like a real secret.
@@ -184,46 +240,76 @@ for _name, _w, _langs, _rx in _SIGNAL_DEFS:
         SECRET_MATCHER if _name == "hardcoded_secret" else re.compile(_rx)
     )
     _public = _name.removesuffix("_js")
+    _req = _REQ.get((_name, _langs[0]), ())
     for _lang in _langs:
-        _SIGNALS[_lang].append((_public, _w, _pat, _name in _STRING_SIGNALS))
+        _SIGNALS[_lang].append((_public, _w, _pat, _name in _STRING_SIGNALS, _req))
     _SEV[_public] = _w
+
+
+def _passes(req: tuple[tuple[bool, tuple[str, ...]], ...], text: str, low: str) -> bool:
+    """True when every literal group of ``req`` has a member in ``text`` (or ``low`` for ci)."""
+    for ci, lits in req:
+        hay = low if ci else text
+        for lit in lits:
+            if lit in hay:
+                break
+        else:
+            return False
+    return True
+
 
 _PY_RX = re.compile(
     r"""(?P<c>\#[^\n]*)|(?P<s>[rRbBuUfF]{0,2}(?:\"\"\".*?\"\"\"|\'\'\'.*?\'\'\'|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'))""",
     re.S,
 )
+_TOKENIZE_ONLY = re.compile(r"""\\\"\"\"|\\\'\'\'|[\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]""")
 _QUOTE_RX = re.compile(r"""[A-Za-z]*(\"\"\"|\'\'\'|["'`])""")
 
 
 def _blank(t: str) -> str:
     """Replace every non-newline char with a space."""
-    return re.sub(r"[^\n]", " ", t)
+    if "\n" not in t:
+        return " " * len(t)
+    return "\n".join([" " * len(x) for x in t.split("\n")])
 
 
-def _mask_rx(text: str) -> tuple[str, str]:
-    """Regex masker -> (code, nocomment): code has comments and string contents blanked."""
-    rx = _PY_RX
+class _NeedTokenize(Exception):
+    """The regex masker cannot reproduce tokenize's result for this text."""
+
+
+def _mask_rx(text: str, strict: bool = False) -> tuple[str, str]:
+    """Regex masker -> (code, nocomment): code has comments and string contents blanked.
+
+    ``strict`` raises `_NeedTokenize` on an f-string with replacement fields, whose `{expr}`
+    parts tokenize keeps as code.
+    """
     code: list[str] = []
     nocom: list[str] = []
     pos = 0
-    for m in rx.finditer(text):
-        code.append(text[pos : m.start()])
-        nocom.append(text[pos : m.start()])
+    for m in _PY_RX.finditer(text):
+        start = m.start()
+        gap = text[pos:start]
+        code.append(gap)
+        nocom.append(gap)
         piece = m.group(0)
-        if m.lastgroup == "c":
-            code.append(_blank(piece))
-            nocom.append(_blank(piece))
+        if piece[0] == "#":
+            blank = _blank(piece)
+            code.append(blank)
+            nocom.append(blank)
         else:
             q = _QUOTE_RX.match(piece)
             ql = len(q.group(1)) if q else 1
             head = q.end() if q else 1
+            if strict and ("{" in piece or "}" in piece) and "f" in piece[: head - ql].lower():
+                raise _NeedTokenize
             code.append(
                 piece[:head] + _blank(piece[head : len(piece) - ql]) + piece[len(piece) - ql :]
             )
             nocom.append(piece)
         pos = m.end()
-    code.append(text[pos:])
-    nocom.append(text[pos:])
+    tail = text[pos:]
+    code.append(tail)
+    nocom.append(tail)
     return "".join(code), "".join(nocom)
 
 
@@ -379,7 +465,17 @@ def mask_source(text: str, language: str) -> tuple[str, str]:
     """
     if not any(c in text for c in "#\"'/`"):
         return text, text
-    return _mask_py(text) if language == "python" else _mask_c(text, language)
+    if language != "python":
+        return _mask_c(text, language)
+    # The regex masker equals the tokenize one except for f-strings with {expr} fields (those
+    # parts stay code), `\"""` escapes inside triple quotes, and line breaks tokenize and
+    # splitlines disagree on.
+    if _TOKENIZE_ONLY.search(text):
+        return _mask_py(text)
+    try:
+        return _mask_rx(text, strict=True)
+    except _NeedTokenize:
+        return _mask_py(text)
 
 
 _BRANCH_RE = re.compile(r"\b(?:if|elif|for|while|case|catch|except|match)\b|&&|\|\||\band\b|\bor\b")
@@ -561,13 +657,15 @@ _COMMON_METHODS = frozenset(
         ]
     )
 )
-_ASSIGN_RE: dict[str, re.Pattern[str]] = {}
+_CTOR_RE = re.compile(r"\b(\w+)\s*:?=\s*(?:new\s+)?([A-Z]\w*)\s*\(")
 
 
-def _assign_re(var: str) -> re.Pattern[str]:
-    """Regex for `var = Name(` / `var := Name(` / `var = new Name(` (cached)."""
-    pat = re.compile(rf"\b{re.escape(var)}\s*:?=\s*(?:new\s+)?([A-Z]\w*)\s*\(")
-    return _ASSIGN_RE.setdefault(var, pat)
+def _ctors(source: str) -> dict[str, str]:
+    """First `var = Name(` / `var := Name(` / `var = new Name(` constructor per variable."""
+    out: dict[str, str] = {}
+    for m in _CTOR_RE.finditer(source):
+        out.setdefault(m.group(1), m.group(2))
+    return out
 
 
 _SELF_RECV = frozenset({"self", "this", "cls", "super", "super()", "Self"})
@@ -847,10 +945,16 @@ class GNNEngine:
         text = fn.source_text
         if not rules or not text:
             return [], [], {}
+        # Masking only blanks characters, so a literal absent from the raw text is absent from both
+        # masked views: rules failing the check there can be dropped before masking at all.
+        low = text.lower()
+        live = [r for r in rules if not r[4] or _passes(r[4], text, low)]
+        if not live:
+            return [], [], {}
         code, nocomment = mask_source(text, fn.language)
         seen: dict[str, float] = {}
         hits: dict[str, tuple[str, re.Match[str]]] = {}
-        for name, sev, pat, needs_str in rules:
+        for name, sev, pat, needs_str, _ in live:
             if name in seen:
                 continue
             if not needs_str:
@@ -937,6 +1041,7 @@ class GNNEngine:
             lang, imports = f.language, f.imports
             method_lang = lang in ("java", "cpp", "rust")
             refs = f.call_refs or [[c, ""] for c in f.calls]
+            ctors: dict[str, str] | None = None
             for name, recv in refs:
                 cands_all = by_name.get((lang, name), [])
                 if not cands_all and (recv or name not in imports):
@@ -974,10 +1079,11 @@ class GNNEngine:
                         continue
                     if head in _EXTERNAL_RECV:
                         continue
-                    m = _ASSIGN_RE.get(recv) or _assign_re(recv)
-                    ctor = m.search(f.source_text) if recv.isidentifier() else None
+                    if ctors is None:
+                        ctors = _ctors(f.source_text)
+                    ctor = ctors.get(recv) if recv.isidentifier() else None
                     if ctor:  # x = Foo(); x.bar()
-                        link(i, by_qname.get((lang, f"{ctor.group(1)}.{name}"), []))
+                        link(i, by_qname.get((lang, f"{ctor}.{name}"), []))
                         continue
                     if name in _COMMON_METHODS or len(cands_all) != 1:
                         continue

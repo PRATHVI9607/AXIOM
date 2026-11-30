@@ -4,8 +4,6 @@ from __future__ import annotations
 import random
 import time
 
-import pytest
-
 from axiom.services import insights as ins
 from axiom.services.ast_service import ParsedFunction, function_id
 from axiom.services.gnn_service import get_gnn
@@ -51,7 +49,6 @@ def timed(label: str, fn, limit: float):  # type: ignore[no-untyped-def]
     return out
 
 
-@pytest.mark.slow  # re-enable in default run once single-core optimisation lands
 def test_insights_perf_10k_functions_30k_edges():
     fns = synth()
     g = get_gnn().build_graph(fns)

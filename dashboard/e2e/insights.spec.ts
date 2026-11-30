@@ -111,3 +111,12 @@ test("hotspot Why? shows reason and action", async ({ page }) => {
   await expect(page.getByText("Reason")).toBeVisible();
   await expect(page.getByText("Suggested action")).toBeVisible();
 });
+
+test("mobile: the confidence info button stays beside the filter buttons", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockBackend(page);
+  await page.goto("/insights?tab=dead");
+  const high = await page.getByRole("button", { name: "high", exact: true }).boundingBox();
+  const info = await page.getByRole("button", { name: "About confidence" }).boundingBox();
+  expect(Math.abs((high?.y ?? 0) - (info?.y ?? 99))).toBeLessThan(12);
+});

@@ -123,12 +123,14 @@ function DeadCodeTab({ onOpen }: { onOpen: (id: string) => void }) {
           <Explainer finds="Functions, imports and files that nothing uses." matters="Dead code costs upkeep and hides the logic that matters." todo="Delete high-confidence items; check low ones for dynamic use first." />
           <div role="group" aria-label="Minimum confidence" className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
             Show confidence at least
-            {(["high", "medium", "low"] as const).map((c) => (
-              <button key={c} type="button" aria-pressed={min === c} onClick={() => setMin(c)} className={`rounded-md border px-3 py-1 text-xs transition-colors ${min === c ? "border-accent bg-accent-soft text-accent" : "border-line text-slate-300 hover:border-slate-400"}`}>
-                {c}
-              </button>
-            ))}
-            <InfoTip label="confidence">{TIP.confidence}</InfoTip>
+            <span className="inline-flex items-center gap-2">
+              {(["high", "medium", "low"] as const).map((c) => (
+                <button key={c} type="button" aria-pressed={min === c} onClick={() => setMin(c)} className={`rounded-md border px-3 py-1 text-xs transition-colors ${min === c ? "border-accent bg-accent-soft text-accent" : "border-line text-slate-300 hover:border-slate-400"}`}>
+                  {c}
+                </button>
+              ))}
+              <InfoTip label="confidence">{TIP.confidence}</InfoTip>
+            </span>
           </div>
           <section aria-label="Dead functions" className="space-y-3">
             <h2 className="text-sm font-medium text-slate-100">Dead functions ({groups.reduce((n, g) => n + g[1].length, 0)})</h2>
@@ -338,7 +340,7 @@ function HotspotsTab({ onOpen }: { onOpen: (id: string) => void }) {
                       <WhyDetails
                         id={`why-${rowId(h)}`}
                         reason={`Called by ${h.fan_in} and calls ${h.fan_out} other functions; it sits on ${(h.betweenness * 100).toFixed(1)}% of call paths, so a failure here spreads.`}
-                        action={h.risk_score >= 0.6 ? "Fix its risky patterns first (see Security), then add tests." : "Add tests and review changes to it carefully."}
+                        action={h.risk_score >= 0.7 ? "Fix its risky patterns first (see Security), then add tests." : "Add tests and review changes to it carefully."}
                       />
                     </td>
                   </tr>

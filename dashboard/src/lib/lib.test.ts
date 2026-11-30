@@ -10,10 +10,12 @@ import { HitGrid, Simulation } from "./sim";
 describe("riskBand", () => {
   it("splits at 0.3 and 0.6", () => {
     expect(riskBand(0)).toBe("low");
-    expect(riskBand(0.29)).toBe("low");
-    expect(riskBand(0.3)).toBe("med");
-    expect(riskBand(0.6)).toBe("high");
-    expect(riskBand(0.8)).toBe("crit");
+    expect(riskBand(0.39)).toBe("low");
+    expect(riskBand(0.4)).toBe("med");
+    expect(riskBand(0.69)).toBe("med");
+    expect(riskBand(0.7)).toBe("high");
+    expect(riskBand(0.84)).toBe("high");
+    expect(riskBand(0.85)).toBe("crit");
     expect(riskBand(1)).toBe("crit");
   });
 });

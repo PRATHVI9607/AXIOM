@@ -353,7 +353,9 @@ export function normalizeDeadCode(raw: Rec): DeadCode {
 
 function normalizeCycle(c: Rec): Cycle {
   const nodes = Array.isArray(c.nodes) ? c.nodes.map(String) : [];
-  const path = Array.isArray(c.example_path) ? c.example_path.map(String) : Array.isArray(c.path) ? c.path.map(String) : nodes;
+  const raw = Array.isArray(c.example_path) ? c.example_path.map(String) : Array.isArray(c.path) ? c.path.map(String) : nodes;
+  // The backend closes the loop (a, b, a); the page draws the wrap-around edge itself.
+  const path = raw.length > 2 && raw[0] === raw[raw.length - 1] ? raw.slice(0, -1) : raw;
   const sugg = list(first(c.suggestions, c.break_suggestions, c.break_edges)).map((s) => ({
     source: str(first(s.source, s.from)),
     target: str(first(s.target, s.to)),

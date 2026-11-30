@@ -1,6 +1,6 @@
 // util.test.ts — unit tests for pure extension helpers: path matching, debounce, error mapping, backoff, ws url.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, expandMoves, bestMatch, debounceByKey, describeError, formatStatus, riskBand, toRelative, wsUrl } from "./util";
+import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, formatStatus, riskBand, toRelative, wsUrl } from "./util";
 
 afterEach(() => vi.useRealTimers());
 
@@ -92,5 +92,13 @@ describe("insights helpers", () => {
   it("parses changed files and the insights url", () => {
     expect(parseChangedFiles("a.py\n\n b/c.py \n")).toEqual(["a.py", "b/c.py"]);
     expect(insightsUrl("http://x:5173//")).toBe("http://x:5173/insights");
+  });
+  // Shapes copied from a real `axiom serve` response.
+  it("maps a real dead-code item and a real impact result", () => {
+    const real = { function_id: "sha256:81ea", name: "_old_parse", qualified_name: "_old_parse", file_path: "b.py", line: 10, confidence: "high" as const, reason: "private, no callers or references", end_line: 12 };
+    expect(deadDiagnostics([real])[0]).toMatchObject({ file: "b.py", startLine: 9, endLine: 11 });
+    const impact = { tests: [], unmapped: ["sha256:1554"], unmapped_names: ["helper in b.py:4"], run_all: true };
+    expect(runAllMessage(impact)).toBe("Run the full suite. 1 changed function(s) have no covering test (helper in b.py:4).");
+    expect(runAllMessage({ tests: [], unmapped: ["sha256:1554"], run_all: true })).toContain("sha256:1554");
   });
 });

@@ -117,6 +117,13 @@ async def get_patch(
     return _to_out(await _owned_patch(db, project.id, patch_id))
 
 
+async def _set_status(db: AsyncSession, project: Project, patch_id: str, new: str) -> PatchOut:
+    patch = await _owned_patch(db, project.id, patch_id)
+    patch.status = new
+    await db.flush()
+    return _to_out(patch)
+
+
 @router.post("/{project_id}/{patch_id}/accept", response_model=PatchOut)
 async def accept_patch(
     patch_id: str,
@@ -124,10 +131,7 @@ async def accept_patch(
     db: AsyncSession = Depends(get_db),
 ) -> PatchOut:
     """Mark a patch accepted."""
-    patch = await _owned_patch(db, project.id, patch_id)
-    patch.status = "accepted"
-    await db.flush()
-    return _to_out(patch)
+    return await _set_status(db, project, patch_id, "accepted")
 
 
 @router.post("/{project_id}/{patch_id}/reject", response_model=PatchOut)
@@ -137,7 +141,4 @@ async def reject_patch(
     db: AsyncSession = Depends(get_db),
 ) -> PatchOut:
     """Mark a patch rejected."""
-    patch = await _owned_patch(db, project.id, patch_id)
-    patch.status = "rejected"
-    await db.flush()
-    return _to_out(patch)
+    return await _set_status(db, project, patch_id, "rejected")

@@ -1666,6 +1666,10 @@ def _map(off: int, edits: list[Edit], end: bool) -> int:
     return off + shift
 
 
+_CALL_ATTR = re.compile(r"\)(?:[\s\\]++|#[^\n]*+)*+\.")
+_RACE_WORDS = (*_CONCURRENCY, "async")
+
+
 class PatchGenerator:
     """Detects risk patterns and emits verified patch candidates."""
 
@@ -1688,6 +1692,14 @@ class PatchGenerator:
             tree = ast.parse(code)
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             return None, _python_fallback(code)
+        # Parsed OK: drop detectors whose structural precondition is textually absent
+        # (an Attribute on a Call needs `).`; AugAssign findings need threads or async).
+        if "unchecked_null" in names and not _CALL_ATTR.search(code):
+            names.discard("unchecked_null")
+        if "race_condition" in names and not any(w in code for w in _RACE_WORDS):
+            names.discard("race_condition")
+        if not names:
+            return None, []
         ctx = _Ctx(code, tree)
         return ctx, _detect_all(ctx, names=names)
 

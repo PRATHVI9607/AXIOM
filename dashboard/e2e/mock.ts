@@ -34,8 +34,8 @@ export const INSIGHTS: Record<string, unknown> = {
     dead_files: [{ file_path: "src/legacy.py", functions: 2, reason: "nothing imports it" }],
   },
   "/cycles": [
-    { nodes: ["a.py", "b.py"], size: 2, edges: 2, example_path: ["a.py", "b.py"], suggestions: [] },
-    { nodes: ["src/pay.py", "src/api.py", "src/ui.py"], size: 3, edges: 3, example_path: ["src/pay.py", "src/api.py", "src/ui.py"], suggestions: [{ source: "src/ui.py", target: "src/pay.py", hint: "Move the shared helper into a new module" }] },
+    { nodes: ["a.py", "b.py"], size: 2, edges: 2, example_path: ["a.py", "b.py", "a.py"], break_suggestions: [] },
+    { nodes: ["src/pay.py", "src/api.py", "src/ui.py"], size: 3, edges: 3, example_path: ["src/pay.py", "src/api.py", "src/ui.py", "src/pay.py"], break_suggestions: [{ source: "src/ui.py", target: "src/pay.py", hint: "Move the shared helper into a new module" }] },
   ],
   "/hotspots": [
     { function_id: "f6", name: "handler", file_path: "src/api.py", pagerank: 0.2, betweenness: 0.5, fan_in: 1, fan_out: 2, risk_score: 0.55, score: 0.61 },
@@ -47,8 +47,8 @@ export const INSIGHTS: Record<string, unknown> = {
   },
   "/clones": [
     { group_id: "g1", kind: "near", similarity: 0.9, tokens: 50, members: [
-      { function_id: "f1", name: "total_a", file_path: "src/a.py", start_line: 1, end_line: 5, source: dup },
-      { function_id: "f2", name: "total_b", file_path: "src/b.py", start_line: 1, end_line: 5, source: dup.replace("s += i", "s += i * 2") },
+      { function_id: "f1", name: "total_a", file_path: "src/a.py", start_line: 1, end_line: 5, source_text: dup },
+      { function_id: "f2", name: "total_b", file_path: "src/b.py", start_line: 1, end_line: 5, source_text: dup.replace("s += i", "s += i * 2") },
     ] },
   ],
 };

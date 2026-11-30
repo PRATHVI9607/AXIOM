@@ -149,6 +149,8 @@ export interface ImpactTest {
 export interface ImpactResult {
   tests: ImpactTest[];
   unmapped: string[];
+  /** Human labels (`name in file:line`) for `unmapped`; absent on older backends. */
+  unmapped_names?: string[];
   run_all: boolean;
 }
 export interface DeadDiagnostic {
@@ -189,4 +191,10 @@ export function parseChangedFiles(stdout: string): string[] {
 /** `<dashboardUrl>/insights` without doubling the slash. */
 export function insightsUrl(dashboardUrl: string): string {
   return `${dashboardUrl.replace(/\/+$/, "")}/insights`;
+}
+
+/** Warning for a run-everything impact result; prefers readable labels over raw function ids. */
+export function runAllMessage(r: ImpactResult): string {
+  const names = r.unmapped_names ?? r.unmapped;
+  return `Run the full suite. ${names.length} changed function(s) have no covering test (${names.slice(0, 3).join(", ")}).`;
 }

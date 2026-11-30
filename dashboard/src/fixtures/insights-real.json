@@ -1,0 +1,301 @@
+{
+ "": {
+  "dead": {
+   "high": 1,
+   "medium": 3,
+   "low": 0,
+   "total": 4
+  },
+  "unused_imports": 0,
+  "dead_files": 1,
+  "cycles": 1,
+  "largest_cycle": 2,
+  "clones": {
+   "groups": 1,
+   "duplicated_lines": 8
+  },
+  "top_hotspot": {
+   "function_id": "sha256:ae23aec482407b94ded6eaa935fc448f",
+   "name": "run",
+   "file_path": "a.py",
+   "pagerank": 0.42303172291377417,
+   "betweenness": 1.0,
+   "fan_in": 2,
+   "fan_out": 1,
+   "risk_score": 0.0,
+   "score": 0.7,
+   "parts": {
+    "pagerank": 0.4,
+    "betweenness": 0.3,
+    "risk": 0.0
+   }
+  },
+  "modules": {
+   "count": 3,
+   "most_unstable": {
+    "file": "b.py",
+    "instability": 0.5
+   }
+  }
+ },
+ "/deadcode": {
+  "functions": [
+   {
+    "function_id": "sha256:81ea83092833f9641e3ab6076ba97eaf",
+    "name": "_old_parse",
+    "qualified_name": "_old_parse",
+    "file_path": "b.py",
+    "line": 10,
+    "confidence": "high",
+    "reason": "private, no callers or references",
+    "end_line": 12
+   },
+   {
+    "function_id": "sha256:5ebb73dd8fe6d536d2e041ed5ea3ab87",
+    "name": "start",
+    "qualified_name": "start",
+    "file_path": "a.py",
+    "line": 8,
+    "confidence": "medium",
+    "reason": "public, no callers or references",
+    "end_line": 9
+   },
+   {
+    "function_id": "sha256:bebc4417686d119dfab67d8b46252b7c",
+    "name": "total_a",
+    "qualified_name": "total_a",
+    "file_path": "c.py",
+    "line": 1,
+    "confidence": "medium",
+    "reason": "public, no callers or references",
+    "end_line": 8
+   },
+   {
+    "function_id": "sha256:5a9430a95de6fe58b9cc0ea67031efe0",
+    "name": "total_b",
+    "qualified_name": "total_b",
+    "file_path": "c.py",
+    "line": 11,
+    "confidence": "medium",
+    "reason": "public, no callers or references",
+    "end_line": 18
+   }
+  ],
+  "unused_imports": [],
+  "dead_files": [
+   {
+    "file_path": "c.py",
+    "functions": 2,
+    "reason": "every function is unused and no module imports this file"
+   }
+  ]
+ },
+ "/cycles": [
+  {
+   "nodes": [
+    "a.py",
+    "b.py"
+   ],
+   "size": 2,
+   "edges": 2,
+   "example_path": [
+    "a.py",
+    "b.py",
+    "a.py"
+   ],
+   "break_suggestions": [
+    {
+     "source": "b.py",
+     "target": "a.py",
+     "weight": 1.0,
+     "hint": "Move run out of a.py (or invert via a callback/interface) so b.py no longer calls it; current callers: helper"
+    }
+   ]
+  }
+ ],
+ "/hotspots": [
+  {
+   "function_id": "sha256:ae23aec482407b94ded6eaa935fc448f",
+   "name": "run",
+   "file_path": "a.py",
+   "pagerank": 0.42303172291377417,
+   "betweenness": 1.0,
+   "fan_in": 2,
+   "fan_out": 1,
+   "risk_score": 0.0,
+   "score": 0.7,
+   "parts": {
+    "pagerank": 0.4,
+    "betweenness": 0.3,
+    "risk": 0.0
+   }
+  },
+  {
+   "function_id": "sha256:1554c2e08fa4ed3730d4e3d4eca910ca",
+   "name": "helper",
+   "file_path": "b.py",
+   "pagerank": 0.40305523360796497,
+   "betweenness": 0.0,
+   "fan_in": 1,
+   "fan_out": 1,
+   "risk_score": 0.0075,
+   "score": 0.383361,
+   "parts": {
+    "pagerank": 0.381111,
+    "betweenness": 0.0,
+    "risk": 0.00225
+   }
+  },
+  {
+   "function_id": "sha256:5a9430a95de6fe58b9cc0ea67031efe0",
+   "name": "total_b",
+   "file_path": "c.py",
+   "pagerank": 0.043478260869565216,
+   "betweenness": 0.0,
+   "fan_in": 0,
+   "fan_out": 0,
+   "risk_score": 0.0225,
+   "score": 0.047861,
+   "parts": {
+    "pagerank": 0.041111,
+    "betweenness": 0.0,
+    "risk": 0.00675
+   }
+  },
+  {
+   "function_id": "sha256:bebc4417686d119dfab67d8b46252b7c",
+   "name": "total_a",
+   "file_path": "c.py",
+   "pagerank": 0.043478260869565216,
+   "betweenness": 0.0,
+   "fan_in": 0,
+   "fan_out": 0,
+   "risk_score": 0.0225,
+   "score": 0.047861,
+   "parts": {
+    "pagerank": 0.041111,
+    "betweenness": 0.0,
+    "risk": 0.00675
+   }
+  },
+  {
+   "function_id": "sha256:81ea83092833f9641e3ab6076ba97eaf",
+   "name": "_old_parse",
+   "file_path": "b.py",
+   "pagerank": 0.043478260869565216,
+   "betweenness": 0.0,
+   "fan_in": 0,
+   "fan_out": 0,
+   "risk_score": 0.015,
+   "score": 0.045611,
+   "parts": {
+    "pagerank": 0.041111,
+    "betweenness": 0.0,
+    "risk": 0.0045
+   }
+  },
+  {
+   "function_id": "sha256:5ebb73dd8fe6d536d2e041ed5ea3ab87",
+   "name": "start",
+   "file_path": "a.py",
+   "pagerank": 0.043478260869565216,
+   "betweenness": 0.0,
+   "fan_in": 0,
+   "fan_out": 1,
+   "risk_score": 0.0,
+   "score": 0.041111,
+   "parts": {
+    "pagerank": 0.041111,
+    "betweenness": 0.0,
+    "risk": 0.0
+   }
+  }
+ ],
+ "/modules": {
+  "nodes": [
+   {
+    "file": "a.py",
+    "functions": 2,
+    "fan_in": 1,
+    "fan_out": 1,
+    "ca": 1,
+    "ce": 1,
+    "instability": 0.5,
+    "avg_risk": 0.0
+   },
+   {
+    "file": "b.py",
+    "functions": 2,
+    "fan_in": 1,
+    "fan_out": 1,
+    "ca": 1,
+    "ce": 1,
+    "instability": 0.5,
+    "avg_risk": 0.0112
+   },
+   {
+    "file": "c.py",
+    "functions": 2,
+    "fan_in": 0,
+    "fan_out": 0,
+    "ca": 0,
+    "ce": 0,
+    "instability": 0.0,
+    "avg_risk": 0.0225
+   }
+  ],
+  "edges": [
+   {
+    "source": "a.py",
+    "target": "b.py",
+    "weight": 1.0
+   },
+   {
+    "source": "b.py",
+    "target": "a.py",
+    "weight": 1.0
+   }
+  ],
+  "packages": {
+   "nodes": [
+    {
+     "file": ".",
+     "functions": 6,
+     "fan_in": 0,
+     "fan_out": 0,
+     "ca": 0,
+     "ce": 0,
+     "instability": 0.0,
+     "avg_risk": 0.0113
+    }
+   ],
+   "edges": []
+  }
+ },
+ "/clones": [
+  {
+   "group_id": "c1",
+   "kind": "exact",
+   "similarity": 1.0,
+   "members": [
+    {
+     "function_id": "sha256:bebc4417686d119dfab67d8b46252b7c",
+     "name": "total_a",
+     "file_path": "c.py",
+     "start_line": 1,
+     "end_line": 8,
+     "source_text": "def total_a(items):\n    total = 0\n    for item in items:\n        if item.price > 0 and item.qty > 0:\n            total += item.price * item.qty\n        else:\n            total -= 1\n    return total"
+    },
+    {
+     "function_id": "sha256:5a9430a95de6fe58b9cc0ea67031efe0",
+     "name": "total_b",
+     "file_path": "c.py",
+     "start_line": 11,
+     "end_line": 18,
+     "source_text": "def total_b(things):\n    total = 0\n    for item in things:\n        if item.price > 0 and item.qty > 0:\n            total += item.price * item.qty\n        else:\n            total -= 1\n    return total"
+    }
+   ],
+   "tokens": 45
+  }
+ ]
+}

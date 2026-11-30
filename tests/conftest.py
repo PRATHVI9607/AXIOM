@@ -161,6 +161,7 @@ class FakeWorker:
 
     def __init__(self) -> None:
         self.graphs: dict[str, Any] = {}
+        self.functions: dict[str, list[Any]] = {}
         self.dropped: list[str] = []
         self.calls: list[dict[str, Any]] = []
         self.fail = False
@@ -168,6 +169,9 @@ class FakeWorker:
 
     async def ensure_graph(self, project_id: str) -> Any:
         return self.graphs.get(project_id)
+
+    async def ensure_functions(self, project_id: str) -> list[Any] | None:
+        return self.functions.get(project_id) if project_id in self.graphs else None
 
     def collect_source_files(self, root: str, languages: list[str] | None = None) -> list[str]:
         return [str(p) for p in Path(root).glob("*.py")]

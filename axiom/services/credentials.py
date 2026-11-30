@@ -85,11 +85,26 @@ def looks_like_secret(name: str, value: str) -> bool:
     return len(value) >= 12 and classes >= 2 and _entropy(value) >= 3.0
 
 
+# Every SECRET_ASSIGN match contains one of these (case-insensitively): a free pre-check.
+_NAME_HINTS = (
+    "password", "passwd", "pwd", "secret", "apikey", "api_key", "token", "private_key",
+    "privatekey", "credential",
+)  # fmt: skip
+
+
+def _may_match(text: str) -> bool:
+    """False when ``text`` has no credential-like name, so SECRET_ASSIGN cannot match."""
+    low = text.lower()
+    return any(h in low for h in _NAME_HINTS)
+
+
 class SecretMatcher:
     """``re.Pattern``-like ``search`` that only matches secret-looking assignments."""
 
     def search(self, text: str) -> re.Match[str] | None:
         """Return the first credential assignment whose value looks like a real secret."""
+        if not _may_match(text):
+            return None
         for m in SECRET_ASSIGN.finditer(text):
             if looks_like_secret(m.group("name"), m.group("val")):
                 return m
@@ -97,6 +112,8 @@ class SecretMatcher:
 
     def finditer(self, text: str) -> list[re.Match[str]]:
         """All credential assignments whose values look like real secrets."""
+        if not _may_match(text):
+            return []
         return [
             m
             for m in SECRET_ASSIGN.finditer(text)

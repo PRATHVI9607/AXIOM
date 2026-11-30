@@ -1,7 +1,7 @@
 // glossary.ts — plain-language definitions shown in info tooltips and "what this fixes" text (what it is, how computed, good vs bad).
 export const TIP = {
   health: "Share of code without risky patterns. Above 0.9 is healthy; below 0.7 needs attention.",
-  risk: "How likely a function is to fail or be exploited, from 0 to 1. Critical: user input reaches a dangerous call. Computed from risky patterns plus capped complexity.",
+  risk: "How likely a function is to fail or be exploited, from 0 to 1. Critical: user input reaches a dangerous call. Critical is 0.85 and up, High 0.70 and up (the CI gate), Medium 0.40 and up. Computed from risky patterns plus capped complexity.",
   blast: "Functions that break if this one fails. Found by following callers upstream; fewer is safer.",
   distribution: "How many functions fall in each risk band. Most should be Low; Critical and High are the ones to fix first.",
   trend: "Change in the health score over the last 7 and 30 days. Up is better.",

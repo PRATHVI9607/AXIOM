@@ -169,6 +169,13 @@ class AnalysisWorker:
         st.files, st.hashes, st.graph = fresh.files, fresh.hashes, fresh.graph
         st.version = st.persisted = fresh.version
 
+    async def ensure_functions(self, project_id: str) -> list[ParsedFunction] | None:
+        """Parsed functions behind the current graph (loads the snapshot if needed)."""
+        if await self.ensure_graph(project_id) is None:
+            return None
+        st = self._states.get(project_id)
+        return st.functions() if st is not None else None
+
     async def ensure_graph(self, project_id: str) -> IntentGraph | None:
         """Graph from memory, else the DB snapshot, else None (also None if unreadable)."""
         try:

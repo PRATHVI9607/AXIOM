@@ -8,7 +8,7 @@ import { ensureBackend, stopBackend } from "./backend";
 import { LiveSocket } from "./live";
 import { currentProjectId, withProject } from "./project";
 import { RiskDecorations } from "./providers/RiskDecorations";
-import { debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, insightsUrl, normalizePath, parseChangedFiles, pytestCommand, SOURCE_GLOB, type Move } from "./util";
+import { debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, insightsUrl, normalizePath, parseChangedFiles, pytestCommand, runAllMessage, SOURCE_GLOB, type Move } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
 const SUPPORTED = ["python", "javascript", "typescript", "go", "cpp"];
@@ -65,7 +65,7 @@ async function testsForChanges(context: vscode.ExtensionContext): Promise<void> 
     return;
   }
   try {
-    const { stdout } = await execFileP("git", ["diff", "--name-only", "HEAD"], { cwd: root });
+    const { stdout } = await execFileP("git", ["diff", "--name-only", "--relative", "HEAD"], { cwd: root });
     const files = parseChangedFiles(stdout);
     if (files.length === 0) {
       void vscode.window.showInformationMessage("AXIOM: no changes against HEAD.");
@@ -74,7 +74,7 @@ async function testsForChanges(context: vscode.ExtensionContext): Promise<void> 
     if (!(await ensureBackend())) return;
     const r = await client.getImpact(currentProjectId(context), files);
     if (r.run_all) {
-      void vscode.window.showWarningMessage(`AXIOM: Run the full suite. ${r.unmapped.length} changed function(s) have no covering test (${r.unmapped.slice(0, 3).join(", ")}).`);
+      void vscode.window.showWarningMessage(`AXIOM: ${runAllMessage(r)}`);
       return;
     }
     if (r.tests.length === 0) {

@@ -1,6 +1,8 @@
 // api.test.ts — unit tests for API error mapping, 401 notification and detail normalization.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, authEvents, describeError, normalizeDetail, request } from "./api";
+import { ApiError, authEvents, describeError, normalizeClones, normalizeCycles, normalizeDeadCode, normalizeDetail, normalizeHotspots, normalizeModules, normalizeSummary, request } from "./api";
+import fixture from "./fixtures/insights-real.json";
+import { cycleEdges } from "./lib/insights";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -49,5 +51,34 @@ describe("normalizeDetail", () => {
       { id: "b", label: "b" },
       { id: "c", label: "g", file_path: undefined },
     ]);
+  });
+});
+
+describe("insights normalizers vs a real `axiom serve` response", () => {
+  const real = fixture as Record<string, unknown>;
+  it("summary", () => {
+    const s = normalizeSummary(real[""] as Record<string, unknown>);
+    expect(s).toMatchObject({ cycles: 1, largestCycle: 2, deadFiles: 1, cloneGroups: 1, topHotspot: "run", mostUnstable: "b.py" });
+    expect(s.dead).toEqual({ high: 1, medium: 3, low: 0 });
+  });
+  it("dead code keeps names, lines and confidence", () => {
+    const d = normalizeDeadCode(real["/deadcode"] as Record<string, unknown>);
+    expect(d.functions[0]).toMatchObject({ name: "_old_parse", file_path: "b.py", line: 10, confidence: "high" });
+    expect(d.deadFiles[0].file_path).toBe("c.py");
+  });
+  it("cycle path is not closed, so the cut edge b.py -> a.py is found exactly once", () => {
+    const [c] = normalizeCycles(real["/cycles"]);
+    expect(c.path).toEqual(["a.py", "b.py"]);
+    expect(c.suggestions).toMatchObject([{ source: "b.py", target: "a.py" }]);
+    const cut = cycleEdges(c.path, c.suggestions).filter((e) => e.cut);
+    expect(cut).toMatchObject([{ from: "b.py", to: "a.py" }]);
+    expect(cycleEdges(c.path, c.suggestions)).toHaveLength(2);
+  });
+  it("hotspots, modules and clones (source_text becomes source)", () => {
+    expect(normalizeHotspots(real["/hotspots"])[0]).toMatchObject({ name: "run", fan_in: 2 });
+    expect(normalizeModules(real["/modules"] as Record<string, unknown>).edges).toHaveLength(2);
+    const [g] = normalizeClones(real["/clones"]);
+    expect(g.members.map((m) => m.name)).toEqual(["total_a", "total_b"]);
+    expect(g.members[0].source).toContain("def total_a");
   });
 });

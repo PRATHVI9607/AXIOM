@@ -33,3 +33,18 @@ Rules:
 - Commit only green work. No force-push, no history rewrite, no Co-Authored-By trailer.
 - On a rate limit, resume the agents after the reset via SendMessage.
 - Record anything risky or ambiguous in HANDOFF.md under "Decisions for you" instead of guessing.
+
+## Progress log
+- Step 1 is done and committed as 1cbde16.
+  - Benchmark: recall 0.40 → 0.97, precision 0.33 → 0.94, 0 gate hits on the clean repos.
+  - Insights core is in, and the sidebar dashboard has been checked from screenshots.
+- Running now:
+  - (A) wiring builder: API, CLI, dashboard bands aligned to 0.85/0.70/0.40, real-backend e2e, cleanup of `_is_ip` and the patch accept/reject duplicate.
+  - (B) single-core perf builder: services only. Target Django ≤6 s on 1 CPU with identical output.
+- After A and B: multi-core ProcessPool + .axiom/cache in cli.py, then the Opus usefulness review, the push gate, then the HANDOFF overnight report.
+- Remember: the 10k insights perf test is marked slow until B optimises it.
+- Builder A (wiring) is done but uncommitted, so it gets committed together with B's work.
+  - insights API, CLI insights|deadcode|impact, dashboard bands aligned, real-backend e2e passing.
+  - Lead added worker.ensure_functions and replaced the API's access to the private `_states`.
+- Waiting on B (perf). After it lands, run the full gate, then commit.
+- 04:31: perf builder B resumed after the rate-limit reset (it was mid-way through gnn_service). A's work is still uncommitted, waiting on B.

@@ -35,10 +35,10 @@ def _dotted(n: ast.AST) -> str:
     return ".".join(reversed(parts))
 
 
-def _params(tree: ast.AST) -> set[str]:
+def _params(nodes: list[ast.AST]) -> set[str]:
     return {
         a.arg
-        for n in ast.walk(tree)
+        for n in nodes
         if isinstance(n, ast.arguments)
         for a in (*n.posonlyargs, *n.args, *n.kwonlyargs, n.vararg, n.kwarg)
         if a is not None
@@ -68,15 +68,15 @@ def _is_const(e: ast.AST, const: set[str]) -> bool:
     return False
 
 
-def _const_names(tree: ast.AST) -> set[str]:
+def _const_names(nodes: list[ast.AST]) -> set[str]:
     """Names whose every binding in the function is a constant expression.
 
     UPPER_CASE names never bound locally are treated as module constants.
     Parameters and loop/with targets are never constant.
     """
-    params = _params(tree)
+    params = _params(nodes)
     bindings: dict[str, list[ast.AST | None]] = {}
-    for n in ast.walk(tree):
+    for n in nodes:
         pairs: list[tuple[ast.expr, ast.expr | None]]
         if isinstance(n, ast.Assign):
             pairs = [(t, n.value) for t in n.targets]
@@ -93,7 +93,7 @@ def _const_names(tree: ast.AST) -> set[str]:
             for x in ast.walk(target):
                 if isinstance(x, ast.Name):
                     bindings.setdefault(x.id, []).append(value if simple else None)
-    used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    used = {n.id for n in nodes if isinstance(n, ast.Name)}
     const = {u for u in used if u.isupper() and u not in bindings and u not in params}
     candidates = {k: v for k, v in bindings.items() if k not in params}
     changed = True
@@ -156,17 +156,17 @@ def _taints(e: ast.AST, tainted: set[str]) -> bool:
     return any(_taints(c, tainted) for c in ast.iter_child_nodes(e))
 
 
-def _tainted_names(tree: ast.AST) -> set[str]:
+def _tainted_names(nodes: list[ast.AST]) -> set[str]:
     """Names (transitively) assigned from request data; route-handler parameters count too."""
     tainted: set[str] = set()
-    for f in ast.walk(tree):
+    for f in nodes:
         if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
             _dotted(d.func if isinstance(d, ast.Call) else d).rsplit(".", 1)[-1] in _ROUTE_DECOS
             for d in f.decorator_list
         ):
             tainted |= {a.arg for a in (*f.args.posonlyargs, *f.args.args, *f.args.kwonlyargs)}
     pairs: list[tuple[ast.AST, ast.AST]] = []
-    for n in ast.walk(tree):
+    for n in nodes:
         if isinstance(n, ast.Assign):
             pairs += [(t, n.value) for t in n.targets]
         elif isinstance(n, (ast.AnnAssign, ast.NamedExpr, ast.AugAssign)) and n.value is not None:
@@ -186,11 +186,15 @@ def _tainted_names(tree: ast.AST) -> set[str]:
     return tainted
 
 
-def _request_verdict(kind: str, tree: ast.AST, const: set[str]) -> bool:
+def _request_verdict(
+    kind: str,
+    tree: ast.AST,
+    const: set[str],
+    nodes: list[ast.AST],
+    calls: list[ast.Call],
+    t: set[str],
+) -> bool:
     """True when a request-flow sink of ``kind`` receives attacker-controlled data."""
-    t = _tainted_names(tree)
-    nodes = list(ast.walk(tree))
-    calls = [n for n in nodes if isinstance(n, ast.Call)]
 
     def arg(c: ast.Call, i: int = 0, kw: str = "") -> bool:
         vals = c.args[i : i + 1] + [k.value for k in c.keywords if k.arg == kw and kw]
@@ -293,7 +297,7 @@ def _is_header(c: ast.Call, name: str) -> bool:
 _SQL_WORD = re.compile(r"(?i)^\s*(?:SELECT|INSERT|UPDATE|DELETE)\b")
 
 
-def _sql_builds(tree: ast.AST) -> list[list[ast.expr]]:
+def _sql_builds(nodes: list[ast.AST]) -> list[list[ast.expr]]:
     """SQL strings assembled with f-strings, `+`, `%` or `.format` (python sql_concat)."""
 
     def has_sql(e: ast.AST) -> bool:
@@ -303,7 +307,7 @@ def _sql_builds(tree: ast.AST) -> list[list[ast.expr]]:
         )
 
     out: list[list[ast.expr]] = []
-    for n in ast.walk(tree):
+    for n in nodes:
         if isinstance(n, (ast.JoinedStr, ast.BinOp)) and has_sql(n):
             out.append([n])
         elif (
@@ -321,15 +325,18 @@ def _python_taint(text: str, kinds: list[str]) -> dict[str, str]:
         tree = ast.parse(textwrap.dedent(text))
     except (SyntaxError, ValueError, RecursionError):
         return {k: "safe" if k in REQUEST_SINKS else "tainted" for k in kinds}
-    const = _const_names(tree)
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    nodes = list(ast.walk(tree))  # one walk shared by every analysis below
+    const = _const_names(nodes)
+    calls = [n for n in nodes if isinstance(n, ast.Call)]
+    tainted = _tainted_names(nodes) if any(k in REQUEST_SINKS for k in kinds) else set()
     out: dict[str, str] = {}
     for kind in kinds:
         if kind in REQUEST_SINKS:
-            out[kind] = "tainted" if _request_verdict(kind, tree, const) else "safe"
+            verdict = _request_verdict(kind, tree, const, nodes, calls, tainted)
+            out[kind] = "tainted" if verdict else "safe"
             continue
         if kind == "sql_concat":
-            hits = _sql_builds(tree)
+            hits = _sql_builds(nodes)
         else:
             hits = [a for c in calls if (a := _sink_args(kind, c)) is not None]
         constant = bool(hits) and all(_is_const(e, const) for a in hits for e in a)

@@ -69,14 +69,6 @@ def is_loopback(host: str) -> bool:
         return False
 
 
-def _is_ip(value: str) -> bool:
-    try:
-        ipaddress.ip_address(value.strip("[]"))
-    except ValueError:
-        return False
-    return True
-
-
 def validate_startup(settings: Settings, host: str) -> None:
     """Fail fast on unsafe or broken auth configuration.
 

@@ -225,3 +225,11 @@ class PatchOut(BaseModel):
 
 class PatchGenerateRequest(BaseModel):
     file_path: str = Field(min_length=1)
+
+
+# ── Insights ─────────────────────────────────────────────
+class ImpactRequest(BaseModel):
+    """Changed files (project-relative or absolute) and/or function ids to map to tests."""
+
+    changed_files: list[str] = Field(default_factory=list, max_length=5000)
+    changed_function_ids: list[str] = Field(default_factory=list, max_length=20000)

@@ -108,9 +108,9 @@ export default function GraphExplorer() {
               Min risk
               <select value={minRisk} onChange={(e) => setMinRisk(Number(e.target.value))} className="h-10 rounded-md border border-line bg-ink-850 px-2 text-sm text-slate-200">
                 <option value={0}>Any</option>
-                <option value={0.3}>Medium and up (0.3+)</option>
-                <option value={0.6}>High and up (0.6+)</option>
-                <option value={0.8}>Critical (0.8+)</option>
+                <option value={0.4}>Medium and up (0.4+)</option>
+                <option value={0.7}>High and up (0.7+)</option>
+                <option value={0.85}>Critical (0.85+)</option>
               </select>
             </label>
           </>

@@ -10,8 +10,10 @@ from __future__ import annotations
 import hashlib
 import importlib
 import logging
+import operator
 import os
 import re
+import stat
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -208,6 +210,9 @@ def detect_language(file_path: str) -> str | None:
     return EXT_TO_LANG.get(Path(file_path).suffix.lower())
 
 
+_ITEM_KEY = operator.itemgetter(0, 1)  # (start_byte, -end_byte)
+
+
 @dataclass
 class _Unit:
     """Function under construction during the AST walk."""
@@ -226,6 +231,7 @@ class ASTParser:
     def __init__(self) -> None:
         self._parsers: dict[str, Any] = {}
         self._missing: set[str] = set()
+        self._queries: dict[tuple[int, str], Any] = {}
 
     def _parser_for(self, grammar: str) -> Any | None:
         """Lazily build a tree-sitter Parser for a grammar key; None if unavailable."""
@@ -245,6 +251,33 @@ class ASTParser:
             return None
         self._parsers[grammar] = parser
         return parser
+
+    def _query(self, parser: Any, language: str) -> Any:
+        """Cached tree-sitter Query selecting function, class, namespace, call and import nodes."""
+        from tree_sitter import Query
+
+        lang = parser.language
+        key = (id(lang), language)
+        q = self._queries.get(key)
+        if q is None:
+            cfg = _CFGS[language]
+            groups = [
+                ("f", cfg.funcs),
+                ("c", cfg.classes),
+                ("n", cfg.namespaces),
+                ("call", cfg.calls),
+                ("i", _IMPORT_NODES.get(language, frozenset())),
+            ]
+            if language in ("javascript", "typescript"):
+                groups.append(("v", frozenset({"variable_declarator"})))
+            parts = []
+            for cap, kinds in groups:
+                # node kinds absent as *named* nodes in this grammar can never match
+                ok = sorted(k for k in kinds if lang.id_for_node_kind(k, True) is not None)
+                if ok:
+                    parts.append("[" + " ".join(f"({k})" for k in ok) + f"] @{cap}")
+            q = self._queries[key] = Query(lang, "\n".join(parts))
+        return q
 
     def parse_file(self, file_path: str, source: str | None = None) -> list[ParsedFunction]:
         """Parse a file into functions. Reads from disk if source is None. Never raises."""
@@ -277,9 +310,10 @@ class ASTParser:
     def _parse_tree_sitter(
         self, parser: Any, file_path: str, language: str, source: str
     ) -> list[ParsedFunction]:
+        from tree_sitter import QueryCursor
+
         data = source.encode("utf-8", "replace")
         tree = parser.parse(data)
-        cfg = _CFGS[language]
         imports: dict[str, str] = {}
 
         def text(n: Any) -> str:
@@ -292,21 +326,22 @@ class ASTParser:
         def callee(n: Any) -> tuple[str, str] | None:
             return _callee(n, language, text)
 
-        # Pass: iterative DFS with enter/leave markers keeping scope + unit stacks.
+        # One C-side query pulls every relevant node; a byte-range scope stack replaces the walk.
         units: list[_Unit] = []
         done: list[_Unit] = []
         file_bases: dict[str, tuple[str, ...]] = {}
-        scopes: list[tuple[str, str, bool, tuple[str, ...]]] = []  # kind, name, is_class, bases
-        stack: list[tuple[Any, str | None]] = [(tree.root_node, None)]
-        while stack:
-            node, leave = stack.pop()
-            if leave is not None:
-                if leave == "unit":
+        # scope stack: (end_byte, name, is_class, bases, unit-or-None)
+        scopes: list[tuple[int, str, bool, tuple[str, ...], _Unit | None]] = []
+        items: list[tuple[int, int, str, Any]] = []
+        caps = QueryCursor(self._query(parser, language)).captures(tree.root_node)
+        for kind, nodes in caps.items():
+            items.extend((n.start_byte, -n.end_byte, kind, n) for n in nodes)
+        items.sort(key=_ITEM_KEY)  # document pre-order: outer node before the nodes it contains
+        for start, neg_end, kind, node in items:
+            while scopes and scopes[-1][0] <= start:
+                if scopes.pop()[4] is not None:
                     units.pop()
-                scopes.pop()
-                continue
-            t = node.type
-            if t in cfg.funcs:
+            if kind == "f":
                 info = _func_info(node, language, text)
                 if info is not None:
                     name, recv = info
@@ -320,30 +355,23 @@ class ASTParser:
                     unit = _Unit(node, name, ".".join(prefix + [name]), cls, bases=bases)
                     units.append(unit)
                     done.append(unit)
-                    scopes.append(("func", name, False, ()))
-                    stack.append((None, "unit"))
-            elif t in cfg.classes:
+                    scopes.append((-neg_end, name, False, (), unit))
+            elif kind == "c":
                 cname = _class_name(node, language, text)
                 if cname is not None:
                     file_bases.setdefault(cname, _class_bases(node, text))
-                    scopes.append(("class", cname, True, tuple(file_bases[cname])))
-                    stack.append((None, "scope"))
-            elif t in cfg.namespaces:
-                nm = field_text(node, "name")
-                scopes.append(("ns", nm, False, ()))
-                stack.append((None, "scope"))
-            elif t in cfg.calls:
+                    scopes.append((-neg_end, cname, True, tuple(file_bases[cname]), None))
+            elif kind == "n":
+                scopes.append((-neg_end, field_text(node, "name"), False, (), None))
+            elif kind == "call":
                 if units:
-                    fnode = node
-                    ref = _call_ref(fnode, language, callee)
+                    ref = _call_ref(node, language, callee)
                     if ref is not None:
                         units[-1].calls.setdefault(ref)
-            elif t in _IMPORT_NODES.get(language, ()):
+            elif kind == "i":
                 _collect_imports(node, language, text, imports)
-            elif t == "variable_declarator" and language in ("javascript", "typescript"):
+            else:  # "v": variable_declarator (JS/TS require)
                 _collect_require(node, text, imports)
-            for child in reversed(node.children):
-                stack.append((child, None))
 
         counts: dict[str, int] = {}
         functions: list[ParsedFunction] = []
@@ -885,16 +913,22 @@ IGNORE_DIRS = frozenset(
 )
 
 
-def looks_generated(path: Path) -> bool:
+def _read_head(path: Path | str) -> str:
+    """First 4096 characters of a file ('' when unreadable)."""
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            return fh.read(4096)
+    except OSError:
+        return ""
+
+
+def looks_generated(path: Path, head: str | None = None) -> bool:
     """True for *.min.*/bundle names or a >2000-char line in the first 4 KB."""
     name = path.name.lower()
     if ".min." in name or name.endswith((".bundle.js", ".bundle.ts", "-min.js")):
         return True
-    try:
-        with open(path, encoding="utf-8", errors="ignore") as fh:
-            head = fh.read(4096)
-    except OSError:
-        return False
+    if head is None:
+        head = _read_head(path)
     return any(len(line) > 2000 for line in head.split("\n"))
 
 
@@ -903,7 +937,7 @@ _BANNER_RX = re.compile(r"/\*!|@license|@preserve|\bjQuery v|\(c\)[^\n]{0,80}\|\
 _MAX_JS_BYTES = 200_000
 
 
-def looks_vendored(path: Path, rel: str, size: int) -> bool:
+def looks_vendored(path: Path, rel: str, size: int, head: str | None = None) -> bool:
     """True for bundled third-party code: vendor dirs, license-banner files, huge JS files."""
     posix = "/" + rel
     if any(f"/{d}" in posix for d in _VENDOR_DIRS):
@@ -912,11 +946,8 @@ def looks_vendored(path: Path, rel: str, size: int) -> bool:
         return False
     if size > _MAX_JS_BYTES:
         return True
-    try:
-        with open(path, encoding="utf-8", errors="ignore") as fh:
-            head = fh.read(4096)
-    except OSError:
-        return False
+    if head is None:
+        head = _read_head(path)
     # minified bundles: 200+ chars/line on average (hand-written code is ~40)
     return bool(_BANNER_RX.search(head[:2048])) or (
         len(head) >= 2048 and len(head) > 200 * (head.count("\n") + 1)
@@ -937,20 +968,27 @@ def collect_source_files(root: str, languages: list[str] | None = None) -> list[
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]
         for fname in filenames:
-            full = os.path.join(dirpath, fname)
-            lang = detect_language(full)
+            i = fname.rfind(".")  # same rule as Path.suffix
+            lang = EXT_TO_LANG.get(fname[i:].lower()) if 0 < i < len(fname) - 1 else None
             if not lang or (wanted is not None and lang not in wanted):
                 continue
+            full = os.path.join(dirpath, fname)
             try:
-                size = os.path.getsize(full)
+                st = os.lstat(full)
+                if stat.S_ISLNK(st.st_mode):  # only links can leave the project
+                    size = os.path.getsize(full)
+                    if not Path(full).resolve().is_relative_to(root_real):
+                        continue
+                else:
+                    size = st.st_size
             except OSError:
                 continue
             if size > MAX_FILE_BYTES:
                 continue
-            if not Path(full).resolve().is_relative_to(root_real):
-                continue  # symlink pointing outside the project
-            if looks_generated(Path(full)) or looks_vendored(
-                Path(full), os.path.relpath(full, root).replace(os.sep, "/"), size
+            path = Path(full)
+            head = _read_head(full)
+            if looks_generated(path, head) or looks_vendored(
+                path, os.path.relpath(full, root).replace(os.sep, "/"), size, head
             ):
                 continue
             files.append(full)

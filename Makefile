@@ -9,9 +9,10 @@ help:  ## Show this help
 install:  ## Install all Python dependencies (base + dev)
 	pip install -e ".[dev]"
 
-keys:  ## Generate RS256 JWT keys into ./secrets (used by docker compose)
+keys:  ## Generate RS256 JWT keys + eBPF tracer token into ./secrets (used by docker compose)
 	mkdir -p secrets && openssl genrsa -out secrets/jwt_private.pem 2048 && \
-	  openssl rsa -in secrets/jwt_private.pem -pubout -out secrets/jwt_public.pem && chmod 600 secrets/jwt_private.pem
+	  openssl rsa -in secrets/jwt_private.pem -pubout -out secrets/jwt_public.pem && chmod 600 secrets/jwt_private.pem && \
+	  openssl rand -hex 32 > secrets/ebpf_token && chmod 600 secrets/ebpf_token
 
 run:  ## Start full stack with Docker Compose (run `make keys` once first)
 	docker compose up --build

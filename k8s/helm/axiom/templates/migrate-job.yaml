@@ -10,16 +10,19 @@ metadata:
     "helm.sh/hook-weight": "5"
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
 spec:
-  backoffLimit: 6
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
   template:
     spec:
       restartPolicy: OnFailure
       securityContext: { runAsNonRoot: true, runAsUser: 10001 }
+      {{- if .Values.postgres.enabled }}
       initContainers:
         - name: wait-db
           image: {{ .Values.postgres.image }}
           command: ["sh", "-c", "until pg_isready -h {{ .Release.Name }}-postgres -U {{ .Values.postgres.user }}; do sleep 2; done"]
           securityContext: {{- include "axiom.securityContext" . | nindent 12 }}
+      {{- end }}
       containers:
         - name: migrate
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"

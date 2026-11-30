@@ -35,6 +35,12 @@ describe("request", () => {
 });
 
 describe("normalizeDetail", () => {
+  it("prefers signal_names for chips and folds the signals map into metrics", () => {
+    const d = normalizeDetail({ id: "a", label: "f", signals: { fan_in: 2 }, signal_names: ["eval"], metrics: { loc: 9 } });
+    expect(d.signals).toEqual(["eval"]);
+    expect(d.metrics).toEqual({ loc: 9, fan_in: 2 });
+  });
+
   it("accepts alternate field names and string refs", () => {
     const d = normalizeDetail({ function_id: "a", function_name: "f", callers: ["b", { function_id: "c", function_name: "g" }] });
     expect(d.id).toBe("a");

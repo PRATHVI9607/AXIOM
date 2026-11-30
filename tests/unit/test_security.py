@@ -1,6 +1,5 @@
 """Unit tests for JWT, API-key hashing, and password helpers (PRD §7.13, §12.1)."""
 
-
 from datetime import UTC
 
 import jwt
@@ -102,7 +101,12 @@ def test_validate_startup_matrix():
     with pytest.raises(RuntimeError, match="RS256"):
         validate_startup(_settings(AXIOM_AUTH_REQUIRED=True), "0.0.0.0")  # no keys
     validate_startup(
-        _settings(AXIOM_AUTH_REQUIRED=True, AXIOM_JWT_PRIVATE_KEY=priv, AXIOM_JWT_PUBLIC_KEY=pub),
+        _settings(
+            AXIOM_AUTH_REQUIRED=True,
+            AXIOM_ALLOWED_ROOTS="/srv",
+            AXIOM_JWT_PRIVATE_KEY=priv,
+            AXIOM_JWT_PUBLIC_KEY=pub,
+        ),
         "0.0.0.0",
     )
     validate_startup(_settings(AXIOM_ALLOW_INSECURE=True), "0.0.0.0")
@@ -158,3 +162,42 @@ def test_dev_secret_is_random_per_settings_instance(monkeypatch):
 def test_decode_token_type_enforced():
     with pytest.raises(jwt.InvalidTokenError):
         decode_token(create_refresh_token("user:1"), token_type="access")
+
+
+def test_validate_startup_requires_allowed_roots_when_public():
+    from axiom.core.security import validate_startup
+
+    priv, pub = _rsa_pair()
+    kw = dict(AXIOM_AUTH_REQUIRED=True, AXIOM_JWT_PRIVATE_KEY=priv, AXIOM_JWT_PUBLIC_KEY=pub)
+    with pytest.raises(RuntimeError, match="ALLOWED_ROOTS"):
+        validate_startup(_settings(**kw), "0.0.0.0")
+    validate_startup(_settings(AXIOM_ALLOWED_ROOTS="/srv", **kw), "0.0.0.0")
+
+
+@pytest.mark.asyncio
+async def test_bind_guard_blocks_public_listen_without_auth(monkeypatch):
+    from axiom.core.config import get_settings
+    from axiom.core.security import BindGuardMiddleware
+
+    monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "false")
+    get_settings.cache_clear()
+    sent: list[dict] = []
+
+    async def inner(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    async def send(msg):
+        sent.append(msg)
+
+    guard = BindGuardMiddleware(inner)
+    await guard({"type": "http", "server": ("0.0.0.0", 8000)}, None, send)
+    assert sent[0]["status"] == 503
+    sent.clear()
+    await guard({"type": "http", "server": ("127.0.0.1", 8000)}, None, send)
+    assert sent[0]["status"] == 200
+    monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "true")
+    get_settings.cache_clear()
+    sent.clear()
+    await guard({"type": "http", "server": ("0.0.0.0", 8000)}, None, send)
+    assert sent[0]["status"] == 200
+    get_settings.cache_clear()

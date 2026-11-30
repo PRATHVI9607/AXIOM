@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import time
 from collections import defaultdict, deque
 from datetime import UTC, datetime
@@ -20,17 +21,20 @@ from axiom.core.config import Settings, get_settings
 from axiom.core.database import get_db
 from axiom.core.security import (
     CurrentUser,
+    consume_refresh_jti,
     create_access_token,
     create_refresh_token,
     create_state_token,
     decode_token,
     generate_api_key,
     get_current_user,
+    is_loopback,
     verify_password,
 )
 from axiom.models.api_models import (
     ApiKeyCreateRequest,
     ApiKeyCreateResponse,
+    ApiKeyOut,
     LocalLoginRequest,
     RefreshRequest,
     TokenResponse,
@@ -44,6 +48,8 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN = "https://github.com/login/oauth/access_token"  # noqa: S105
 GITHUB_USER = "https://api.github.com/user"
+GITHUB_ORGS = "https://api.github.com/user/orgs"
+_STATE_COOKIE = "axiom_oauth_state"
 
 # shortcut: in-memory per-process limiter; use a shared store (Redis) behind multiple workers.
 _LOGIN_LIMIT, _LOGIN_WINDOW = 10, 60.0
@@ -80,29 +86,43 @@ async def login(settings: Settings = Depends(get_settings)) -> RedirectResponse:
     """Redirect the browser to GitHub's OAuth consent screen."""
     if settings.auth_provider != "github" or not settings.github_client_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "GitHub OAuth not configured")
+    nonce = secrets.token_hex(16)
     query = urlencode(
         {
             "client_id": settings.github_client_id,
             "redirect_uri": f"{settings.base_url}/api/v1/auth/callback",
-            "scope": "read:user user:email",
-            "state": create_state_token(settings),
+            "scope": "read:user user:email" + (" read:org" if settings.github_orgs else ""),
+            "state": create_state_token(settings, nonce),
         }
     )
-    return RedirectResponse(f"{GITHUB_AUTHORIZE}?{query}")
+    resp = RedirectResponse(f"{GITHUB_AUTHORIZE}?{query}")
+    resp.set_cookie(
+        _STATE_COOKIE,
+        nonce,
+        max_age=600,
+        httponly=True,
+        samesite="lax",
+        secure=settings.base_url.startswith("https"),
+    )
+    return resp
 
 
-@router.get("/callback", response_model=TokenResponse)
+@router.get("/callback")
 async def callback(
+    request: Request,
     code: str,
     state: str,
     settings: Settings = Depends(get_settings),
     db: AsyncSession = Depends(get_db),
-) -> TokenResponse:
+) -> RedirectResponse:
     """Verify `state`, exchange the GitHub code, upsert the user, issue AXIOM JWTs."""
     try:
-        decode_token(state, settings, token_type="oauth_state")  # noqa: S106
+        st = decode_token(state, settings, token_type="oauth_state")  # noqa: S106
     except jwt.InvalidTokenError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid OAuth state") from exc
+    cookie = request.cookies.get(_STATE_COOKIE, "")
+    if not cookie or not secrets.compare_digest(cookie, str(st.get("nonce", ""))):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "OAuth state does not match this browser")
     try:
         async with httpx.AsyncClient(timeout=15) as client:
             token_resp = await client.post(
@@ -120,23 +140,49 @@ async def callback(
             user_resp = await client.get(GITHUB_USER, headers={"Authorization": f"Bearer {access}"})
             gh = user_resp.json()
             github_id = str(gh["id"])
+            orgs: list[str] = []
+            if settings.github_orgs:
+                org_resp = await client.get(
+                    GITHUB_ORGS, headers={"Authorization": f"Bearer {access}"}
+                )
+                orgs = [str(o.get("login", "")).lower() for o in org_resp.json()]
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         logger.warning("GitHub OAuth failed: %s", exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "GitHub OAuth failed") from exc
 
-    result = await db.execute(select(User).where(User.github_id == github_id))
-    user = result.scalar_one_or_none()
+    login_name = str(gh.get("login", "unknown"))
+    user = (await db.execute(select(User).where(User.github_id == github_id))).scalar_one_or_none()
     if user is None:
-        user = User(
-            github_id=github_id,
-            username=gh.get("login", "unknown"),
-            email=gh.get("email") or f"{gh.get('login')}@users.noreply.github.com",
-            role="developer",
-        )
-        db.add(user)
+        _check_signup_allowed(settings, login_name, orgs)
+        email = gh.get("email") or f"{login_name}@users.noreply.github.com"
+        existing = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+        if existing is not None and existing.github_id is None and gh.get("email"):
+            user = existing  # link by verified GitHub email
+            user.github_id = github_id
+        elif existing is not None:
+            raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email exists")
+        else:
+            user = User(github_id=github_id, username=login_name, email=email, role="developer")
+            db.add(user)
     user.last_login = datetime.now(UTC)
     await db.flush()
-    return _issue_tokens(user)
+    tokens = _issue_tokens(user)
+    frag = urlencode({"token": tokens.access_token, "refresh_token": tokens.refresh_token})
+    resp = RedirectResponse(f"{settings.frontend_url.rstrip('/')}/#{frag}")
+    resp.delete_cookie(_STATE_COOKIE)
+    return resp
+
+
+def _check_signup_allowed(settings: Settings, login_name: str, orgs: list[str]) -> None:
+    """Gate new GitHub sign-ups: allowlists if set; closed on non-loopback servers if unset."""
+    users, allowed_orgs = settings.github_users, settings.github_orgs
+    if not users and not allowed_orgs:
+        if is_loopback(settings.host):
+            return
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "New sign-ups are disabled")
+    if login_name.lower() in users or set(orgs) & set(allowed_orgs):
+        return
+    raise HTTPException(status.HTTP_403_FORBIDDEN, "GitHub account is not allowed")
 
 
 @router.post("/local", response_model=TokenResponse, dependencies=[Depends(_rate_limit_login)])
@@ -171,6 +217,8 @@ async def refresh(
     user = await db.get(User, str(payload.get("sub", "")).removeprefix("user:"))
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User no longer exists")
+    if not await consume_refresh_jti(db, payload):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token already used")
     return _issue_tokens(user)
 
 
@@ -193,7 +241,7 @@ async def create_api_key(
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyCreateResponse:
     """Create a CI/CD API key. The plaintext key is returned exactly once."""
-    if current.key_project_id:
+    if current.via_api_key:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "API keys cannot mint API keys")
     if body.project_id:
         await get_owned_project(body.project_id, current, db)
@@ -207,3 +255,37 @@ async def create_api_key(
     db.add(api_key)
     await db.flush()
     return ApiKeyCreateResponse(id=api_key.id, name=api_key.name, api_key=raw)
+
+
+@router.get("/apikeys", response_model=list[ApiKeyOut])
+async def list_api_keys(
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ApiKeyOut]:
+    """List the caller's API keys (never the key material)."""
+    rows = (
+        (await db.execute(select(ApiKey).where(ApiKey.user_id == current.user_id))).scalars().all()
+    )
+    return [
+        ApiKeyOut(
+            id=k.id,
+            name=k.name,
+            project_id=k.project_id,
+            last_used=k.last_used,
+            created_at=k.created_at,
+        )
+        for k in rows
+    ]
+
+
+@router.delete("/apikeys/{key_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_api_key(
+    key_id: str,
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Revoke one of the caller's API keys (404 if not theirs)."""
+    key = await db.get(ApiKey, key_id)
+    if key is None or key.user_id != current.user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "API key not found")
+    await db.delete(key)

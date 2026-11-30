@@ -10,13 +10,19 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from axiom import __version__
 from axiom.api import analysis, auth, graph, health, patches, projects
 from axiom.api.deps import get_owned_project
 from axiom.core import database
 from axiom.core.config import get_settings
-from axiom.core.security import authenticate_token, ensure_local_user, validate_startup
+from axiom.core.security import (
+    BindGuardMiddleware,
+    authenticate_token,
+    ensure_local_user,
+    validate_startup,
+)
 from axiom.core.websocket import manager
 
 _boot = get_settings()
@@ -26,7 +32,7 @@ logging.basicConfig(
 logger = logging.getLogger("axiom")
 
 WS_AUTH_TIMEOUT = 5.0
-WS_UNAUTHORIZED, WS_NOT_FOUND = 4401, 4404
+WS_UNAUTHORIZED, WS_FORBIDDEN, WS_NOT_FOUND = 4401, 4403, 4404
 
 
 @asynccontextmanager
@@ -68,11 +74,15 @@ app = FastAPI(
 # Auth uses bearer headers, not cookies, so credentials mode is not needed.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=sorted({_boot.frontend_url, "http://localhost:3000", "http://localhost:5173"}),
+    allow_origins=_boot.cors_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-API-Key"],
 )
+
+# Added last = outermost: bind check runs first, then Host validation (DNS rebinding).
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_boot.host_list)
+app.add_middleware(BindGuardMiddleware)
 
 # ── REST routers ─────────────────────────────────────────
 app.include_router(health.router)  # /health, /ready, /metrics
@@ -133,6 +143,10 @@ async def websocket_endpoint(
 ) -> None:
     """Real-time channel: first-frame (or `?token=`) auth, ownership check, ping/pong."""
     await websocket.accept()
+    origin = websocket.headers.get("origin")
+    if origin and origin not in get_settings().cors_origins:
+        await websocket.close(code=WS_FORBIDDEN)
+        return
     try:
         if not await _ws_authorize(websocket, project_id, token):
             return

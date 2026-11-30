@@ -9,7 +9,9 @@ from axiom.workers.ebpf_worker import RingBuffer, start_server
 
 def _client(port: int, enabled: bool = True) -> EbpfTracerClient:
     return EbpfTracerClient(
-        SimpleNamespace(ebpf_enabled=enabled, ebpf_tracer_host="127.0.0.1", ebpf_tracer_port=port)
+        SimpleNamespace(
+            ebpf_enabled=enabled, ebpf_tracer_host="127.0.0.1", ebpf_tracer_port=port, ebpf_token=""
+        )
     )
 
 
@@ -84,3 +86,28 @@ async def test_large_reply_not_truncated_by_stream_limit():
         assert len(await _client(srv.getsockname()[1]).fetch_events()) == 1000
     finally:
         srv.close()
+
+
+async def test_token_required_and_constant_time_check():
+    srv = start_server("127.0.0.1", 0, _ring(), token="s3cret")
+    port = srv.getsockname()[1]
+    try:
+        good = _client(port)
+        good.settings.ebpf_token = "s3cret"
+        assert len(await good.fetch_events()) == 3
+        bad = _client(port)
+        bad.settings.ebpf_token = "wrong"
+        assert await bad.fetch_events() == []
+        assert await _client(port).fetch_events(timeout=0.5) == []  # no token sent
+    finally:
+        srv.close()
+
+
+def test_remote_host_refused_without_flag(monkeypatch):
+    import pytest
+
+    from axiom.workers import ebpf_worker
+
+    monkeypatch.setattr("sys.argv", ["x", "--host", "0.0.0.0", "--uid", "1"])
+    with pytest.raises(SystemExit):
+        ebpf_worker.main()

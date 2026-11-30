@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import heapq
+import threading
 from collections import OrderedDict
 from typing import Any
 
@@ -21,7 +22,8 @@ class FailurePredictor:
     """
 
     def __init__(self) -> None:
-        # (graph version, target, max_hops, min_impact) -> {pos: (impact, hops, parent_pos)}
+        self._lock = threading.Lock()  # cache is shared across executor threads
+        # (graph version, target, min_impact) -> {pos: (impact, hops, parent_pos)}
         self._cache: OrderedDict[tuple[Any, ...], dict[int, tuple[float, int, int]]] = OrderedDict()
 
     def predict_blast_radius(
@@ -30,13 +32,12 @@ class FailurePredictor:
         target_id: str,
         top_k: int = 10,
         min_impact: float = 0.01,
-        max_hops: int | None = None,
     ) -> list[dict[str, Any]]:
         """Rank affected callers of `target_id`. Raises KeyError for an unknown target."""
         if target_id not in graph.nodes:
             raise KeyError(target_id)
         idx = graph.index()
-        reach = self._propagate(graph, idx.pos[target_id], min_impact, max_hops)
+        reach = self._propagate(graph, idx.pos[target_id], min_impact)
         nodes = idx.nodes
         scored = [
             (min(1.0, max(0.0, imp * (0.5 + 0.5 * nodes[p].risk_score))), imp, p)
@@ -65,14 +66,15 @@ class FailurePredictor:
         return results
 
     def _propagate(
-        self, graph: IntentGraph, start: int, min_impact: float, max_hops: int | None
+        self, graph: IntentGraph, start: int, min_impact: float
     ) -> dict[int, tuple[float, int, int]]:
         """Best-impact (impact, hops, parent) for every node reaching `start`; start excluded."""
-        key = (*graph.version_key, start, max_hops, min_impact)
-        hit = self._cache.get(key)
-        if hit is not None:
-            self._cache.move_to_end(key)
-            return hit
+        key = (*graph.version_key, start, min_impact)
+        with self._lock:
+            hit = self._cache.get(key)
+            if hit is not None:
+                self._cache.move_to_end(key)
+                return hit
         idx = graph.index()
         in_ptr, in_idx, in_w = idx.in_ptr, idx.in_idx, idx.in_w
         best: dict[int, tuple[float, int, int]] = {start: (1.0, 0, -1)}
@@ -84,8 +86,6 @@ class FailurePredictor:
                 continue
             done.add(v)
             imp_v, hops_v, _ = best[v]
-            if max_hops is not None and hops_v >= max_hops:
-                continue
             decayed = imp_v * DECAY
             for k in range(in_ptr[v], in_ptr[v + 1]):  # in_idx[k] calls v
                 u = in_idx[k]
@@ -98,9 +98,10 @@ class FailurePredictor:
                     best[u] = (cand, hops_v + 1, v)
                     heapq.heappush(heap, (-cand, u))
         del best[start]
-        self._cache[key] = best
-        if len(self._cache) > _CACHE_SIZE:
-            self._cache.popitem(last=False)
+        with self._lock:
+            self._cache[key] = best
+            while len(self._cache) > _CACHE_SIZE:
+                self._cache.popitem(last=False)
         return best
 
     @staticmethod

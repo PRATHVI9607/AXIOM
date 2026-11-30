@@ -54,6 +54,14 @@ class ApiKeyCreateRequest(BaseModel):
     project_id: str | None = None
 
 
+class ApiKeyOut(BaseModel):
+    id: str
+    name: str
+    project_id: str | None = None
+    last_used: datetime | None = None
+    created_at: datetime | None = None
+
+
 class ApiKeyCreateResponse(BaseModel):
     id: str
     name: str
@@ -174,6 +182,8 @@ class FunctionDetail(BaseModel):
     end_line: int
     risk_score: float
     signals: dict[str, Any] = Field(default_factory=dict)
+    signal_names: list[str] = Field(default_factory=list)
+    metrics: dict[str, float] = Field(default_factory=dict)
     callers: list[FunctionRef] = Field(default_factory=list)
     callees: list[FunctionRef] = Field(default_factory=list)
 

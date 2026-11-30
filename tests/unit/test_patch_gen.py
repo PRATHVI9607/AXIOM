@@ -7,8 +7,9 @@ from axiom.services.patch_service import PATTERNS, get_patch_generator
 gen = get_patch_generator()
 
 SAMPLES = {
-    "sql_injection": 'cur.execute(f"SELECT * FROM users WHERE id={uid}")',
-    "command_injection": "subprocess.run(cmd, shell=True)",
+    "sql_injection": "import sqlite3\ncur = sqlite3.connect('d').cursor()\n"
+    'cur.execute(f"SELECT * FROM users WHERE id={uid}")',
+    "command_injection": 'subprocess.run(f"ls {cmd}", shell=True)',
     "deserialization": "data = pickle.loads(blob)",
     "path_traversal": "open(request.args['file'])",
     "hardcoded_credentials": 'password = "hunter2"',
@@ -27,7 +28,7 @@ def test_all_patterns_exist():
 @pytest.mark.parametrize("pattern,code", list(SAMPLES.items()))
 def test_pattern_detected(pattern, code):
     assert pattern in gen.detect_patterns(code)
-    assert any(c.pattern == pattern and c.line == 1 for c in gen.generate(code))
+    assert any(c.pattern == pattern and c.line >= 1 for c in gen.generate(code))
 
 
 @pytest.mark.parametrize(

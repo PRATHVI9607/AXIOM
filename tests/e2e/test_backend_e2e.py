@@ -25,8 +25,8 @@ FILES = {
     "core.py": "def helper(x):\n    return x * 2\n\n\ndef handle(x):\n    return helper(x) + 1\n",
     "other.py": "from core import handle\n\n\ndef entry(v):\n    return handle(v)\n",
     "vuln.py": (
-        "import sqlite3\n\n\ndef find(db, name):\n"
-        "    cur = db.cursor()\n"
+        "import sqlite3\n\n\ndef find(path, name):\n"
+        "    cur = sqlite3.connect(path).cursor()\n"
         "    cur.execute(\"SELECT * FROM users WHERE name = '%s'\" % name)\n"
         "    return cur.fetchall()\n"
     ),

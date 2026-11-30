@@ -150,3 +150,21 @@ def test_migrate_fails_loudly_on_bad_url() -> None:
         env=env, capture_output=True, text=True, timeout=120,
     )  # fmt: skip
     assert proc.returncode == 2 and "migration failed" in proc.stderr.lower()
+
+
+def test_hostile_base_is_rejected_without_side_effects(repo: Path, tmp_path: Path) -> None:
+    target = tmp_path / "pwned"
+    rc = cli.main(["check", str(repo), f"--base=--output={target}"])
+    assert rc == 2 and not target.exists()
+
+
+def test_github_escaping() -> None:
+    assert cli._gh_prop("a::b,c\nd%") == "a%3A%3Ab%2Cc%0Ad%25"
+    assert cli._gh_escape("x:y,z\r\n") == "x:y,z%0D%0A"
+
+
+def test_github_annotation_escapes_hostile_filename(tmp_path: Path, capsys) -> None:
+    (tmp_path / "we::ird,name.py").write_text(VULN)
+    cli.main(["check", str(tmp_path), "--threshold", "0.3", "--format", "github"])
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("::warning"))
+    assert "file=we%3A%3Aird%2Cname.py," in line

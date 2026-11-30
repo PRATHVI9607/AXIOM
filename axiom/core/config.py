@@ -7,6 +7,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -60,6 +61,13 @@ class Settings(BaseSettings):
     # Comma-separated absolute directories projects must live under (empty = any).
     allowed_roots: str = Field(default="", alias="AXIOM_ALLOWED_ROOTS")
 
+    # GitHub sign-up allowlists (comma-separated logins / orgs). Empty on a non-loopback
+    # server means no new sign-ups; existing users can still log in.
+    github_allowed_users: str = Field(default="", alias="AXIOM_GITHUB_ALLOWED_USERS")
+    github_allowed_orgs: str = Field(default="", alias="AXIOM_GITHUB_ALLOWED_ORGS")
+    # Accepted Host headers (DNS-rebinding defence); the base_url host is always added.
+    allowed_hosts: str = Field(default="localhost,127.0.0.1,[::1],::1", alias="AXIOM_ALLOWED_HOSTS")
+
     # ── Server bind ──────────────────────────────────────
     host: str = Field(default="127.0.0.1", alias="AXIOM_HOST")
     port: int = Field(default=8000, alias="AXIOM_PORT")
@@ -70,6 +78,8 @@ class Settings(BaseSettings):
     # client to this over localhost; WSL2 forwards localhost to Windows.
     ebpf_tracer_host: str = Field(default="127.0.0.1", alias="AXIOM_EBPF_TRACER_HOST")
     ebpf_tracer_port: int = Field(default=8770, alias="AXIOM_EBPF_TRACER_PORT")
+    # Shared secret the tracer daemon requires before streaming syscall events.
+    ebpf_token: str = Field(default="", alias="AXIOM_EBPF_TOKEN")
 
     # ── Deployment ───────────────────────────────────────
     base_url: str = Field(default="http://localhost:8000", alias="AXIOM_BASE_URL")
@@ -106,6 +116,34 @@ class Settings(BaseSettings):
     @property
     def jwt_algorithm(self) -> str:
         return "RS256" if self.use_rs256 else "HS256"
+
+    @staticmethod
+    def _csv(value: str) -> list[str]:
+        return [v.strip() for v in value.split(",") if v.strip()]
+
+    @property
+    def github_users(self) -> list[str]:
+        """Lower-cased allowed GitHub logins."""
+        return [v.lower() for v in self._csv(self.github_allowed_users)]
+
+    @property
+    def github_orgs(self) -> list[str]:
+        """Lower-cased allowed GitHub orgs."""
+        return [v.lower() for v in self._csv(self.github_allowed_orgs)]
+
+    @property
+    def host_list(self) -> list[str]:
+        """Allowed Host header values (without port), incl. the base_url host."""
+        hosts = self._csv(self.allowed_hosts)
+        base = urlparse(self.base_url).hostname
+        if base and base not in hosts:
+            hosts.append(base)
+        return hosts
+
+    @property
+    def cors_origins(self) -> list[str]:
+        """Origins allowed for CORS and WebSocket handshakes."""
+        return sorted({self.frontend_url, "http://localhost:3000", "http://localhost:5173"})
 
     @property
     def allowed_root_list(self) -> list[Path]:

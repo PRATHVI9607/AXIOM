@@ -90,7 +90,7 @@ async def analyze_file(
 ) -> JobResponse:
     """Incrementally (re)analyze one file inside the project root."""
     project = await get_owned_project(body.project_id, current, db)
-    path = str(resolve_in_project(project, body.file_path))
+    path = str(resolve_in_project(project, body.file_path, must_exist=False))
     job_id = await _enqueue(
         db, background, project.id, project.root_path, [path], False, "file", path
     )

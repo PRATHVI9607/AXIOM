@@ -60,7 +60,7 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
 
   const name = detail?.label ?? analysis?.function_name ?? "";
   const risk = detail?.risk_score ?? analysis?.risk_score ?? 0;
-  const signals = Object.entries(detail?.signals ?? {});
+  const metrics = Object.entries(detail?.metrics ?? {});
 
   return (
     <div className="space-y-4" data-testid="function-panel">
@@ -80,12 +80,21 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
         <>
           <RefList title="Callers" items={detail.callers} onSelect={onSelect} />
           <RefList title="Callees" items={detail.callees} onSelect={onSelect} />
-          {signals.length > 0 && (
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-              {signals.map(([k, v]) => (
-                <div key={k} className="contents">
+          {detail.signals.length > 0 && (
+            <ul aria-label="Risk signals" className="flex flex-wrap gap-1">
+              {detail.signals.map((sig) => (
+                <li key={sig} className="rounded-md border border-risk-med/40 bg-ink-850 px-1.5 py-0.5 font-mono text-[11px] text-risk-med">
+                  {sig}
+                </li>
+              ))}
+            </ul>
+          )}
+          {metrics.length > 0 && (
+            <dl aria-label="Metrics" className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              {metrics.map(([k, v]) => (
+                <div key={k} className="flex gap-1.5">
                   <dt className="text-slate-500">{k}</dt>
-                  <dd className="text-right font-mono text-slate-300">{typeof v === "number" ? v.toFixed(2) : String(v)}</dd>
+                  <dd className="font-mono text-slate-300">{Number.isInteger(v) ? v : v.toFixed(2)}</dd>
                 </div>
               ))}
             </dl>

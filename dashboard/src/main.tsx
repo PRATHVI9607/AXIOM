@@ -11,13 +11,15 @@ import "@fontsource/geist-mono/500.css";
 import "./index.css";
 import { setProject, setToken } from "./lib/session";
 
-// Accept ?token=...&project=... once (token -> sessionStorage, project -> localStorage), then scrub the URL.
+// Accept ?token=&project= or the OAuth redirect's #token= once
+// (token -> sessionStorage, project -> localStorage), then scrub the URL so tokens don't linger.
 const params = new URLSearchParams(window.location.search);
-const urlToken = params.get("token");
+const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+const urlToken = hash.get("token") ?? params.get("token");
 const urlProject = params.get("project");
 if (urlToken) setToken(urlToken);
 if (urlProject) setProject(urlProject);
-if (urlToken || urlProject) {
+if (urlToken || urlProject || hash.has("refresh_token")) {
   window.history.replaceState({}, "", window.location.pathname);
 }
 

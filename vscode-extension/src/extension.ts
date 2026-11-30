@@ -6,7 +6,7 @@ import { ensureBackend, stopBackend } from "./backend";
 import { LiveSocket } from "./live";
 import { currentProjectId, withProject } from "./project";
 import { RiskDecorations } from "./providers/RiskDecorations";
-import { debounceByKey, describeError } from "./util";
+import { debounceByKey, describeError, expandMoves, normalizePath, SOURCE_GLOB, type Move } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
 const SUPPORTED = ["python", "javascript", "typescript", "go", "cpp"];
@@ -73,15 +73,23 @@ async function analyzeWorkspace(context: vscode.ExtensionContext): Promise<void>
   }
 }
 
-async function analyzeDocument(context: vscode.ExtensionContext, doc: vscode.TextDocument): Promise<void> {
+async function analyzePath(context: vscode.ExtensionContext, filePath: string): Promise<void> {
   if (!(await ensureBackend())) return;
   try {
-    await withProject(context, client, (pid) => client.analyzeFile(pid, doc.fileName));
-    void vscode.window.setStatusBarMessage(`$(check) AXIOM analyzed ${path.basename(doc.fileName)}`, 3000);
+    await withProject(context, client, (pid) => client.analyzeFile(pid, filePath));
+    void vscode.window.setStatusBarMessage(`$(check) AXIOM analyzed ${path.basename(filePath)}`, 3000);
     setTimeout(() => void refreshDecorations(context), 2000);
   } catch (e) {
     fail("AXIOM analysis failed", e);
   }
+}
+
+/** Deleted/renamed files: re-analyze old paths (backend drops their functions) and new paths; directories expand via the known file list. */
+function onFilesMoved(context: vscode.ExtensionContext, moves: Move[], schedule: (key: string, run: () => Promise<void>) => void): void {
+  const known = decorations.knownFiles().map(resolveFile);
+  const { gone, added, workspace } = expandMoves(moves.map((m) => ({ from: m.from, to: m.to })), known);
+  if (workspace) void analyzeWorkspace(context);
+  for (const f of [...gone, ...added]) schedule(f, () => analyzePath(context, f));
 }
 
 async function showBlastRadius(context: vscode.ExtensionContext): Promise<void> {
@@ -132,7 +140,9 @@ export function activate(context: vscode.ExtensionContext): void {
     () => void refreshDecorations(context),
     (error) => void vscode.window.showWarningMessage(`AXIOM analysis failed: ${error}`),
   );
-  const saves = debounceByKey((_file: string, doc: vscode.TextDocument) => void analyzeDocument(context, doc), 500);
+  const saves = debounceByKey((_file: string, run: () => Promise<void>) => void run(), 500);
+  const schedule = (key: string, run: () => Promise<void>) => saves.call(normalizePath(key), run);
+  const watcher = vscode.workspace.createFileSystemWatcher(SOURCE_GLOB, true, true, false);
 
   const riskView = new RiskViewProvider(context, client, setNodes, (pid) => live.start(pid));
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
@@ -140,6 +150,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     statusBar,
+    watcher,
+    watcher.onDidDelete((uri) => onFilesMoved(context, [{ from: uri.fsPath }], schedule)),
+    vscode.workspace.onDidDeleteFiles((e) => onFilesMoved(context, e.files.map((u) => ({ from: u.fsPath })), schedule)),
+    vscode.workspace.onDidRenameFiles((e) => onFilesMoved(context, e.files.map((f) => ({ from: f.oldUri.fsPath, to: f.newUri.fsPath })), schedule)),
     { dispose: () => (live.stop(), saves.dispose()) },
     vscode.window.registerWebviewViewProvider(RiskViewProvider.viewType, riskView),
     vscode.window.onDidChangeActiveTextEditor((editor) => editor && decorations.applyToEditor(editor)),
@@ -149,7 +163,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("axiom.analyzeFile", () => {
       const doc = vscode.window.activeTextEditor?.document;
-      if (doc) void analyzeDocument(context, doc);
+      if (doc) void analyzePath(context, doc.fileName);
       else void vscode.window.showWarningMessage("AXIOM: no active file.");
     }),
     vscode.commands.registerCommand("axiom.analyzeWorkspace", () => analyzeWorkspace(context)),
@@ -178,7 +192,7 @@ export function activate(context: vscode.ExtensionContext): void {
       void vscode.env.openExternal(vscode.Uri.parse(url));
     }),
     vscode.workspace.onDidSaveTextDocument((doc) => {
-      if (cfg().get<boolean>("autoAnalyzeOnSave", true) && SUPPORTED.includes(doc.languageId)) saves.call(doc.fileName, doc);
+      if (cfg().get<boolean>("autoAnalyzeOnSave", true) && SUPPORTED.includes(doc.languageId)) schedule(doc.fileName, () => analyzePath(context, doc.fileName));
     }),
   );
 

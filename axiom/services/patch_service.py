@@ -153,6 +153,7 @@ class _Finding:
     edits: list[Edit] = field(default_factory=list)
     imports: tuple[str, ...] = ()
     helper: bool = False
+    caveat: str = ""  # when set the patch is emitted but never marked verified
 
 
 # ── Source context ────────────────────────────────────────
@@ -473,6 +474,56 @@ def _compose_sql(tokens: list[Token], ph: str) -> tuple[str, list[str]]:
     return "".join(out), params
 
 
+_DRIVER_PH = {
+    "sqlite3.connect": "?",
+    "psycopg2.connect": "%s",
+    "psycopg.connect": "%s",
+    "pymysql.connect": "%s",
+    "MySQLdb.connect": "%s",
+}
+_SA_RECV = re.compile(r"session|engine|\bsess\b|\bsa_", re.IGNORECASE)
+
+
+def _drivers(ctx: _Ctx, node: ast.AST, depth: int = 0) -> set[str] | None:
+    """Placeholder styles of every `*.connect(...)` the receiver may come from; None if untraceable."""
+    if depth > 6:
+        return None
+    if isinstance(node, ast.Call):
+        name = ctx.resolve(node.func)
+        if name in _DRIVER_PH:
+            return {_DRIVER_PH[name]}
+        if isinstance(node.func, ast.Attribute) and node.func.attr in ("cursor", "execute"):
+            return _drivers(ctx, node.func.value, depth + 1)
+        return None
+    if isinstance(node, ast.Name):
+        found: set[str] = set()
+        for n in ctx.nodes:
+            value: ast.expr | None = None
+            if isinstance(n, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == node.id for t in n.targets
+            ):
+                value = n.value
+            elif isinstance(n, ast.withitem) and (
+                isinstance(n.optional_vars, ast.Name) and n.optional_vars.id == node.id
+            ):
+                value = n.context_expr
+            elif isinstance(n, ast.arg) and n.arg == node.id:
+                return None
+            if value is not None:
+                sub = _drivers(ctx, value, depth + 1)
+                if sub is None:
+                    return None
+                found |= sub
+        return found or None
+    return None
+
+
+def _is_sqlalchemy(ctx: _Ctx, recv: ast.expr) -> bool:
+    return bool(_SA_RECV.search(ctx.seg(recv))) or any(
+        v.startswith("sqlalchemy") for v in ctx.alias.values()
+    )
+
+
 def _detect_sql(ctx: _Ctx) -> list[_Finding]:
     out: list[_Finding] = []
     covered: set[int] = set()
@@ -480,7 +531,7 @@ def _detect_sql(ctx: _Ctx) -> list[_Finding]:
         v.startswith(("psycopg", "pymysql", "mysql", "MySQLdb")) for v in ctx.alias.values()
     )
     asyncpg = any(v.startswith("asyncpg") for v in ctx.alias.values())
-    ph = "%s" if psycopg_style else "?"
+    guess = "%s" if psycopg_style else "?"
 
     def classify(node: ast.expr, ci: bool) -> tuple[list[Token], str | None] | None:
         got = _sql_parts(ctx, node)
@@ -498,18 +549,35 @@ def _detect_sql(ctx: _Ctx) -> list[_Finding]:
         ):
             continue
         arg = call.args[0]
-        got = classify(arg, ci=True)
+        recv = call.func.value
+        wrapped = (
+            isinstance(arg, ast.Call)
+            and ctx.resolve(arg.func) in ("text", "sqlalchemy.text")
+            and len(arg.args) == 1
+        )
+        got = classify(arg.args[0] if wrapped else arg, ci=True)  # type: ignore[attr-defined]
         if got is None:
             continue
         covered.update(id(n) for n in ast.walk(arg))
         tokens, problem = got
+        drivers = _drivers(ctx, recv)
+        certain = drivers is not None and len(drivers) == 1
+        sa = wrapped or (not certain and _is_sqlalchemy(ctx, recv))
+        ph = next(iter(drivers)) if certain and drivers else guess
 
         def build(
             call: ast.Call = call,
             arg: ast.expr = arg,
             tokens: list[Token] = tokens,
             problem: str | None = problem,
+            sa: bool = sa,
+            ph: str = ph,
         ) -> tuple[list[Edit], tuple[str, ...], bool]:
+            if sa:
+                raise _Unsupported(
+                    "SQLAlchemy needs text() with named :params, e.g."
+                    " session.execute(text('... WHERE id = :id'), {'id': value})"
+                )
             if problem:
                 raise _Unsupported(problem)
             if asyncpg:
@@ -525,7 +593,13 @@ def _detect_sql(ctx: _Ctx) -> list[_Finding]:
             f"Query is built by string interpolation. Pass values as bound parameters ({ph} placeholders)"
             " so the driver escapes them."
         )
-        out.append(_call_edits_finding(ctx, call, "sql_injection", 0.9, desc, build))
+        f = _call_edits_finding(ctx, call, "sql_injection", 0.9 if certain else 0.6, desc, build)
+        if f.edits and not certain:
+            f.caveat = (
+                f"Assumes {ph!r} placeholders, but the DB driver could not be traced to"
+                " sqlite3/psycopg/pymysql.connect() in this file; confirm the paramstyle."
+            )
+        out.append(f)
 
     for n in ctx.nodes:
         if id(n) in covered or not isinstance(n, (ast.JoinedStr, ast.BinOp, ast.Call)):
@@ -566,6 +640,36 @@ def _is_const(n: ast.expr) -> bool:
     return isinstance(n, ast.Constant)
 
 
+_SHELL_META = re.compile(r"[|;&<>$`]")
+
+
+def _shell_meta(node: ast.expr) -> bool:
+    """True when literal parts of a command string use shell syntax shlex.split would break."""
+    return any(
+        isinstance(n, ast.Constant) and isinstance(n.value, str) and _SHELL_META.search(n.value)
+        for n in ast.walk(node)
+    )
+
+
+_META_CAVEAT = (
+    "Command text uses shell syntax (pipes, redirects, ; & $); shlex.split would pass them as"
+    " literal arguments. Rewrite by hand as an argv list."
+)
+
+
+_UNKNOWN_CAVEAT = (
+    "Command content is not visible here: verify the command has no shell syntax"
+    " (pipes/redirects/globs) before applying."
+)
+
+
+def _shell_caveat(cmd: ast.expr) -> str:
+    """Caveat for a shell command; empty only for f-strings whose literal parts are plain."""
+    if not isinstance(cmd, ast.JoinedStr):
+        return _UNKNOWN_CAVEAT
+    return _META_CAVEAT if _shell_meta(cmd) else ""
+
+
 def _detect_command(ctx: _Ctx) -> list[_Finding]:
     out: list[_Finding] = []
     for call in ctx.calls:
@@ -603,11 +707,12 @@ def _detect_command(ctx: _Ctx) -> list[_Finding]:
                 )
 
             risky = cmd is not None and isinstance(cmd, (ast.JoinedStr, ast.BinOp))
-            out.append(
-                _call_edits_finding(
-                    ctx, call, "command_injection", 0.7 if risky else 0.88, _SHELL_DESC, build
-                )
+            f = _call_edits_finding(
+                ctx, call, "command_injection", 0.7 if risky else 0.88, _SHELL_DESC, build
             )
+            if f.edits and cmd is not None and (cav := _shell_caveat(cmd)):
+                f.caveat, f.confidence = cav, min(f.confidence, 0.6)
+            out.append(f)
         elif name == "os.system" and call.args and not _is_const(call.args[0]):
             arg = call.args[0]
 
@@ -623,11 +728,12 @@ def _detect_command(ctx: _Ctx) -> list[_Finding]:
                 return [Edit(s, e, text)], imports, False
 
             risky = isinstance(arg, (ast.JoinedStr, ast.BinOp))
-            out.append(
-                _call_edits_finding(
-                    ctx, call, "command_injection", 0.7 if risky else 0.85, _SHELL_DESC, build_sys
-                )
+            f = _call_edits_finding(
+                ctx, call, "command_injection", 0.7 if risky else 0.85, _SHELL_DESC, build_sys
             )
+            if f.edits and (cav := _shell_caveat(arg)):
+                f.caveat, f.confidence = cav, min(f.confidence, 0.6)
+            out.append(f)
         elif (
             name in ("os.popen", "subprocess.getoutput", "subprocess.getstatusoutput")
             and call.args
@@ -1453,7 +1559,9 @@ class PatchGenerator:
         cand.test_results = checks
         if not checks["compiles"]:
             return
-        cand.verified = all(checks.values())
+        cand.verified = all(checks.values()) and not f.caveat
+        if f.caveat:
+            cand.description += f" {f.caveat}"
         cand.patched_file = patched
         cand.edits = f.edits
         cand.imports = f.imports

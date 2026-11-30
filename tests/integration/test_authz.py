@@ -195,3 +195,127 @@ def test_oauth_state(client, set_env):
     assert "state=" in loc and "redirect_uri=http%3A%2F%2F" in loc
     assert client.get("/api/v1/auth/callback?code=c&state=forged").status_code == 400
     assert client.get("/api/v1/auth/callback?code=c").status_code == 422
+
+
+def test_refresh_single_use(client, world):
+    tok = create_refresh_token(f"user:{world['a_id']}")
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": tok}).status_code == 200
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": tok}).status_code == 401
+
+
+def test_list_and_revoke_api_keys(client, world):
+    k = client.post("/api/v1/auth/apikeys", json={"name": "ci"}, headers=world["a"]).json()
+    listed = client.get("/api/v1/auth/apikeys", headers=world["a"]).json()
+    assert [x["id"] for x in listed] == [k["id"]] and "api_key" not in listed[0]
+    assert client.get("/api/v1/auth/apikeys", headers=world["b"]).json() == []
+    url = f"/api/v1/auth/apikeys/{k['id']}"
+    assert client.delete(url, headers=world["b"]).status_code == 404
+    # any key principal (even unscoped) cannot mint keys
+    assert (
+        client.post(
+            "/api/v1/auth/apikeys", json={"name": "x"}, headers={"X-API-Key": k["api_key"]}
+        ).status_code
+        == 403
+    )
+    assert client.delete(url, headers=world["a"]).status_code == 204
+    assert client.get("/api/v1/auth/me", headers={"X-API-Key": k["api_key"]}).status_code == 401
+
+
+def _gh(monkeypatch, user: dict, orgs=()):
+    from types import SimpleNamespace
+
+    import httpx
+
+    class FakeClient:
+        def __init__(self, *a, **k): ...
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return None
+
+        async def post(self, url, **k):
+            return SimpleNamespace(json=lambda: {"access_token": "gh"})
+
+        async def get(self, url, **k):
+            return SimpleNamespace(
+                json=lambda: [{"login": o} for o in orgs] if url.endswith("orgs") else user
+            )
+
+    from axiom.api import auth
+
+    monkeypatch.setattr(auth.httpx, "AsyncClient", FakeClient)
+    assert httpx
+
+
+def _oauth(client):
+    loc = client.get("/api/v1/auth/login", follow_redirects=False).headers["location"]
+    from urllib.parse import parse_qs, urlparse
+
+    return parse_qs(urlparse(loc).query)["state"][0]
+
+
+def test_oauth_callback_cookie_redirect_and_signup_gate(client, set_env, monkeypatch):
+    set_env(GITHUB_CLIENT_ID="cid", AXIOM_FRONTEND_URL="http://localhost:3000")
+    _gh(monkeypatch, {"id": 7, "login": "octo", "email": "o@x.io"})
+    state = _oauth(client)
+    r = client.get(f"/api/v1/auth/callback?code=c&state={state}", follow_redirects=False)
+    assert r.status_code == 307 and "/#token=" in r.headers["location"]
+    # state without the browser cookie is rejected
+    client.cookies.clear()
+    assert client.get(f"/api/v1/auth/callback?code=c&state={state}").status_code == 400
+
+
+def test_oauth_signup_closed_on_public_host_and_allowlist(client, set_env, monkeypatch):
+    set_env(GITHUB_CLIENT_ID="cid", AXIOM_HOST="0.0.0.0")
+    _gh(monkeypatch, {"id": 8, "login": "stranger", "email": "s@x.io"})
+    assert client.get(f"/api/v1/auth/callback?code=c&state={_oauth(client)}").status_code == 403
+    set_env(AXIOM_GITHUB_ALLOWED_USERS="stranger")
+    r = client.get(f"/api/v1/auth/callback?code=c&state={_oauth(client)}", follow_redirects=False)
+    assert r.status_code == 307
+
+
+def test_oauth_email_link_and_conflict(client, set_env, monkeypatch, make_user):
+    set_env(GITHUB_CLIENT_ID="cid")
+    uid, _ = make_user(name="linkme")
+    _gh(monkeypatch, {"id": 9, "login": "x", "email": "linkme@axiom.test"})
+    r = client.get(f"/api/v1/auth/callback?code=c&state={_oauth(client)}", follow_redirects=False)
+    assert r.status_code == 307 and sql("SELECT github_id FROM users WHERE id=?", uid)[0][0] == "9"
+    _gh(monkeypatch, {"id": 10, "login": "y", "email": "linkme@axiom.test"})
+    assert client.get(f"/api/v1/auth/callback?code=c&state={_oauth(client)}").status_code == 409
+
+
+def test_host_header_and_ws_origin(client, make_user, make_project):
+    assert client.get("/health", headers={"host": "evil.example"}).status_code == 400
+    _, h = make_user()
+    pid = make_project(h)
+    tok = h["Authorization"].split()[1]
+    from starlette.websockets import WebSocketDisconnect
+
+    with client.websocket_connect(
+        f"/ws/{pid}?token={tok}", headers={"origin": "http://evil.example"}
+    ) as ws:
+        with pytest.raises(WebSocketDisconnect) as exc:
+            ws.receive_json()
+        assert exc.value.code == 4403
+    with client.websocket_connect(
+        f"/ws/{pid}?token={tok}", headers={"origin": "http://localhost:3000"}
+    ) as ws:
+        assert ws.receive_json()["type"] == "ready"
+
+
+def test_analyze_file_accepts_deleted_file(client, world, project_dir, worker):
+    r = client.post(
+        "/api/v1/analyze/file",
+        json={"project_id": world["pid"], "file_path": "gone.py"},
+        headers=world["a"],
+    )
+    assert r.status_code == 200
+    assert (
+        client.post(
+            "/api/v1/analyze/file",
+            json={"project_id": world["pid"], "file_path": "../gone.py"},
+            headers=world["a"],
+        ).status_code
+        == 400
+    )

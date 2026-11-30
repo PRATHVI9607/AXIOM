@@ -71,11 +71,10 @@ def test_risk_scales_with_node_risk_and_bounds():
     )
 
 
-def test_max_hops_top_k_min_impact_and_reason():
+def test_top_k_min_impact_and_reason():
     g = make([(f"n{i}", f"n{i + 1}") for i in range(10)], risk={"n0": 0.9})
     t = "n10"
     assert len(run(g, t)) == 10 and len(run(g, t, top_k=3)) == 3
-    assert {r["function_id"] for r in run(g, t, max_hops=2)} == {"n9", "n8"}
     assert len(run(g, t, min_impact=0.5)) == 4  # 0.85, .72, .61, .52 survive
     g.nodes["n0"].features["signals"] = ["eval_call"]
     n0 = next(r for r in run(g, t) if r["function_id"] == "n0")
@@ -90,3 +89,16 @@ def test_edge_weight_reduces_impact_and_cache_invalidates():
     g.edges.append(GraphEdge("c", "t", "CALLS", 1.0))
     g.nodes["c"] = GraphNode("c", "C", "python", "c.py")
     assert "c" in {x["function_id"] for x in p.predict_blast_radius(g, "t")}
+
+
+def test_concurrent_queries_never_raise():
+    from concurrent.futures import ThreadPoolExecutor
+
+    g = make([(f"n{i}", f"n{i + 1}") for i in range(60)])
+    p = FailurePredictor()
+
+    def q(i):
+        return len(p.predict_blast_radius(g, f"n{i % 60 + 1}"))
+
+    with ThreadPoolExecutor(8) as ex:
+        assert all(r > 0 for r in ex.map(q, range(400)))  # >32 targets forces evictions

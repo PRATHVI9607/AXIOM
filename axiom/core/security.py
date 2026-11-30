@@ -18,13 +18,13 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.core.config import Settings, get_settings
 from axiom.core.database import get_db
-from axiom.models.db_models import ApiKey, User
+from axiom.models.db_models import ApiKey, RevokedToken, User
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +69,14 @@ def is_loopback(host: str) -> bool:
         return False
 
 
+def _is_ip(value: str) -> bool:
+    try:
+        ipaddress.ip_address(value.strip("[]"))
+    except ValueError:
+        return False
+    return True
+
+
 def validate_startup(settings: Settings, host: str) -> None:
     """Fail fast on unsafe or broken auth configuration.
 
@@ -97,6 +105,8 @@ def validate_startup(settings: Settings, host: str) -> None:
         logger.warning("AXIOM_ALLOW_INSECURE set: serving on %s without safeguards", host)
         return
     problems = []
+    if settings.auth_required and not settings.allowed_root_list:
+        problems.append("set AXIOM_ALLOWED_ROOTS (directories projects may live under)")
     if not settings.auth_required:
         problems.append("set AXIOM_AUTH_REQUIRED=true")
     if not priv:
@@ -150,18 +160,18 @@ def create_refresh_token(subject: str, settings: Settings | None = None) -> str:
         "iat": now,
         "exp": now + timedelta(days=settings.jwt_refresh_days),
         "type": "refresh",
-        "jti": secrets.token_hex(8),
+        "jti": secrets.token_hex(16),
     }
     return _encode(payload, settings)
 
 
-def create_state_token(settings: Settings | None = None) -> str:
+def create_state_token(settings: Settings | None = None, nonce: str | None = None) -> str:
     """Short-lived signed OAuth `state` value (CSRF protection)."""
     settings = settings or get_settings()
     now = datetime.now(UTC)
     payload = {
         "type": "oauth_state",
-        "nonce": secrets.token_hex(8),
+        "nonce": nonce or secrets.token_hex(8),
         "iat": now,
         "exp": now + timedelta(minutes=10),
     }
@@ -189,7 +199,8 @@ LOCAL_USER_ID = "local"
 class CurrentUser:
     """Authenticated principal. `key_project_id` is set when an API key scoped it."""
 
-    def __init__(self, user: User, key_project_id: str | None = None):
+    def __init__(self, user: User, key_project_id: str | None = None, via_api_key: bool = False):
+        self.via_api_key = via_api_key
         self.user_id: str = user.id
         self.sub = f"user:{user.id}"
         self.username: str = user.username
@@ -239,7 +250,7 @@ async def authenticate_token(token: str, settings: Settings, db: AsyncSession) -
         if user is None:
             raise _unauthorized("API key owner no longer exists")
         key.last_used = datetime.now(UTC)
-        return CurrentUser(user, key_project_id=key.project_id)
+        return CurrentUser(user, key_project_id=key.project_id, via_api_key=True)
     try:
         payload = decode_token(token, settings, token_type="access")  # noqa: S106
     except jwt.ExpiredSignatureError as exc:
@@ -280,3 +291,61 @@ def require_role(role: str) -> Callable[..., Awaitable[CurrentUser]]:
         return current
 
     return _dep
+
+
+async def consume_refresh_jti(db: AsyncSession, payload: dict[str, Any]) -> bool:
+    """Mark a refresh token's jti as used; False if it was already used (replay) or has none."""
+    jti = payload.get("jti")
+    if not jti:
+        return False
+    exp = datetime.fromtimestamp(int(payload["exp"]), UTC)
+    try:
+        async with db.begin_nested():
+            db.add(RevokedToken(jti=str(jti), expires_at=exp))
+    except IntegrityError:
+        return False
+    await db.execute(delete(RevokedToken).where(RevokedToken.expires_at < datetime.now(UTC)))
+    return True
+
+
+class BindGuardMiddleware:
+    """Pure-ASGI guard: refuse (503) when the real listening address is non-loopback and
+    auth is off, which `validate_startup` cannot see under `uvicorn --host ...`."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self._logged = False
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] in {"http", "websocket"}:
+            settings = get_settings()
+            server = scope.get("server")
+            addr = server[0] if server else None
+            if (
+                addr
+                and not settings.auth_required
+                and not settings.allow_insecure
+                and _is_ip(str(addr))
+                and not is_loopback(str(addr))
+            ):
+                if not self._logged:
+                    self._logged = True
+                    logger.error(
+                        "Listening on %s with auth OFF: refusing all requests. Set "
+                        "AXIOM_AUTH_REQUIRED=true or bind to 127.0.0.1.",
+                        addr,
+                    )
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1013})
+                    return
+                body = b"AXIOM refuses to serve on a non-loopback address with auth disabled."
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 503,
+                        "headers": [(b"content-type", b"text/plain")],
+                    }
+                )
+                await send({"type": "http.response.body", "body": body})
+                return
+        await self.app(scope, receive, send)

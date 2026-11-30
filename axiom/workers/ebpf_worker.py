@@ -12,6 +12,7 @@ This is a SEPARATE process from the API (Critical Rule #2).
 from __future__ import annotations
 
 import argparse
+import hmac
 import json
 import logging
 import os
@@ -66,7 +67,18 @@ def build_bpf(uid: int | None, comms: list[str]) -> Any:
     return bpf
 
 
-def start_server(host: str, port: int, ring: RingBuffer) -> socket.socket:
+def _token_ok(conn: socket.socket, token: str) -> bool:
+    """Read the client's first line and compare it to the shared token in constant time."""
+    buf = b""
+    while b"\n" not in buf and len(buf) < 512:
+        chunk = conn.recv(256)
+        if not chunk:
+            break
+        buf += chunk
+    return hmac.compare_digest(buf.split(b"\n", 1)[0], token.encode())
+
+
+def start_server(host: str, port: int, ring: RingBuffer, token: str | None = None) -> socket.socket:
     """Bind and serve ring snapshots in a daemon thread; returns the listening socket."""
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -82,6 +94,8 @@ def start_server(host: str, port: int, ring: RingBuffer) -> socket.socket:
             with conn:
                 conn.settimeout(2.0)
                 try:
+                    if token and not _token_ok(conn, token):
+                        continue
                     conn.sendall(json.dumps({"events": ring.snapshot()}).encode() + b"\n")
                 except OSError as exc:
                     logger.warning("Client send failed: %s", exc)
@@ -90,7 +104,9 @@ def start_server(host: str, port: int, ring: RingBuffer) -> socket.socket:
     return srv
 
 
-def run_tracer(host: str, port: int, uid: int | None, comms: list[str]) -> None:
+def run_tracer(
+    host: str, port: int, uid: int | None, comms: list[str], token: str | None = None
+) -> None:
     """Main daemon loop: attach probes, stream perf events into the ring buffer."""
     ring = RingBuffer()
     bpf = build_bpf(uid, comms)
@@ -110,7 +126,7 @@ def run_tracer(host: str, port: int, uid: int | None, comms: list[str]) -> None:
         )
 
     bpf["events"].open_perf_buffer(handle_event, page_cnt=64)
-    start_server(host, port, ring)
+    start_server(host, port, ring, token)
     logger.info("Tracer running on %s:%d (uid=%s comms=%s).", host, port, uid, comms or "any")
     try:
         while True:
@@ -129,6 +145,7 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=getattr(s, "ebpf_port", None) or s.ebpf_tracer_port)
     ap.add_argument("--uid", type=int, help="trace only this uid (default: $SUDO_UID)")
     ap.add_argument("--comm", action="append", default=[], help="trace only these process names")
+    ap.add_argument("--allow-remote", action="store_true", help="permit a non-loopback --host")
     ap.add_argument("--all-users", action="store_true", help="trace every process on the host")
     args = ap.parse_args()
 
@@ -139,9 +156,12 @@ def main() -> None:
         if uid is None:
             ap.error("no scope: pass --uid, --comm, or --all-users (or run via sudo)")
     if args.host not in ("127.0.0.1", "::1", "localhost"):
+        if not args.allow_remote:
+            ap.error(f"refusing non-loopback --host {args.host} without --allow-remote")
         logger.warning("Binding %s exposes raw syscall events beyond loopback!", args.host)
+    token = s.ebpf_token or None
     try:
-        run_tracer(args.host, args.port, None if args.all_users else uid, args.comm)
+        run_tracer(args.host, args.port, None if args.all_users else uid, args.comm, token)
     except ImportError:
         logger.error("bcc not installed. In WSL run: scripts/setup_ebpf_wsl.sh")
         raise

@@ -59,6 +59,11 @@ export class RiskDecorations {
     this.diagnostics.set(editor.document.uri, diags);
   }
 
+  /** File paths of the last applied graph (as reported by the backend). */
+  knownFiles(): string[] {
+    return [...this.byFile.keys()];
+  }
+
   /** Nodes whose file path matches this document on a separator boundary (longest match wins). */
   matchNodes(doc: vscode.TextDocument): GraphNode[] {
     const root = vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath;

@@ -23,14 +23,25 @@ env:
   AXIOM_AUTH_PROVIDER: github
   AXIOM_FRONTEND_URL: "https://axiom.example.com"
   AXIOM_BASE_URL: "https://axiom.example.com"
+  # Required when exposed beyond loopback with auth on: directories projects may live under.
+  AXIOM_ALLOWED_ROOTS: "/srv/projects"
+  # AXIOM_ALLOWED_HOSTS: "axiom.example.com"
+  # AXIOM_GITHUB_ALLOWED_USERS: "alice,bob"
+  # AXIOM_GITHUB_ALLOWED_ORGS: "my-org"
+  # AXIOM_EBPF_TOKEN comes from the Secret key ebpf-token (auto-generated, kept across upgrades).
 
-# Secret holding: postgres-password, jwt-private.pem, jwt-public.pem, github-client-id,
-# github-client-secret. Create it yourself (recommended) or let the chart render one from
+# Secret keys: database-url (full DSN, the API and migrate Job read it), postgres-password (only
+# when postgres.enabled), jwt-private.pem, jwt-public.pem, github-client-id, github-client-secret, ebpf-token
+# (optional; auto-generated when the chart renders the Secret, or set secrets.values.ebpfToken).
+# With existingSecret you supply database-url yourself (percent-encode special characters in the
+# password). When the chart renders the Secret, the DSN is built with urlquery from postgresPassword,
+# or set secrets.values.databaseUrl explicitly (required for an external DB: postgres.enabled=false). Create it yourself (recommended) or let the chart render one from
 # `secrets.values` (values then live in Helm release state; prefer existingSecret).
 secrets:
   existingSecret: ""
   values:
     postgresPassword: ""
+    databaseUrl: ""
     jwtPrivateKey: ""
     jwtPublicKey: ""
     githubClientId: ""
@@ -42,7 +53,7 @@ postgres:
   user: axiom
   db: axiom
   storage: 5Gi
-  # enabled=false: set externalDatabaseUrl-free by providing DATABASE_URL via env/secret instead.
+  # enabled=false: use an external DB via secrets.values.databaseUrl / the database-url secret key.
 
 chromadb:
   enabled: true

@@ -1,6 +1,6 @@
 // util.test.ts — unit tests for pure extension helpers: path matching, debounce, error mapping, backoff, ws url.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AxiomError, backoffDelay, bestMatch, debounceByKey, describeError, riskBand, toRelative, wsUrl } from "./util";
+import { AxiomError, backoffDelay, expandMoves, bestMatch, debounceByKey, describeError, riskBand, toRelative, wsUrl } from "./util";
 
 afterEach(() => vi.useRealTimers());
 
@@ -48,5 +48,23 @@ describe("describeError / helpers", () => {
     expect(wsUrl("https://h:8000/", "a b")).toBe("wss://h:8000/ws/a%20b");
     expect(riskBand(0.6)).toBe("high");
     expect(riskBand(0.29)).toBe("low");
+  });
+});
+
+describe("expandMoves", () => {
+  const known = ["/r/pkg/a.py", "/r/pkg/sub/b.py", "/r/c.py"];
+  it("single file delete and rename", () => {
+    expect(expandMoves([{ from: "/r/c.py" }], known)).toEqual({ gone: ["/r/c.py"], added: [], workspace: false });
+    expect(expandMoves([{ from: "/r/c.py", to: "/r/d.py" }], known)).toEqual({ gone: ["/r/c.py"], added: ["/r/d.py"], workspace: false });
+  });
+  it("known directory expands to its files, rename maps the new paths", () => {
+    expect(expandMoves([{ from: "/r/pkg", to: "/r/lib" }], known)).toEqual({
+      gone: ["/r/pkg/a.py", "/r/pkg/sub/b.py"],
+      added: ["/r/lib/a.py", "/r/lib/sub/b.py"],
+      workspace: false,
+    });
+  });
+  it("unknown directory falls back to workspace", () => {
+    expect(expandMoves([{ from: "/r/other" }], known).workspace).toBe(true);
   });
 });

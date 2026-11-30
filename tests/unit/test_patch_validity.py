@@ -9,20 +9,21 @@ from axiom.services.patch_service import get_patch_generator
 gen = get_patch_generator()
 
 
+SQ = "import sqlite3\ndef f(uid, n, a, t):\n    cur = sqlite3.connect('d').cursor()\n"
+
+
 def one(code, pattern):
     return next(c for c in gen.generate(code) if c.pattern == pattern)
 
 
 def test_sql_fstring_to_params():
-    c = one(
-        'def f(cur, uid):\n    cur.execute(f"SELECT * FROM u WHERE id = {uid}")\n', "sql_injection"
-    )
+    c = one(SQ + '    cur.execute(f"SELECT * FROM u WHERE id = {uid}")\n', "sql_injection")
     assert c.verified
     assert 'cur.execute("SELECT * FROM u WHERE id = ?", (uid,))' in c.patched_file
 
 
 def test_sql_quoted_placeholder_unquoted_and_psycopg_style():
-    code = "import psycopg2\ndef f(cur, n, a):\n    cur.execute(f\"SELECT * FROM u WHERE n = '{n}' AND a = {a}\")\n"
+    code = "import psycopg2\ndef f(n, a):\n    c = psycopg2.connect('x')\n    cur = c.cursor()\n    cur.execute(f\"SELECT * FROM u WHERE n = '{n}' AND a = {a}\")\n"
     c = one(code, "sql_injection")
     assert c.verified
     assert 'cur.execute("SELECT * FROM u WHERE n = %s AND a = %s", (n, a))' in c.patched_file
@@ -38,14 +39,14 @@ def test_sql_quoted_placeholder_unquoted_and_psycopg_style():
     ],
 )
 def test_sql_other_shapes(expr):
-    c = one(f"def f(cur, uid):\n    cur.execute({expr})\n", "sql_injection")
+    c = one(SQ + f"    cur.execute({expr})\n", "sql_injection")
     assert c.verified
     assert '"SELECT * FROM u WHERE id = ?", (uid,))' in c.patched_file
 
 
 def test_sql_identifier_and_like_not_autopatched():
     for q in ['f"SELECT * FROM {t} WHERE a = 1"', "f\"SELECT * FROM u WHERE n LIKE '%{n}%'\""]:
-        c = one(f"def f(cur, t, n):\n    cur.execute({q})\n", "sql_injection")
+        c = one(SQ + f"    cur.execute({q})\n", "sql_injection")
         assert not c.verified and c.diff == ""
 
 
@@ -55,21 +56,21 @@ def test_sql_already_parameterised_not_flagged():
 
 
 def test_command_shell_true():
-    c = one("import subprocess\nsubprocess.run(cmd, shell=True)\n", "command_injection")
+    c = one('import subprocess\nsubprocess.run(f"ls {cmd}", shell=True)\n', "command_injection")
     assert c.verified
-    assert "subprocess.run(shlex.split(cmd), shell=False)" in c.patched_file
+    assert 'subprocess.run(shlex.split(f"ls {cmd}"), shell=False)' in c.patched_file
     assert "import shlex" in c.patched_file
 
 
 def test_os_system():
-    c = one("import os\nos.system(cmd)\n", "command_injection")
+    c = one('import os\nos.system(f"ls {cmd}")\n', "command_injection")
     assert c.verified
-    assert "subprocess.run(shlex.split(cmd), check=False)" in c.patched_file
+    assert 'subprocess.run(shlex.split(f"ls {cmd}"), check=False)' in c.patched_file
     assert "import shlex" in c.patched_file and "import subprocess" in c.patched_file
 
 
 def test_os_system_value_used_keeps_int():
-    c = one("import os\nrc = os.system(cmd)\n", "command_injection")
+    c = one('import os\nrc = os.system(f"ls {cmd}")\n', "command_injection")
     assert c.patched_file.rstrip().endswith("check=False).returncode")
 
 
@@ -161,7 +162,7 @@ def test_unchecked_null_false_positives():
 
 
 def test_scope_preserved_comments_and_other_code():
-    code = "# keep me\nimport subprocess\n\n\ndef a():\n    return 1  # tail\n\n\ndef b(cmd):\n    subprocess.run(cmd, shell=True)\n"
+    code = "# keep me\nimport subprocess\n\n\ndef a():\n    return 1  # tail\n\n\ndef b(cmd):\n    subprocess.run(f'ls {cmd}', shell=True)\n"
     c = one(code, "command_injection")
     assert c.verified
     for keep in ("# keep me", "return 1  # tail", "def a():"):
@@ -170,7 +171,7 @@ def test_scope_preserved_comments_and_other_code():
 
 
 def test_utf8_columns_handled():
-    code = 'x = "héllo wörld"; import os\nos.system(cmd)\n'
+    code = 'x = "héllo wörld"; import os\nos.system(f"ls {cmd}")\n'
     c = one(code, "command_injection")
     assert c.verified and "héllo wörld" in c.patched_file
 
@@ -180,10 +181,12 @@ def test_multi_finding_apply_all_compiles():
         "import os, subprocess\n"
         "import hashlib\n"
         "API_KEY = 'abcdefgh1234'\n"
-        "def f(cur, uid, cmd, request):\n"
+        "import sqlite3\n"
+        "def f(uid, cmd, request):\n"
+        "    cur = sqlite3.connect('d').cursor()\n"
         '    cur.execute(f"SELECT * FROM u WHERE id={uid}")\n'
-        "    subprocess.run(cmd, shell=True)\n"
-        "    os.system(cmd)\n"
+        "    subprocess.run(f'ls {cmd}', shell=True)\n"
+        "    os.system(f'ls {cmd}')\n"
         "    h = hashlib.sha1(b'x')\n"
         "    return open(os.path.join('/srv', request.args['f'])), h\n"
     )
@@ -201,6 +204,86 @@ def test_multi_finding_apply_all_compiles():
 
 
 def test_no_trailing_newline_file():
-    c = one("import os\nos.system(cmd)", "command_injection")
+    c = one('import os\nos.system(f"ls {cmd}")', "command_injection")
     assert c.verified
     compile(c.patched_file, "x", "exec")
+
+
+def test_sql_unknown_driver_unverified_with_assumption():
+    c = one(
+        'def f(cur, uid):\n    cur.execute(f"SELECT * FROM u WHERE id={uid}")\n', "sql_injection"
+    )
+    assert not c.verified and c.confidence <= 0.6
+    assert "?" in c.patched_file and "paramstyle" in c.description and c.diff
+
+
+def test_sql_mixed_drivers_unverified():
+    code = (
+        "import sqlite3, psycopg2\n"
+        "def f(uid, flag):\n"
+        "    c = sqlite3.connect('a') if flag else psycopg2.connect('b')\n"
+        "    cur = c.cursor()\n"
+        '    cur.execute(f"SELECT * FROM u WHERE id={uid}")\n'
+    )
+    assert not one(code, "sql_injection").verified
+
+
+def test_sql_two_assignments_different_drivers_unverified():
+    code = (
+        "import sqlite3, psycopg2\n"
+        "def f(uid):\n"
+        "    cur = sqlite3.connect('a').cursor()\n"
+        "    cur = psycopg2.connect('b').cursor()\n"
+        '    cur.execute(f"SELECT * FROM u WHERE id={uid}")\n'
+    )
+    assert not one(code, "sql_injection").verified
+
+
+def test_sql_from_import_connect_traced():
+    code = (
+        "from psycopg2 import connect\n"
+        "def f(uid):\n    with connect('x') as conn:\n        cur = conn.cursor()\n"
+        '        cur.execute(f"SELECT * FROM u WHERE id={uid}")\n'
+    )
+    c = one(code, "sql_injection")
+    assert c.verified and '"SELECT * FROM u WHERE id=%s", (uid,))' in c.patched_file
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        'session.execute(f"SELECT * FROM u WHERE id={uid}")',
+        'engine.execute(f"SELECT * FROM u WHERE id={uid}")',
+        'session.execute(text(f"SELECT * FROM u WHERE id={uid}"))',
+    ],
+)
+def test_sqlalchemy_never_patched(call):
+    code = f"from sqlalchemy import text\ndef f(session, engine, uid):\n    {call}\n"
+    c = one(code, "sql_injection")
+    assert not c.verified and c.patched == "" and c.diff == "" and ":params" in c.description
+
+
+def test_shell_metacharacters_not_verified():
+    for code in (
+        'import subprocess\nsubprocess.run(f"cat {x} | grep foo", shell=True)\n',
+        'import os\nos.system(f"echo {x} > out.txt")\n',
+        'import os\nos.system("ls $HOME/" + x)\n',
+    ):
+        c = one(code, "command_injection")
+        assert not c.verified and "shell syntax" in c.description
+
+
+def test_shell_without_metacharacters_still_verified():
+    assert one('import os\nos.system(f"ls -l {x}")\n', "command_injection").verified
+
+
+def test_unknown_command_content_unverified():
+    for code in (
+        "import subprocess\nsubprocess.run(cmd, shell=True)\n",
+        "import os\nos.system(cmd)\n",
+        "import os\nos.system(build() )\n",
+        "import os\nos.system(a + b)\n",
+    ):
+        c = one(code, "command_injection")
+        assert not c.verified and c.confidence <= 0.6 and c.patched_file
+        assert "verify the command has no shell syntax" in c.description

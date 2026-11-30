@@ -91,3 +91,38 @@ export function backoffDelay(attempt: number, baseMs = 500, maxMs = 15_000): num
 export function wsUrl(baseUrl: string, projectId: string): string {
   return `${baseUrl.replace(/\/$/, "").replace(/^http/, "ws")}/ws/${encodeURIComponent(projectId)}`;
 }
+
+export const SOURCE_EXTS = ["py", "js", "jsx", "ts", "tsx", "go", "cpp", "cc", "cxx", "h", "hpp"];
+export const SOURCE_GLOB = `**/*.{${SOURCE_EXTS.join(",")}}`;
+const isSource = (p: string): boolean => SOURCE_EXTS.includes(p.split(".").pop() ?? "") && p.includes(".");
+
+export interface Move {
+  from: string;
+  to?: string;
+}
+
+/**
+ * Expand deleted/renamed paths into per-file work using the known (analyzed) file list.
+ * A path that is neither a known file, a known directory, nor a source file is an unknown directory: `workspace` asks for a full re-analysis.
+ */
+export function expandMoves(moves: Move[], known: readonly string[]): { gone: string[]; added: string[]; workspace: boolean } {
+  const kn = known.map(normalizePath);
+  const gone = new Set<string>();
+  const added = new Set<string>();
+  let workspace = false;
+  for (const m of moves) {
+    const from = normalizePath(m.from);
+    const to = m.to === undefined ? undefined : normalizePath(m.to);
+    const under = kn.filter((k) => k.startsWith(`${from}/`));
+    if (kn.includes(from) || (under.length === 0 && isSource(from))) {
+      gone.add(from);
+      if (to && isSource(to)) added.add(to);
+    } else if (under.length > 0) {
+      for (const k of under) {
+        gone.add(k);
+        if (to) added.add(`${to}${k.slice(from.length)}`);
+      }
+    } else workspace = true;
+  }
+  return { gone: [...gone], added: [...added], workspace };
+}

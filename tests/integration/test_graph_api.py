@@ -19,7 +19,7 @@ def _graph(n: int = 30) -> IntentGraph:
             start_line=i,
             end_line=i + 2,
             risk_score=round(i / n, 3),
-            features={"fan_in": i, "blob": [1, 2]},
+            features={"fan_in": i, "blob": [1, 2], "signals": ["eval", "sql"]},
         )
     for i in range(n - 1):
         g.edges.append(GraphEdge(f"f{i}", f"f{i + 1}", "CALLS", 1.0))
@@ -87,6 +87,7 @@ def test_function_detail(client, pid):
     assert [c["id"] for c in body["callers"]] == ["f2"]
     assert [c["id"] for c in body["callees"]] == ["f4"]
     assert body["signals"] == {"fan_in": 3}
+    assert body["signal_names"] == ["eval", "sql"] and body["metrics"] == {"fan_in": 3.0}
     assert client.get(f"/api/v1/graph/{pid}/function/nope", headers=pid.headers).status_code == 404
 
 

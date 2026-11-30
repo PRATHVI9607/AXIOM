@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import zlib
@@ -14,6 +15,10 @@ from axiom.core import database
 from axiom.models.db_models import GraphSnapshot
 
 logger = logging.getLogger(__name__)
+
+
+class GraphLoadError(RuntimeError):
+    """A snapshot exists (or the DB was queried) but could not be read."""
 
 
 def encode(state: dict[str, Any]) -> bytes:
@@ -29,15 +34,19 @@ def decode(payload: bytes) -> dict[str, Any]:
 
 async def save(
     project_id: str,
-    state: dict[str, Any],
+    state: dict[str, Any] | bytes,
     version: int,
     node_count: int,
     edge_count: int,
     health: float,
 ) -> bool:
-    """Upsert the snapshot. Returns False (never raises) on any DB error."""
+    """Upsert the snapshot (``state`` may be pre-encoded bytes). False on any error."""
     try:
-        payload = encode(state)
+        payload = (
+            state
+            if isinstance(state, bytes)
+            else await asyncio.get_running_loop().run_in_executor(None, encode, state)
+        )
         async with database.AsyncSessionLocal() as session:
             row = await session.get(GraphSnapshot, project_id)
             if row is None:
@@ -52,18 +61,21 @@ async def save(
         return False
 
 
-async def load(project_id: str) -> dict[str, Any] | None:
-    """Load the stored state dict, or None if absent/unreadable."""
+async def load(project_id: str, *, strict: bool = False) -> dict[str, Any] | None:
+    """Stored state dict, or None if absent. On read failure: None, or GraphLoadError if strict."""
     try:
         async with database.AsyncSessionLocal() as session:
             row = await session.get(GraphSnapshot, project_id)
             if row is None:
                 return None
-            state = decode(row.payload)
-            state.setdefault("version", row.version)
-            return state
+            version, payload = row.version, row.payload
+        state = await asyncio.get_running_loop().run_in_executor(None, decode, payload)
+        state.setdefault("version", version)
+        return state
     except (SQLAlchemyError, ValueError, zlib.error) as exc:
         logger.warning("Could not load graph for project %s: %s", project_id, exc)
+        if strict:
+            raise GraphLoadError(str(exc)) from exc
         return None
 
 

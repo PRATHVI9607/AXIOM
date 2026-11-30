@@ -29,6 +29,13 @@ With auth on, the dashboard uses the GitHub OAuth flow and CI uses API keys
 (`POST /api/v1/auth/apikeys`). The VS Code extension points at the server via
 `axiom.serverUrl` + `AXIOM: Set API Token`.
 
+### Access restrictions
+
+- `AXIOM_ALLOWED_ROOTS`: required when exposed beyond loopback with auth on; projects must live under these directories.
+- `AXIOM_ALLOWED_HOSTS`: accepted Host headers.
+- `AXIOM_GITHUB_ALLOWED_USERS` / `AXIOM_GITHUB_ALLOWED_ORGS`: who may sign in via GitHub (empty = anyone with a GitHub account).
+- `AXIOM_EBPF_TOKEN`: shared secret for the tracer daemon; set the same value on both sides.
+
 ## 2. Use PostgreSQL, not SQLite
 
 SQLite is the local default. In production:

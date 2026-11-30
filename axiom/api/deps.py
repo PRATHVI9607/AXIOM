@@ -29,7 +29,7 @@ async def get_owned_project(
     return project
 
 
-def resolve_in_project(project: Project, file_path: str) -> Path:
+def resolve_in_project(project: Project, file_path: str, must_exist: bool = True) -> Path:
     """Resolve `file_path` (relative to the root, or absolute) inside the project root.
 
     400 if it escapes the root (incl. via symlinks) or is not a supported source file.
@@ -41,7 +41,7 @@ def resolve_in_project(project: Project, file_path: str) -> Path:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Path is outside the project root")
     if resolved.suffix.lower() not in EXT_TO_LANG:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unsupported source file type")
-    if not resolved.is_file():
+    if must_exist and not resolved.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found in project")
     return resolved
 

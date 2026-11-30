@@ -21,9 +21,20 @@ logger = logging.getLogger(__name__)
 COLLECTION_PREFIX = "axiom_fn"
 
 
+META_KEYS = (
+    "id",
+    "function_name",
+    "qualified_name",
+    "file_path",
+    "language",
+    "lines",
+    "content_hash",
+)
+
+
 def _scalar_meta(meta: dict[str, Any], project_id: str) -> dict[str, Any]:
-    """Chroma metadata must be scalar-valued."""
-    clean = {k: v for k, v in meta.items() if isinstance(v, (str, int, float, bool))}
+    """Whitelisted scalar metadata only: never source text (Chroma may be remote)."""
+    clean = {k: meta[k] for k in META_KEYS if isinstance(meta.get(k), (str, int, float, bool))}
     clean["project_id"] = project_id
     return clean
 

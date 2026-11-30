@@ -146,6 +146,15 @@ class ApiKey(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class RevokedToken(Base):
+    """Used refresh-token ids (single-use enforcement); rows expire with the token."""
+
+    __tablename__ = "revoked_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class GraphSnapshot(Base):
     """Persisted intent graph per project so restarts and replicas share state.
 

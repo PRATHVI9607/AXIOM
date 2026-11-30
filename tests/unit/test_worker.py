@@ -209,3 +209,58 @@ async def test_ws_slow_and_dead_clients_pruned():
     assert m.count("p") == 1
     await m.disconnect("p", ok)
     assert m.count("p") == 0 and m.count("zzz") == 0
+
+
+async def test_load_failure_not_cached_and_blocks_incremental(worker, tmp_path, monkeypatch):
+    from axiom.services import graph_store
+
+    sent = []
+
+    async def fake(pid, msg):
+        sent.append(msg)
+
+    monkeypatch.setattr(manager, "broadcast", fake)
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+
+    async def bad(pid, strict=False):
+        raise graph_store.GraphLoadError("corrupt")
+
+    monkeypatch.setattr(graph_store, "load", bad)
+    with pytest.raises(graph_store.GraphLoadError):
+        await worker.analyze_paths("lf1", [a], job_id="J")
+    assert sent[-1]["type"] == "analysis_failed" and "lf1" not in worker._states
+    assert await worker.ensure_graph("lf1") is None and "lf1" not in worker._states
+    g, _ = await worker.analyze_paths("lf1", [a], full=True)  # full scan still works
+    assert len(g.nodes) == 1
+
+
+async def test_dropped_project_skips_persist_and_vectors(worker, tmp_path):
+    from axiom.services import graph_store
+
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    await make_project("dp1")
+    await worker.analyze_paths("dp1", [a])
+    st = worker._states["dp1"]
+    await worker.drop_project("dp1")
+    assert st.dropped and "dp1" not in worker._states
+    write(tmp_path / "a.py", "def two():\n    return 2\n")
+    await worker.analyze_paths("dp1", [a])  # fresh state, not dropped: persists again
+    await worker.drop_project("dp1")
+    assert await graph_store.load("dp1") is None
+    await worker._embed_functions("dp1", st.functions(), "j", st)
+    assert worker.store.query_similar("dp1", [0.0] * 768) == []
+
+
+async def test_graph_version_and_lru_and_f32_cache(worker, tmp_path, monkeypatch):
+    import numpy as np
+
+    from axiom.workers import analysis_worker as aw
+
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    g, _ = await worker.analyze_paths("v1", [a])
+    assert g.version == worker._states["v1"].version == 1
+    assert all(v.dtype == np.float32 for v, _ in worker._vec_cache.values())
+    monkeypatch.setattr(aw, "MAX_PROJECTS", 2)
+    for i in range(3):
+        await worker.analyze_paths(f"lru{i}", [a])
+    assert len(worker._states) == 2 and "lru2" in worker._states

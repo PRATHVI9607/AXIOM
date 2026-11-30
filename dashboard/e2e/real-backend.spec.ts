@@ -13,7 +13,7 @@ test("analyze a real project, inspect blast radius, generate a verified patch", 
   writeFileSync(join(dir, "chain.py"), "def c():\n    return 1\n\n\ndef b():\n    return c()\n\n\ndef a():\n    return b()\n");
   writeFileSync(
     join(dir, "vuln.py"),
-    "import subprocess\n\n\ndef run_it(cmd):\n    subprocess.run(cmd, shell=True)\n\n\ndef lookup(cur, name):\n    cur.execute(f\"SELECT * FROM t WHERE n = '{name}'\")\n",
+    "import subprocess\n\n\ndef run_it(path):\n    subprocess.run(f\"ls -l {path}\", shell=True)\n\n\ndef lookup(cur, name):\n    cur.execute(f\"SELECT * FROM t WHERE n = '{name}'\")\n",
   );
 
   const created = await request.post(`${base}/api/v1/projects`, { data: { name: "e2e", root_path: dir, languages: [] } });

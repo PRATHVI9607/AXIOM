@@ -100,7 +100,11 @@ class Embedder:
 
     def _client_(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=2.0))
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(10.0, connect=2.0),
+                # Source goes to loopback Ollama: never via HTTP(S)_PROXY.
+                trust_env=not self.sends_source,
+            )
         return self._client
 
     async def aclose(self) -> None:

@@ -186,3 +186,16 @@ def test_store_chroma_failure_degrades():
     s.upsert("p", "f", [1.0, 0.0], {})
     assert s._chroma_ok is False
     assert s.query_similar("p", [1.0, 0.0])[0]["function_id"] == "f"
+
+
+def test_chroma_metadata_never_has_source(store):
+    meta = {"id": "i", "source_text": "SECRET", "docstring": "d", "lines": 3, "file_path": "a.py"}
+    store.upsert("p", "f", [1.0, 0.0], meta)
+    stored = store.query_similar("p", [1.0, 0.0])[0]["metadata"]
+    assert "source_text" not in stored and "docstring" not in stored
+    assert stored["lines"] == 3 and stored["project_id"] == "p"
+
+
+def test_loopback_ollama_client_ignores_proxy_env():
+    assert Embedder(_settings())._client_().trust_env is False
+    assert Embedder(_settings(embed_provider="openai"))._client_().trust_env is True

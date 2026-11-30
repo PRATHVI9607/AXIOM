@@ -136,7 +136,11 @@ def _changed_files(root: Path, base: str) -> tuple[set[Path], Path]:
     """Files added/changed/modified/renamed vs `base` (merge-base diff), plus the repo toplevel."""
     top = Path(_git(root, "rev-parse", "--show-toplevel"))
     try:
-        out = _git(root, "diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD")
+        # --end-of-options: a hostile base like "--output=/x" must never be parsed as a flag.
+        _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}")
+        out = _git(
+            root, "diff", "--name-only", "--diff-filter=ACMR", "--end-of-options", f"{base}...HEAD"
+        )
     except RuntimeError as exc:
         raise RuntimeError(
             f"{exc}\nIs '{base}' fetched? In CI use `fetch-depth: 0` on actions/checkout."
@@ -314,7 +318,13 @@ def _sarif(findings: list[Finding], threshold: float) -> dict[str, Any]:
 
 
 def _gh_escape(s: str) -> str:
+    """Escape a workflow-command message."""
     return s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _gh_prop(s: str) -> str:
+    """Escape a workflow-command property value (file=, line=, title=)."""
+    return _gh_escape(s).replace(":", "%3A").replace(",", "%2C")
 
 
 def _render_text(
@@ -377,13 +387,16 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
         for f in findings:
             if f.risk >= threshold:
                 msg = f"{f.name}: risk {f.risk:.2f}, blast radius {f.blast_count}"
-                print(f"::warning file={f.file},line={f.line},title=AXIOM risk::{_gh_escape(msg)}")
+                print(
+                    f"::warning file={_gh_prop(f.file)},line={f.line},"
+                    f"title=AXIOM risk::{_gh_escape(msg)}"
+                )
             for p in f.patches:
                 kind = "verified patch available" if p["verified"] else "patch candidate"
                 msg = f"{p['description'] or p['pattern']} ({kind})"
                 print(
-                    f"::warning file={f.file},line={p['line'] or f.line},"
-                    f"title=AXIOM {p['pattern']}::{_gh_escape(msg)}"
+                    f"::warning file={_gh_prop(f.file)},line={int(p['line'] or f.line)},"
+                    f"title={_gh_prop('AXIOM ' + str(p['pattern']))}::{_gh_escape(msg)}"
                 )
         print(_render_text(findings, summary, threshold, args.top))
     else:

@@ -111,9 +111,16 @@ async def function_detail(
     calls = [e for e in graph.edges if e.type.upper() == "CALLS"]
     callers = [r for e in calls if e.target == function_id and (r := ref(e.source))]
     callees = [r for e in calls if e.source == function_id and (r := ref(e.target))]
-    signals: dict[str, Any] = {
-        k: v for k, v in node.features.items() if isinstance(v, (int, float, str, bool))
+    # `signals` keeps its dict shape (dashboard compat); names/metrics are additive.
+    scalars = {k: v for k, v in node.features.items() if isinstance(v, (int, float, str, bool))}
+    raw = node.features.get("signals")
+    names = [str(x) for x in raw] if isinstance(raw, (list, tuple)) else []
+    metrics = {
+        k: float(v)
+        for k, v in scalars.items()
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
     }
+    signals: dict[str, Any] = scalars
     return FunctionDetail(
         id=node.id,
         label=node.label,
@@ -123,6 +130,8 @@ async def function_detail(
         end_line=node.end_line,
         risk_score=node.risk_score,
         signals=signals,
+        signal_names=names,
+        metrics=metrics,
         callers=callers,
         callees=callees,
     )

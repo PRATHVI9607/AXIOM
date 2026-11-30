@@ -14,10 +14,13 @@ import logging
 import os
 import time
 import uuid
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 from axiom.core.websocket import manager
 from axiom.services import graph_store
@@ -38,6 +41,7 @@ logger = logging.getLogger(__name__)
 EMBED_CONCURRENCY = 8
 PARSE_THREADS = 8
 VEC_CACHE_MAX = 20_000
+MAX_PROJECTS = 32
 
 
 @dataclass
@@ -49,6 +53,7 @@ class ProjectState:
     graph: IntentGraph | None = None
     version: int = 0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    dropped: bool = False
 
     def functions(self) -> list[ParsedFunction]:
         """All functions across files."""
@@ -72,6 +77,7 @@ class ProjectState:
         }
         if d.get("graph"):
             st.graph = IntentGraph.from_dict(d["graph"])
+            st.graph.version = st.version
         return st
 
 
@@ -85,9 +91,11 @@ class AnalysisWorker:
         self.predictor = get_predictor()
         self.store = get_vector_store()
         self.tracer = get_tracer()
-        self._states: dict[str, ProjectState] = {}
+        self._states: OrderedDict[str, ProjectState] = OrderedDict()
         self._pool = ThreadPoolExecutor(max_workers=PARSE_THREADS, thread_name_prefix="axiom-parse")
-        self._vec_cache: dict[str, tuple[list[float], str]] = {}  # content_hash -> (vec, provider)
+        self._vec_cache: dict[str, tuple[np.ndarray, str]] = (
+            {}
+        )  # content_hash -> (f32 vec, provider)
 
     # ── state access ────────────────────────────────────
     def get_graph(self, project_id: str) -> IntentGraph | None:
@@ -95,32 +103,63 @@ class AnalysisWorker:
         st = self._states.get(project_id)
         return st.graph if st else None
 
-    async def _state(self, project_id: str) -> ProjectState:
+    def _evict(self, keep: str) -> None:
+        """LRU-evict idle projects beyond MAX_PROJECTS (never one whose lock is held)."""
+        for pid in list(self._states):
+            if len(self._states) <= MAX_PROJECTS:
+                break
+            if pid != keep and not self._states[pid].lock.locked():
+                del self._states[pid]
+
+    async def _state(self, project_id: str, *, allow_fresh: bool = False) -> ProjectState:
+        """Cached state, else loaded from the DB.
+
+        Raises GraphLoadError if a snapshot can't be read, unless ``allow_fresh``
+        (full scans replace everything anyway). A failed load is never cached.
+        """
         st = self._states.get(project_id)
         if st is not None:
+            self._states.move_to_end(project_id)
             return st
-        loaded = await graph_store.load(project_id)
+        loop = asyncio.get_running_loop()
+        st = ProjectState()
+        try:
+            loaded = await graph_store.load(project_id, strict=True)
+            if loaded:
+                st = await loop.run_in_executor(None, ProjectState.from_dict, loaded)
+        except (graph_store.GraphLoadError, KeyError, TypeError, ValueError) as exc:
+            if not allow_fresh:
+                raise graph_store.GraphLoadError(
+                    f"stored state for {project_id} unreadable ({exc}); run a full analysis"
+                ) from exc
+            st = ProjectState()
         existing = self._states.get(project_id)  # raced with another loader
         if existing is not None:
             return existing
-        st = ProjectState()
-        if loaded:
-            try:
-                st = ProjectState.from_dict(loaded)
-            except (KeyError, TypeError, ValueError) as exc:
-                logger.warning(
-                    "Stored state for %s unreadable, starting fresh: %s", project_id, exc
-                )
         self._states[project_id] = st
+        self._evict(project_id)
         return st
 
     async def ensure_graph(self, project_id: str) -> IntentGraph | None:
-        """Graph from memory, else the DB snapshot, else None."""
-        return (await self._state(project_id)).graph
+        """Graph from memory, else the DB snapshot, else None (also None if unreadable)."""
+        try:
+            return (await self._state(project_id)).graph
+        except graph_store.GraphLoadError as exc:
+            logger.warning("ensure_graph(%s): %s", project_id, exc)
+            return None
 
     async def drop_project(self, project_id: str) -> None:
-        """Evict caches, vectors and snapshot for a deleted project."""
-        self._states.pop(project_id, None)
+        """Evict caches, vectors and snapshot for a deleted project (waits for analyses)."""
+        st = self._states.get(project_id)
+        if st is not None:
+            async with st.lock:
+                st.dropped = True
+                self._states.pop(project_id, None)
+                await self._purge(project_id)
+        else:
+            await self._purge(project_id)
+
+    async def _purge(self, project_id: str) -> None:
         loop = asyncio.get_running_loop()
         await loop.run_in_executor(None, self.store.delete_project, project_id)
         await graph_store.delete(project_id)
@@ -137,7 +176,7 @@ class AnalysisWorker:
         return path, digest, self.parser.parse_file(path, raw.decode("utf-8", errors="replace"))
 
     async def _embed_functions(
-        self, project_id: str, fns: list[ParsedFunction], job_id: str
+        self, project_id: str, fns: list[ParsedFunction], job_id: str, st: ProjectState
     ) -> None:
         """Embed + upsert vectors; never raises (embedding is best-effort)."""
         loop = asyncio.get_running_loop()
@@ -147,16 +186,22 @@ class AnalysisWorker:
         async def one(fn: ParsedFunction) -> None:
             nonlocal done
             try:
-                hit = self._vec_cache.get(fn.content_hash)
-                if hit is None:
+                cached = self._vec_cache.get(fn.content_hash)
+                if cached is None:
                     async with sem:
-                        hit = await self.embedder.embed_with_source(self.embedder.build_input(fn))
+                        raw, tag = await self.embedder.embed_with_source(
+                            self.embedder.build_input(fn)
+                        )
                     if len(self._vec_cache) >= VEC_CACHE_MAX:
                         self._vec_cache.pop(next(iter(self._vec_cache)))
-                    self._vec_cache[fn.content_hash] = hit
-                vec, provider = hit
+                    cached = (np.asarray(raw, dtype=np.float32), tag)
+                    self._vec_cache[fn.content_hash] = cached
+                if st.dropped:
+                    return
+                vec, provider = cached
+                meta = {**fn.to_dict(), "lines": fn.end_line - fn.start_line + 1}
                 await loop.run_in_executor(
-                    None, self.store.upsert, project_id, fn.id, vec, fn.to_dict(), provider
+                    None, self.store.upsert, project_id, fn.id, vec.tolist(), meta, provider
                 )
             except Exception as exc:  # noqa: BLE001 - embedding must not fail the analysis
                 logger.warning("Embedding failed for %s: %s", fn.id, exc)
@@ -191,7 +236,14 @@ class AnalysisWorker:
         files are replaced (a missing path removes its functions).
         """
         job_id = job_id or uuid.uuid4().hex
-        st = await self._state(project_id)
+        try:
+            st = await self._state(project_id, allow_fresh=full)
+        except graph_store.GraphLoadError as exc:
+            logger.error("Analysis %s refused for %s: %s", job_id, project_id, exc)
+            await manager.broadcast(
+                project_id, {"type": "analysis_failed", "job_id": job_id, "error": str(exc)}
+            )
+            raise
         async with st.lock:
             start = time.perf_counter()
             logger.info(
@@ -282,8 +334,8 @@ class AnalysisWorker:
 
         # 2) Embed only what changed (best-effort).
         if changed:
-            await self._embed_functions(project_id, changed, job_id)
-        if gone_ids:
+            await self._embed_functions(project_id, changed, job_id, st)
+        if gone_ids and not st.dropped:
             await loop.run_in_executor(
                 None, self.store.delete_functions, project_id, list(gone_ids)
             )
@@ -296,6 +348,7 @@ class AnalysisWorker:
             graph = await loop.run_in_executor(None, self.gnn.build_graph, functions, mapped)
             st.files, st.hashes, st.graph = new_files, new_hashes, graph
             st.version += 1
+            graph.version = st.version
             await manager.broadcast(
                 project_id,
                 {
@@ -307,9 +360,11 @@ class AnalysisWorker:
                 },
             )
             health = self.gnn.codebase_health(graph)
-            await graph_store.save(
-                project_id, st.to_dict(), st.version, len(graph.nodes), len(graph.edges), health
-            )
+            if not st.dropped:
+                payload = await loop.run_in_executor(None, lambda: graph_store.encode(st.to_dict()))
+                await graph_store.save(
+                    project_id, payload, st.version, len(graph.nodes), len(graph.edges), health
+                )
             await manager.broadcast(
                 project_id,
                 {

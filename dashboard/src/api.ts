@@ -69,7 +69,9 @@ export interface FunctionDetail {
   risk_score: number;
   callers: FnRef[];
   callees: FnRef[];
-  signals: Record<string, string | number | boolean>;
+  /** Matched risk names. */
+  signals: string[];
+  metrics: Record<string, number>;
 }
 export interface HealthScore {
   current_score: number;
@@ -174,9 +176,31 @@ function asRefs(v: unknown): FnRef[] {
   });
 }
 
+function splitSignals(
+  signals: unknown,
+  metrics: unknown,
+  names: unknown,
+): Pick<FunctionDetail, "signals" | "metrics"> {
+  const out: Record<string, number> = {};
+  const add = (o: unknown) => {
+    if (typeof o === "object" && o !== null && !Array.isArray(o))
+      for (const [k, v] of Object.entries(o)) if (typeof v === "number") out[k] = v;
+  };
+  add(metrics);
+  add(signals); // older backends sent signals as a name -> number map
+  // Backend sends matched risk names in `signal_names`; `signals` may be a list or a metric map.
+  const list = Array.isArray(names) ? names : Array.isArray(signals) ? signals : [];
+  return { signals: list.map(String), metrics: out };
+}
+
 /** Tolerant normalizer: the detail endpoint's exact shape may evolve additively. */
 export function normalizeDetail(raw: Record<string, unknown>): FunctionDetail {
-  const r = raw as Partial<FunctionDetail> & { function_id?: string; function_name?: string; name?: string };
+  const r = raw as Partial<FunctionDetail> & {
+    function_id?: string;
+    function_name?: string;
+    name?: string;
+    signal_names?: unknown;
+  };
   return {
     id: r.id ?? r.function_id ?? "",
     label: r.label ?? r.function_name ?? r.name ?? "",
@@ -186,7 +210,7 @@ export function normalizeDetail(raw: Record<string, unknown>): FunctionDetail {
     risk_score: r.risk_score ?? 0,
     callers: asRefs(r.callers),
     callees: asRefs(r.callees),
-    signals: (r.signals ?? {}) as FunctionDetail["signals"],
+    ...splitSignals(r.signals, r.metrics, r.signal_names),
   };
 }
 

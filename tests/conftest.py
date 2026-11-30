@@ -19,6 +19,7 @@ DB_PATH = Path(_tmp) / "test.db"
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{DB_PATH}"
 os.environ["AXIOM_JWT_DEV_SECRET"] = "test-secret-key-that-is-long-enough-32b"
 os.environ["AXIOM_EBPF_ENABLED"] = "false"
+os.environ["AXIOM_ALLOWED_HOSTS"] = "localhost,127.0.0.1,testserver"
 # Exercise the real auth path by default; tests flip it via `set_env`.
 os.environ["AXIOM_AUTH_REQUIRED"] = "true"
 

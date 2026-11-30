@@ -72,7 +72,7 @@ export async function mockBackend(page: Page): Promise<Mock> {
         risk_score: 0.91,
         callers: [{ id: "f6", label: "handler" }],
         callees: [{ id: "f2", label: "charge_card" }],
-        signals: { fan_in: 1 },
+        signals: ["shell_injection"], metrics: { fan_in: 1 },
       });
     if (p === "/api/v1/analyze/function")
       return json(route, {

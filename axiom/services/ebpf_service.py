@@ -74,12 +74,18 @@ class EbpfTracerClient:
                 asyncio.open_connection(*self._addr, limit=MAX_REPLY_BYTES),
                 timeout=timeout,
             )
-            data = await asyncio.wait_for(reader.readline(), timeout=timeout)
-            writer.close()
+            token = self.settings.ebpf_token
+            if token:
+                writer.write(token.encode() + b"\n")
+                await writer.drain()
             try:
-                await writer.wait_closed()
-            except OSError:
-                pass
+                data = await asyncio.wait_for(reader.readline(), timeout=timeout)
+            finally:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except OSError:
+                    pass
             payload = json.loads(data.decode())
             self._last_ok = True
             return [self._to_event(e) for e in payload.get("events", [])]

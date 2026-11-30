@@ -165,6 +165,7 @@ def test_delete_cascades_on_sqlite(client, pid, worker):
 def test_migrations_upgrade_to_head_with_cascades(tmp_path, monkeypatch):
     """Alembic head applies cleanly on SQLite and installs the cascade rules."""
     import sqlite3
+    from contextlib import closing
 
     from alembic import command
     from alembic.config import Config
@@ -177,10 +178,9 @@ def test_migrations_upgrade_to_head_with_cascades(tmp_path, monkeypatch):
     cfg = Config("alembic.ini")
     cfg.set_main_option("path_separator", "os")
     command.upgrade(cfg, "head")
-    con = sqlite3.connect(db)
-    rules = {(r[2], r[3]): r[6] for r in con.execute("PRAGMA foreign_key_list(patches)")}
+    with closing(sqlite3.connect(db)) as con:
+        rules = {(r[2], r[3]): r[6] for r in con.execute("PRAGMA foreign_key_list(patches)")}
     assert rules[("projects", "project_id")] == "CASCADE"
     assert rules[("functions", "function_id")] == "SET NULL"
-    con.close()
     command.downgrade(cfg, "0002_graph_snapshots")
     get_settings.cache_clear()

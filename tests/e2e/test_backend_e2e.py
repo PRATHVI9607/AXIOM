@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 
 import httpx
@@ -74,7 +75,8 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         else:
             pytest.fail("server did not become healthy")
         # Auth is required, so the principal must be a real row (tables exist after migrate).
-        with sqlite3.connect(tmp / "e2e.db") as db:
+        # closing(): sqlite3's own context manager commits but never closes.
+        with closing(sqlite3.connect(tmp / "e2e.db")) as db, db:
             db.execute(
                 "INSERT INTO users (id, username, email, role) VALUES (?, ?, ?, ?)",
                 (USER_ID, "e2e", "e2e@example.com", "developer"),

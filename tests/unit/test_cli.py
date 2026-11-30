@@ -138,8 +138,10 @@ def test_migrate_creates_schema_via_alembic(tmp_path: Path) -> None:
     )  # fmt: skip
     assert proc.returncode == 0, proc.stderr
     import sqlite3
+    from contextlib import closing
 
-    tables = {r[0] for r in sqlite3.connect(db).execute("select name from sqlite_master")}
+    with closing(sqlite3.connect(db)) as con:  # py3.13+ warns on unclosed connections
+        tables = {r[0] for r in con.execute("select name from sqlite_master")}
     assert {"projects", "graph_snapshots", "alembic_version"} <= tables
 
 

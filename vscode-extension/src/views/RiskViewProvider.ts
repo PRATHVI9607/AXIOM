@@ -1,7 +1,12 @@
 // RiskViewProvider.ts — AXIOM sidebar: scan the current workspace, show risk inline.
+import * as path from "path";
 import * as vscode from "vscode";
 import { AxiomClient, type GraphNode } from "../axiomClient";
 import { ensureBackend } from "../backend";
+import { withProject } from "../project";
+import { AxiomError, describeError } from "../util";
+
+type ViewMessage = { type: "scan" } | { type: "setToken" } | { type: "open"; path: string; line: number };
 
 export class RiskViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "axiom.riskView";
@@ -10,7 +15,8 @@ export class RiskViewProvider implements vscode.WebviewViewProvider {
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly client: AxiomClient,
-    private readonly onNodes: (nodes: GraphNode[]) => void
+    private readonly onNodes: (nodes: GraphNode[]) => void,
+    private readonly onProject: (projectId: string) => void,
   ) {}
 
   resolveWebviewView(view: vscode.WebviewView): void {
@@ -18,7 +24,7 @@ export class RiskViewProvider implements vscode.WebviewViewProvider {
     view.webview.options = { enableScripts: true };
     view.webview.html = this.shell();
 
-    view.webview.onDidReceiveMessage(async (msg) => {
+    view.webview.onDidReceiveMessage(async (msg: ViewMessage) => {
       if (msg.type === "scan") await this.scan();
       else if (msg.type === "setToken") await vscode.commands.executeCommand("axiom.setToken");
       else if (msg.type === "open") this.openFile(msg.path, msg.line);
@@ -30,91 +36,62 @@ export class RiskViewProvider implements vscode.WebviewViewProvider {
   }
 
   async scan(): Promise<void> {
-    const folder = vscode.workspace.workspaceFolders?.[0];
-    if (!folder) {
+    if (!vscode.workspace.workspaceFolders?.[0]) {
       this.post({ type: "error", message: "Open a folder first." });
       return;
     }
-
-    this.post({ type: "status", message: "Starting backend…" });
+    this.post({ type: "status", message: "Starting backend..." });
     if (!(await ensureBackend())) {
-      this.post({ type: "error", message: "No AXIOM backend. Install it or set axiom.serverUrl." });
+      this.post({ type: "error", message: "No AXIOM backend. Run `pip install loki-axiom` or set axiom.serverUrl." });
       return;
     }
-
-    this.post({ type: "status", message: "Analyzing workspace…" });
+    this.post({ type: "status", message: "Analyzing workspace..." });
     try {
-      const key = `axiom.project.${folder.uri.fsPath}`;
-      let projectId = this.context.workspaceState.get<string>(key);
+      const { projectId: pid } = await withProject(this.context, this.client, (p) => this.client.analyzeWorkspace(p));
+      this.onProject(pid);
 
-      // Create (or recreate a stale) project, then kick off analysis.
-      const startAnalysis = async (): Promise<string> => {
-        if (!projectId) {
-          projectId = await this.client.createProject(this.context, folder.name, folder.uri.fsPath);
-          await this.context.workspaceState.update(key, projectId);
-        }
-        try {
-          await this.client.analyzeWorkspace(this.context, projectId);
-        } catch (e) {
-          // Cached id points at a project this backend/DB doesn't have — recreate once.
-          if ((e as Error).message.includes("404")) {
-            projectId = await this.client.createProject(this.context, folder.name, folder.uri.fsPath);
-            await this.context.workspaceState.update(key, projectId);
-            await this.client.analyzeWorkspace(this.context, projectId);
-          } else {
-            throw e;
-          }
-        }
-        return projectId;
-      };
-      const pid = await startAnalysis();
-
-      // Poll until the graph is populated. The graph endpoint 404s until analysis
-      // finishes, so tolerate errors and keep waiting.
-      let nodes: GraphNode[] = [];
+      // Poll until the graph is populated; 404/409 mean "analysis not finished yet".
+      let graphNodes: GraphNode[] = [];
       for (let i = 0; i < 90; i++) {
         await new Promise((r) => setTimeout(r, 1000));
         try {
-          const graph = await this.client.getGraph(this.context, pid);
+          const graph = await this.client.getGraph(pid);
           if (graph.total_nodes > 0) {
-            nodes = graph.nodes;
+            graphNodes = graph.nodes;
             break;
           }
-        } catch {
-          /* not ready yet — keep polling */
+        } catch (e) {
+          if (!(e instanceof AxiomError && (e.status === 404 || e.status === 409))) throw e;
         }
-        if (i % 3 === 0) this.post({ type: "status", message: `Analyzing workspace… (${i}s)` });
+        if (i % 3 === 0) this.post({ type: "status", message: `Analyzing workspace... (${i}s)` });
       }
-      if (nodes.length === 0) {
-        this.post({
-          type: "error",
-          message: "No results — the folder may have no supported source files, or analysis is still running. Try again.",
-        });
+      if (graphNodes.length === 0) {
+        this.post({ type: "error", message: "No results. The folder may have no supported source files, or analysis is still running. Try again." });
         return;
       }
-      const health = await this.client.getHealthScore(this.context, pid);
-      const top = [...nodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 40);
+      const health = await this.client.getHealthScore(pid);
+      const top = [...graphNodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 40);
       this.post({ type: "results", health, nodes: top });
-      this.onNodes(nodes); // feed gutter decorations too
-    } catch (err) {
-      const message = (err as Error).message;
-      if (message.includes("401")) {
-        // Backend has auth enabled — ask for a token.
-        this.post({ type: "needToken" });
-      } else {
-        this.post({ type: "error", message });
-      }
+      this.onNodes(graphNodes);
+    } catch (e) {
+      if (e instanceof AxiomError && e.status === 401) this.post({ type: "needToken" });
+      else this.post({ type: "error", message: describeError(e) });
     }
   }
 
-  private openFile(path: string, line: number): void {
-    vscode.workspace.openTextDocument(vscode.Uri.file(path)).then((doc) => {
-      vscode.window.showTextDocument(doc).then((editor) => {
+  private openFile(filePath: string, line: number): void {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
+    const full = path.isAbsolute(filePath) ? filePath : path.join(root, filePath);
+    void (async () => {
+      try {
+        const editor = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(full)));
         const pos = new vscode.Position(Math.max(0, line - 1), 0);
         editor.selection = new vscode.Selection(pos, pos);
         editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
-      });
-    });
+      } catch (e) {
+        void vscode.window.showErrorMessage(`AXIOM: cannot open ${full}: ${describeError(e)}`);
+      }
+    })();
   }
 
   private post(msg: unknown): void {

@@ -15,12 +15,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
 from axiom.core.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
+
+AVAILABILITY_TTL_S = 5.0
+MAX_REPLY_BYTES = 16 * 1024 * 1024
 
 
 @dataclass
@@ -44,37 +48,56 @@ class EbpfTracerClient:
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
         self._last_ok = False
+        self._avail: tuple[float, bool] = (0.0, False)  # (monotonic time, result)
+
+    @property
+    def _addr(self) -> tuple[str, int]:
+        s = self.settings
+        return (
+            getattr(s, "ebpf_host", None) or s.ebpf_tracer_host,
+            getattr(s, "ebpf_port", None) or s.ebpf_tracer_port,
+        )
 
     @property
     def enabled(self) -> bool:
         return self.settings.ebpf_enabled
 
-    async def fetch_events(self, timeout: float = 2.0) -> list[RuntimeEvent]:
+    async def fetch_events(
+        self,
+        timeout: float = 2.0,  # noqa: ASYNC109 - bounds connect and read separately
+    ) -> list[RuntimeEvent]:
         """Pull the tracer's current ring buffer. Returns [] if daemon is down."""
         if not self.enabled:
             return []
         try:
             reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(
-                    self.settings.ebpf_tracer_host, self.settings.ebpf_tracer_port
-                ),
+                asyncio.open_connection(*self._addr, limit=MAX_REPLY_BYTES),
                 timeout=timeout,
             )
             data = await asyncio.wait_for(reader.readline(), timeout=timeout)
             writer.close()
-            await writer.wait_closed()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
             payload = json.loads(data.decode())
             self._last_ok = True
             return [self._to_event(e) for e in payload.get("events", [])]
-        except (OSError, asyncio.TimeoutError, json.JSONDecodeError) as exc:
+        except (TimeoutError, OSError, ValueError) as exc:  # ValueError: bad JSON / over-long line
             if self._last_ok:  # only log the transition to down, avoid spam
                 logger.warning("eBPF tracer unreachable, static-only mode: %s", exc)
             self._last_ok = False
             return []
 
     async def is_available(self) -> bool:
-        """True if the tracer daemon actually answered recently."""
-        events = await self.fetch_events()
+        """True if the tracer daemon answered a real request within the last 5 s (cached)."""
+        if not self.enabled:
+            return False
+        now = time.monotonic()
+        if now - self._avail[0] < AVAILABILITY_TTL_S:
+            return self._avail[1]
+        await self.fetch_events(timeout=1.0)
+        self._avail = (now, self._last_ok)
         return self._last_ok
 
     @staticmethod

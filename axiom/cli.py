@@ -1,157 +1,453 @@
-"""AXIOM command-line entry point. Installed as `axiom` (see pyproject scripts).
+"""AXIOM command-line entry point (installed as `axiom`).
 
-axiom serve [--host H] [--port P]     start the backend (ensures schema first)
-axiom analyze <path> [--server URL]   analyze a project and print a summary
+axiom serve [--host H] [--port P]   migrate the DB, then start the backend
+axiom migrate                       apply database migrations and exit
+axiom check [PATH] [--base REF]     offline risk gate for CI / pre-commit (no server, no DB)
+axiom analyze PATH                  like check, but never fails the build
 axiom version
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
+import subprocess
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from axiom import __version__
 
 logger = logging.getLogger("axiom.cli")
 
+EXIT_OK, EXIT_GATE, EXIT_ERROR = 0, 1, 2
 
-def _ensure_schema() -> None:
-    """Bring the database schema up to date.
 
-    Prefers Alembic migrations when the repo's alembic/ is present (dev/prod).
-    Falls back to create_all for a fresh local SQLite DB so `pip install axiom`
-    users get a working backend with zero setup (local single-user convenience).
+# --------------------------------------------------------------------------- migrations
+def run_migrations() -> None:
+    """Upgrade the database to head using the migrations packaged inside `axiom/`.
+
+    Raises RuntimeError with an actionable message on failure — there is deliberately no
+    create_all fallback, so a broken schema never goes unnoticed.
     """
-    repo_root = Path(__file__).resolve().parent.parent
-    alembic_ini = repo_root / "alembic.ini"
-    if alembic_ini.exists():
-        try:
-            from alembic import command
-            from alembic.config import Config
+    from alembic import command
+    from alembic.config import Config
 
-            cfg = Config(str(alembic_ini))
-            cfg.set_main_option("script_location", str(repo_root / "alembic"))
-            command.upgrade(cfg, "head")
-            return
-        except Exception as exc:  # noqa: BLE001 - fall through to create_all
-            logger.warning("Alembic migration failed (%s); creating tables directly.", exc)
+    from axiom.core.config import get_settings
 
-    import asyncio
+    script_dir = Path(__file__).resolve().parent / "migrations"
+    if not (script_dir / "env.py").exists():
+        raise RuntimeError(f"Migration scripts not found at {script_dir}; broken installation.")
+    cfg = Config()
+    cfg.set_main_option("script_location", str(script_dir))
+    cfg.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
+    try:
+        command.upgrade(cfg, "head")
+    except Exception as exc:  # alembic/SQLAlchemy/driver errors are all fatal here
+        raise RuntimeError(
+            f"Database migration failed: {exc}\n"
+            "Check DATABASE_URL and that the database is reachable, then retry `axiom migrate`."
+        ) from exc
 
-    from axiom.core.database import Base, engine
-    from axiom.models import db_models  # noqa: F401 - register tables
 
-    async def _create() -> None:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-
-    asyncio.run(_create())
-    logger.info("Database schema ready (create_all).")
+def cmd_migrate(_args: argparse.Namespace) -> int:
+    """Apply database migrations."""
+    try:
+        run_migrations()
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    print("Database is up to date.")
+    return EXIT_OK
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    """Start the FastAPI backend with uvicorn."""
+    """Validate configuration, migrate, and start the FastAPI backend with uvicorn."""
     import uvicorn
 
-    _ensure_schema()
-    print(f"AXIOM {__version__} serving on http://{args.host}:{args.port}  (docs at /docs)")
+    from axiom.core.config import get_settings
+    from axiom.core.security import validate_startup
+
+    settings = get_settings()
+    host = args.host or settings.host
+    port = args.port or settings.port
+    try:
+        validate_startup(settings, host)
+        run_migrations()
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"AXIOM {__version__} serving on http://{host}:{port}  (docs at /docs)")
     uvicorn.run(
         "axiom.main:app",
-        host=args.host,
-        port=args.port,
+        host=host,
+        port=port,
         log_level=args.log_level,
         reload=args.reload,
     )
-    return 0
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- check
+@dataclass
+class Finding:
+    """One risky function in scope, with its signals, blast radius and patch candidates."""
+
+    function_id: str
+    name: str
+    file: str  # repo-relative, posix
+    line: int
+    end_line: int
+    risk: float
+    signals: list[str] = field(default_factory=list)
+    blast_count: int = 0
+    blast_top: list[str] = field(default_factory=list)
+    patches: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "function": self.name,
+            "file": self.file,
+            "line": self.line,
+            "risk": round(self.risk, 4),
+            "signals": self.signals,
+            "blast_radius": self.blast_count,
+            "blast_top": self.blast_top,
+            "patches": self.patches,
+        }
+
+
+def _git(root: Path, *args: str) -> str:
+    """Run a git command in `root`, raising RuntimeError with its stderr on failure."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
+        )
+    except OSError as exc:
+        raise RuntimeError(f"git is not available: {exc}") from exc
+    if proc.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
+    return proc.stdout.strip()
+
+
+def _changed_files(root: Path, base: str) -> tuple[set[Path], Path]:
+    """Files added/changed/modified/renamed vs `base` (merge-base diff), plus the repo toplevel."""
+    top = Path(_git(root, "rev-parse", "--show-toplevel"))
+    try:
+        out = _git(root, "diff", "--name-only", "--diff-filter=ACMR", f"{base}...HEAD")
+    except RuntimeError as exc:
+        raise RuntimeError(
+            f"{exc}\nIs '{base}' fetched? In CI use `fetch-depth: 0` on actions/checkout."
+        ) from exc
+    return {(top / line).resolve() for line in out.splitlines() if line.strip()}, top
+
+
+def _signals(features: dict[str, Any]) -> list[str]:
+    raw = features.get("signals") or []
+    if isinstance(raw, dict):
+        raw = [k for k, v in raw.items() if v]
+    return [str(s) for s in raw]
+
+
+def run_check(
+    root: Path, base: str | None, top_n: int
+) -> tuple[list[Finding], dict[str, Any], Path]:
+    """Parse the repo, build the graph, and score the in-scope functions. Returns
+    (findings sorted by risk desc, summary, path-base used for relative paths)."""
+    from axiom.services.ast_service import get_parser
+    from axiom.services.gnn_service import get_gnn
+    from axiom.services.patch_service import PatchGenerator
+    from axiom.services.predict_service import get_predictor
+    from axiom.workers.analysis_worker import AnalysisWorker
+
+    rel_base = root
+    scope: set[Path] | None = None
+    if base:
+        scope, rel_base = _changed_files(root, base)
+
+    parser = get_parser()
+    functions = []
+    files = AnalysisWorker.collect_source_files(str(root))
+    for path in files:
+        try:
+            functions.extend(parser.parse_file(path))
+        except Exception as exc:  # one unparsable file must not abort the run
+            logger.warning("skipping %s: %s", path, exc)
+    graph = get_gnn().build_graph(functions)
+    predictor = get_predictor()
+    patcher = PatchGenerator()
+
+    def rel(p: str) -> str:
+        try:
+            return Path(p).resolve().relative_to(rel_base.resolve()).as_posix()
+        except ValueError:
+            return Path(p).as_posix()
+
+    in_scope = [
+        n for n in graph.nodes.values() if scope is None or Path(n.file_path).resolve() in scope
+    ]
+    in_scope.sort(key=lambda n: n.risk_score, reverse=True)
+
+    # Patch detection per in-scope file (text only; one pass per file).
+    patches_by_file: dict[str, list[Any]] = {}
+    for fp in sorted({n.file_path for n in in_scope}):
+        lang = next((n.language for n in in_scope if n.file_path == fp), "python")
+        try:
+            code = Path(fp).read_text(encoding="utf-8", errors="replace")
+            patches_by_file[fp] = patcher.generate(code, file_path=fp, language=lang)
+        except (OSError, ValueError) as exc:
+            logger.warning("patch scan skipped for %s: %s", fp, exc)
+
+    findings: list[Finding] = []
+    for i, n in enumerate(in_scope):
+        cands = [
+            c
+            for c in patches_by_file.get(n.file_path, [])
+            if n.start_line <= getattr(c, "line", 0) <= n.end_line
+        ]
+        f = Finding(
+            function_id=n.id,
+            name=n.label,
+            file=rel(n.file_path),
+            line=n.start_line,
+            end_line=n.end_line,
+            risk=n.risk_score,
+            signals=_signals(n.features),
+            patches=[
+                {
+                    "pattern": c.pattern,
+                    "line": c.line,
+                    "description": getattr(c, "description", ""),
+                    "verified": bool(c.verified),
+                    "confidence": c.confidence,
+                }
+                for c in cands
+            ],
+        )
+        if i < top_n or cands:  # blast radius only where it will be shown
+            try:
+                radius = predictor.predict_blast_radius(graph, n.id, top_k=50)
+            except KeyError:
+                radius = []
+            f.blast_count = len(radius)
+            f.blast_top = [r["function_name"] for r in radius[:3]]
+        findings.append(f)
+
+    summary = {
+        "version": __version__,
+        "root": str(root),
+        "base": base,
+        "files_scanned": len(files),
+        "functions": len(graph.nodes),
+        "functions_in_scope": len(in_scope),
+        "health": get_gnn().codebase_health(graph),
+    }
+    return findings, summary, rel_base
+
+
+def _sarif(findings: list[Finding], threshold: float) -> dict[str, Any]:
+    """Render findings as SARIF 2.1.0 (GitHub code scanning compatible)."""
+    rules: dict[str, dict[str, Any]] = {
+        "AXIOM-RISK": {
+            "id": "AXIOM-RISK",
+            "name": "HighRiskFunction",
+            "shortDescription": {"text": "Function risk score exceeds threshold"},
+        }
+    }
+    results: list[dict[str, Any]] = []
+
+    def loc(file: str, line: int) -> list[dict[str, Any]]:
+        return [
+            {
+                "physicalLocation": {
+                    "artifactLocation": {"uri": file},
+                    "region": {"startLine": max(line, 1)},
+                }
+            }
+        ]
+
+    for f in findings:
+        if f.risk >= threshold:
+            sig = f" (signals: {', '.join(f.signals)})" if f.signals else ""
+            results.append(
+                {
+                    "ruleId": "AXIOM-RISK",
+                    "level": "warning",
+                    "message": {
+                        "text": f"{f.name}: risk {f.risk:.2f}, blast radius {f.blast_count}{sig}"
+                    },
+                    "locations": loc(f.file, f.line),
+                }
+            )
+        for p in f.patches:
+            rid = f"AXIOM-{str(p['pattern']).upper().replace('_', '-')}"
+            rules.setdefault(
+                rid, {"id": rid, "name": str(p["pattern"]), "shortDescription": {"text": rid}}
+            )
+            tag = "verified patch available" if p["verified"] else "patch candidate"
+            results.append(
+                {
+                    "ruleId": rid,
+                    "level": "error" if p["verified"] else "warning",
+                    "message": {"text": f"{p['description'] or p['pattern']} ({tag})"},
+                    "locations": loc(f.file, int(p["line"] or f.line)),
+                }
+            )
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "AXIOM",
+                        "version": __version__,
+                        "informationUri": "https://github.com/PRATHVI9607/AXIOM",
+                        "rules": list(rules.values()),
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+
+
+def _gh_escape(s: str) -> str:
+    return s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _render_text(
+    findings: list[Finding], summary: dict[str, Any], threshold: float, top: int
+) -> str:
+    n_patch = sum(len(f.patches) for f in findings)
+    n_ver = sum(1 for f in findings for p in f.patches if p["verified"])
+    over = sum(1 for f in findings if f.risk >= threshold)
+    scope = f"changed vs {summary['base']}" if summary["base"] else "all files"
+    lines = [
+        f"AXIOM {summary['version']}: {summary['functions']} functions in "
+        f"{summary['files_scanned']} files, health {summary['health']} ({scope}: "
+        f"{summary['functions_in_scope']} functions)",
+        f"{over} at/above risk {threshold}; {n_patch} patch candidates ({n_ver} verified)",
+    ]
+    for f in findings[:top]:
+        mark = "!" if f.risk >= threshold else " "
+        sig = f"  signals: {', '.join(f.signals)}" if f.signals else ""
+        callers = f"  callers: {', '.join(f.blast_top)}" if f.blast_top else ""
+        lines.append(
+            f"{mark} {f.risk:.2f}  {f.name:30.30} {f.file}:{f.line}  "
+            f"blast {f.blast_count}{sig}{callers}"
+        )
+        for p in f.patches:
+            v = "verified" if p["verified"] else "unverified"
+            lines.append(f"          patch: {p['pattern']} line {p['line']} ({v})")
+    return "\n".join(lines)
+
+
+def _check(args: argparse.Namespace, gate: bool) -> int:
+    root = Path(args.path).resolve()
+    if not root.exists():
+        print(f"error: path does not exist: {root}", file=sys.stderr)
+        return EXIT_ERROR
+    try:
+        findings, summary, _ = run_check(root, getattr(args, "base", None), args.top)
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+    threshold = args.threshold
+    over = [f for f in findings if f.risk >= threshold]
+    new_vulns = [f for f in findings if any(p["verified"] for p in f.patches)]
+    max_risk = max((f.risk for f in findings), default=0.0)
+    failed = gate and (bool(over) or (getattr(args, "fail_on_new", False) and bool(new_vulns)))
+
+    report = {
+        **summary,
+        "threshold": threshold,
+        "max_risk": round(max_risk, 4),
+        "findings": [f.to_dict() for f in findings if f.risk >= threshold or f.patches],
+        "failed": failed,
+    }
+    fmt = args.format
+    if fmt == "json":
+        print(json.dumps(report, indent=2))
+    elif fmt == "sarif":
+        print(json.dumps(_sarif(findings, threshold), indent=2))
+    elif fmt == "github":
+        for f in findings:
+            if f.risk >= threshold:
+                msg = f"{f.name}: risk {f.risk:.2f}, blast radius {f.blast_count}"
+                print(f"::warning file={f.file},line={f.line},title=AXIOM risk::{_gh_escape(msg)}")
+            for p in f.patches:
+                kind = "verified patch available" if p["verified"] else "patch candidate"
+                msg = f"{p['description'] or p['pattern']} ({kind})"
+                print(
+                    f"::warning file={f.file},line={p['line'] or f.line},"
+                    f"title=AXIOM {p['pattern']}::{_gh_escape(msg)}"
+                )
+        print(_render_text(findings, summary, threshold, args.top))
+    else:
+        print(_render_text(findings, summary, threshold, args.top))
+
+    if getattr(args, "sarif", ""):
+        Path(args.sarif).write_text(json.dumps(_sarif(findings, threshold)), encoding="utf-8")
+    if args.json:
+        Path(args.json).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return EXIT_GATE if failed else EXIT_OK
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    """Offline risk gate: exit 1 if a changed function meets the risk threshold."""
+    return _check(args, gate=True)
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
-    """Analyze a project directly, in-process — no running server required."""
-    import asyncio
-    import os
-
-    root = Path(args.path).resolve()
-    if not root.exists():
-        print(f"!! Path does not exist: {root}")
-        return 1
-
-    # Local hash embeddings by default so the CLI is fast with no Ollama/OpenAI.
-    os.environ.setdefault("AXIOM_EMBED_PROVIDER", "local")
-
-    from axiom.services.gnn_service import get_gnn
-    from axiom.workers.analysis_worker import get_worker
-
-    worker = get_worker()
-    files = worker.collect_source_files(str(root))
-    if not files:
-        print(f"!! No supported source files under {root}")
-        return 1
-
-    print(f"Analyzing {len(files)} files under {root} …")
-    graph, _ = asyncio.run(worker.analyze_paths("cli", files))
-
-    gnn = get_gnn()
-    nodes = sorted(graph.nodes.values(), key=lambda n: n.risk_score, reverse=True)
-    high = sum(1 for n in nodes if n.risk_score >= 0.6)
-    med = sum(1 for n in nodes if 0.3 <= n.risk_score < 0.6)
-    low = len(nodes) - high - med
-
-    print(
-        f"\n{root.name}: {len(nodes)} functions · health {gnn.codebase_health(graph)} "
-        f"· {high} high / {med} med / {low} low\n"
-    )
-    for n in nodes[: args.top]:
-        print(f"  {n.risk_score:.2f}  {n.label:28} {Path(n.file_path).name}:{n.start_line}")
-    if args.json:
-        import json
-
-        Path(args.json).write_text(
-            json.dumps(
-                {
-                    "health": gnn.codebase_health(graph),
-                    "functions": [
-                        {
-                            "name": n.label,
-                            "file": n.file_path,
-                            "line": n.start_line,
-                            "risk": n.risk_score,
-                        }
-                        for n in nodes
-                    ],
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-        print(f"\nWrote {args.json}")
-    return 0
+    """Report risk for a whole project without gating (alias of `check --no-gate`)."""
+    args.base, args.format, args.sarif = None, "text", ""
+    return _check(args, gate=False)
 
 
+# --------------------------------------------------------------------------- entry
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level="INFO", format="%(message)s")
+    """CLI entry point."""
+    logging.basicConfig(level="WARNING", format="%(levelname)s %(message)s")
     parser = argparse.ArgumentParser(prog="axiom", description="AXIOM code intelligence")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_serve = sub.add_parser("serve", help="Start the backend server")
-    p_serve.add_argument("--host", default="127.0.0.1")
-    p_serve.add_argument("--port", type=int, default=8000)
+    p_serve = sub.add_parser("serve", help="Validate config, migrate, start the backend")
+    p_serve.add_argument("--host", default=None, help="default: AXIOM_HOST (127.0.0.1)")
+    p_serve.add_argument("--port", type=int, default=None, help="default: AXIOM_PORT (8000)")
     p_serve.add_argument("--log-level", default="info")
     p_serve.add_argument("--reload", action="store_true", help="Auto-reload (development)")
     p_serve.set_defaults(func=cmd_serve)
 
-    p_an = sub.add_parser("analyze", help="Analyze a project in-process (no server)")
+    p_mig = sub.add_parser("migrate", help="Apply database migrations")
+    p_mig.set_defaults(func=cmd_migrate)
+
+    p_chk = sub.add_parser("check", help="Offline risk gate (no server, no DB)")
+    p_chk.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
+    p_chk.add_argument("--base", default=None, help="Only gate files changed vs this git ref")
+    p_chk.add_argument("--threshold", type=float, default=0.7, help="Fail at risk >= this")
+    p_chk.add_argument("--format", choices=["text", "json", "sarif", "github"], default="text")
+    p_chk.add_argument("--fail-on-new", action="store_true", help="Also fail on verified patches")
+    p_chk.add_argument("--sarif", default="", help="Also write SARIF 2.1.0 to this file")
+    p_chk.add_argument("--json", default="", help="Also write the JSON report to this file")
+    p_chk.add_argument("--top", type=int, default=10, help="Rows in the text report")
+    p_chk.set_defaults(func=cmd_check)
+
+    p_an = sub.add_parser("analyze", help="Analyze a project (never fails the build)")
     p_an.add_argument("path", help="Path to the project root")
+    p_an.add_argument("--threshold", type=float, default=0.7)
     p_an.add_argument("--top", type=int, default=15, help="How many top-risk functions to print")
-    p_an.add_argument("--json", default="", help="Also write full results to this JSON file")
+    p_an.add_argument("--json", default="", help="Also write the JSON report to this file")
     p_an.set_defaults(func=cmd_analyze)
 
     p_ver = sub.add_parser("version", help="Print version")
     p_ver.set_defaults(func=lambda _a: (print(f"AXIOM {__version__}"), 0)[1])
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    return int(args.func(args))
 
 
 if __name__ == "__main__":

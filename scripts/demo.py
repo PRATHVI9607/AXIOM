@@ -2,7 +2,7 @@
 """One-shot demo seeder: analyze AXIOM's own code and print everything you need.
 
 Prereq: the API server is already running (see printed steps). Run:
-    .venv\\Scripts\\python.exe scripts/demo.py
+    python scripts/demo.py
 It creates a project for AXIOM itself, runs a full analysis over HTTP, then prints
 a ready dashboard link (token embedded), the project id, and sample curl calls.
 """
@@ -26,7 +26,7 @@ ROOT = str(Path(__file__).resolve().parent.parent / "axiom")  # analyze AXIOM it
 
 
 def main() -> int:
-    token, _ = create_access_token("user:demo", {"username": "demo", "roles": ["admin"]})
+    token, _ = create_access_token("user:local", {"username": "local", "roles": ["admin"]})
     headers = {"Authorization": f"Bearer {token}"}
     client = httpx.Client(base_url=API, headers=headers, timeout=180)
 
@@ -34,7 +34,7 @@ def main() -> int:
         client.get("/health").raise_for_status()
     except Exception:
         print(f"!! API not reachable at {API}. Start it first:")
-        print("   .venv\\Scripts\\python.exe -m uvicorn axiom.main:app --port 8000")
+        print("   axiom serve")
         return 1
 
     project = client.post(
@@ -80,7 +80,7 @@ def main() -> int:
     print("\nVS Code extension: run 'AXIOM: Set API Token' then 'AXIOM: Set Project Id':")
     print(f"  token:   {token}")
     print(f"  project: {pid}")
-    print(f"\nRaw API example:")
+    print("\nRaw API example:")
     print(f'  curl -H "Authorization: Bearer <token>" {API}/api/v1/graph/{pid}/health')
     return 0
 

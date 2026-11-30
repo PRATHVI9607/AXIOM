@@ -1,0 +1,51 @@
+"""Generous-limit performance tests (limits are 2-3x measured, not tight)."""
+
+import random
+import time
+
+from axiom.services.ast_service import ParsedFunction, function_id
+from axiom.services.gnn_service import get_gnn
+from axiom.services.predict_service import FailurePredictor
+
+
+def synth(n: int = 10_000, calls: int = 30_000) -> list[ParsedFunction]:
+    rnd = random.Random(7)
+    fns = []
+    for i in range(n):
+        f = f"pkg{i % 50}/m{i % 400}.py"
+        src = (
+            "def f():\n    x = 1\n    if x:\n        return g(x)\n    return os.system(cmd)"
+            if i % 97 == 0
+            else "def f():\n    return 1"
+        )
+        fns.append(
+            ParsedFunction(
+                id=function_id(f, f"fn{i}", 0), file_path=f, language="python", function_name=f"fn{i}",
+                start_line=1, end_line=8, source_text=src, qualified_name=f"fn{i}",
+            )  # fmt: skip
+        )
+    for _ in range(calls):
+        a, b = rnd.randrange(n), rnd.randrange(n)
+        fns[a].call_refs.append([f"fn{b}", ""])
+    for f in fns:
+        f.calls = [c for c, _ in f.call_refs]
+    return fns
+
+
+def test_build_graph_and_blast_radius_10k():
+    fns = synth()
+    t0 = time.perf_counter()
+    g = get_gnn().build_graph(fns)
+    build = time.perf_counter() - t0
+    assert len(g.nodes) == 10_000 and len(g.edges) > 25_000
+    assert build < 1.5, build
+    hubs = max(g.nodes, key=lambda n: len(g.callers(n)))
+    p = FailurePredictor()
+    t0 = time.perf_counter()
+    res = p.predict_blast_radius(g, hubs)
+    cold = time.perf_counter() - t0
+    assert res and cold < 0.25, cold
+    t0 = time.perf_counter()
+    p.predict_blast_radius(g, hubs)
+    assert time.perf_counter() - t0 < 0.05
+    print(f"build={build * 1000:.0f}ms blast_cold={cold * 1000:.1f}ms")

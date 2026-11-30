@@ -26,7 +26,8 @@ spec:
           image: {{ .Values.postgres.image }}
           env:
             - { name: POSTGRES_USER, value: {{ .Values.postgres.user | quote }} }
-            - { name: POSTGRES_PASSWORD, value: {{ .Values.postgres.password | quote }} }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ include "axiom.secretName" . }}, key: postgres-password } }
             - { name: POSTGRES_DB, value: {{ .Values.postgres.db | quote }} }
           ports: [{ containerPort: 5432 }]
           volumeMounts:
@@ -71,7 +72,7 @@ spec:
           image: {{ .Values.chromadb.image }}
           ports: [{ containerPort: 8000 }]
           volumeMounts:
-            - { name: data, mountPath: /chroma/chroma }
+            - { name: data, mountPath: /data }
       volumes:
         - name: data
           persistentVolumeClaim: { claimName: {{ .Release.Name }}-chromadb }

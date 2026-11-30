@@ -9,6 +9,13 @@ from pydantic import BaseModel, Field
 
 
 # ── Health ───────────────────────────────────────────────
+class ReadyResponse(BaseModel):
+    ready: bool
+    database: bool
+    model_loaded: bool
+    worker: bool
+
+
 class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     version: str
@@ -22,7 +29,7 @@ class HealthResponse(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     refresh_token: str
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105
     expires_in: int
 
 
@@ -33,13 +40,17 @@ class UserOut(BaseModel):
     role: str
 
 
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+
 class LocalLoginRequest(BaseModel):
     email: str
     password: str
 
 
 class ApiKeyCreateRequest(BaseModel):
-    name: str
+    name: str = Field(min_length=1, max_length=100)
     project_id: str | None = None
 
 
@@ -51,8 +62,8 @@ class ApiKeyCreateResponse(BaseModel):
 
 # ── Projects ─────────────────────────────────────────────
 class ProjectCreateRequest(BaseModel):
-    name: str
-    root_path: str
+    name: str = Field(min_length=1, max_length=200)
+    root_path: str = Field(min_length=1)
     languages: list[str] = Field(default_factory=list)
 
 
@@ -84,6 +95,18 @@ class JobResponse(BaseModel):
     estimated_seconds: int = 15
 
 
+class JobStatus(BaseModel):
+    job_id: str
+    project_id: str
+    type: str
+    status: str
+    error: str | None = None
+    result: dict[str, Any] | None = None
+    created_at: datetime | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+
+
 class BlastRadiusEntry(BaseModel):
     function_id: str
     function_name: str
@@ -91,6 +114,9 @@ class BlastRadiusEntry(BaseModel):
     risk_score: float
     failure_path: list[str] = Field(default_factory=list)
     failure_reason: str = ""
+    hops: int | None = None
+    impact: float | None = None
+    path_ids: list[str] = Field(default_factory=list)
 
 
 class FunctionAnalysis(BaseModel):
@@ -127,6 +153,29 @@ class GraphResponse(BaseModel):
     edges: list[GraphEdge]
     total_nodes: int
     page: int = 1
+    page_size: int = 1000
+    version: int = 0
+    truncated: bool = False
+
+
+class FunctionRef(BaseModel):
+    id: str
+    label: str
+    file_path: str
+    risk_score: float
+
+
+class FunctionDetail(BaseModel):
+    id: str
+    label: str
+    language: str
+    file_path: str
+    start_line: int
+    end_line: int
+    risk_score: float
+    signals: dict[str, Any] = Field(default_factory=dict)
+    callers: list[FunctionRef] = Field(default_factory=list)
+    callees: list[FunctionRef] = Field(default_factory=list)
 
 
 class HealthScoreResponse(BaseModel):
@@ -148,3 +197,13 @@ class PatchOut(BaseModel):
     patched: str
     verified: bool
     test_results: dict[str, Any] = Field(default_factory=dict)
+    line: int | None = None
+    diff: str | None = None
+    description: str | None = None
+    file_path: str | None = None
+    status: str = "pending"
+    created_at: datetime | None = None
+
+
+class PatchGenerateRequest(BaseModel):
+    file_path: str = Field(min_length=1)

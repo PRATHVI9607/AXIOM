@@ -42,7 +42,7 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_login: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    projects: Mapped[list["Project"]] = relationship(back_populates="owner")
+    projects: Mapped[list[Project]] = relationship(back_populates="owner")
 
 
 class Project(Base):
@@ -61,8 +61,8 @@ class Project(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
-    owner: Mapped["User"] = relationship(back_populates="projects")
-    functions: Mapped[list["Function"]] = relationship(
+    owner: Mapped[User] = relationship(back_populates="projects")
+    functions: Mapped[list[Function]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
 
@@ -88,14 +88,16 @@ class Function(Base):
     last_analyzed: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    project: Mapped["Project"] = relationship(back_populates="functions")
+    project: Mapped[Project] = relationship(back_populates="functions")
 
 
 class AnalysisJob(Base):
     __tablename__ = "analysis_jobs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id"))
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE")
+    )
     type: Mapped[str] = mapped_column(String, nullable=False)  # file | function | full
     status: Mapped[str] = mapped_column(String, default="queued")
     target: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -111,9 +113,11 @@ class Patch(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     function_id: Mapped[str | None] = mapped_column(
-        String, ForeignKey("functions.id"), nullable=True
+        String, ForeignKey("functions.id", ondelete="SET NULL"), nullable=True
     )
-    project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id"))
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE")
+    )
     pattern: Mapped[str] = mapped_column(String, nullable=False)
     original_code: Mapped[str] = mapped_column(Text, nullable=False)
     patched_code: Mapped[str] = mapped_column(Text, nullable=False)
@@ -123,6 +127,7 @@ class Patch(Base):
     file_path: Mapped[str | None] = mapped_column(String, nullable=True)
     line: Mapped[int | None] = mapped_column(Integer, nullable=True)
     diff: Mapped[str | None] = mapped_column(Text, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String, default="pending")  # pending|accepted|rejected
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -131,9 +136,9 @@ class ApiKey(Base):
     __tablename__ = "api_keys"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"))
     project_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("projects.id"), nullable=True
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
     )
     key_hash: Mapped[str] = mapped_column(String, unique=True, nullable=False)  # SHA-256
     name: Mapped[str] = mapped_column(String, nullable=False)

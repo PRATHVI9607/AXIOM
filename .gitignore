@@ -37,3 +37,4 @@ build/
 *.db
 test-results/
 playwright-report/
+secrets/

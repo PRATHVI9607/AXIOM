@@ -1,50 +1,178 @@
-"""Unit tests for the AST parser (works with tree-sitter or the regex fallback)."""
+"""Parser tests per language using tests/fixtures (tree-sitter)."""
 
-from axiom.services.ast_service import content_hash, detect_language, function_id, get_parser
+from pathlib import Path
 
-PY_SOURCE = """
-def add(a, b):
-    return a + b
+import pytest
 
-def process_payment(user, amount):
-    db.execute(f"SELECT * FROM accounts WHERE id={user}")
-    return charge(amount)
-"""
+from axiom.services.ast_service import (
+    ASTParser,
+    ParsedFunction,
+    content_hash,
+    detect_language,
+    function_id,
+    get_parser,
+)
+
+FIX = Path(__file__).resolve().parent.parent / "fixtures"
+
+
+def parse(name: str) -> dict[str, ParsedFunction]:
+    fns = get_parser().parse_file(str(FIX / name))
+    return {
+        f.qualified_name
+        + (f"#{i}" if sum(g.qualified_name == f.qualified_name for g in fns) > 1 else ""): f
+        for i, f in enumerate(fns)
+    }
+
+
+def calls(f: ParsedFunction) -> set[tuple[str, str]]:
+    return {(n, r) for n, r in f.call_refs}
 
 
 def test_detect_language():
     assert detect_language("x.py") == "python"
-    assert detect_language("x.ts") == "typescript"
-    assert detect_language("x.go") == "go"
+    assert detect_language("x.tsx") == "typescript"
+    assert detect_language("x.rs") == "rust"
+    assert detect_language("X.java") == "java"
     assert detect_language("README.md") is None
 
 
-def test_parse_python_functions():
-    parser = get_parser()
-    functions = parser.parse_file("sample.py", PY_SOURCE)
-    names = {f.function_name for f in functions}
-    assert "add" in names
-    assert "process_payment" in names
+def test_python_names_calls_imports():
+    fns = parse("sample.py")
+    assert {"top", "helper", "Service.run", "Service.step", "Service.step.inner"} <= set(fns)
+    run = fns["Service.run"]
+    assert run.class_name == "Service" and run.function_name == "run"
+    assert (
+        ("step", "self") in calls(run)
+        and ("clean", "uh") in calls(run)
+        and ("top", "") in calls(run)
+    )
+    assert run.imports["uh"] == "utils.helpers" and run.imports["baz"] == "pkg.mod.bar"
+    assert "step" in run.calls
 
 
-def test_function_id_is_stable_and_prefixed():
-    a = function_id("f.py", "foo", 10)
-    b = function_id("f.py", "foo", 10)
-    assert a == b and a.startswith("sha256:")
+def test_duplicate_names_get_distinct_ordinals():
+    fns = get_parser().parse_file(str(FIX / "sample.py"))
+    dups = [f for f in fns if f.qualified_name == "dup"]
+    assert len(dups) == 2 and dups[0].id != dups[1].id
+    assert dups[0].start_line < dups[1].start_line
+    assert dups[0].id == function_id(str(FIX / "sample.py"), "dup", 0)
+    assert dups[1].id == function_id(str(FIX / "sample.py"), "dup", 1)
 
 
-def test_calls_extracted():
-    parser = get_parser()
-    functions = parser.parse_file("sample.py", PY_SOURCE)
-    pay = next(f for f in functions if f.function_name == "process_payment")
-    assert "charge" in pay.calls
+def test_ids_stable_across_line_shifts():
+    src = "def a():\n    return 1\n\ndef b():\n    return a()\n"
+    p = get_parser()
+    one = {f.function_name: f.id for f in p.parse_file("m.py", src)}
+    two = {f.function_name: f.id for f in p.parse_file("m.py", "# c\n\n\n" + src)}
+    assert one == two and len(one) == 2
+
+
+def test_javascript_arrows_methods_imports():
+    fns = parse("sample.js")
+    assert {"plain", "arrow", "method", "Widget.render", "Widget.handler", "helperOf"} <= set(fns)
+    assert ("helperOf", "") in calls(fns["arrow"])  # anonymous callback calls roll up to arrow
+    assert ("update", "this") in calls(fns["Widget.render"])
+    assert fns["plain"].imports["fu"] == "api.users.fetchUser"
+    assert fns["plain"].imports["lodash"] == "lodash"
+
+
+def test_typescript_and_tsx():
+    ts = parse("sample.ts")
+    assert {"Repo.find", "Repo.load", "build"} <= set(ts)
+    assert ("Repo", "new") in calls(ts["build"])
+    tsx = parse("sample.tsx")
+    assert {"Button", "Card", "track"} <= set(tsx)  # JSX would break the plain TS grammar
+    assert ("track", "") in calls(tsx["Button.onClick"])
+
+
+def test_go_receiver_qualified():
+    fns = parse("sample.go")
+    assert {"Server.Start", "Server.handle", "main"} <= set(fns)
+    assert fns["Server.Start"].class_name == "Server"
+    assert fns["Server.Start"].imports["str"] == "strings"
+
+
+def test_cpp_names():
+    fns = parse("sample.cpp")
+    assert {"app.Widget.Widget", "app.Widget.~Widget", "app.Widget.size", "Foo.bar", "baz"} <= set(
+        fns
+    )
+    assert any(k.endswith("operator==") for k in fns)
+    assert fns["Foo.bar"].function_name == "bar" and fns["Foo.bar"].class_name == "Foo"
+    assert ("run", "helper") in calls(fns["Foo.bar"])
+
+
+def test_rust_impl_methods():
+    fns = parse("sample.rs")
+    assert {"Engine.new", "Engine.run", "Engine.step", "main"} <= set(fns)
+    assert ("step", "self") in calls(fns["Engine.run"])
+    assert fns["Engine.run"].imports["helper"] == "crate.util.helper"
+
+
+def test_java_methods_and_constructors():
+    fns = parse("Sample.java")
+    assert {"Sample.Sample", "Sample.init", "Sample.name", "Sample.helper"} <= set(fns)
+    assert ("trim", "Strings") in calls(fns["Sample.name"])
+
+
+def test_roundtrip_to_from_dict():
+    for f in get_parser().parse_file(str(FIX / "sample.py")):
+        g = ParsedFunction.from_dict(f.to_dict())
+        assert g == f and g.source_text == f.source_text
 
 
 def test_content_hash_changes_with_text():
     assert content_hash("a") != content_hash("b")
 
 
-def test_empty_and_unknown_files():
-    parser = get_parser()
-    assert parser.parse_file("empty.py", "") == []
-    assert parser.parse_file("notes.txt", "hello") == []
+def test_never_raises_on_bad_input(tmp_path):
+    p = get_parser()
+    assert p.parse_file("empty.py", "") == []
+    assert p.parse_file("notes.txt", "hello") == []
+    assert p.parse_file(str(tmp_path / "missing.py")) == []
+    assert isinstance(p.parse_file("x.py", "def (:\n\x00\ud800 ((("), list)
+    bad = tmp_path / "b.py"
+    bad.write_bytes(b"def ok():\n    return '\xff\xfe'\n")
+    assert [f.function_name for f in p.parse_file(str(bad))] == ["ok"]
+    big = tmp_path / "big.py"
+    big.write_text("x = 1\n" * 300_000)
+    assert p.parse_file(str(big)) == []
+
+
+class _NoGrammar(ASTParser):
+    def _parser_for(self, grammar):
+        return None
+
+
+def test_regex_fallback_accuracy():
+    p = _NoGrammar()
+    js = (
+        "function a() {\n"
+        + "  b();\n" * 40
+        + "}\nfunction c(x) {\n  if (x) { return 1 }\n  else if (x) { return 2 }\n}\n"
+    )
+    fns = {f.function_name: f for f in p.parse_file("m.js", js)}
+    assert set(fns) == {"a", "c"}  # `else if (` is not a function
+    assert fns["a"].end_line == 42 and fns["a"].source_text.count("b();") == 40  # no truncation
+    py = {
+        f.function_name for f in p.parse_file("m.py", "def f():\n    g()\n\ndef g():\n    pass\n")
+    }
+    assert py == {"f", "g"}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "sample.py",
+        "sample.js",
+        "sample.ts",
+        "sample.tsx",
+        "sample.go",
+        "sample.cpp",
+        "sample.rs",
+        "Sample.java",
+    ],
+)
+def test_all_fixtures_parse(name):
+    assert parse(name)

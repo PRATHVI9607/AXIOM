@@ -1,19 +1,26 @@
-"""Analysis orchestrator: AST → embed → GNN graph → blast-radius prediction.
+"""Analysis orchestrator: AST -> embed -> GNN graph -> blast-radius prediction.
 
-Runs off the request path (Critical Rule #3): heavy CPU work is dispatched to a
-thread pool and results are broadcast over WebSocket. This is the glue that turns
-the individual services into an end-to-end analysis.
+Runs off the request path (Critical Rule #3): parsing, graph building and
+prediction go to thread pools; embedding is bounded-concurrency async I/O.
+Per-project state (functions by file + graph + version) is merged incrementally
+and persisted through ``graph_store``.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
+import os
 import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from axiom.core.websocket import manager
+from axiom.services import graph_store
 from axiom.services.ast_service import ParsedFunction, detect_language, get_parser
 from axiom.services.ebpf_service import get_tracer
 from axiom.services.embed_service import get_embedder
@@ -23,9 +30,49 @@ from axiom.services.vector_store import get_vector_store
 
 logger = logging.getLogger(__name__)
 
+MAX_FILE_BYTES = 1_500_000
+EMBED_CONCURRENCY = 8
+PARSE_THREADS = 8
+VEC_CACHE_MAX = 20_000
+
+
+@dataclass
+class ProjectState:
+    """In-memory working set for one project."""
+
+    files: dict[str, list[ParsedFunction]] = field(default_factory=dict)
+    hashes: dict[str, str] = field(default_factory=dict)  # file path -> content sha256
+    graph: IntentGraph | None = None
+    version: int = 0
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    def functions(self) -> list[ParsedFunction]:
+        """All functions across files."""
+        return [fn for fns in self.files.values() for fn in fns]
+
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-safe form for graph_store."""
+        return {
+            "version": self.version,
+            "hashes": self.hashes,
+            "files": {p: [f.to_dict() for f in fns] for p, fns in self.files.items()},
+            "graph": self.graph.to_dict() if self.graph else None,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> ProjectState:
+        """Inverse of to_dict."""
+        st = cls(version=int(d.get("version", 0)), hashes=dict(d.get("hashes", {})))
+        st.files = {
+            p: [ParsedFunction.from_dict(f) for f in fns] for p, fns in d.get("files", {}).items()
+        }
+        if d.get("graph"):
+            st.graph = IntentGraph.from_dict(d["graph"])
+        return st
+
 
 class AnalysisWorker:
-    """Coordinates a full analysis pass for a file or workspace."""
+    """Coordinates incremental analysis for projects."""
 
     def __init__(self) -> None:
         self.parser = get_parser()
@@ -34,71 +81,274 @@ class AnalysisWorker:
         self.predictor = get_predictor()
         self.store = get_vector_store()
         self.tracer = get_tracer()
-        # Most-recent intent graph per project (in-memory working set).
-        self._graphs: dict[str, IntentGraph] = {}
+        self._states: dict[str, ProjectState] = {}
+        self._pool = ThreadPoolExecutor(max_workers=PARSE_THREADS, thread_name_prefix="axiom-parse")
+        self._vec_cache: dict[str, tuple[list[float], str]] = {}  # content_hash -> (vec, provider)
 
+    # ── state access ────────────────────────────────────
     def get_graph(self, project_id: str) -> IntentGraph | None:
-        return self._graphs.get(project_id)
+        """Cached graph only (no DB access); prefer ensure_graph."""
+        st = self._states.get(project_id)
+        return st.graph if st else None
 
-    def cache_graph(self, project_id: str, graph: IntentGraph) -> None:
-        self._graphs[project_id] = graph
+    async def _state(self, project_id: str) -> ProjectState:
+        st = self._states.get(project_id)
+        if st is not None:
+            return st
+        loaded = await graph_store.load(project_id)
+        existing = self._states.get(project_id)  # raced with another loader
+        if existing is not None:
+            return existing
+        st = ProjectState()
+        if loaded:
+            try:
+                st = ProjectState.from_dict(loaded)
+            except (KeyError, TypeError, ValueError) as exc:
+                logger.warning(
+                    "Stored state for %s unreadable, starting fresh: %s", project_id, exc
+                )
+        self._states[project_id] = st
+        return st
+
+    async def ensure_graph(self, project_id: str) -> IntentGraph | None:
+        """Graph from memory, else the DB snapshot, else None."""
+        return (await self._state(project_id)).graph
+
+    async def drop_project(self, project_id: str) -> None:
+        """Evict caches, vectors and snapshot for a deleted project."""
+        self._states.pop(project_id, None)
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(None, self.store.delete_project, project_id)
+        await graph_store.delete(project_id)
+
+    # ── analysis ────────────────────────────────────────
+    def _parse_one(self, path: str) -> tuple[str, str, list[ParsedFunction]] | None:
+        """Read + hash + parse one file in a worker thread; None if unreadable."""
+        try:
+            raw = Path(path).read_bytes()
+        except OSError as exc:
+            logger.warning("Cannot read %s: %s", path, exc)
+            return None
+        digest = hashlib.sha256(raw).hexdigest()
+        return path, digest, self.parser.parse_file(path, raw.decode("utf-8", errors="replace"))
+
+    async def _embed_functions(
+        self, project_id: str, fns: list[ParsedFunction], job_id: str
+    ) -> None:
+        """Embed + upsert vectors; never raises (embedding is best-effort)."""
+        loop = asyncio.get_running_loop()
+        sem = asyncio.Semaphore(EMBED_CONCURRENCY)
+        done = 0
+
+        async def one(fn: ParsedFunction) -> None:
+            nonlocal done
+            try:
+                hit = self._vec_cache.get(fn.content_hash)
+                if hit is None:
+                    async with sem:
+                        hit = await self.embedder.embed_with_source(self.embedder.build_input(fn))
+                    if len(self._vec_cache) >= VEC_CACHE_MAX:
+                        self._vec_cache.pop(next(iter(self._vec_cache)))
+                    self._vec_cache[fn.content_hash] = hit
+                vec, provider = hit
+                await loop.run_in_executor(
+                    None, self.store.upsert, project_id, fn.id, vec, fn.to_dict(), provider
+                )
+            except Exception as exc:  # noqa: BLE001 - embedding must not fail the analysis
+                logger.warning("Embedding failed for %s: %s", fn.id, exc)
+            finally:
+                done += 1
+                if done % 25 == 0 or done == len(fns):
+                    await manager.broadcast(
+                        project_id,
+                        {
+                            "type": "analysis_progress",
+                            "job_id": job_id,
+                            "stage": "embed",
+                            "done": done,
+                            "total": len(fns),
+                        },
+                    )
+
+        await asyncio.gather(*(one(f) for f in fns))
 
     async def analyze_paths(
-        self, project_id: str, paths: list[str]
+        self,
+        project_id: str,
+        paths: list[str],
+        *,
+        root: str | None = None,
+        full: bool = False,
+        job_id: str | None = None,
     ) -> tuple[IntentGraph, list[ParsedFunction]]:
-        """Parse, embed, fuse runtime data, and score a set of source paths."""
-        start = time.perf_counter()
+        """Parse/embed/score paths and merge them into the project's graph.
+
+        ``full=True`` replaces the whole function set; otherwise only the given
+        files are replaced (a missing path removes its functions).
+        """
+        job_id = job_id or uuid.uuid4().hex
+        st = await self._state(project_id)
+        async with st.lock:
+            start = time.perf_counter()
+            logger.info(
+                "Analysis %s started for %s (%d files, full=%s)",
+                job_id,
+                project_id,
+                len(paths),
+                full,
+            )
+            await manager.broadcast(
+                project_id,
+                {"type": "analysis_started", "job_id": job_id, "files": len(paths), "full": full},
+            )
+            try:
+                result = await self._run(project_id, st, paths, root, full, job_id, start)
+            except Exception as exc:
+                logger.exception("Analysis %s failed for %s", job_id, project_id)
+                await manager.broadcast(
+                    project_id, {"type": "analysis_failed", "job_id": job_id, "error": str(exc)}
+                )
+                raise
+            logger.info(
+                "Analysis %s finished for %s in %.0f ms",
+                job_id,
+                project_id,
+                (time.perf_counter() - start) * 1000,
+            )
+            return result
+
+    async def _run(
+        self,
+        project_id: str,
+        st: ProjectState,
+        paths: list[str],
+        root: str | None,
+        full: bool,
+        job_id: str,
+        start: float,
+    ) -> tuple[IntentGraph, list[ParsedFunction]]:
         loop = asyncio.get_running_loop()
+        abs_paths = list(dict.fromkeys(os.path.abspath(p) for p in paths))  # noqa: ASYNC240
 
-        # 1) Parse (CPU-bound → thread pool).
-        functions: list[ParsedFunction] = []
-        for path in paths:
-            parsed = await loop.run_in_executor(None, self.parser.parse_file, path)
-            functions.extend(parsed)
-        logger.info("Parsed %d functions from %d paths", len(functions), len(paths))
-
-        # 2) Embed each function; only vectors leave the machine (Critical Rule #1).
-        for fn in functions:
-            prompt = self.embedder.build_prompt(
-                fn.source_text, fn.file_path, fn.language, fn.called_by
-            )
-            vector = await self.embedder.embed_text(prompt)
-            await loop.run_in_executor(
-                None, self.store.upsert, fn.id, vector, {**fn.to_dict(), "project_id": project_id}
-            )
-
-        # 3) Fuse live runtime features from the eBPF tracer (empty if daemon down).
-        runtime_by_comm = await self.tracer.summarize()
-
-        # 4) Build the intent graph and score risk (CPU-bound → thread pool).
-        graph = await loop.run_in_executor(
-            None, self.gnn.build_graph, functions, self._map_runtime(functions, runtime_by_comm)
+        # 1) Parse changed files concurrently.
+        existing = await loop.run_in_executor(
+            None, lambda: [p for p in abs_paths if os.path.isfile(p)]
         )
+        removed = [p for p in abs_paths if p not in set(existing)]
+        parsed = await asyncio.gather(
+            *(loop.run_in_executor(self._pool, self._parse_one, p) for p in existing)
+        )
+        await manager.broadcast(
+            project_id,
+            {
+                "type": "analysis_progress",
+                "job_id": job_id,
+                "stage": "parse",
+                "done": len(existing),
+                "total": len(existing),
+            },
+        )
+        changed: list[ParsedFunction] = []
+        dirty = False
+        new_files = {} if full else dict(st.files)
+        new_hashes = {} if full else dict(st.hashes)
+        if full:
+            for p in existing:  # reuse unchanged files' functions (and vectors)
+                if p in st.files:
+                    new_files[p], new_hashes[p] = st.files[p], st.hashes.get(p, "")
+            dirty = set(st.files) != set(existing)
+        for p in removed:
+            if p in new_files:
+                dirty = True
+            new_files.pop(p, None)
+            new_hashes.pop(p, None)
+        for item, p in zip(parsed, existing, strict=True):
+            if item is None:  # unreadable: keep whatever we had
+                continue
+            _, digest, fns = item
+            if new_hashes.get(p) == digest and p in new_files:
+                continue
+            new_files[p], new_hashes[p] = fns, digest
+            changed.extend(fns)
+            dirty = True
 
-        self.cache_graph(project_id, graph)
-        elapsed_ms = int((time.perf_counter() - start) * 1000)
+        gone_ids = {f.id for p, fns in st.files.items() for f in fns} - {
+            f.id for fns in new_files.values() for f in fns
+        }
+
+        # 2) Embed only what changed (best-effort).
+        if changed:
+            await self._embed_functions(project_id, changed, job_id)
+        if gone_ids:
+            await loop.run_in_executor(
+                None, self.store.delete_functions, project_id, list(gone_ids)
+            )
+
+        # 3) Rebuild the graph from the union, fusing runtime features.
+        functions = [fn for fns in new_files.values() for fn in fns]
+        if dirty or st.graph is None:
+            runtime = await self.tracer.summarize()
+            mapped = self._map_runtime(functions, runtime, Path(root).name if root else None)
+            graph = await loop.run_in_executor(None, self.gnn.build_graph, functions, mapped)
+            st.files, st.hashes, st.graph = new_files, new_hashes, graph
+            st.version += 1
+            await manager.broadcast(
+                project_id,
+                {
+                    "type": "analysis_progress",
+                    "job_id": job_id,
+                    "stage": "graph",
+                    "done": 1,
+                    "total": 1,
+                },
+            )
+            health = self.gnn.codebase_health(graph)
+            await graph_store.save(
+                project_id, st.to_dict(), st.version, len(graph.nodes), len(graph.edges), health
+            )
+            await manager.broadcast(
+                project_id,
+                {
+                    "type": "analysis_progress",
+                    "job_id": job_id,
+                    "stage": "persist",
+                    "done": 1,
+                    "total": 1,
+                },
+            )
+        graph = st.graph
+        assert graph is not None
         await manager.broadcast(
             project_id,
             {
                 "type": "health_update",
+                "job_id": job_id,
                 "score": self.gnn.codebase_health(graph),
                 "functions": len(functions),
-                "elapsed_ms": elapsed_ms,
+                "edges": len(graph.edges),
+                "elapsed_ms": int((time.perf_counter() - start) * 1000),
+                "version": st.version,
             },
         )
         return graph, functions
 
-    async def analyze_function(
-        self, project_id: str, graph: IntentGraph, function_id: str
-    ) -> dict[str, Any]:
-        """Compute the blast radius for one function and broadcast it."""
+    async def analyze_function(self, project_id: str, function_id: str) -> dict[str, Any]:
+        """Blast radius for one function; KeyError if no graph or unknown function."""
         start = time.perf_counter()
-        blast = self.predictor.predict_blast_radius(graph, function_id)
-        node = graph.nodes.get(function_id)
+        graph = await self.ensure_graph(project_id)
+        if graph is None:
+            raise KeyError(f"no graph for project {project_id}")
+        if function_id not in graph.nodes:
+            raise KeyError(function_id)
+        loop = asyncio.get_running_loop()
+        blast = await loop.run_in_executor(
+            None, self.predictor.predict_blast_radius, graph, function_id
+        )
+        node = graph.nodes[function_id]
         result = {
             "function_id": function_id,
-            "function_name": node.label if node else "unknown",
-            "risk_score": node.risk_score if node else 0.0,
+            "function_name": node.label,
+            "risk_score": node.risk_score,
             "blast_radius": blast,
             "analysis_time_ms": int((time.perf_counter() - start) * 1000),
         }
@@ -109,19 +359,29 @@ class AnalysisWorker:
 
     @staticmethod
     def _map_runtime(
-        functions: list[ParsedFunction], runtime_by_comm: dict[str, dict[str, Any]]
+        functions: list[ParsedFunction],
+        runtime_by_comm: dict[str, dict[str, Any]],
+        project_name: str | None = None,
     ) -> dict[str, dict[str, Any]]:
-        """Coarse PID→function mapping: attribute a process's runtime features to
-        functions whose file stem matches the traced command name. Refined with
-        DWARF stack resolution in Phase 1C."""
+        """EXPERIMENTAL coarse comm->function attribution.
+
+        A process's runtime features go to functions whose file stem equals the
+        process ``comm`` exactly (comm is truncated to 15 chars by the kernel), or
+        to every function when ``comm`` equals the project name. No substring
+        matching; real attribution needs stack/DWARF resolution.
+        """
+        if not runtime_by_comm:
+            return {}
         mapping: dict[str, dict[str, Any]] = {}
+        proj = (project_name or "")[:15]
         for fn in functions:
-            stem = Path(fn.file_path).stem
+            stem = Path(fn.file_path).stem[:15]
             for comm, features in runtime_by_comm.items():
-                if comm and (comm in stem or stem in comm):
+                if comm and (comm == stem or (proj and comm == proj)):
                     mapping[fn.id] = features
         return mapping
 
+    # ── file discovery ──────────────────────────────────
     # Directories that hold dependencies, build output, or caches — never source.
     IGNORE_DIRS = frozenset(
         {
@@ -158,37 +418,40 @@ class AnalysisWorker:
 
     @staticmethod
     def _looks_generated(path: Path) -> bool:
-        """True for minified/bundled files (very long lines) or *.min.* / bundle names."""
+        """True for *.min.*/bundle names or a >2000-char line in the first 4 KB."""
         name = path.name.lower()
         if ".min." in name or name.endswith((".bundle.js", ".bundle.ts", "-min.js")):
             return True
         try:
             with open(path, encoding="utf-8", errors="ignore") as fh:
-                for _ in range(6):
-                    line = fh.readline()
-                    if not line:
-                        break
-                    if len(line) > 2000:  # minified/bundled code has enormous lines
-                        return True
+                head = fh.read(4096)
         except OSError:
             return False
-        return False
+        return any(len(line) > 2000 for line in head.split("\n"))
 
     @classmethod
     def collect_source_files(cls, root: str, languages: list[str] | None = None) -> list[str]:
-        """Walk a project root for supported source files, skipping deps and build output."""
-        root_path = Path(root)
-        if not root_path.exists():
+        """Walk a project root for supported source files, skipping deps/build/generated files."""
+        if not os.path.isdir(root):
             return []
+        wanted = {lang.lower() for lang in languages} if languages else None
         files: list[str] = []
-        for path in root_path.rglob("*"):
-            if not path.is_file() or not detect_language(str(path)):
-                continue
-            if any(part in cls.IGNORE_DIRS for part in path.parts):
-                continue
-            if cls._looks_generated(path):
-                continue
-            files.append(str(path))
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in cls.IGNORE_DIRS]  # prune, don't descend
+            for fname in filenames:
+                full = os.path.join(dirpath, fname)
+                lang = detect_language(full)
+                if not lang or (wanted is not None and lang not in wanted):
+                    continue
+                try:
+                    if os.path.getsize(full) > MAX_FILE_BYTES:
+                        continue
+                except OSError:
+                    continue
+                if cls._looks_generated(Path(full)):
+                    continue
+                files.append(full)
+        files.sort()
         return files
 
 
@@ -196,6 +459,7 @@ _worker: AnalysisWorker | None = None
 
 
 def get_worker() -> AnalysisWorker:
+    """Process-wide AnalysisWorker singleton."""
     global _worker
     if _worker is None:
         _worker = AnalysisWorker()

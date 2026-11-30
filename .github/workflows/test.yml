@@ -1,39 +1,89 @@
-# test.yml — run the AXIOM backend test suite on push/PR.
+# test.yml — lint, tests (py3.11-3.13), wheel contents, and frontend builds.
 name: tests
 on:
   push:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  backend:
-    runs-on: ubuntu-22.04
+  lint:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - name: Install
-        run: pip install -e ".[dev]"
-      - name: Lint
-        run: |
-          black --check axiom tests
-          isort --check-only axiom tests
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: ruff check axiom tests scripts
+      - run: black --check axiom tests scripts
+      - run: isort --check-only axiom tests scripts
+      - run: mypy axiom
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
       - name: Test
         env:
-          DATABASE_URL: sqlite+aiosqlite:///./test.db
-          AXIOM_JWT_DEV_SECRET: ci-secret-key-that-is-at-least-32-bytes
           AXIOM_EBPF_ENABLED: "false"
-        run: pytest tests/ -v --cov=axiom --cov-report=term-missing
+        run: pytest --cov=axiom --cov-fail-under=80 -m "not slow"
+      - name: End-to-end (real uvicorn subprocess)
+        if: matrix.python-version == '3.12'
+        run: pytest tests/e2e -m e2e
+
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest tests/unit/test_wheel_contents.py -m slow
 
   frontend:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
-      - name: Dashboard typecheck
-        run: cd dashboard && npm ci && npm run lint
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            dashboard/package-lock.json
+            vscode-extension/package-lock.json
+      - name: Dashboard lint + build
+        working-directory: dashboard
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+      - name: Dashboard e2e (Playwright)
+        working-directory: dashboard
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
       - name: Extension compile
-        run: cd vscode-extension && npm ci && npm run compile
+        working-directory: vscode-extension
+        run: |
+          npm ci
+          npm run compile

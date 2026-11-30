@@ -2,11 +2,11 @@
 """Analyze ANY project with AXIOM.
 
 Usage (backend must be running on :8000):
-    .venv\\Scripts\\python.exe scripts\\analyze.py "C:\\path\\to\\your\\project"
+    python scripts/analyze.py /path/to/your/project
 
 Creates a project, runs a full analysis over HTTP, then prints a ready dashboard
 link (token + project embedded) plus the token/project for the VS Code extension.
-Point it at a Windows path — WSL/Git-Bash `/tmp` paths are invisible to the API.
+Backend and path must be on the same machine.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def main() -> int:
         return 1
     name = args.name or root.name
 
-    token, _ = create_access_token("user:cli", {"username": "cli", "roles": ["admin"]})
+    token, _ = create_access_token("user:local", {"username": "local", "roles": ["admin"]})
     client = httpx.Client(
         base_url=args.api, headers={"Authorization": f"Bearer {token}"}, timeout=600
     )
@@ -47,7 +47,7 @@ def main() -> int:
         client.get("/health").raise_for_status()
     except Exception:
         print(f"!! Backend not reachable at {args.api}. Start it first:")
-        print("   .venv\\Scripts\\python.exe -m uvicorn axiom.main:app --port 8000")
+        print("   axiom serve")
         return 1
 
     pid = client.post(

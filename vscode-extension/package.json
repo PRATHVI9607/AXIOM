@@ -4,9 +4,18 @@
   "description": "Inline failure-risk scoring and blast-radius prediction powered by AXIOM",
   "version": "1.0.0",
   "publisher": "axiom",
-  "repository": { "type": "git", "url": "https://github.com/PRATHVI9607/AXIOM" },
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Linters", "Machine Learning", "Other"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PRATHVI9607/AXIOM"
+  },
+  "engines": {
+    "vscode": "^1.101.0"
+  },
+  "categories": [
+    "Linters",
+    "Machine Learning",
+    "Other"
+  ],
   "activationEvents": [
     "onStartupFinished",
     "onLanguage:python",
@@ -36,17 +45,43 @@
       ]
     },
     "commands": [
-      { "command": "axiom.scanWorkspace", "title": "AXIOM: Scan Workspace", "icon": "$(search)" },
-      { "command": "axiom.analyzeFile", "title": "AXIOM: Analyze Current File" },
-      { "command": "axiom.analyzeWorkspace", "title": "AXIOM: Analyze Workspace" },
-      { "command": "axiom.openDashboard", "title": "AXIOM: Open Dashboard" },
-      { "command": "axiom.showBlastRadius", "title": "AXIOM: Show Blast Radius for Function" },
-      { "command": "axiom.setToken", "title": "AXIOM: Set API Token" },
-      { "command": "axiom.setProject", "title": "AXIOM: Set Project Id" }
+      {
+        "command": "axiom.scanWorkspace",
+        "title": "AXIOM: Scan Workspace",
+        "icon": "$(search)"
+      },
+      {
+        "command": "axiom.analyzeFile",
+        "title": "AXIOM: Analyze Current File"
+      },
+      {
+        "command": "axiom.analyzeWorkspace",
+        "title": "AXIOM: Analyze Workspace"
+      },
+      {
+        "command": "axiom.openDashboard",
+        "title": "AXIOM: Open Dashboard"
+      },
+      {
+        "command": "axiom.showBlastRadius",
+        "title": "AXIOM: Show Blast Radius for Function"
+      },
+      {
+        "command": "axiom.setToken",
+        "title": "AXIOM: Set API Token"
+      },
+      {
+        "command": "axiom.setProject",
+        "title": "AXIOM: Set Project Id"
+      }
     ],
     "menus": {
       "view/title": [
-        { "command": "axiom.scanWorkspace", "when": "view == axiom.riskView", "group": "navigation" }
+        {
+          "command": "axiom.scanWorkspace",
+          "when": "view == axiom.riskView",
+          "group": "navigation"
+        }
       ]
     },
     "configuration": {
@@ -65,7 +100,7 @@
         "axiom.backendCommand": {
           "type": "string",
           "default": "",
-          "description": "Override the command used to start the backend (e.g. a PyInstaller binary path). Defaults to `axiom serve`."
+          "description": "Override the command used to start the backend (e.g. a PyInstaller binary path). Defaults to `axiom serve`; the package is `pip install loki-axiom`."
         },
         "axiom.pythonPath": {
           "type": "string",
@@ -74,25 +109,51 @@
         },
         "axiom.embedProvider": {
           "type": "string",
-          "enum": ["local", "ollama", "openai"],
+          "enum": [
+            "local",
+            "ollama",
+            "openai"
+          ],
           "default": "local",
           "description": "Embedding provider passed to an auto-started backend."
         },
-        "axiom.projectId": { "type": "string", "default": "default" },
-        "axiom.riskThreshold.warning": { "type": "number", "default": 0.5 },
-        "axiom.riskThreshold.error": { "type": "number", "default": 0.8 },
-        "axiom.autoAnalyzeOnSave": { "type": "boolean", "default": true }
+        "axiom.projectId": {
+          "type": "string",
+          "default": "default"
+        },
+        "axiom.riskThreshold.warning": {
+          "type": "number",
+          "default": 0.5
+        },
+        "axiom.riskThreshold.error": {
+          "type": "number",
+          "default": 0.8
+        },
+        "axiom.autoAnalyzeOnSave": {
+          "type": "boolean",
+          "default": true
+        },
+        "axiom.dashboardUrl": {
+          "type": "string",
+          "default": "http://localhost:5173",
+          "description": "URL opened by 'AXIOM: Open Dashboard' (the Vite dev server by default; point at your hosted dashboard otherwise)."
+        }
       }
     }
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
     "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./"
+    "watch": "tsc -watch -p ./",
+    "lint": "tsc --noEmit -p ./",
+    "test": "vitest run",
+    "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
-    "@types/node": "^20.14.0",
-    "@types/vscode": "^1.85.0",
-    "typescript": "^5.5.3"
+    "@types/node": "^22.20.7",
+    "@types/vscode": "~1.101.0",
+    "@vscode/vsce": "^4.1.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,120 +1,135 @@
-"""Cascading failure predictor via personalized PageRank on the intent graph (PRD §7.5)."""
+"""Cascading failure predictor: damped max-product impact propagation to callers (PRD §7.5)."""
 
 from __future__ import annotations
 
-import logging
+import heapq
+from collections import OrderedDict
 from typing import Any
 
-from axiom.services.gnn_service import GNNEngine, IntentGraph
+from axiom.services.gnn_service import GraphNode, IntentGraph
 
-logger = logging.getLogger(__name__)
+DECAY = 0.85
+_CACHE_SIZE = 32
 
 
 class FailurePredictor:
-    """Computes the predicted blast radius for a target function."""
+    """Computes which functions break (transitively, via callers) when a target fails.
+
+    impact(target)=1; impact(caller) = max over callees c of impact(c) * DECAY * w(caller->c).
+    This is exact max-product (Dijkstra, impacts only shrink) so the best path doubles as the
+    explanation: every reported `failure_path` is a real chain of call edges.
+    """
+
+    def __init__(self) -> None:
+        # (graph version, target, max_hops, min_impact) -> {pos: (impact, hops, parent_pos)}
+        self._cache: OrderedDict[tuple[Any, ...], dict[int, tuple[float, int, int]]] = OrderedDict()
 
     def predict_blast_radius(
         self,
         graph: IntentGraph,
         target_id: str,
-        risk_threshold: float = 0.35,
         top_k: int = 10,
-        alpha: float = 0.15,
+        min_impact: float = 0.01,
+        max_hops: int | None = None,
     ) -> list[dict[str, Any]]:
-        """Rank downstream functions by personalized PageRank × node risk.
-
-        The combined score is 0.5·pagerank + 0.5·node_risk; propagated nodes peak
-        around 0.5, so the default threshold (0.35) surfaces a useful cascade
-        rather than the empty list a 0.6 gate produces on real codebases.
-        """
+        """Rank affected callers of `target_id`. Raises KeyError for an unknown target."""
         if target_id not in graph.nodes:
-            return []
-        scores = self._personalized_pagerank(graph, target_id, alpha)
+            raise KeyError(target_id)
+        idx = graph.index()
+        reach = self._propagate(graph, idx.pos[target_id], min_impact, max_hops)
+        nodes = idx.nodes
+        scored = [
+            (min(1.0, max(0.0, imp * (0.5 + 0.5 * nodes[p].risk_score))), imp, p)
+            for p, (imp, _h, _par) in reach.items()
+        ]
+        top = heapq.nsmallest(max(top_k, 0), scored, key=lambda t: (-t[0], idx.ids[t[2]]))
         results: list[dict[str, Any]] = []
-        for node_id, pr in scores.items():
-            if node_id == target_id:
-                continue
-            node = graph.nodes[node_id]
-            combined = round(pr * 0.5 + node.risk_score * 0.5, 4)
-            if combined < risk_threshold:
-                continue
+        for risk, impact, p in top:
+            node = graph.nodes[idx.ids[p]]
+            chain = self._chain(reach, p, idx.pos[target_id])
+            path_ids = [idx.ids[q] for q in chain]
+            labels = [graph.nodes[i].label for i in path_ids]
             results.append(
                 {
-                    "function_id": node_id,
+                    "function_id": node.id,
                     "function_name": node.label,
                     "file_path": node.file_path,
-                    "risk_score": combined,
-                    "failure_path": self._path(graph, target_id, node_id),
-                    "failure_reason": self._reason(node),
+                    "risk_score": round(risk, 4),
+                    "failure_path": labels,
+                    "failure_reason": self._reason(node, labels),
+                    "hops": reach[p][1],
+                    "impact": round(impact, 4),
+                    "path_ids": path_ids,
                 }
             )
-        results.sort(key=lambda r: r["risk_score"], reverse=True)
-        return results[:top_k]
+        return results
 
-    def _personalized_pagerank(
-        self, graph: IntentGraph, source: str, alpha: float, max_iter: int = 100, eps: float = 1e-6
-    ) -> dict[str, float]:
-        nodes = list(graph.nodes)
-        n = len(nodes)
-        if n == 0:
-            return {}
-        rank = {node: (1.0 if node == source else 0.0) for node in nodes}
-        out_edges: dict[str, list[tuple[str, float]]] = {node: [] for node in nodes}
-        for edge in graph.edges:
-            if edge.source in out_edges and edge.target in graph.nodes:
-                out_edges[edge.source].append((edge.target, max(edge.weight, 0.01)))
-
-        for _ in range(max_iter):
-            new_rank = {node: alpha * (1.0 if node == source else 0.0) for node in nodes}
-            for node in nodes:
-                neighbors = out_edges[node]
-                if not neighbors:
-                    continue
-                total_w = sum(w for _, w in neighbors)
-                share = (1 - alpha) * rank[node]
-                for target, w in neighbors:
-                    new_rank[target] += share * (w / total_w)
-            delta = sum(abs(new_rank[node] - rank[node]) for node in nodes)
-            rank = new_rank
-            if delta < eps:
-                break
-        return rank
-
-    @staticmethod
-    def _path(graph: IntentGraph, source: str, target: str, max_depth: int = 6) -> list[str]:
-        """BFS shortest CALLS path from source to target, as function labels."""
-        from collections import deque
-
-        queue: deque[list[str]] = deque([[source]])
-        seen = {source}
-        while queue:
-            path = queue.popleft()
-            if len(path) > max_depth:
+    def _propagate(
+        self, graph: IntentGraph, start: int, min_impact: float, max_hops: int | None
+    ) -> dict[int, tuple[float, int, int]]:
+        """Best-impact (impact, hops, parent) for every node reaching `start`; start excluded."""
+        key = (*graph.version_key, start, max_hops, min_impact)
+        hit = self._cache.get(key)
+        if hit is not None:
+            self._cache.move_to_end(key)
+            return hit
+        idx = graph.index()
+        in_ptr, in_idx, in_w = idx.in_ptr, idx.in_idx, idx.in_w
+        best: dict[int, tuple[float, int, int]] = {start: (1.0, 0, -1)}
+        done: set[int] = set()
+        heap: list[tuple[float, int]] = [(-1.0, start)]
+        while heap:
+            neg, v = heapq.heappop(heap)
+            if v in done:
                 continue
-            last = path[-1]
-            if last == target:
-                return [graph.nodes[n].label for n in path if n in graph.nodes]
-            for nxt, _ in graph.neighbors(last):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    queue.append(path + [nxt])
-        # No static path found — report endpoints only.
-        return [graph.nodes[source].label, graph.nodes[target].label]
+            done.add(v)
+            imp_v, hops_v, _ = best[v]
+            if max_hops is not None and hops_v >= max_hops:
+                continue
+            decayed = imp_v * DECAY
+            for k in range(in_ptr[v], in_ptr[v + 1]):  # in_idx[k] calls v
+                u = in_idx[k]
+                w = in_w[k]
+                cand = decayed * (w if w < 1.0 else 1.0)
+                if cand < min_impact or u in done:
+                    continue
+                cur = best.get(u)
+                if cur is None or cand > cur[0]:
+                    best[u] = (cand, hops_v + 1, v)
+                    heapq.heappush(heap, (-cand, u))
+        del best[start]
+        self._cache[key] = best
+        if len(self._cache) > _CACHE_SIZE:
+            self._cache.popitem(last=False)
+        return best
 
     @staticmethod
-    def _reason(node: Any) -> str:
-        r = node.risk_score
-        if r >= 0.8:
-            return "High semantic risk pattern with downstream reachability"
-        if r >= 0.6:
-            return "Elevated risk propagating through call graph"
-        return "Moderate risk via shared dependencies"
+    def _chain(reach: dict[int, tuple[float, int, int]], p: int, start: int) -> list[int]:
+        """Positions from target down to p along parent pointers."""
+        out = [p]
+        while out[-1] != start:
+            out.append(reach[out[-1]][2])
+        out.reverse()
+        return out
+
+    @staticmethod
+    def _reason(node: GraphNode, labels: list[str]) -> str:
+        """Human explanation from the real path and the node's matched risk signals."""
+        hops = len(labels) - 1
+        if hops <= 1:
+            how = f"calls {labels[0]} directly"
+        else:
+            how = f"depends on {labels[0]} through {hops} calls ({' -> '.join(reversed(labels))})"
+        signals = node.features.get("signals") or []
+        extra = f"; risk signals: {', '.join(signals)}" if signals else ""
+        return f"{node.label} {how}{extra} (node risk {node.risk_score:.2f})"
 
 
 _predictor: FailurePredictor | None = None
 
 
 def get_predictor() -> FailurePredictor:
+    """Process-wide predictor instance."""
     global _predictor
     if _predictor is None:
         _predictor = FailurePredictor()

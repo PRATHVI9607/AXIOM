@@ -1,144 +1,83 @@
-# AXIOM — Setup & Usage Guide
+# AXIOM — Setup & Usage
 
-Everything to run AXIOM, analyze a project, and read the results. Windows + WSL2.
+## 1. Install
 
----
+Python 3.11+ (tested 3.11-3.13). Node 22 only for the dashboard and extension.
 
-## 0. Prerequisites (one-time)
-
-- Python 3.11+ (3.14 works)
-- Node.js 18+ (only for the dashboard / building the extension)
-- WSL2 with Ubuntu (only for live eBPF; everything else runs without it)
-
-### Install AXIOM (gives you the `axiom` command)
-```powershell
-cd c:\Workspace\AXIOM
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -e ".[dev]"    # editable install from source
-```
-Prefer a built artifact? `make build-wheel` then
-`pip install dist\loki_axiom-1.0.0-py3-none-any.whl`.
-
-Once published to PyPI (see [PUBLISHING.md](PUBLISHING.md)), it's just:
-```powershell
-pip install loki-axiom
-```
-The distribution is named **`loki-axiom`**; the import package and CLI stay `axiom`.
-
-Optional heavier features:
-```powershell
-.venv\Scripts\python.exe -m pip install tree-sitter tree-sitter-python tree-sitter-javascript tree-sitter-typescript tree-sitter-go tree-sitter-cpp chromadb
-.venv\Scripts\python.exe scripts\gen_gnn_weights.py      # bundle the GNN model
+```bash
+pip install loki-axiom                      # users
+python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # contributors (Windows: .venv\Scripts\)
 ```
 
----
+Optional extras: `loki-axiom[ml]` (torch-geometric model), `loki-axiom[ebpf]` (BCC, Linux).
 
-## 1. Start the backend
+## 2. Run the backend
 
-After `pip install -e .` you get an `axiom` command:
-```powershell
-axiom serve                    # migrates the DB, then serves on :8000
-```
-(or `.venv\Scripts\axiom.exe serve`). Verify: http://localhost:8000/health · docs at /docs.
-
-**You usually don't need to run this manually** — the VS Code extension auto-starts it (Section 4).
-
----
-
-## 2. Analyze a project
-
-**Fastest — the CLI, no server needed:**
-```powershell
-axiom analyze "C:\path\to\any\project"     # prints health + top-risk functions
-axiom analyze .                             # current folder
-axiom analyze . --top 25 --json report.json
-```
-Runs the whole pipeline in-process. Build artifacts (`dist/`, `out/`, `node_modules`,
-minified files) are skipped automatically.
-
-**Against a running server** (for the dashboard/extension to read the same data): use the
-sidebar (Section 4) or `POST /api/v1/analyze/workspace`. Always pass a **Windows path**
-(`C:\...`) — `/tmp/...` (Git Bash) is invisible to the Windows process.
-
----
-
-## 3. Dashboard
-
-```powershell
-cd c:\Workspace\AXIOM\dashboard
-npm install        # first time only
-npm run dev        # http://localhost:3000
-```
-Open the link printed by `demo.py` (token + project baked in). Two tabs:
-- **Overview** — health gauge, risk buckets, highest-risk functions, system status
-- **Intent Graph** — force-directed graph (red = risky); click a node for its blast radius
-
----
-
-## 4. VS Code extension (sidebar + inline risk)
-
-**Install the packaged extension (permanent):**
-```powershell
-code --install-extension c:\Workspace\AXIOM\vscode-extension\axiom-intelligence-1.0.0.vsix --force
-```
-Then reload VS Code. Or, for development, open `vscode-extension/` and press **F5**.
-
-**The AXIOM sidebar (one click, nothing else):**
-1. Click the **scepter icon** in the activity bar (left rail) → "Workspace Risk" panel.
-2. Click **Scan workspace**.
-
-That's it. The extension **auto-starts the backend** (`axiom serve`) if it isn't already running,
-then analyzes the current folder and lists functions by risk. Click any row to jump to file:line.
-No terminal, no token, no project id. Requires `axiom` to be installed (`pip install axiom`) OR
-`axiom.backendCommand` pointing at a binary (see below).
-
-## 4b. How the extension finds a backend (3 modes)
-
-| Mode | Setup | `axiom.serverUrl` / `axiom.backendCommand` |
-|---|---|---|
-| **Local pip** (default) | `pip install axiom` | extension runs `axiom serve` for you |
-| **Standalone binary** | `make build-binary` → `dist/axiom` | set `axiom.backendCommand` to that path |
-| **Hosted / team server** | run AXIOM on a server with `AXIOM_AUTH_REQUIRED=true` | set `axiom.serverUrl` to its URL, then `AXIOM: Set API Token` |
-
-Toggle auto-start with `axiom.autoStartBackend`. Backend logs appear in the "AXIOM Backend" output channel.
-
-**Inline while coding:** open a source file → red/amber/green gutter dots per function,
-hover for the score, high-risk functions in the **Problems** panel, backend state in the status bar.
-
----
-
-## 5. Live eBPF runtime tracing (optional, WSL)
-
-```powershell
-make setup-ebpf     # one-time: installs BCC in WSL
-make trace          # starts the privileged tracer daemon (sudo, inside WSL)
-```
-The API auto-reads events from `127.0.0.1:8770`. Without it, AXIOM runs static-only.
-
----
-
-## 6. Reading the output
-
-| Output | Means | Use it to |
-|---|---|---|
-| **Health score** 0–1 | codebase-wide risk (1 = clean) | track drift over time |
-| **Risk score** per function 0–1 | how dangerous one function is | 🔴 ≥0.6 review, 🟡 0.3–0.6 watch, 🟢 <0.3 fine |
-| **Blast radius** | functions that break if this one does | test the whole cascade before merging |
-| **failure_path** | the call chain a failure travels | find the real root cause |
-
----
-
-## 7. Tests
-
-```powershell
-.venv\Scripts\python.exe -m pytest tests\ -q      # 50 tests
+```bash
+axiom serve                 # 127.0.0.1:8000; validates config, runs migrations, then serves
+axiom migrate               # migrations only
 ```
 
----
+Configuration is via environment / `.env` (see `.env.example`). Everything is read in `axiom/core/config.py`.
+`axiom serve --host 0.0.0.0` needs `AXIOM_AUTH_REQUIRED=true` plus RS256 keys; otherwise it exits with
+code 2 and says why. Use Postgres by setting `DATABASE_URL=postgresql+asyncpg://...`.
 
-## 8. Troubleshooting
+Embeddings: default provider is Ollama; set `AXIOM_EMBED_PROVIDER=local` for the built-in hash embedder
+(no network), or `AXIOM_AIR_GAPPED=true`.
 
-- **Graph 404 / empty** — analysis not finished or wrong `root_path` (must be a Windows path). Re-run the workspace scan and wait a few seconds.
-- **Analysis slow** — no Ollama running; set `AXIOM_EMBED_PROVIDER=local`.
-- **Dashboard 401** — token missing/expired; re-run `demo.py` for a fresh link.
-- **eBPF unavailable** — expected off WSL; the platform degrades to static-only by design.
+## 3. Analyze a project
+
+- **Offline CLI** (no server): `axiom analyze .` prints health and the top-risk functions
+  (`--top 25 --json report.json`). `axiom check . --base origin/main` is the CI gate.
+- **Against a server**: create a project, then `POST /api/v1/analyze/workspace?project_id=...`; poll
+  `GET /api/v1/analyze/jobs/{job_id}` or listen on `/ws/{project_id}`. `scripts/analyze.py PATH` and
+  `scripts/demo.py` do this and print a ready dashboard link.
+
+## 4. Dashboard
+
+```bash
+cd dashboard && npm ci && npm run dev       # http://localhost:3000, proxies to :8000
+```
+
+## 5. VS Code extension
+
+```bash
+cd vscode-extension && npm ci && npm run compile    # F5 launches an Extension Development Host
+```
+
+Click the AXIOM icon in the activity bar, then "Scan workspace". The extension starts `axiom serve`
+if no backend is running (`axiom.autoStartBackend`, `axiom.backendCommand`). For a shared server set
+`axiom.serverUrl` and run `AXIOM: Set API Token`.
+
+## 6. eBPF runtime tracing (optional, Linux/WSL2)
+
+```bash
+bash scripts/setup_ebpf_wsl.sh                                  # installs BCC (once)
+sudo python3 -m axiom.workers.ebpf_worker --port 8770           # privileged, separate process
+```
+
+The API reads counts from `127.0.0.1:8770`. If the tracer is down AXIOM runs static-only.
+
+## 7. Reading results
+
+| Output | Meaning |
+|---|---|
+| Health 0-1 | codebase-wide score (1 = low risk) |
+| Function risk 0-1 | >=0.6 review, 0.3-0.6 watch, <0.3 fine (heuristic) |
+| Blast radius | callers (upstream) that can fail if this function fails, with the real call path |
+| Patch `verified` | patched file compiles and the pattern no longer matches. Review the diff anyway. |
+
+## 8. Tests
+
+```bash
+pytest -m "not slow"                       # unit + integration
+pytest tests/e2e -m e2e                    # server subprocess
+pytest tests/unit/test_wheel_contents.py -m slow
+```
+
+## 9. Troubleshooting
+
+- `axiom serve` exits 2: read the message; usually a non-loopback bind without auth/keys.
+- Migration failed: check `DATABASE_URL` and DB reachability, then `axiom migrate`.
+- Graph 404: no analysis yet; run a workspace analysis.
+- Slow analysis: no Ollama; use `AXIOM_EMBED_PROVIDER=local`.

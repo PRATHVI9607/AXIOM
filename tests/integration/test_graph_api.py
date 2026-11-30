@@ -1,0 +1,185 @@
+"""Graph API: pagination/filter integrity, function detail, health, jobs, FK cascades."""
+
+from __future__ import annotations
+
+import pytest
+
+from axiom.services.gnn_service import GraphEdge, GraphNode, IntentGraph
+from tests.conftest import sql
+
+
+def _graph(n: int = 30) -> IntentGraph:
+    g = IntentGraph()
+    for i in range(n):
+        g.nodes[f"f{i}"] = GraphNode(
+            id=f"f{i}",
+            label=f"func_{i}",
+            language="python",
+            file_path=f"pkg/mod{i % 3}.py",
+            start_line=i,
+            end_line=i + 2,
+            risk_score=round(i / n, 3),
+            features={"fan_in": i, "blob": [1, 2]},
+        )
+    for i in range(n - 1):
+        g.edges.append(GraphEdge(f"f{i}", f"f{i + 1}", "CALLS", 1.0))
+    g.edges.append(GraphEdge("f0", "f5", "SIMILAR", 0.5))
+    return g
+
+
+class _Pid(str):
+    """Project id that carries its owner's auth headers."""
+
+    headers: dict[str, str]
+
+
+@pytest.fixture
+def pid(client, make_user, make_project, worker):
+    uid, headers = make_user()
+    p = _Pid(make_project(headers))
+    p.headers = headers
+    worker.graphs[p] = _graph()
+    return p
+
+
+def _get(client, pid, qs=""):
+    return client.get(f"/api/v1/graph/{pid}{qs}", headers=pid.headers)
+
+
+def test_page_bounds_422(client, pid):
+    for qs in ("?page=0", "?page_size=0", "?page_size=2001", "?min_risk=2"):
+        assert _get(client, pid, qs).status_code == 422, qs
+
+
+def test_pagination_sorted_edges_and_truncation(client, pid):
+    seen: set[str] = set()
+    for page in (1, 2, 3):
+        body = _get(client, pid, f"?page={page}&page_size=10").json()
+        ids = [n["id"] for n in body["nodes"]]
+        assert ids and not (set(ids) & seen)
+        seen |= set(ids)
+        assert [n["risk_score"] for n in body["nodes"]] == sorted(
+            (n["risk_score"] for n in body["nodes"]), reverse=True
+        )
+        assert all(e["source"] in ids and e["target"] in ids for e in body["edges"])
+        assert body["total_nodes"] == 30 and body["truncated"] is (page < 3)
+    assert len(seen) == 30
+    assert _get(client, pid, "?page=4&page_size=10").json()["nodes"] == []
+
+
+def test_filters(client, pid):
+    assert all(n["risk_score"] >= 0.5 for n in _get(client, pid, "?min_risk=0.5").json()["nodes"])
+    body = _get(client, pid, "?q=func_1").json()
+    assert body["total_nodes"] == 11 and all("func_1" in n["label"] for n in body["nodes"])
+    assert _get(client, pid, "?q=MOD2.PY").json()["total_nodes"] == 10
+
+
+def test_no_graph_404(client, make_user, make_project):
+    _, h = make_user()
+    p = make_project(h)
+    assert client.get(f"/api/v1/graph/{p}", headers=h).status_code == 404
+
+
+def test_function_detail(client, pid):
+    r = client.get(f"/api/v1/graph/{pid}/function/f3", headers=pid.headers)
+    body = r.json()
+    assert r.status_code == 200 and body["label"] == "func_3"
+    assert [c["id"] for c in body["callers"]] == ["f2"]
+    assert [c["id"] for c in body["callees"]] == ["f4"]
+    assert body["signals"] == {"fan_in": 3}
+    assert client.get(f"/api/v1/graph/{pid}/function/nope", headers=pid.headers).status_code == 404
+
+
+def test_health_counts_honest_trend(client, pid):
+    body = client.get(f"/api/v1/graph/{pid}/health", headers=pid.headers).json()
+    assert body["current_score"] == 0.75
+    assert body["high_risk_count"] + body["medium_risk_count"] + body["low_risk_count"] == 30
+    assert body["high_risk_count"] > 0 and body["trend_7d"] == 0.0 == body["trend_30d"]
+
+
+def test_analyze_function_codes(client, pid, make_user, make_project, worker):
+    h = pid.headers
+    ok = client.post(
+        "/api/v1/analyze/function", json={"project_id": pid, "function_id": "f1"}, headers=h
+    )
+    assert ok.status_code == 200 and ok.json()["function_name"] == "func_1"
+    unknown = client.post(
+        "/api/v1/analyze/function", json={"project_id": pid, "function_id": "zz"}, headers=h
+    )
+    assert unknown.status_code == 404
+    other = make_project(h)
+    nograph = client.post(
+        "/api/v1/analyze/function", json={"project_id": other, "function_id": "f1"}, headers=h
+    )
+    assert nograph.status_code == 409
+
+
+def test_job_lifecycle_done_and_failed(client, pid, worker):
+    h = pid.headers
+    r = client.post(f"/api/v1/analyze/workspace?project_id={pid}", headers=h)
+    job_id = r.json()["job_id"]
+    assert len(job_id) == 32
+    job = client.get(f"/api/v1/analyze/jobs/{job_id}", headers=h).json()
+    assert job["status"] == "done" and job["completed_at"]
+    assert worker.calls[0]["full"] is True and worker.calls[0]["job_id"] == job_id
+    worker.fail = True
+    r = client.post(
+        "/api/v1/analyze/file", json={"project_id": pid, "file_path": "app.py"}, headers=h
+    )
+    job = client.get(f"/api/v1/analyze/jobs/{r.json()['job_id']}", headers=h).json()
+    assert job["status"] == "failed" and "boom" in job["error"]
+    assert client.get("/api/v1/analyze/jobs/unknown", headers=h).status_code == 404
+
+
+def test_job_hidden_from_other_users(client, pid, make_user):
+    job_id = client.post(f"/api/v1/analyze/workspace?project_id={pid}", headers=pid.headers).json()[
+        "job_id"
+    ]
+    _, other = make_user()
+    assert client.get(f"/api/v1/analyze/jobs/{job_id}", headers=other).status_code == 404
+
+
+def test_delete_cascades_on_sqlite(client, pid, worker):
+    h = pid.headers
+    client.post(f"/api/v1/analyze/workspace?project_id={pid}", headers=h)
+    sql(
+        "INSERT INTO patches (id, project_id, pattern, original_code, patched_code, confidence, verified, status)"
+        " VALUES ('p1', ?, 'x', 'a', 'b', 0.5, 0, 'pending')",
+        pid,
+    )
+    sql(
+        "INSERT INTO graph_snapshots (project_id, version, node_count, edge_count, health, payload)"
+        " VALUES (?, 1, 0, 0, 1.0, x'00')",
+        pid,
+    )
+    sql(
+        "INSERT INTO api_keys (id, user_id, project_id, key_hash, name) SELECT 'k1', owner_id, id, 'h', 'n' FROM projects"
+    )
+    assert client.delete(f"/api/v1/projects/{pid}", headers=h).status_code == 204
+    for table in ("patches", "analysis_jobs", "graph_snapshots", "api_keys"):
+        assert sql(f"SELECT COUNT(*) FROM {table}")[0][0] == 0, table
+    assert worker.dropped == [pid]
+
+
+def test_migrations_upgrade_to_head_with_cascades(tmp_path, monkeypatch):
+    """Alembic head applies cleanly on SQLite and installs the cascade rules."""
+    import sqlite3
+
+    from alembic import command
+    from alembic.config import Config
+
+    from axiom.core.config import get_settings
+
+    db = tmp_path / "mig.db"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db}")
+    get_settings.cache_clear()
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("path_separator", "os")
+    command.upgrade(cfg, "head")
+    con = sqlite3.connect(db)
+    rules = {(r[2], r[3]): r[6] for r in con.execute("PRAGMA foreign_key_list(patches)")}
+    assert rules[("projects", "project_id")] == "CASCADE"
+    assert rules[("functions", "function_id")] == "SET NULL"
+    con.close()
+    command.downgrade(cfg, "0002_graph_snapshots")
+    get_settings.cache_clear()

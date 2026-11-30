@@ -1,99 +1,70 @@
-# AXIOM — Semantic Runtime Code Intelligence Platform
+# AXIOM — Semantic Runtime Code Intelligence
 
-> Parses code into ASTs, embeds it semantically with LLMs, fuses it with live eBPF
-> kernel traces into a GNN intent graph, and predicts cascading failure paths before deploy.
+AXIOM parses code with tree-sitter, builds a function-level call graph, scores each function's risk
+with a small GNN plus lexical signals, optionally fuses live eBPF syscall counts, and predicts the
+blast radius of a change (who breaks upstream if this function fails). It also proposes template
+patches for seven vulnerability patterns and verifies they compile.
 
-See [PRD.md](PRD.md) for the full spec and [CLAUDE.md](CLAUDE.md) for build rules.
+Scores are a ranking heuristic: the bundled GNN is not trained on data (see
+[ARCHITECTURE.md](ARCHITECTURE.md) section 7 for the honest limits).
 
-## Status
-
-All phases (1A–1G) implemented and verified — 50 tests passing. Real tree-sitter parsing,
-real eBPF tracing via WSL, a numpy GNN with bundled weights, React dashboard, and a VS Code
-extension with a workspace-risk sidebar. See [SETUP.md](SETUP.md) to run it, [PRODUCTION.md](PRODUCTION.md)
-to deploy it, and [HANDOFF.md](HANDOFF.md) for the full build log.
-
-## Install
-
-```powershell
-pip install loki-axiom      # once published (see PUBLISHING.md); or `pip install -e .` from source
-```
-Distribution name is `loki-axiom`; the import package and CLI command are `axiom`.
-
-## Three ways to use it
-
-```powershell
-# 1. CLI — no server needed
-axiom analyze "C:\path\to\project"
-
-# 2. VS Code sidebar — click the scepter icon, then "Scan workspace" (backend auto-starts)
-
-# 3. Web dashboard
-axiom serve                     # backend on :8000
-cd dashboard && npm run dev     # UI on :3000
-```
-
-## Quick start (backend, local, no Docker)
+## Quickstart
 
 ```bash
-python -m venv .venv
-.venv\Scripts\activate            # Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -e ".[dev]"           # gives you the `axiom` command
-axiom serve                       # migrates the DB, then serves on :8000
+pip install loki-axiom          # distribution name; the import package and CLI are `axiom`
+axiom serve                     # validates config, migrates the DB, serves 127.0.0.1:8000
 ```
 
-Open http://localhost:8000/docs for the interactive API, http://localhost:8000/health for status.
+Docs at http://127.0.0.1:8000/docs, status at `/health` and `/ready`. Default storage is a local
+SQLite file; auth is off while bound to loopback (single-user local mode).
 
-## Full stack (Docker)
+## Risk gate in CI (`axiom check`)
+
+Offline, no server, no DB, no embeddings:
 
 ```bash
-docker compose up --build         # Postgres + ChromaDB + API
+axiom check . --base origin/main --threshold 0.7            # exit 1 if a changed function is risky
+axiom check . --base origin/main --format sarif > axiom.sarif
+axiom check . --format github                                # ::warning annotations
 ```
 
-## Real eBPF tracing via WSL (Windows)
+Only functions in files changed vs `--base` are gated; their callers' blast radius is computed on the
+full repo graph. `--fail-on-new` also fails on new vulnerabilities that have a verified patch.
+Exit codes: 0 pass, 1 gate tripped, 2 error. GitHub Action:
 
-eBPF needs a Linux kernel. On Windows we run the tracer inside WSL2 (kernel 6.6+):
+```yaml
+- uses: actions/checkout@v4
+  with: { fetch-depth: 0 }
+- uses: PRATHVI9607/AXIOM/axiom-action@main
+  with: { risk-threshold: "0.7", upload-sarif: "true" }
+```
+
+## Components
+
+| Piece | Where |
+|---|---|
+| Backend (FastAPI, WebSocket, SQLAlchemy async, Alembic) | `axiom/` |
+| Dashboard (React, Vite, Tailwind) | `dashboard/` — `cd dashboard && npm ci && npm run dev` (port 3000) |
+| VS Code extension (gutter risk, sidebar, blast radius) | `vscode-extension/` — `npm ci && npm run compile`, F5 to debug |
+| eBPF tracer (separate privileged process, Linux/WSL) | `axiom/ebpf/`, `axiom/workers/ebpf_worker.py` |
+| Docker Compose / Helm | `docker-compose.yml`, `k8s/helm/axiom/` |
+
+## Security model
+
+- Loopback by default. `axiom serve --host 0.0.0.0` refuses to start unless `AXIOM_AUTH_REQUIRED=true`
+  and RS256 keys are configured (or `AXIOM_ALLOW_INSECURE=true`, never for production).
+- Projects and patch targets are confined to the project root; owners only see their own projects.
+- Source text never leaves the machine unless you choose `AXIOM_EMBED_PROVIDER=openai`;
+  `AXIOM_AIR_GAPPED=true` blocks every non-local provider.
+- eBPF runs in its own process; without it AXIOM runs static-only.
+
+## Development
 
 ```bash
-make setup-ebpf        # one-time: installs BCC in WSL
-make trace             # starts the privileged tracer daemon (sudo, inside WSL)
+pip install -e ".[dev]"
+make lint && make test          # ruff, black, isort, mypy; pytest with an 80% coverage gate
+pytest tests/e2e -m e2e         # real uvicorn subprocess, SQLite
 ```
 
-The API — on Windows or in WSL — reads events from the tracer at `127.0.0.1:8770`
-(WSL2 forwards localhost). If the tracer is down, the platform runs static-only.
-
-## Dashboard
-
-```bash
-cd dashboard && npm install && npm run dev     # http://localhost:3000
-```
-
-## VS Code extension
-
-```bash
-cd vscode-extension && npm install && npm run compile
-# then press F5 in VS Code to launch an Extension Development Host
-```
-
-## Tests
-
-```bash
-pytest tests/ -v --cov=axiom --cov-report=term-missing
-```
-
-## Architecture
-
-| Layer | Tech | Location |
-|---|---|---|
-| AST parser | tree-sitter (regex fallback) | `axiom/services/ast_service.py` |
-| Embeddings | Ollama / OpenAI / hash fallback | `axiom/services/embed_service.py` |
-| Vector store | ChromaDB (ephemeral fallback) | `axiom/services/vector_store.py` |
-| eBPF tracer | BCC in WSL, TCP client | `ebpf/`, `axiom/workers/ebpf_worker.py`, `axiom/services/ebpf_service.py` |
-| GNN | torch-geometric (heuristic fallback) | `axiom/services/gnn_service.py` |
-| Predictor | personalized PageRank | `axiom/services/predict_service.py` |
-| Patches | 7 pattern templates | `axiom/services/patch_service.py` |
-| API | FastAPI + WebSocket | `axiom/main.py`, `axiom/api/` |
-| Dashboard | React + Vite + Tailwind | `dashboard/` |
-| Extension | TypeScript, VS Code API | `vscode-extension/` |
-
-Heavy deps (torch, ChromaDB service, tree-sitter grammars, BCC) are **optional** —
-every subsystem degrades to a working fallback so the platform boots anywhere.
+More: [SETUP.md](SETUP.md) (running it), [PRODUCTION.md](PRODUCTION.md) (deploying),
+[PUBLISHING.md](PUBLISHING.md) (releasing), [ARCHITECTURE.md](ARCHITECTURE.md).

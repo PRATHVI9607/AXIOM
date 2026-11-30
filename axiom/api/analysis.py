@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from axiom.core.database import get_db
+from axiom.api.deps import get_owned_project, resolve_in_project
+from axiom.core.database import AsyncSessionLocal, get_db
 from axiom.core.security import CurrentUser, get_current_user
 from axiom.models.api_models import (
     AnalyzeFileRequest,
@@ -15,12 +19,66 @@ from axiom.models.api_models import (
     BlastRadiusEntry,
     FunctionAnalysis,
     JobResponse,
+    JobStatus,
 )
-from axiom.models.db_models import Project
+from axiom.models.db_models import AnalysisJob
 from axiom.workers.analysis_worker import get_worker
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/analyze", tags=["analysis"])
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def _run_job(job_id: str, project_id: str, paths: list[str], root: str, full: bool) -> None:
+    """Background task: run analysis and record queued -> running -> done/failed."""
+    logger.info("job %s started (%d files, full=%s)", job_id, len(paths), full)
+    async with AsyncSessionLocal() as db:
+        job = await db.get(AnalysisJob, job_id)
+        if job is None:  # project deleted before the task ran
+            logger.warning("job %s vanished before start", job_id)
+            return
+        job.status, job.started_at = "running", _now()
+        await db.commit()
+        try:
+            graph, functions = await get_worker().analyze_paths(
+                project_id, paths, root=root, full=full, job_id=job_id
+            )
+            job.status = "done"
+            job.result = {
+                "functions": len(functions),
+                "files": len(paths),
+                "nodes": len(graph.nodes),
+            }
+        except Exception as exc:  # noqa: BLE001 - background boundary: record, never crash the loop
+            logger.exception("job %s failed", job_id)
+            job.status, job.error = "failed", f"{type(exc).__name__}: {exc}"[:2000]
+        job.completed_at = _now()
+        try:
+            await db.commit()
+        except Exception:  # noqa: BLE001 - project may have been deleted mid-run
+            logger.warning("job %s: could not persist final state", job_id)
+            await db.rollback()
+    logger.info("job %s finished: %s", job_id, job.status)
+
+
+async def _enqueue(
+    db: AsyncSession,
+    background: BackgroundTasks,
+    project_id: str,
+    root: str,
+    paths: list[str],
+    full: bool,
+    job_type: str,
+    target: str | None,
+) -> str:
+    job_id = uuid.uuid4().hex
+    db.add(AnalysisJob(id=job_id, project_id=project_id, type=job_type, target=target))
+    await db.commit()  # the background task reads this row from its own session
+    background.add_task(_run_job, job_id, project_id, paths, root, full)
+    return job_id
 
 
 @router.post("/file", response_model=JobResponse)
@@ -28,11 +86,15 @@ async def analyze_file(
     body: AnalyzeFileRequest,
     background: BackgroundTasks,
     current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> JobResponse:
-    """Kick off analysis of a single file off the request path (Critical Rule #3)."""
-    worker = get_worker()
-    background.add_task(worker.analyze_paths, body.project_id, [body.file_path])
-    return JobResponse(job_id=f"job-{abs(hash(body.file_path)) % 10**8}", status="queued")
+    """Incrementally (re)analyze one file inside the project root."""
+    project = await get_owned_project(body.project_id, current, db)
+    path = str(resolve_in_project(project, body.file_path))
+    job_id = await _enqueue(
+        db, background, project.id, project.root_path, [path], False, "file", path
+    )
+    return JobResponse(job_id=job_id, status="queued", estimated_seconds=2)
 
 
 @router.post("/workspace", response_model=JobResponse)
@@ -42,15 +104,42 @@ async def analyze_workspace(
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> JobResponse:
-    """Full workspace scan for a project."""
-    project = await db.get(Project, project_id)
-    if project is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    """Full workspace scan for a project (honors the project's languages)."""
+    project = await get_owned_project(project_id, current, db)
     worker = get_worker()
-    files = worker.collect_source_files(project.root_path, project.languages)
-    background.add_task(worker.analyze_paths, project_id, files)
-    return JobResponse(
-        job_id=f"job-{project_id[:8]}", status="queued", estimated_seconds=max(5, len(files) // 10)
+    loop = asyncio.get_running_loop()
+    files = await loop.run_in_executor(
+        None, worker.collect_source_files, project.root_path, project.languages or None
+    )
+    if not files:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No source files found in project root")
+    job_id = await _enqueue(
+        db, background, project.id, project.root_path, files, True, "full", project.root_path
+    )
+    return JobResponse(job_id=job_id, status="queued", estimated_seconds=max(5, len(files) // 10))
+
+
+@router.get("/jobs/{job_id}", response_model=JobStatus)
+async def get_job(
+    job_id: str,
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> JobStatus:
+    """Poll an analysis job (404 if unknown or not yours)."""
+    job = await db.get(AnalysisJob, job_id)
+    if job is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    await get_owned_project(job.project_id, current, db)
+    return JobStatus(
+        job_id=job.id,
+        project_id=job.project_id,
+        type=job.type,
+        status=job.status,
+        error=job.error,
+        result=job.result,
+        created_at=job.created_at,
+        started_at=job.started_at,
+        completed_at=job.completed_at,
     )
 
 
@@ -58,15 +147,19 @@ async def analyze_workspace(
 async def analyze_function(
     body: AnalyzeFunctionRequest,
     current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> FunctionAnalysis:
-    """Return the blast radius for a function from the project's cached graph."""
+    """Blast radius for a function: 404 unknown function/project, 409 no graph yet."""
+    project = await get_owned_project(body.project_id, current, db)
     worker = get_worker()
-    graph = worker.get_graph(body.project_id)
-    if graph is None:
+    if await worker.ensure_graph(project.id) is None:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "No analysis yet — run /analyze/workspace first"
         )
-    result = await worker.analyze_function(body.project_id, graph, body.function_id)
+    try:
+        result = await worker.analyze_function(project.id, body.function_id)
+    except KeyError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown function") from exc
     return FunctionAnalysis(
         function_id=result["function_id"],
         function_name=result["function_name"],

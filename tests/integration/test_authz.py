@@ -1,0 +1,197 @@
+"""Authorization matrix: ownership isolation, API keys, refresh rotation, roles, rate limit."""
+
+from __future__ import annotations
+
+import pytest
+
+from axiom.core.security import create_access_token, create_refresh_token
+from tests.conftest import sql
+
+
+class _Stub:
+    def generate(self, code, **kw):
+        from types import SimpleNamespace
+
+        return [
+            SimpleNamespace(
+                pattern="sql_injection",
+                original="x",
+                patched="y",
+                confidence=0.9,
+                verified=True,
+                test_results={},
+                line=2,
+                diff="--- a\n+++ b\n",
+                description="d",
+                file_path=kw.get("file_path"),
+            )
+        ]
+
+
+@pytest.fixture
+def world(client, make_user, make_project, monkeypatch):
+    """User A owns a project with one patch and a graph; user B is a stranger."""
+    from axiom.api import patches
+
+    monkeypatch.setattr(patches, "get_patch_generator", lambda: _Stub())
+    a_id, a = make_user(name="alice")
+    b_id, b = make_user(name="bob")
+    pid = make_project(a)
+    patch_id = client.post(
+        f"/api/v1/patches/{pid}/generate", json={"file_path": "app.py"}, headers=a
+    ).json()[0]["patch_id"]
+    return {"a": a, "b": b, "a_id": a_id, "b_id": b_id, "pid": pid, "patch": patch_id}
+
+
+def _routes(w):
+    pid, patch = w["pid"], w["patch"]
+    return [
+        ("GET", f"/api/v1/projects/{pid}", None),
+        ("DELETE", f"/api/v1/projects/{pid}", None),
+        ("GET", f"/api/v1/graph/{pid}", None),
+        ("GET", f"/api/v1/graph/{pid}/health", None),
+        ("GET", f"/api/v1/graph/{pid}/function/f1", None),
+        ("GET", f"/api/v1/patches/{pid}", None),
+        ("GET", f"/api/v1/patches/{pid}/{patch}", None),
+        ("POST", f"/api/v1/patches/{pid}/{patch}/accept", None),
+        ("POST", f"/api/v1/patches/{pid}/{patch}/reject", None),
+        ("POST", f"/api/v1/patches/{pid}/generate", {"file_path": "app.py"}),
+        ("POST", f"/api/v1/analyze/workspace?project_id={pid}", None),
+        ("POST", "/api/v1/analyze/file", {"project_id": pid, "file_path": "app.py"}),
+        ("POST", "/api/v1/analyze/function", {"project_id": pid, "function_id": "f1"}),
+    ]
+
+
+def test_foreign_user_gets_404_everywhere(client, world):
+    for method, url, body in _routes(world):
+        r = client.request(method, url, json=body, headers=world["b"])
+        assert r.status_code == 404, (method, url, r.status_code)
+    # Nothing was destroyed or mutated by the attempts.
+    assert client.get(f"/api/v1/projects/{world['pid']}", headers=world["a"]).status_code == 200
+    got = client.get(f"/api/v1/patches/{world['pid']}/{world['patch']}", headers=world["a"])
+    assert got.json()["status"] == "pending"
+
+
+def test_anonymous_gets_401_everywhere(client, world):
+    for method, url, body in _routes(world):
+        assert client.request(method, url, json=body).status_code == 401, url
+
+
+def test_patch_id_scoped_to_project(client, world, make_project, project_dir):
+    other = make_project(world["a"], project_dir.parent)
+    url = f"/api/v1/patches/{other}/{world['patch']}"
+    assert client.get(url, headers=world["a"]).status_code == 404
+    assert client.post(url + "/accept", headers=world["a"]).status_code == 404
+
+
+def test_patch_accept_reject(client, world):
+    base = f"/api/v1/patches/{world['pid']}/{world['patch']}"
+    assert client.post(base + "/accept", headers=world["a"]).json()["status"] == "accepted"
+    assert client.post(base + "/reject", headers=world["a"]).json()["status"] == "rejected"
+
+
+def test_project_listing_scoped_and_admin_all(client, world, make_user, make_project, tmp_path):
+    root = tmp_path / "bobs"
+    root.mkdir()
+    bob_pid = make_project(world["b"], root)
+    assert [p["id"] for p in client.get("/api/v1/projects", headers=world["a"]).json()] == [
+        world["pid"]
+    ]
+    assert [p["id"] for p in client.get("/api/v1/projects", headers=world["b"]).json()] == [bob_pid]
+    assert client.get("/api/v1/projects?all=true", headers=world["a"]).status_code == 403
+    _, admin = make_user("admin")
+    ids = {p["id"] for p in client.get("/api/v1/projects?all=true", headers=admin).json()}
+    assert ids == {world["pid"], bob_pid}
+    assert client.get(f"/api/v1/projects/{world['pid']}", headers=admin).status_code == 200
+
+
+def test_api_key_roundtrip(client, world):
+    created = client.post("/api/v1/auth/apikeys", json={"name": "ci"}, headers=world["a"])
+    key = created.json()["api_key"]
+    assert key.startswith("axk_")
+    for hdr in ({"Authorization": f"Bearer {key}"}, {"X-API-Key": key}):
+        r = client.get("/api/v1/auth/me", headers=hdr)
+        assert r.status_code == 200 and r.json()["username"] == "alice"
+    assert sql("SELECT last_used FROM api_keys")[0][0] is not None
+    assert (
+        client.get(f"/api/v1/projects/{world['pid']}", headers={"X-API-Key": key}).status_code
+        == 200
+    )
+    # Revoked key stops working.
+    sql("DELETE FROM api_keys")
+    assert client.get("/api/v1/auth/me", headers={"X-API-Key": key}).status_code == 401
+    assert client.get("/api/v1/auth/me", headers={"X-API-Key": "axk_unknown"}).status_code == 401
+
+
+def test_project_scoped_key(client, world, make_project, tmp_path):
+    second_root = tmp_path / "second"
+    second_root.mkdir()
+    second = make_project(world["a"], second_root)
+    key = client.post(
+        "/api/v1/auth/apikeys",
+        json={"name": "scoped", "project_id": world["pid"]},
+        headers=world["a"],
+    ).json()["api_key"]
+    hdr = {"X-API-Key": key}
+    assert client.get(f"/api/v1/projects/{world['pid']}", headers=hdr).status_code == 200
+    assert client.get(f"/api/v1/projects/{second}", headers=hdr).status_code == 404
+    assert [p["id"] for p in client.get("/api/v1/projects", headers=hdr).json()] == [world["pid"]]
+    assert (
+        client.post(
+            "/api/v1/projects", json={"name": "n", "root_path": str(tmp_path)}, headers=hdr
+        ).status_code
+        == 403
+    )
+    assert client.post("/api/v1/auth/apikeys", json={"name": "k"}, headers=hdr).status_code == 403
+
+
+def test_api_key_for_foreign_project_rejected(client, world):
+    r = client.post(
+        "/api/v1/auth/apikeys", json={"name": "x", "project_id": world["pid"]}, headers=world["b"]
+    )
+    assert r.status_code == 404
+
+
+def test_refresh_rotation_via_body(client, world):
+    sub = f"user:{world['a_id']}"
+    refresh = create_refresh_token(sub)
+    r = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh})
+    assert r.status_code == 200
+    new = r.json()
+    assert new["refresh_token"] != refresh
+    me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new['access_token']}"})
+    assert me.json()["id"] == world["a_id"]
+    # New refresh token works too; query-string tokens are no longer accepted.
+    assert (
+        client.post(
+            "/api/v1/auth/refresh", json={"refresh_token": new["refresh_token"]}
+        ).status_code
+        == 200
+    )
+    assert client.post(f"/api/v1/auth/refresh?refresh_token={refresh}").status_code == 422
+
+
+def test_token_type_confusion_rejected(client, world):
+    sub = f"user:{world['a_id']}"
+    access, _ = create_access_token(sub)
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": access}).status_code == 401
+    bearer = {"Authorization": f"Bearer {create_refresh_token(sub)}"}
+    assert client.get("/api/v1/projects", headers=bearer).status_code == 401
+
+
+def test_local_login_rate_limited(client):
+    codes = [
+        client.post("/api/v1/auth/local", json={"email": "a@b.c", "password": "x"}).status_code
+        for _ in range(12)
+    ]
+    assert codes[:10] == [401] * 10 and codes[10:] == [429, 429]
+
+
+def test_oauth_state(client, set_env):
+    set_env(GITHUB_CLIENT_ID="cid", AXIOM_AUTH_PROVIDER="github")
+    r = client.get("/api/v1/auth/login", follow_redirects=False)
+    assert r.status_code == 307
+    loc = r.headers["location"]
+    assert "state=" in loc and "redirect_uri=http%3A%2F%2F" in loc
+    assert client.get("/api/v1/auth/callback?code=c&state=forged").status_code == 400
+    assert client.get("/api/v1/auth/callback?code=c").status_code == 422

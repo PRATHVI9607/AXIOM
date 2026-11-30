@@ -113,7 +113,7 @@ flowchart LR
 
 ## 2. End-to-end analysis flow
 
-This is what happens when a user runs "Analyze Workspace" from VS Code.
+This is what happens when a user runs "Analyze Workspace" from VS Code. Single-file analysis (`POST /analyze/file`) **merges**: only that file's functions are replaced and the graph is rebuilt from the union with all other files. The final step persists the snapshot to the DB before the `health_update` WebSocket event is sent. Offline use (`axiom check`) skips this whole pipeline: it parses, builds the graph and scores it in-process with no embeddings, DB or server.
 
 ```mermaid
 sequenceDiagram
@@ -259,7 +259,7 @@ flowchart TB
 - The hash fallback is a deterministic SHA-256 vector of 768 dimensions. It is stable but has **no semantic meaning**. It only keeps the pipeline running.
 - Vectors go into ChromaDB ([vector_store.py](axiom/services/vector_store.py)), a cosine HNSW index. HNSW (Hierarchical Navigable Small World) is an approximate nearest-neighbour graph. It finds the top-K similar vectors in roughly log time.
 
-### Stage 3 — Runtime tracing: code as behaviour ([syscall_tracer.bpf.c](ebpf/syscall_tracer.bpf.c), [ebpf_worker.py](axiom/workers/ebpf_worker.py), [ebpf_service.py](axiom/services/ebpf_service.py))
+### Stage 3 — Runtime tracing: code as behaviour ([syscall_tracer.bpf.c](axiom/ebpf/syscall_tracer.bpf.c), [ebpf_worker.py](axiom/workers/ebpf_worker.py), [ebpf_service.py](axiom/services/ebpf_service.py))
 
 **ML idea: multi-modal feature fusion.** Static code shows what a function *could* do. Kernel traces show what the process *actually* did. Combining both gives the model a richer signal than either one alone.
 
@@ -500,7 +500,7 @@ erDiagram
     }
 ```
 
-Schema changes go through Alembic ([alembic/versions/](alembic/versions/)). The intent graph is **not** stored in the database. It lives in memory in `AnalysisWorker._graphs`, keyed by project. Embeddings live in ChromaDB.
+Schema changes go through Alembic ([axiom/migrations/versions/](axiom/migrations/versions/)), shipped inside the wheel and applied by `axiom migrate` / `axiom serve`. There is no `create_all` fallback. The intent graph is persisted per project as a zlib-compressed JSON snapshot (`graph_snapshots`, with a monotonically increasing `version`); `AnalysisWorker` keeps a per-process in-memory cache in front of it and reloads from the snapshot after a restart. Embeddings live in ChromaDB.
 
 ---
 
@@ -509,9 +509,9 @@ Schema changes go through Alembic ([alembic/versions/](alembic/versions/)). The 
 ```mermaid
 flowchart LR
     subgraph DEV["docker-compose.yml"]
-        API2["api :8000"]
-        PG2[("postgres :5432")]
-        CH2[("chromadb :8001")]
+        API2["api 127.0.0.1:8000"]
+        PG2[("postgres (internal)")]
+        CH2[("chromadb (internal)")]
         API2 -- "depends_on healthy" --> PG2
         API2 -- "depends_on healthy" --> CH2
     end
@@ -519,9 +519,11 @@ flowchart LR
         EB2["sudo python -m axiom.workers.ebpf_worker<br/>:8770"]
     end
     subgraph K8S["k8s/helm/axiom"]
-        API3["api Deployment"]
+        API3["api Deployment (1 replica, Recreate)"]
+        MJ3["migrate Job (post-install / pre-upgrade)"]
         DS3[("datastores")]
         API3 --> DS3
+        MJ3 --> DS3
     end
     API2 -. "TCP" .-> EB2
 
@@ -537,20 +539,16 @@ flowchart LR
 
 ## 7. Current limits of the implementation
 
-These are gaps between the PRD vision and what the code does today. They matter when you judge the ML results.
+These are gaps between the PRD vision and what the code does. They matter when you judge the results.
 
-1. **The GNN is not trained on data.** [gen_gnn_weights.py](scripts/gen_gnn_weights.py) creates seeded random weights and then hand-biases the risk-related feature channels. The architecture is a real GraphSAGE layer, but the scores reflect hand-set priors, not learned patterns.
-2. **Embeddings do not feed the GNN.** Vectors are stored in ChromaDB, but the 8 GNN features are lexical, structural and runtime counts only. Semantic similarity is not used in risk scoring yet. Only `CALLS` edges exist; there are no semantic edges.
-3. **Call resolution is name-based.** `foo()` links to any function named `foo`. If two functions share a name, the last one parsed wins. Method calls such as `obj.foo()` match by bare name.
-4. **Runtime mapping is coarse.** eBPF counts are linked to functions when the process name (`comm`) and the file name overlap. This is a substring match, not stack-based resolution.
-5. **`called_by` is never filled in**, so the embedding prompt always says "Called by: none".
-6. **Patch verification is shallow.** It confirms the regex no longer matches. It does not run tests or check syntax. Several rewrites (`race_condition`, `unchecked_null`, `sql_injection`) produce code that needs manual editing before it runs.
-7. **Graphs are in memory only.** A server restart loses all analysis results until a re-scan.
-
-### Security notes found while reading the code
-
-- **Source code is sent to the embedding provider.** `build_prompt` puts up to 50 lines of function source into the prompt. With `AXIOM_EMBED_PROVIDER=openai`, that text goes to `api.openai.com`. This conflicts with Critical Rule #1 in [CLAUDE.md](CLAUDE.md) ("only embeddings go out"). `AXIOM_AIR_GAPPED=true` blocks it. Ollama runs locally, so it is not affected.
-- **`POST /api/v1/patches/{project_id}/generate` reads any path the server can read.** `file_path` is not checked against the project's `root_path`. Auth is off by default in local mode, so any local process can read files through it, and the contents are stored in the `patches` table.
+1. **The GNN is not trained on data.** [gen_gnn_weights.py](scripts/gen_gnn_weights.py) creates seeded random weights and then hand-biases the risk-related feature channels. The architecture is a real GraphSAGE layer, but scores reflect hand-set priors plus lexical signals, not learned patterns. Treat risk as a ranking heuristic, not a probability.
+2. **Embeddings do not feed the GNN.** Vectors are stored in ChromaDB, but the GNN features are lexical, structural and runtime counts. Semantic similarity is not used in scoring, and only `CALLS` edges exist.
+3. **Call resolution is name-based.** Calls link to functions by (qualified) name without type or import resolution, so same-named functions in different modules can be conflated and dynamic dispatch is invisible.
+4. **Runtime mapping is coarse.** eBPF counts are tied to functions by process name (`comm`) and file name overlap, not by stack. eBPF needs Linux (or the WSL tracer daemon) and root; otherwise AXIOM runs static-only.
+5. **Patches are template-based.** Seven pattern rewrites. A patch is marked `verified` only if the patched file still compiles and the pattern no longer matches; it does not run your tests. Always review the diff.
+6. **Per-process caches.** Graph snapshots are shared through the DB, but the in-memory cache and per-project analysis locks are per process. Run one API replica (the Helm chart does) or use sticky sessions.
+7. **Embedding privacy.** With `AXIOM_EMBED_PROVIDER=openai`, function text is sent to OpenAI. `AXIOM_AIR_GAPPED=true` blocks all non-local providers; Ollama and the built-in hash embedder stay local.
+8. **Security model.** Auth may be off only on a loopback bind; `axiom serve` refuses a non-loopback bind without `AXIOM_AUTH_REQUIRED=true` and RS256 keys (unless `AXIOM_ALLOW_INSECURE=true`). Project paths and patch targets are confined to the project root. Optionally restrict project locations with `AXIOM_ALLOWED_ROOTS`.
 
 ---
 
@@ -563,7 +561,7 @@ These are gaps between the PRD vision and what the code does today. They matter 
 | Core | [axiom/core/](axiom/core/) — `config`, `database`, `security`, `websocket` |
 | AI/ML services | [axiom/services/](axiom/services/) — `ast_service`, `embed_service`, `vector_store`, `gnn_service`, `predict_service`, `patch_service`, `ebpf_service` |
 | Workers | [axiom/workers/analysis_worker.py](axiom/workers/analysis_worker.py), [axiom/workers/ebpf_worker.py](axiom/workers/ebpf_worker.py) |
-| Kernel probe | [ebpf/syscall_tracer.bpf.c](ebpf/syscall_tracer.bpf.c) |
+| Kernel probe | [syscall_tracer.bpf.c](axiom/ebpf/syscall_tracer.bpf.c) |
 | Models | [axiom/models/](axiom/models/) — `db_models`, `api_models`, `gnn_v1.npz` |
 | Dashboard | [dashboard/src/](dashboard/src/) — `Dashboard`, `GraphExplorer`, `ForceGraph` |
 | VS Code extension | [vscode-extension/src/](vscode-extension/src/) — `extension`, `axiomClient`, `RiskDecorations`, `RiskViewProvider` |

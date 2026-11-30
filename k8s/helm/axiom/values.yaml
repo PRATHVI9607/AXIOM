@@ -1,10 +1,12 @@
 # values.yaml — default AXIOM deployment configuration.
 image:
-  repository: ghcr.io/prathvi9607/axiom
-  tag: "1.0.0"
+  repository: ghcr.io/prathvi9607/axiom # GHCR requires lowercase
+  tag: "1.1.0"
   pullPolicy: IfNotPresent
 
-replicaCount: 2
+# Keep at 1. Graph state is persisted to the DB, but the in-process graph cache and per-project
+# analysis locks are per pod. Use >1 only with sticky sessions (and accept duplicated caches).
+replicaCount: 1
 
 api:
   port: 8000
@@ -15,23 +17,39 @@ api:
 env:
   AXIOM_LOG_LEVEL: INFO
   AXIOM_EMBED_PROVIDER: ollama
-  AXIOM_EBPF_ENABLED: "false" # eBPF via privileged DaemonSet only; off in API pods
+  AXIOM_EBPF_ENABLED: "false" # eBPF runs as a separate privileged tracer, never in API pods
   AXIOM_AIR_GAPPED: "false"
+  AXIOM_AUTH_REQUIRED: "true" # required: the pod binds 0.0.0.0
+  AXIOM_AUTH_PROVIDER: github
+  AXIOM_FRONTEND_URL: "https://axiom.example.com"
+  AXIOM_BASE_URL: "https://axiom.example.com"
+
+# Secret holding: postgres-password, jwt-private.pem, jwt-public.pem, github-client-id,
+# github-client-secret. Create it yourself (recommended) or let the chart render one from
+# `secrets.values` (values then live in Helm release state; prefer existingSecret).
+secrets:
+  existingSecret: ""
+  values:
+    postgresPassword: ""
+    jwtPrivateKey: ""
+    jwtPublicKey: ""
+    githubClientId: ""
+    githubClientSecret: ""
 
 postgres:
   enabled: true
   image: postgres:16-alpine
   user: axiom
-  password: axiom # override via secret in production
   db: axiom
   storage: 5Gi
+  # enabled=false: set externalDatabaseUrl-free by providing DATABASE_URL via env/secret instead.
 
 chromadb:
   enabled: true
-  image: chromadb/chroma:0.5.5
+  image: chromadb/chroma:1.5.9
   storage: 5Gi
 
 ingress:
   enabled: false
-  host: axiom.local
+  host: axiom.example.com
   className: nginx

@@ -1,13 +1,13 @@
-# docker-compose.yml — full AXIOM dev stack, one-command startup: `docker compose up`.
+# docker-compose.yml — AXIOM stack: Postgres + ChromaDB + API (+ optional dashboard dev server).
+# Keys:  make keys   (writes ./secrets/jwt_{private,public}.pem)   then   docker compose up --build
+# Dashboard dev server:  docker compose --profile dashboard up
 services:
   postgres:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: axiom
-      POSTGRES_PASSWORD: axiom
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-axiom}
       POSTGRES_DB: axiom
-    ports:
-      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -17,34 +17,50 @@ services:
       retries: 10
 
   chromadb:
-    image: chromadb/chroma:0.5.5
-    ports:
-      - "8001:8000"
+    image: chromadb/chroma:1.5.9
     volumes:
-      - chromadata:/chroma/chroma
+      - chromadata:/data
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/v1/heartbeat"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v2/heartbeat', timeout=4)"]
       interval: 10s
       timeout: 5s
       retries: 10
 
   api:
     build: .
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://axiom:axiom@postgres:5432/axiom
+      DATABASE_URL: postgresql+asyncpg://axiom:${POSTGRES_PASSWORD:-axiom}@postgres:5432/axiom
       CHROMA_URL: http://chromadb:8000
+      AXIOM_AUTH_REQUIRED: "true"
+      AXIOM_JWT_PRIVATE_KEY_PATH: /run/keys/jwt_private.pem
+      AXIOM_JWT_PUBLIC_KEY_PATH: /run/keys/jwt_public.pem
+    volumes:
+      - ./secrets:/run/keys:ro
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000" # loopback only; put a TLS proxy in front to expose it
     depends_on:
       postgres:
         condition: service_healthy
       chromadb:
         condition: service_healthy
-    # Run migrations then start the server.
-    command: >
-      sh -c "alembic upgrade head &&
-             uvicorn axiom.main:app --host 0.0.0.0 --port 8000"
+
+  dashboard:
+    profiles: ["dashboard"]
+    image: node:22-alpine
+    working_dir: /app
+    environment:
+      AXIOM_BACKEND: http://api:8000
+    volumes:
+      - ./dashboard:/app
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 3000"
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

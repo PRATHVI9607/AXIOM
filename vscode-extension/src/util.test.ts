@@ -1,0 +1,52 @@
+// util.test.ts — unit tests for pure extension helpers: path matching, debounce, error mapping, backoff, ws url.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AxiomError, backoffDelay, bestMatch, debounceByKey, describeError, riskBand, toRelative, wsUrl } from "./util";
+
+afterEach(() => vi.useRealTimers());
+
+describe("bestMatch", () => {
+  it("does not match across file-name suffixes", () => {
+    expect(bestMatch("/repo/domain.py", ["main.py"])).toBeUndefined();
+    expect(bestMatch("/repo/main.py", ["domain.py"])).toBeUndefined();
+  });
+  it("matches relative keys on a separator boundary and prefers the longest", () => {
+    expect(bestMatch("/repo/a/main.py", ["main.py", "a/main.py", "b/main.py"])).toBe("a/main.py");
+    expect(bestMatch("C:\\repo\\a\\main.py", ["a/main.py"])).toBe("a/main.py");
+  });
+  it("matches absolute keys exactly, and via workspace root", () => {
+    expect(bestMatch("/repo/x.py", ["/repo/x.py"])).toBe("/repo/x.py");
+    expect(bestMatch("/repo/x.py", ["/other/x.py"])).toBeUndefined();
+    expect(toRelative("/repo/src/x.py", "/repo")).toBe("src/x.py");
+    expect(bestMatch("/repo/src/x.py", ["/repo/src/x.py"], "/repo")).toBe("/repo/src/x.py");
+  });
+});
+
+describe("debounceByKey", () => {
+  it("runs only the last call per key", () => {
+    vi.useFakeTimers();
+    const fn = vi.fn();
+    const d = debounceByKey(fn, 500);
+    d.call("a", 1);
+    d.call("a", 2);
+    d.call("b", 3);
+    vi.advanceTimersByTime(499);
+    expect(fn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(fn.mock.calls).toEqual([["a", 2], ["b", 3]]);
+  });
+});
+
+describe("describeError / helpers", () => {
+  it("maps by typed status, never substring", () => {
+    expect(describeError(new AxiomError("path /x/404/y", 500))).toContain("500");
+    expect(describeError(new AxiomError("x", 401))).toMatch(/token/);
+    expect(describeError(new AxiomError("x", 404))).toMatch(/not found/);
+  });
+  it("backoff, ws url, risk band", () => {
+    expect(backoffDelay(2)).toBe(2000);
+    expect(backoffDelay(30)).toBe(15_000);
+    expect(wsUrl("https://h:8000/", "a b")).toBe("wss://h:8000/ws/a%20b");
+    expect(riskBand(0.6)).toBe("high");
+    expect(riskBand(0.29)).toBe("low");
+  });
+});

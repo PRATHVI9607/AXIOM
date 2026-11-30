@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-# Node feature layout (see gnn_service.node_features): dim = 8.
+# Node feature layout (see GNNEngine._score in gnn_service): dim = 8.
 FEATURE_DIM = 8
 HIDDEN = 16
 OUT = Path(__file__).resolve().parent.parent / "axiom" / "models" / "gnn_v1.npz"
@@ -33,7 +33,7 @@ def main() -> None:
     b2 = np.array([-3.2], dtype=np.float32)
 
     # Bias the network so risk-correlated inputs (lexical signal, runtime priv/net/spawn)
-    # propagate to a higher score. Feature indices (self half): 0=risk_signal, 1=loc,
+    # propagate to a higher score. Feature indices (self half): 0=risk_signal, 1=complexity(max of loc, branches),
     # 2=fan_in, 3=fan_out, 4=file, 5=net, 6=spawn, 7=priv.
     emphasize = {0: 0.9, 5: 0.5, 6: 0.7, 7: 1.1, 2: 0.3}
     for idx, weight in emphasize.items():

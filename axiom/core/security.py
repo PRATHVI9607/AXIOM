@@ -6,17 +6,25 @@ Uses RS256 when PEM keys are configured (production), else an HS256 dev secret.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import logging
 import secrets
-from datetime import datetime, timedelta, timezone
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException, status
+from cryptography.hazmat.primitives import serialization
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.core.config import Settings, get_settings
+from axiom.core.database import get_db
+from axiom.models.db_models import ApiKey, User
 
 logger = logging.getLogger(__name__)
 
@@ -25,11 +33,13 @@ _bearer = HTTPBearer(auto_error=False)
 
 # ── Passwords ────────────────────────────────────────────
 def hash_password(password: str) -> str:
+    """Return a bcrypt hash of the password."""
     # bcrypt hard-caps input at 72 bytes; truncate deterministically.
     return bcrypt.hashpw(password.encode()[:72], bcrypt.gensalt()).decode()
 
 
 def verify_password(plain: str, hashed: str) -> bool:
+    """Check a password against its bcrypt hash."""
     try:
         return bcrypt.checkpw(plain.encode()[:72], hashed.encode())
     except ValueError:
@@ -44,16 +54,72 @@ def generate_api_key() -> tuple[str, str]:
 
 
 def hash_api_key(raw: str) -> str:
+    """SHA-256 hex digest of an API key (high-entropy, so no salt needed)."""
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-# ── JWT ──────────────────────────────────────────────────
+# Startup validation ---------------------------------------
+def is_loopback(host: str) -> bool:
+    """True if `host` binds only the local machine."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def validate_startup(settings: Settings, host: str) -> None:
+    """Fail fast on unsafe or broken auth configuration.
+
+    Raises RuntimeError with an actionable message when RS256 keys are half-set or
+    unparsable, or when binding beyond loopback without auth + RS256 (unless
+    AXIOM_ALLOW_INSECURE=true).
+    """
+    try:
+        priv, pub = settings.private_pem, settings.public_pem
+    except OSError as exc:
+        raise RuntimeError(f"Cannot read JWT key file: {exc}") from exc
+    if bool(priv) != bool(pub):
+        raise RuntimeError(
+            "Only one RS256 key is configured. Set both AXIOM_JWT_PRIVATE_KEY and "
+            "AXIOM_JWT_PUBLIC_KEY (or the *_PATH variants), or neither."
+        )
+    if priv:
+        try:
+            serialization.load_pem_private_key(priv.encode(), password=None)
+            serialization.load_pem_public_key(pub.encode())
+        except (ValueError, TypeError) as exc:
+            raise RuntimeError(f"Invalid RS256 PEM key: {exc}") from exc
+    if is_loopback(host):
+        return
+    if settings.allow_insecure:
+        logger.warning("AXIOM_ALLOW_INSECURE set: serving on %s without safeguards", host)
+        return
+    problems = []
+    if not settings.auth_required:
+        problems.append("set AXIOM_AUTH_REQUIRED=true")
+    if not priv:
+        problems.append("configure RS256 keys (AXIOM_JWT_PRIVATE_KEY/AXIOM_JWT_PUBLIC_KEY)")
+    if problems:
+        raise RuntimeError(
+            f"Refusing to bind to non-loopback host {host!r}: "
+            + " and ".join(problems)
+            + ". Bind to 127.0.0.1, or set AXIOM_ALLOW_INSECURE=true to override."
+        )
+
+
+# JWT ------------------------------------------------------
 def _signing_key(settings: Settings) -> str:
-    return settings.jwt_private_key if settings.use_rs256 else settings.jwt_dev_secret
+    return settings.private_pem if settings.use_rs256 else settings.jwt_dev_secret
 
 
 def _verify_key(settings: Settings) -> str:
-    return settings.jwt_public_key if settings.use_rs256 else settings.jwt_dev_secret
+    return settings.public_pem if settings.use_rs256 else settings.jwt_dev_secret
+
+
+def _encode(payload: dict[str, Any], settings: Settings) -> str:
+    return jwt.encode(payload, _signing_key(settings), algorithm=settings.jwt_algorithm)
 
 
 def create_access_token(
@@ -64,7 +130,7 @@ def create_access_token(
     """Create a signed access token. Returns (token, expires_in_seconds)."""
     settings = settings or get_settings()
     expires_in = settings.jwt_expiry_hours * 3600
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload: dict[str, Any] = {
         "sub": subject,
         "iat": now,
@@ -72,69 +138,145 @@ def create_access_token(
         "type": "access",
         **(claims or {}),
     }
-    token = jwt.encode(payload, _signing_key(settings), algorithm=settings.jwt_algorithm)
-    return token, expires_in
+    return _encode(payload, settings), expires_in
 
 
 def create_refresh_token(subject: str, settings: Settings | None = None) -> str:
+    """Create a signed long-lived refresh token (never accepted as an access token)."""
     settings = settings or get_settings()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "sub": subject,
         "iat": now,
         "exp": now + timedelta(days=settings.jwt_refresh_days),
         "type": "refresh",
+        "jti": secrets.token_hex(8),
     }
-    return jwt.encode(payload, _signing_key(settings), algorithm=settings.jwt_algorithm)
+    return _encode(payload, settings)
 
 
-def decode_token(token: str, settings: Settings | None = None) -> dict[str, Any]:
-    """Decode and validate a JWT. Raises jwt exceptions on failure."""
+def create_state_token(settings: Settings | None = None) -> str:
+    """Short-lived signed OAuth `state` value (CSRF protection)."""
     settings = settings or get_settings()
-    return jwt.decode(token, _verify_key(settings), algorithms=[settings.jwt_algorithm])
+    now = datetime.now(UTC)
+    payload = {
+        "type": "oauth_state",
+        "nonce": secrets.token_hex(8),
+        "iat": now,
+        "exp": now + timedelta(minutes=10),
+    }
+    return _encode(payload, settings)
 
 
-# ── FastAPI dependency ───────────────────────────────────
+def decode_token(
+    token: str, settings: Settings | None = None, token_type: str | None = None
+) -> dict[str, Any]:
+    """Decode and validate a JWT; optionally require a `type` claim.
+
+    Raises jwt.InvalidTokenError (incl. ExpiredSignatureError) on any failure.
+    """
+    settings = settings or get_settings()
+    payload = jwt.decode(token, _verify_key(settings), algorithms=[settings.jwt_algorithm])
+    if token_type is not None and payload.get("type") != token_type:
+        raise jwt.InvalidTokenError(f"expected a {token_type} token")
+    return payload
+
+
+# Principal ------------------------------------------------
+LOCAL_USER_ID = "local"
+
+
 class CurrentUser:
-    """Lightweight authenticated principal extracted from a JWT."""
+    """Authenticated principal. `key_project_id` is set when an API key scoped it."""
 
-    def __init__(self, sub: str, claims: dict[str, Any]):
-        self.sub = sub
-        self.username: str = claims.get("username", "")
-        self.email: str = claims.get("email", "")
-        self.roles: list[str] = claims.get("roles", ["developer"])
+    def __init__(self, user: User, key_project_id: str | None = None):
+        self.user_id: str = user.id
+        self.sub = f"user:{user.id}"
+        self.username: str = user.username
+        self.email: str = user.email
+        self.role: str = user.role or "developer"
+        self.roles: list[str] = [self.role]
+        self.key_project_id = key_project_id
+
+    @property
+    def is_admin(self) -> bool:
+        """True for the admin role."""
+        return self.role == "admin"
 
 
-LOCAL_PRINCIPAL_CLAIMS = {
-    "username": "local",
-    "email": "local@axiom.dev",
-    "roles": ["admin"],
-}
+async def ensure_local_user(db: AsyncSession) -> User:
+    """Return the real `users` row for the auth-off local principal, creating it if needed."""
+    user = await db.get(User, LOCAL_USER_ID)
+    if user is not None:
+        return user
+    user = User(id=LOCAL_USER_ID, username="local", email="local@axiom.localhost", role="admin")
+    try:
+        async with db.begin_nested():
+            db.add(user)
+    except IntegrityError:  # lost a creation race
+        existing = await db.get(User, LOCAL_USER_ID)
+        if existing is None:
+            raise
+        return existing
+    return user
+
+
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
+        status.HTTP_401_UNAUTHORIZED, detail, headers={"WWW-Authenticate": "Bearer"}
+    )
+
+
+async def authenticate_token(token: str, settings: Settings, db: AsyncSession) -> CurrentUser:
+    """Resolve an access JWT or `axk_` API key to a principal; raises 401 HTTPException."""
+    if token.startswith("axk_"):
+        key = (
+            await db.execute(select(ApiKey).where(ApiKey.key_hash == hash_api_key(token)))
+        ).scalar_one_or_none()
+        if key is None:
+            raise _unauthorized("Invalid API key")
+        user = await db.get(User, key.user_id)
+        if user is None:
+            raise _unauthorized("API key owner no longer exists")
+        key.last_used = datetime.now(UTC)
+        return CurrentUser(user, key_project_id=key.project_id)
+    try:
+        payload = decode_token(token, settings, token_type="access")  # noqa: S106
+    except jwt.ExpiredSignatureError as exc:
+        raise _unauthorized("Token expired") from exc
+    except jwt.InvalidTokenError as exc:
+        raise _unauthorized("Invalid token") from exc
+    user = await db.get(User, str(payload.get("sub", "")).removeprefix("user:"))
+    if user is None:
+        raise _unauthorized("User no longer exists")
+    return CurrentUser(user)
 
 
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     settings: Settings = Depends(get_settings),
+    db: AsyncSession = Depends(get_db),
 ) -> CurrentUser:
-    """Validate the bearer token and return the principal, or raise 401.
+    """Authenticate via Bearer JWT, Bearer `axk_` key, or `X-API-Key`; else 401.
 
-    When `auth_required` is off (default, local single-user mode) every request is
-    treated as a local admin so the dashboard/extension work with zero setup.
+    With `auth_required` off (loopback-only local mode) every request is the real
+    `local` admin user row.
     """
     if not settings.auth_required:
-        return CurrentUser(sub="user:local", claims=LOCAL_PRINCIPAL_CLAIMS)
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing authentication credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    try:
-        payload = decode_token(credentials.credentials, settings)
-    except jwt.ExpiredSignatureError as exc:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token expired") from exc
-    except jwt.InvalidTokenError as exc:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token") from exc
-    if payload.get("type") != "access":
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not an access token")
-    return CurrentUser(sub=payload["sub"], claims=payload)
+        return CurrentUser(await ensure_local_user(db))
+    token = credentials.credentials if credentials else request.headers.get("x-api-key", "")
+    if not token:
+        raise _unauthorized("Missing authentication credentials")
+    return await authenticate_token(token, settings, db)
+
+
+def require_role(role: str) -> Callable[..., Awaitable[CurrentUser]]:
+    """Dependency factory: allow users whose role equals `role` (admins always pass)."""
+
+    async def _dep(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+        if current.role != role and not current.is_admin:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"Requires role '{role}'")
+        return current
+
+    return _dep

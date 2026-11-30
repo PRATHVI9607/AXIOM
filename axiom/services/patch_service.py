@@ -1,127 +1,96 @@
-"""Patch generator & lightweight verifier (PRD §7.6).
+# ruff: noqa: E501
+"""Patch generator & verifier (PRD §7.6): AST-driven minimal patches for Python, detection-only elsewhere.
 
-Detects the 7 supported vulnerability patterns and produces candidate patches.
-LLM-based rewriting is optional; deterministic template patches ship by default
-so the feature works fully offline and is unit-testable.
+Python findings are located with the ``ast`` module and rewritten by splicing exact source spans, so
+only the matched call/expression changes (plus required imports and, for path traversal, one helper).
+A candidate is ``verified`` only when the patched file compiles, the finding is gone, and nothing
+outside the edited spans changed. Anything that cannot be patched safely is reported honestly as an
+unverified finding with no code.
 """
 
 from __future__ import annotations
 
+import ast
+import difflib
+import json
 import logging
 import re
-from dataclasses import dataclass
-from typing import Callable
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from string import Formatter
+from typing import NamedTuple
 
 logger = logging.getLogger(__name__)
 
 
+class Edit(NamedTuple):
+    """Replace ``code[start:end]`` with ``text`` (``start == end`` is an insertion)."""
+
+    start: int
+    end: int
+    text: str
+
+
 @dataclass
 class PatchCandidate:
+    """One finding, with a verified patch when one could be produced safely."""
+
     pattern: str
-    original: str
-    patched: str
+    original: str  # affected snippet (+-2 lines of context)
+    patched: str  # same region after the patch ("" when not auto-patchable)
     confidence: float
     verified: bool = False
     test_results: dict[str, int] | None = None
-
-
-# ── Pattern detectors: (name, regex, patcher) ────────────
-def _patch_sql_injection(code: str) -> str:
-    # f-string / concatenated SQL → parameterized placeholder.
-    patched = re.sub(
-        r'(["\'])SELECT .*?\{(\w+)\}.*?\1',
-        r"'SELECT ... WHERE col = ?'  # bind (\2,)",
-        code,
-    )
-    return patched.replace("f'", "'").replace('f"', '"')
-
-
-def _patch_command_injection(code: str) -> str:
-    patched = code.replace("shell=True", "shell=False")
-    patched = re.sub(
-        r"os\.system\((.*?)\)", r"subprocess.run([\1], shell=False, check=True)", patched
-    )
-    return patched
-
-
-def _patch_deserialization(code: str) -> str:
-    patched = code.replace("pickle.loads", "json.loads")
-    patched = re.sub(r"yaml\.load\(([^,)]+)\)", r"yaml.safe_load(\1)", patched)
-    return patched
-
-
-def _patch_path_traversal(code: str) -> str:
-    return re.sub(
-        r"open\(([^)]+)\)",
-        r"open(os.path.realpath(os.path.join(SAFE_ROOT, os.path.basename(\1))))",
-        code,
-    )
-
-
-def _patch_hardcoded_secret(code: str) -> str:
-    return re.sub(
-        r'(password|secret|token|api_key)\s*=\s*["\'][^"\']+["\']',
-        r'\1 = os.environ["\1".upper()]',
-        code,
-        flags=re.IGNORECASE,
-    )
-
-
-def _patch_unchecked_null(code: str) -> str:
-    return (
-        "# guard added by AXIOM\nif value is None:\n    raise ValueError('value must not be None')\n"
-        + code
-    )
-
-
-def _patch_race_condition(code: str) -> str:
-    return "with _axiom_lock:  # mutex inserted by AXIOM\n    " + code.replace("\n", "\n    ")
+    line: int = 0
+    diff: str = ""  # unified diff of the whole file ("" when not auto-patchable)
+    description: str = ""
+    file_path: str | None = None
+    patched_file: str = ""
+    edits: list[Edit] = field(default_factory=list, repr=False)
+    imports: tuple[str, ...] = ()
+    needs_helper: bool = False
 
 
 @dataclass
 class PatternRule:
+    """Pattern metadata plus a regex used only when the source cannot be parsed."""
+
     name: str
     detector: re.Pattern[str]
-    patcher: Callable[[str], str]
     confidence: float
+    description: str
 
 
-# Detectors are tuned to minimise false positives (PRD's <25% FP target). Each
-# requires the risk to appear in a real code construct, not just a keyword —
-# e.g. SQL only inside an interpolated string, `shell=True` case-sensitive, a
-# credential literal that is not a URL.
+_NOT_LOADER = r"(?!.*Loader)"
 PATTERNS: list[PatternRule] = [
-    # SQL keyword interpolated into an f-string/format alongside a SQL clause.
     PatternRule(
         "sql_injection",
         re.compile(
             r"f['\"][^'\"]*\b(SELECT|INSERT|UPDATE|DELETE)\b[^'\"]*\b(FROM|INTO|SET|WHERE)\b"
-            r"|['\"][^'\"]*\b(SELECT|INSERT|UPDATE|DELETE)\b[^'\"]*['\"]\s*[+%]\s*\w",
-            re.IGNORECASE,
+            r"|['\"][^'\"]*\b(SELECT|INSERT|UPDATE|DELETE)\b[^'\"]*['\"]\s*[+%]\s*\w"
         ),
-        _patch_sql_injection,
-        0.82,
+        0.5,
+        "SQL built by string interpolation",
     ),
-    # Case-sensitive: real Python is shell=True (capital T), not the string "shell=true".
     PatternRule(
         "command_injection",
-        re.compile(r"shell\s*=\s*True|\bos\.system\(|\bsubprocess\.call\([^)]*shell\s*=\s*True"),
-        _patch_command_injection,
-        0.85,
+        re.compile(r"shell\s*=\s*True|\bos\.system\("),
+        0.5,
+        "shell command built from a string",
     ),
     PatternRule(
         "deserialization",
-        re.compile(r"pickle\.loads|yaml\.load\((?!.*Loader)", re.IGNORECASE),
-        _patch_deserialization,
-        0.8,
+        re.compile(r"pickle\.loads?\(|yaml\.load\(" + _NOT_LOADER),
+        0.5,
+        "unsafe deserialization",
     ),
     PatternRule(
         "path_traversal",
-        re.compile(r"open\([^)]*(\.\.|request\.|input\(|argv)", re.IGNORECASE),
-        _patch_path_traversal,
-        0.7,
+        re.compile(r"open\([^)]*(\.\.|request\.|input\(|argv)"),
+        0.4,
+        "file path from user-controlled input",
     ),
-    # Credential var assigned a short literal that is NOT a URL.
     PatternRule(
         "hardcoded_credentials",
         re.compile(
@@ -129,66 +98,1406 @@ PATTERNS: list[PatternRule] = [
             r"['\"](?!https?://)[^'\"\s]{6,}['\"]",
             re.IGNORECASE,
         ),
-        _patch_hardcoded_secret,
-        0.78,
+        0.5,
+        "credential literal in source",
     ),
     PatternRule(
         "unchecked_null",
-        re.compile(r"\.get\([^)]*\)\.\w+|\[\s*['\"]\w+['\"]\s*\]\.\w+"),
-        _patch_unchecked_null,
-        0.6,
+        re.compile(r"\.get\([^)]*\)\.\w+"),
+        0.3,
+        "Optional value dereferenced without a None check",
     ),
-    # Conservative: shared instance-attribute mutation (classic race), not every
-    # `+= 1` counter or `threading.` import.
     PatternRule(
         "race_condition",
-        re.compile(r"self\.\w+\s*\+=|global\s+\w+\s*\n\s*\w+\s*="),
-        _patch_race_condition,
-        0.55,
+        re.compile(r"self\.\w+\s*\+="),
+        0.3,
+        "unsynchronised read-modify-write of shared state",
+    ),
+    PatternRule(
+        "unsafe_eval",
+        re.compile(r"\b(eval|exec)\s*\("),
+        0.4,
+        "dynamic code execution",
+    ),
+    PatternRule(
+        "weak_hash",
+        re.compile(r"hashlib\.(md5|sha1)\("),
+        0.4,
+        "weak hash algorithm",
     ),
 ]
+_RULES = {r.name: r for r in PATTERNS}
+
+_HELPER = '''def _axiom_safe_path(base, *parts):
+    """Join parts under base, refusing results that escape it (added by AXIOM)."""
+    root = os.path.realpath(base)
+    path = os.path.realpath(os.path.join(root, *parts))
+    if os.path.commonpath([root, path]) != root:
+        raise ValueError(f"path escapes base directory: {path!r}")
+    return path
+'''
+_HELPER_NAME = "_axiom_safe_path"
+
+
+class _Unsupported(Exception):
+    """Raised internally when a finding is real but cannot be rewritten safely."""
+
+
+@dataclass
+class _Finding:
+    pattern: str
+    line: int
+    end_line: int
+    confidence: float
+    description: str
+    edits: list[Edit] = field(default_factory=list)
+    imports: tuple[str, ...] = ()
+    helper: bool = False
+
+
+# ── Source context ────────────────────────────────────────
+
+
+class _Ctx:
+    """Parsed module plus offset helpers and import/name facts shared by detectors."""
+
+    def __init__(self, code: str, tree: ast.Module) -> None:
+        self.code = code
+        self.tree = tree
+        self.lines = code.split("\n")
+        self.starts = [0] + [m.end() for m in re.finditer("\n", code)]
+        self.nodes = list(ast.walk(tree))
+        self.parents: dict[ast.AST, ast.AST] = {}
+        for n in self.nodes:
+            for c in ast.iter_child_nodes(n):
+                self.parents[c] = n
+        self.calls = [n for n in self.nodes if isinstance(n, ast.Call)]
+        self.alias: dict[str, str] = {}
+        self.top_modules: dict[str, str] = {}
+        self.other_bound: set[str] = set()
+        self.has_helper = any(
+            isinstance(n, ast.FunctionDef) and n.name == _HELPER_NAME for n in tree.body
+        )
+        for n in self.nodes:
+            self._index(n)
+        for n in tree.body:
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    if a.asname:
+                        self.top_modules[a.asname] = a.name
+                    else:
+                        top = a.name.split(".")[0]
+                        self.top_modules[top] = top
+
+    def _index(self, n: ast.AST) -> None:
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.asname:
+                    self.alias[a.asname] = a.name
+                    if a.asname != a.name:
+                        self.other_bound.add(a.asname)
+                else:
+                    top = a.name.split(".")[0]
+                    self.alias[top] = top
+        elif isinstance(n, ast.ImportFrom):
+            for a in n.names:
+                bound = a.asname or a.name
+                self.other_bound.add(bound)
+                if n.module and not n.level:
+                    self.alias[bound] = f"{n.module}.{a.name}"
+        elif isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+            self.other_bound.add(n.id)
+        elif isinstance(n, ast.arg):
+            self.other_bound.add(n.arg)
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) or (
+            isinstance(n, ast.ExceptHandler) and n.name
+        ):
+            self.other_bound.add(n.name)  # type: ignore[union-attr,arg-type]
+
+    def off(self, line: int, col: int) -> int:
+        """Character offset of an AST (line, utf-8 byte column) position."""
+        text = self.lines[line - 1]
+        base = self.starts[line - 1]
+        if text.isascii():
+            return base + col
+        return base + len(text.encode("utf-8")[:col].decode("utf-8", "ignore"))
+
+    def span(self, node: ast.expr | ast.stmt) -> tuple[int, int]:
+        """Character span of a node."""
+        assert node.end_lineno is not None and node.end_col_offset is not None
+        return self.off(node.lineno, node.col_offset), self.off(
+            node.end_lineno, node.end_col_offset
+        )
+
+    def seg(self, node: ast.expr | ast.stmt) -> str:
+        """Exact source text of a node."""
+        s, e = self.span(node)
+        return self.code[s:e]
+
+    def resolve(self, node: ast.AST) -> str | None:
+        """Dotted name of a Name/Attribute chain with import aliases resolved."""
+        if isinstance(node, ast.Name):
+            return self.alias.get(node.id, node.id)
+        if isinstance(node, ast.Attribute):
+            base = self.resolve(node.value)
+            return f"{base}.{node.attr}" if base else None
+        return None
+
+    def imports_for(self, *mods: str) -> tuple[str, ...]:
+        """Modules that must be imported for a patch; raises if a name would be shadowed."""
+        out: list[str] = []
+        for m in mods:
+            if self.top_modules.get(m) == m:
+                continue
+            if m in self.other_bound:
+                raise _Unsupported(f"cannot add `import {m}`: the name is already used")
+            out.append(m)
+        return tuple(out)
+
+    def call_arg_is_plain(self, call: ast.Call, arg: ast.expr) -> bool:
+        """True when ``arg`` is not wrapped in extra parentheses and the call has a simple shape."""
+        fe = self.span(call.func)[1]
+        a_s, a_e = self.span(arg)
+        c_e = self.span(call)[1]
+        return (
+            self.code[fe:a_s].strip() == "("
+            and self.code[a_e:c_e].strip() in (")", ",)")
+            and not any(isinstance(a, ast.Starred) for a in call.args)
+        )
+
+    def enclosing_function(self, node: ast.AST) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+        """Nearest enclosing function definition."""
+        cur = self.parents.get(node)
+        while cur is not None:
+            if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                return cur
+            cur = self.parents.get(cur)
+        return None
+
+    def line_of(self, node: ast.AST) -> tuple[int, int]:
+        """(line, end_line) of a node."""
+        line = getattr(node, "lineno", 1)
+        return line, getattr(node, "end_lineno", None) or line
+
+
+def _call_edits_finding(
+    ctx: _Ctx,
+    node: ast.AST,
+    pattern: str,
+    confidence: float,
+    description: str,
+    build: Callable[[], tuple[list[Edit], tuple[str, ...], bool]] | None,
+) -> _Finding:
+    """Make a finding; ``build`` returns (edits, imports, helper) or raises _Unsupported."""
+    line, end_line = ctx.line_of(node)
+    f = _Finding(pattern, line, end_line, confidence, description)
+    if build is not None:
+        try:
+            f.edits, f.imports, f.helper = build()
+        except _Unsupported as exc:
+            f.confidence = min(f.confidence, 0.6)
+            f.description = f"{description} Not auto-patched: {exc}."
+            f.edits = []
+    return f
+
+
+# ── SQL injection ─────────────────────────────────────────
+
+_EXEC_ATTRS = {"execute", "executemany", "executescript", "mogrify", "raw"}
+_SQL_RE = re.compile(
+    r"\bSELECT\b.+\bFROM\b|\bINSERT\s+INTO\b|\bUPDATE\b.+\bSET\b|\bDELETE\s+FROM\b",
+    re.DOTALL,
+)
+_IDENT_CTX = re.compile(r"\b(FROM|INTO|UPDATE|JOIN|TABLE|BY)\s*$", re.IGNORECASE)
+_PCT = re.compile(r"%(.)", re.DOTALL)
+Token = tuple[str, str]  # ("lit", text) | ("val", python source)
+
+
+def _sql_parts(ctx: _Ctx, node: ast.expr) -> tuple[list[Token], str | None] | None:
+    """Split a dynamic-string expression into literal/value tokens; None if not that shape."""
+    if isinstance(node, ast.JoinedStr):
+        parts: list[Token] = []
+        problem = None
+        for v in node.values:
+            if isinstance(v, ast.Constant):
+                parts.append(("lit", str(v.value)))
+            elif isinstance(v, ast.FormattedValue):
+                if v.conversion != -1 or v.format_spec is not None:
+                    problem = "f-string uses a conversion or format spec"
+                parts.append(("val", ast.unparse(v.value)))
+        return parts, problem
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        toks: list[Token] = []
+        problem = None
+
+        def walk(n: ast.expr) -> None:
+            nonlocal problem
+            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+                walk(n.left)
+                walk(n.right)
+            elif isinstance(n, ast.Constant) and isinstance(n.value, str):
+                toks.append(("lit", n.value))
+            elif isinstance(n, ast.JoinedStr):
+                sub = _sql_parts(ctx, n)
+                assert sub is not None
+                toks.extend(sub[0])
+                problem = problem or sub[1]
+            else:
+                toks.append(("val", ctx.seg(n)))
+
+        walk(node)
+        if any(k == "lit" for k, _ in toks) and any(k == "val" for k, _ in toks):
+            return toks, problem
+        return None
+    if (
+        isinstance(node, ast.BinOp)
+        and isinstance(node.op, ast.Mod)
+        and isinstance(node.left, ast.Constant)
+        and isinstance(node.left.value, str)
+    ):
+        return _percent_parts(ctx, node)
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "format"
+        and isinstance(node.func.value, ast.Constant)
+        and isinstance(node.func.value.value, str)
+    ):
+        return _format_parts(ctx, node)
+    return None
+
+
+def _percent_parts(ctx: _Ctx, node: ast.BinOp) -> tuple[list[Token], str | None]:
+    text = str(node.left.value)  # type: ignore[attr-defined]
+    right = node.right
+    args: list[ast.expr] = list(right.elts) if isinstance(right, ast.Tuple) else [right]
+    toks: list[Token] = []
+    pos = 0
+    used = 0
+    problem = None
+    if isinstance(right, ast.Dict) or any(isinstance(a, ast.Starred) for a in args):
+        problem = "dict or starred operands"
+    for m in _PCT.finditer(text):
+        toks.append(("lit", text[pos : m.start()]))
+        pos = m.end()
+        spec = m.group(1)
+        if spec == "%":
+            toks.append(("lit", "%"))
+        elif spec in "sd" and problem is None and used < len(args):
+            toks.append(("val", ctx.seg(args[used])))
+            used += 1
+        else:
+            problem = problem or "unsupported % format spec"
+            toks.append(("val", "?"))
+    toks.append(("lit", text[pos:]))
+    if problem is None and used != len(args):
+        problem = "argument count mismatch"
+    return toks, problem
+
+
+def _format_parts(ctx: _Ctx, node: ast.Call) -> tuple[list[Token], str | None]:
+    fmt = str(node.func.value.value)  # type: ignore[attr-defined]
+    toks: list[Token] = []
+    problem = None
+    auto = 0
+    if (
+        node.keywords
+        and any(k.arg is None for k in node.keywords)
+        or any(isinstance(a, ast.Starred) for a in node.args)
+    ):
+        problem = "starred arguments"
+    kwargs = {k.arg: k.value for k in node.keywords if k.arg}
+    try:
+        parsed = list(Formatter().parse(fmt))
+    except ValueError:
+        return [("lit", fmt), ("val", "?")], "malformed format string"
+    for lit, field_name, spec, conv in parsed:
+        if lit:
+            toks.append(("lit", lit))
+        if field_name is None:
+            continue
+        if spec or conv or not re.fullmatch(r"\d*|\w+", field_name):
+            problem = problem or "format field with spec, conversion or attribute access"
+            toks.append(("val", "?"))
+            continue
+        value: ast.expr | None
+        if field_name == "":
+            value = node.args[auto] if auto < len(node.args) else None
+            auto += 1
+        elif field_name.isdigit():
+            idx = int(field_name)
+            value = node.args[idx] if idx < len(node.args) else None
+        else:
+            value = kwargs.get(field_name)
+        if value is None:
+            problem = problem or "unresolved format field"
+            toks.append(("val", "?"))
+        else:
+            toks.append(("val", ctx.seg(value)))
+    return toks, problem
+
+
+def _compose_sql(tokens: list[Token], ph: str) -> tuple[str, list[str]]:
+    """Turn tokens into a parameterised query; raises _Unsupported when placeholders cannot fit."""
+    toks = [list(t) for t in tokens]
+    for i, t in enumerate(toks):
+        if t[0] != "val":
+            continue
+        prev = toks[i - 1] if i > 0 and toks[i - 1][0] == "lit" else None
+        nxt = toks[i + 1] if i + 1 < len(toks) and toks[i + 1][0] == "lit" else None
+        pq = prev[1][-1:] if prev else ""
+        nq = nxt[1][:1] if nxt else ""
+        if pq in "'\"" and pq and pq == nq and prev and nxt:
+            prev[1] = prev[1][:-1]
+            nxt[1] = nxt[1][1:]
+    out: list[str] = []
+    params: list[str] = []
+    quote = ""
+    for kind, text in toks:
+        if kind == "lit":
+            for ch in text:
+                if quote:
+                    quote = "" if ch == quote else quote
+                elif ch in "'\"":
+                    quote = ch
+            out.append(text.replace("%", "%%") if ph == "%s" else text)
+        else:
+            if quote:
+                raise _Unsupported("value sits inside a quoted SQL fragment (e.g. LIKE '%...%')")
+            if _IDENT_CTX.search("".join(out)):
+                raise _Unsupported("value is a table/column identifier; use an allow-list instead")
+            out.append(ph)
+            params.append(text)
+    if not params:
+        raise _Unsupported("no interpolated values left")
+    return "".join(out), params
+
+
+def _detect_sql(ctx: _Ctx) -> list[_Finding]:
+    out: list[_Finding] = []
+    covered: set[int] = set()
+    psycopg_style = any(
+        v.startswith(("psycopg", "pymysql", "mysql", "MySQLdb")) for v in ctx.alias.values()
+    )
+    asyncpg = any(v.startswith("asyncpg") for v in ctx.alias.values())
+    ph = "%s" if psycopg_style else "?"
+
+    def classify(node: ast.expr, ci: bool) -> tuple[list[Token], str | None] | None:
+        got = _sql_parts(ctx, node)
+        if got is None:
+            return None
+        lits = "".join(t for k, t in got[0] if k == "lit")
+        if not any(k == "val" for k, _ in got[0]):
+            return None
+        pat = _SQL_RE if not ci else re.compile(_SQL_RE.pattern, re.DOTALL | re.IGNORECASE)
+        return got if pat.search(lits) else None
+
+    for call in ctx.calls:
+        if not (
+            isinstance(call.func, ast.Attribute) and call.func.attr in _EXEC_ATTRS and call.args
+        ):
+            continue
+        arg = call.args[0]
+        got = classify(arg, ci=True)
+        if got is None:
+            continue
+        covered.update(id(n) for n in ast.walk(arg))
+        tokens, problem = got
+
+        def build(
+            call: ast.Call = call,
+            arg: ast.expr = arg,
+            tokens: list[Token] = tokens,
+            problem: str | None = problem,
+        ) -> tuple[list[Edit], tuple[str, ...], bool]:
+            if problem:
+                raise _Unsupported(problem)
+            if asyncpg:
+                raise _Unsupported("asyncpg uses $n placeholders")
+            if len(call.args) != 1 or call.keywords or not ctx.call_arg_is_plain(call, arg):
+                raise _Unsupported("call already has parameters or an unusual shape")
+            query, params = _compose_sql(tokens, ph)
+            tup = "(" + ", ".join(params) + ("," if len(params) == 1 else "") + ")"
+            s, e = ctx.span(arg)
+            return [Edit(s, e, f"{json.dumps(query, ensure_ascii=False)}, {tup}")], (), False
+
+        desc = (
+            f"Query is built by string interpolation. Pass values as bound parameters ({ph} placeholders)"
+            " so the driver escapes them."
+        )
+        out.append(_call_edits_finding(ctx, call, "sql_injection", 0.9, desc, build))
+
+    for n in ctx.nodes:
+        if id(n) in covered or not isinstance(n, (ast.JoinedStr, ast.BinOp, ast.Call)):
+            continue
+        got = classify(n, ci=False) if isinstance(n, ast.expr) else None
+        if got is None:
+            continue
+        covered.update(id(c) for c in ast.walk(n))
+        out.append(
+            _call_edits_finding(
+                ctx,
+                n,
+                "sql_injection",
+                0.55,
+                "SQL text is assembled with string interpolation; pass values as bound parameters when executing it.",
+                None,
+            )
+        )
+    return out
+
+
+# ── Command injection ─────────────────────────────────────
+
+_SUBPROC = {
+    "subprocess.run",
+    "subprocess.call",
+    "subprocess.check_call",
+    "subprocess.check_output",
+    "subprocess.Popen",
+}
+_SHELL_DESC = (
+    "Shell command assembled from a string. The patch splits it into argv with shlex and disables"
+    " the shell; commands relying on pipes, globbing or shell variables need rewriting by hand."
+)
+
+
+def _is_const(n: ast.expr) -> bool:
+    return isinstance(n, ast.Constant)
+
+
+def _detect_command(ctx: _Ctx) -> list[_Finding]:
+    out: list[_Finding] = []
+    for call in ctx.calls:
+        name = ctx.resolve(call.func)
+        if name in _SUBPROC:
+            shell_kw = next((k for k in call.keywords if k.arg == "shell"), None)
+            if shell_kw is None or not (_is_const(shell_kw.value) and shell_kw.value.value is True):  # type: ignore[attr-defined]
+                continue
+            cmd = (
+                call.args[0]
+                if call.args
+                else next((k.value for k in call.keywords if k.arg == "args"), None)
+            )
+            if cmd is not None and _is_const(cmd):
+                continue
+            if cmd is not None and "shlex.quote" in ctx.seg(cmd):
+                continue
+
+            def build(
+                call: ast.Call = call, cmd: ast.expr | None = cmd, shell_kw: ast.keyword = shell_kw
+            ) -> tuple[list[Edit], tuple[str, ...], bool]:
+                if cmd is None or not call.args or any(k.arg is None for k in call.keywords):
+                    raise _Unsupported("command is not a plain first positional argument")
+                if isinstance(cmd, (ast.List, ast.Tuple, ast.Starred)):
+                    raise _Unsupported(
+                        "argument list combined with shell=True has shell-specific semantics"
+                    )
+                imports = ctx.imports_for("shlex")
+                cs, ce = ctx.span(cmd)
+                ks, ke = ctx.span(shell_kw.value)
+                return (
+                    [Edit(cs, ce, f"shlex.split({ctx.code[cs:ce]})"), Edit(ks, ke, "False")],
+                    imports,
+                    False,
+                )
+
+            risky = cmd is not None and isinstance(cmd, (ast.JoinedStr, ast.BinOp))
+            out.append(
+                _call_edits_finding(
+                    ctx, call, "command_injection", 0.7 if risky else 0.88, _SHELL_DESC, build
+                )
+            )
+        elif name == "os.system" and call.args and not _is_const(call.args[0]):
+            arg = call.args[0]
+
+            def build_sys(
+                call: ast.Call = call, arg: ast.expr = arg
+            ) -> tuple[list[Edit], tuple[str, ...], bool]:
+                if len(call.args) != 1 or call.keywords or isinstance(arg, ast.Starred):
+                    raise _Unsupported("unusual os.system call shape")
+                imports = ctx.imports_for("shlex", "subprocess")
+                s, e = ctx.span(call)
+                tail = "" if isinstance(ctx.parents.get(call), ast.Expr) else ".returncode"
+                text = f"subprocess.run(shlex.split({ctx.seg(arg)}), check=False){tail}"
+                return [Edit(s, e, text)], imports, False
+
+            risky = isinstance(arg, (ast.JoinedStr, ast.BinOp))
+            out.append(
+                _call_edits_finding(
+                    ctx, call, "command_injection", 0.7 if risky else 0.85, _SHELL_DESC, build_sys
+                )
+            )
+        elif (
+            name in ("os.popen", "subprocess.getoutput", "subprocess.getstatusoutput")
+            and call.args
+            and not _is_const(call.args[0])
+        ):
+            out.append(
+                _call_edits_finding(
+                    ctx,
+                    call,
+                    "command_injection",
+                    0.7,
+                    f"{name} always runs through the shell; use subprocess.run with an argv list.",
+                    None,
+                )
+            )
+    return out
+
+
+# ── Unsafe deserialization / eval / weak hash ─────────────
+
+
+def _attr_edit(ctx: _Ctx, func: ast.expr, new_attr: str) -> list[Edit]:
+    """Edit replacing only the trailing attribute name of ``module.attr``."""
+    if not isinstance(func, ast.Attribute):
+        raise _Unsupported("imported by bare name; rename it manually")
+    s, e = ctx.span(func)
+    if not ctx.code[s:e].endswith(func.attr):
+        raise _Unsupported("unusual formatting")
+    return [Edit(e - len(func.attr), e, new_attr)]
+
+
+_UNSAFE_LOADERS = ("SafeLoader", "CSafeLoader", "BaseLoader")
+_PICKLE_LIKE = {
+    "pickle.loads",
+    "pickle.load",
+    "cPickle.loads",
+    "cPickle.load",
+    "dill.loads",
+    "dill.load",
+    "marshal.loads",
+}
+
+
+def _detect_deser(ctx: _Ctx) -> list[_Finding]:
+    out: list[_Finding] = []
+    for call in ctx.calls:
+        name = ctx.resolve(call.func)
+        if name in ("yaml.load", "yaml.load_all"):
+            loader = next((k.value for k in call.keywords if k.arg == "Loader"), None)
+            if loader is None and len(call.args) > 1:
+                loader = call.args[1]
+            if loader is not None and (ctx.resolve(loader) or "").endswith(_UNSAFE_LOADERS):
+                continue
+
+            def build(
+                call: ast.Call = call, name: str = name
+            ) -> tuple[list[Edit], tuple[str, ...], bool]:
+                if len(call.args) != 1 or call.keywords:
+                    raise _Unsupported(
+                        "explicit Loader argument; replace it with safe_load by hand"
+                    )
+                return (
+                    _attr_edit(
+                        ctx, call.func, "safe_load" if name == "yaml.load" else "safe_load_all"
+                    ),
+                    (),
+                    False,
+                )
+
+            out.append(
+                _call_edits_finding(
+                    ctx,
+                    call,
+                    "deserialization",
+                    0.9,
+                    "yaml.load can construct arbitrary Python objects; safe_load only builds plain data.",
+                    build,
+                )
+            )
+        elif name in _PICKLE_LIKE and call.args and not _is_const(call.args[0]):
+            out.append(
+                _call_edits_finding(
+                    ctx,
+                    call,
+                    "deserialization",
+                    0.5,
+                    f"{name} on untrusted data allows arbitrary code execution. Not auto-patched: switching to"
+                    " json changes semantics. Use json (or authenticate the payload with hmac before loading).",
+                    None,
+                )
+            )
+    return out
+
+
+def _detect_eval(ctx: _Ctx) -> list[_Finding]:
+    out: list[_Finding] = []
+    for call in ctx.calls:
+        if not (isinstance(call.func, ast.Name) and call.func.id in ("eval", "exec")):
+            continue
+        if call.func.id in ctx.other_bound or not call.args or _is_const(call.args[0]):
+            continue
+        if call.func.id == "exec":
+            out.append(
+                _call_edits_finding(
+                    ctx,
+                    call,
+                    "unsafe_eval",
+                    0.7,
+                    "exec runs arbitrary code; remove it or sandbox it.",
+                    None,
+                )
+            )
+            continue
+        arg = call.args[0]
+
+        def build(
+            call: ast.Call = call, arg: ast.expr = arg
+        ) -> tuple[list[Edit], tuple[str, ...], bool]:
+            if len(call.args) != 1 or call.keywords:
+                raise _Unsupported("eval has explicit namespaces")
+            if isinstance(arg, (ast.JoinedStr, ast.BinOp, ast.Starred)) or (
+                isinstance(arg, ast.Call) and ctx.resolve(arg.func) == "compile"
+            ):
+                raise _Unsupported("argument looks like code, not a literal")
+            imports = ctx.imports_for("ast")
+            s, e = ctx.span(call.func)
+            return [Edit(s, e, "ast.literal_eval")], imports, False
+
+        out.append(
+            _call_edits_finding(
+                ctx,
+                call,
+                "unsafe_eval",
+                0.6,
+                "eval executes arbitrary expressions. ast.literal_eval accepts only literals; it will raise"
+                " if the input is genuinely meant to be code.",
+                build,
+            )
+        )
+    return out
+
+
+def _detect_hash(ctx: _Ctx) -> list[_Finding]:
+    out: list[_Finding] = []
+    for call in ctx.calls:
+        name = ctx.resolve(call.func)
+        if name not in ("hashlib.md5", "hashlib.sha1"):
+            continue
+        if any(
+            k.arg == "usedforsecurity" and _is_const(k.value) and k.value.value is False  # type: ignore[attr-defined]
+            for k in call.keywords
+        ):
+            continue
+
+        def build(call: ast.Call = call) -> tuple[list[Edit], tuple[str, ...], bool]:
+            return _attr_edit(ctx, call.func, "sha256"), (), False
+
+        out.append(
+            _call_edits_finding(
+                ctx,
+                call,
+                "weak_hash",
+                0.7,
+                f"{name.split('.')[1]} is collision-prone. Patched to sha256; digests change, so stored hashes"
+                " must be regenerated. Pass usedforsecurity=False if this is only a checksum.",
+                build,
+            )
+        )
+    return out
+
+
+# ── Path traversal ────────────────────────────────────────
+
+
+def _taint_kind(ctx: _Ctx, arg: ast.expr, params: set[str]) -> str | None:
+    """'source' for request/input/argv data, 'param' for a parameter inside a composed path."""
+    names = set()
+    for n in ast.walk(arg):
+        if isinstance(n, ast.Name):
+            names.add(n.id)
+            if n.id == "request" or n.id == "argv":
+                return "source"
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "input":
+            return "source"
+        if isinstance(n, ast.Attribute) and (ctx.resolve(n) or "").startswith(
+            ("sys.argv", "flask.request")
+        ):
+            return "source"
+    composite = isinstance(arg, (ast.JoinedStr, ast.BinOp)) or (
+        isinstance(arg, ast.Call) and ctx.resolve(arg.func) == "os.path.join"
+    )
+    if composite and names & params:
+        return "param"
+    return None
+
+
+def _detect_path(ctx: _Ctx) -> list[_Finding]:
+    out: list[_Finding] = []
+    for call in ctx.calls:
+        if not (isinstance(call.func, ast.Name) and call.func.id == "open" and call.args):
+            continue
+        arg = call.args[0]
+        if (
+            isinstance(arg, ast.Call)
+            and isinstance(arg.func, ast.Name)
+            and arg.func.id == _HELPER_NAME
+        ):
+            continue
+        fn = ctx.enclosing_function(call)
+        params = set()
+        if fn is not None:
+            a = fn.args
+            params = {x.arg for x in a.args + a.kwonlyargs + a.posonlyargs} - {"self", "cls"}
+        kind = _taint_kind(ctx, arg, params)
+        if kind is None:
+            continue
+
+        def build(
+            call: ast.Call = call, arg: ast.expr = arg
+        ) -> tuple[list[Edit], tuple[str, ...], bool]:
+            if not ctx.call_arg_is_plain(call, arg):
+                raise _Unsupported("unusual call shape")
+            imports = ctx.imports_for("os")
+            if (
+                isinstance(arg, ast.Call)
+                and ctx.resolve(arg.func) == "os.path.join"
+                and len(arg.args) >= 2
+            ):
+                s, e = ctx.span(arg.func)
+                return [Edit(s, e, _HELPER_NAME)], imports, True
+            if isinstance(arg, (ast.JoinedStr, ast.BinOp)):
+                raise _Unsupported(
+                    "composed path; build it with os.path.join(base, user) so it can be confined"
+                )
+            s, e = ctx.span(arg)
+            return [Edit(s, e, f"{_HELPER_NAME}(os.getcwd(), {ctx.code[s:e]})")], imports, True
+
+        out.append(
+            _call_edits_finding(
+                ctx,
+                call,
+                "path_traversal",
+                0.85 if kind == "source" else 0.6,
+                "open() path comes from user-controlled input. The patch confines it under a base directory"
+                f" via {_HELPER_NAME}; replace os.getcwd() with the directory you intend to serve.",
+                build,
+            )
+        )
+    return out
+
+
+# ── Hard-coded credentials ────────────────────────────────
+
+_CRED_NAME = re.compile(
+    r"password|passwd|secret|api_?key|token|private_?key|credential", re.IGNORECASE
+)
+_CRED_SKIP_SUFFIX = {
+    "url", "uri", "name", "path", "file", "type", "header", "field", "prefix", "endpoint", "id",
+    "ttl", "env", "var", "label", "class", "length", "len", "size", "expiry", "expires", "param", "dir",
+}  # fmt: skip
+_CRED_VALUE_SKIP = re.compile(r"^(<.*>|\$\{.*\}|%\(.*\)s|\{\{.*\}\}|x+|\*+|[A-Z][A-Z0-9_]*)$")
+
+
+def _cred_name(name: str) -> bool:
+    low = name.lower()
+    return bool(_CRED_NAME.search(low)) and low.rsplit("_", 1)[-1] not in _CRED_SKIP_SUFFIX
+
+
+def _cred_value(node: ast.expr, name: str) -> bool:
+    if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+        return False
+    v = node.value
+    return (
+        len(v) >= 6
+        and not re.search(r"\s", v)
+        and not re.match(r"https?://", v)
+        and not _CRED_VALUE_SKIP.match(v)
+        and v.lower() != name.lower()
+    )
+
+
+def _detect_creds(ctx: _Ctx) -> list[_Finding]:
+    out: list[_Finding] = []
+
+    def emit(node: ast.AST, name: str, value: ast.expr, ok: bool, conf: float) -> None:
+        def build() -> tuple[list[Edit], tuple[str, ...], bool]:
+            if not ok:
+                raise _Unsupported("chained or unpacked assignment")
+            imports = ctx.imports_for("os")
+            s, e = ctx.span(value)
+            return [Edit(s, e, f'os.environ.get("{name.upper()}", "")')], imports, False
+
+        out.append(
+            _call_edits_finding(
+                ctx,
+                node,
+                "hardcoded_credentials",
+                conf,
+                f"Credential `{name}` is hard-coded. Patched to read it from the environment variable"
+                f" {name.upper()}; rotate the exposed value.",
+                build,
+            )
+        )
+
+    for n in ctx.nodes:
+        if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value is not None:
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+            for t in targets:
+                tname = (
+                    t.id
+                    if isinstance(t, ast.Name)
+                    else t.attr if isinstance(t, ast.Attribute) else None
+                )
+                if tname and _cred_name(tname) and _cred_value(n.value, tname):
+                    emit(n, tname, n.value, len(targets) == 1, 0.85)
+                    break
+        elif (
+            isinstance(n, ast.keyword)
+            and n.arg
+            and _cred_name(n.arg)
+            and _cred_value(n.value, n.arg)
+        ):
+            emit(n.value, n.arg, n.value, True, 0.75)
+    return out
+
+
+# ── Unchecked None / race condition (finding only) ────────
+
+
+def _detect_null(ctx: _Ctx) -> list[_Finding]:
+    out: list[_Finding] = []
+    for n in ctx.nodes:
+        if not (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Call)):
+            continue
+        inner = n.value
+        name = ctx.resolve(inner.func)
+        if name in ("re.match", "re.search", "re.fullmatch"):
+            conf = 0.55
+        elif (
+            isinstance(inner.func, ast.Attribute)
+            and inner.func.attr == "get"
+            and len(inner.args) == 1
+            and not inner.keywords
+        ):
+            recv = inner.func.value
+            root = recv
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            rname = ctx.resolve(recv) or ""
+            if (
+                isinstance(root, ast.Name)
+                and root.id in ctx.alias
+                and not rname.startswith("os.environ")
+            ):
+                continue
+            if re.search(r"session|client|http|requests", ctx.seg(recv), re.IGNORECASE):
+                continue
+            conf = 0.5
+        else:
+            continue
+        out.append(
+            _call_edits_finding(
+                ctx,
+                n,
+                "unchecked_null",
+                conf,
+                f"`{ctx.seg(inner)}` can return None and the result is dereferenced immediately. Not auto-patched:"
+                " the correct fallback (default, early return, or error) depends on intent.",
+                None,
+            )
+        )
+    return out
+
+
+_CONCURRENCY = ("threading", "concurrent", "multiprocessing", "asyncio", "gevent")
+
+
+def _detect_race(ctx: _Ctx) -> list[_Finding]:
+    out: list[_Finding] = []
+    concurrent = any(v.startswith(_CONCURRENCY) for v in ctx.alias.values())
+    for n in ctx.nodes:
+        if not isinstance(n, ast.AugAssign):
+            continue
+        t = n.target
+        fn = ctx.enclosing_function(n)
+        if fn is not None and fn.name in ("__init__", "__post_init__", "setUp"):
+            continue
+        shared = (
+            isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self"
+        )
+        if fn is not None and isinstance(t, ast.Name):
+            shared = any(isinstance(g, ast.Global) and t.id in g.names for g in ast.walk(fn))
+        if not shared:
+            continue
+        cur: ast.AST | None = ctx.parents.get(n)
+        locked = False
+        while cur is not None:
+            if isinstance(cur, (ast.With, ast.AsyncWith)) and any(
+                re.search(r"lock|semaphore|mutex", ctx.seg(i.context_expr), re.IGNORECASE)
+                for i in cur.items
+            ):
+                locked = True
+                break
+            cur = ctx.parents.get(cur)
+        if locked:
+            continue
+        out.append(
+            _call_edits_finding(
+                ctx,
+                n,
+                "race_condition",
+                0.5 if concurrent else 0.3,
+                f"`{ctx.seg(n)}` is a read-modify-write on shared state with no lock. Not auto-patched: the lock"
+                " must be created alongside the owning object (e.g. threading.Lock) and wrap every access.",
+                None,
+            )
+        )
+    return out
+
+
+_DETECTORS: dict[str, Callable[[_Ctx], list[_Finding]]] = {
+    "sql_injection": _detect_sql,
+    "command_injection": _detect_command,
+    "deserialization": _detect_deser,
+    "path_traversal": _detect_path,
+    "hardcoded_credentials": _detect_creds,
+    "unchecked_null": _detect_null,
+    "race_condition": _detect_race,
+    "unsafe_eval": _detect_eval,
+    "weak_hash": _detect_hash,
+}
+
+
+def _detect_all(ctx: _Ctx, only: str | None = None) -> list[_Finding]:
+    found: list[_Finding] = []
+    for name, fn in _DETECTORS.items():
+        if only and name != only:
+            continue
+        try:
+            found.extend(fn(ctx))
+        except Exception as exc:  # noqa: BLE001 - a broken detector must not break the others
+            logger.warning("Detector %s failed: %s", name, exc)
+    found.sort(key=lambda f: (f.line, f.pattern))
+    return found
+
+
+# ── Inserted imports / helper ─────────────────────────────
+
+
+def _after_line(ctx: _Ctx, node: ast.stmt) -> int:
+    ln = node.end_lineno or node.lineno
+    return ctx.starts[ln] if ln < len(ctx.starts) else len(ctx.code)
+
+
+def _insertions(ctx: _Ctx, imports: set[str], helper: bool) -> list[Edit]:
+    """Edits adding imports after the docstring/__future__ block and the helper after the imports."""
+    body = ctx.tree.body
+    idx = 0
+    anchor: ast.stmt | None = None
+    if (
+        body
+        and isinstance(body[0], ast.Expr)
+        and isinstance(body[0].value, ast.Constant)
+        and isinstance(body[0].value.value, str)
+    ):
+        anchor, idx = body[0], 1
+    while idx < len(body) and isinstance(body[idx], ast.ImportFrom) and body[idx].module == "__future__":  # type: ignore[attr-defined]
+        anchor, idx = body[idx], idx + 1
+    last_import = anchor
+    while idx < len(body) and isinstance(body[idx], (ast.Import, ast.ImportFrom)):
+        last_import, idx = body[idx], idx + 1
+
+    if anchor is not None:
+        import_off = _after_line(ctx, anchor)
+    else:
+        import_off = len(ctx.code)
+        for i, line in enumerate(ctx.lines):
+            if line.strip() and not line.lstrip().startswith("#"):
+                import_off = ctx.starts[i]
+                break
+    helper_off = _after_line(ctx, last_import) if last_import is not None else import_off
+
+    def fix_eof(off: int, text: str) -> str:
+        return (
+            "\n" + text
+            if off == len(ctx.code) and ctx.code and not ctx.code.endswith("\n")
+            else text
+        )
+
+    edits: list[Edit] = []
+    if imports:
+        text = "".join(f"import {m}\n" for m in sorted(imports))
+        nxt = ctx.code[import_off:].split("\n", 1)[0]
+        if nxt.strip() and not nxt.startswith(("import ", "from ")):
+            text += "\n"
+        edits.append(Edit(import_off, import_off, fix_eof(import_off, text)))
+    if helper and not ctx.has_helper:
+        tail = "" if helper_off >= len(ctx.code) else "\n\n"
+        edits.append(Edit(helper_off, helper_off, fix_eof(helper_off, "\n\n" + _HELPER + tail)))
+    return edits
+
+
+def _apply(code: str, edits: list[Edit]) -> tuple[str, list[tuple[int, int, str]]] | None:
+    """Splice non-overlapping edits; returns (new code, [(new_start, new_end, old_text)])."""
+    ordered = sorted(edits, key=lambda e: (e.start, e.end))
+    out: list[str] = []
+    spans: list[tuple[int, int, str]] = []
+    pos = 0
+    n = 0
+    for e in ordered:
+        if e.start < pos:
+            return None
+        out.append(code[pos : e.start])
+        n += e.start - pos
+        spans.append((n, n + len(e.text), code[e.start : e.end]))
+        out.append(e.text)
+        n += len(e.text)
+        pos = e.end
+    out.append(code[pos:])
+    return "".join(out), spans
+
+
+# ── Verification ──────────────────────────────────────────
+
+
+def _top_ranges(ctx: _Ctx) -> list[tuple[int, int]]:
+    ranges = []
+    for n in ctx.tree.body:
+        first = min([n.lineno] + [d.lineno for d in getattr(n, "decorator_list", [])])
+        s = ctx.starts[first - 1]
+        ranges.append((s, ctx.span(n)[1]))
+    return ranges
+
+
+def _verify(
+    ctx: _Ctx,
+    f: _Finding,
+    edits: list[Edit],
+    patched: str,
+    spans: list[tuple[int, int, str]],
+    before: int,
+) -> dict[str, int]:
+    """Run the three gate checks; returns {"compiles","pattern_removed","scope_preserved"}."""
+    checks = {"compiles": 0, "pattern_removed": 0, "scope_preserved": 0}
+    try:
+        compile(patched, "<patched>", "exec")
+        ptree = ast.parse(patched)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return checks
+    checks["compiles"] = 1
+    pctx = _Ctx(patched, ptree)
+    after = len(_detect_all(pctx, only=f.pattern))
+    checks["pattern_removed"] = int(after < before)
+
+    # Undo every splice: must reproduce the original byte-for-byte.
+    undone: list[str] = []
+    pos = 0
+    for ns, ne, old in spans:
+        undone.append(patched[pos:ns])
+        undone.append(old)
+        pos = ne
+    undone.append(patched[pos:])
+    if "".join(undone) != ctx.code:
+        return checks
+
+    # Untouched top-level statements must be AST-identical.
+    inserted = [e for e in edits if e.start == e.end]
+    edited_ranges = [(e.start, e.end) for e in edits if e.start != e.end]
+    ins_dumps: list[str] = []
+    for ins_e in inserted:
+        try:
+            ins_dumps.extend(ast.dump(n) for n in ast.parse(ins_e.text).body)
+        except SyntaxError:
+            return checks
+    p_dumps = [ast.dump(n) for n in ptree.body]
+    for d in ins_dumps:
+        if d not in p_dumps:
+            return checks
+        p_dumps.remove(d)
+    ranges = _top_ranges(ctx)
+    o_dumps = [ast.dump(n) for n in ctx.tree.body]
+    if len(p_dumps) != len(o_dumps):
+        return checks
+    for (s, e), od, pd in zip(ranges, o_dumps, p_dumps, strict=True):
+        touched = any(a < e and b > s or s < a < e for a, b in edited_ranges) or any(
+            s < ins.start < e for ins in inserted
+        )
+        if not touched and od != pd:
+            return checks
+    checks["scope_preserved"] = 1
+    return checks
+
+
+# ── Non-Python detection (regex only) ─────────────────────
+
+_SQLW = r"(?:SELECT|INSERT|UPDATE|DELETE)"
+_CRED = re.compile(
+    r"""\b\w*(?:password|passwd|secret|api_?key|token)\w*\s*(?::=|=|:)\s*["'`](?!https?://)[^"'`\s]{6,}["'`]""",
+    re.IGNORECASE,
+)
+_LANG_RULES: dict[str, list[tuple[str, re.Pattern[str], str]]] = {
+    "javascript": [
+        (
+            "sql_injection",
+            re.compile(
+                rf"\.(?:query|execute|raw)\s*\(\s*(?:`[^`\n]*\b{_SQLW}\b[^`\n]*\$\{{|[\"'][^\"'\n]*\b{_SQLW}\b[^\"'\n]*[\"']\s*\+)",
+                re.I,
+            ),
+            "SQL built by interpolation; use placeholders.",
+        ),
+        (
+            "command_injection",
+            re.compile(r"\b(?:exec|execSync)\s*\(\s*(?:`[^`\n]*\$\{|[^)\n]*\+)"),
+            "Shell command built from input; use execFile with an argv array.",
+        ),
+        (
+            "deserialization",
+            re.compile(r"node-serialize|\bunserialize\s*\("),
+            "Unsafe deserialization library.",
+        ),
+        (
+            "path_traversal",
+            re.compile(r"\bfs\.\w+\s*\(\s*(?:req\.|[^,)\n]*(?:req\.(?:query|params|body)|\+))"),
+            "File path from request data; resolve and confine it.",
+        ),
+        (
+            "unsafe_eval",
+            re.compile(r"\beval\s*\(\s*[^\"'`\s)]|\bnew\s+Function\s*\("),
+            "Dynamic code execution.",
+        ),
+        (
+            "weak_hash",
+            re.compile(r"createHash\(\s*['\"](?:md5|sha1)['\"]"),
+            "Weak hash; use sha256.",
+        ),
+    ],
+    "java": [
+        (
+            "sql_injection",
+            re.compile(
+                rf"(?:executeQuery|executeUpdate|execute|prepareStatement|createQuery)\s*\(\s*\"[^\"\n]*\b{_SQLW}\b[^\"\n]*\"\s*\+",
+                re.I,
+            ),
+            "SQL built by concatenation; use PreparedStatement parameters.",
+        ),
+        (
+            "command_injection",
+            re.compile(r"Runtime\.getRuntime\(\)\.exec\s*\(\s*[^\"\s]"),
+            "Command built from input; use ProcessBuilder with an argv list.",
+        ),
+        (
+            "deserialization",
+            re.compile(r"new\s+ObjectInputStream\s*\(|\.readObject\s*\("),
+            "Java deserialization of untrusted data.",
+        ),
+        (
+            "path_traversal",
+            re.compile(r"new\s+File(?:InputStream)?\s*\([^)\n]*(?:getParameter|\+)"),
+            "File path from input; normalise and confine it.",
+        ),
+        (
+            "weak_hash",
+            re.compile(r"MessageDigest\.getInstance\(\s*\"(?:MD5|SHA-?1)\""),
+            "Weak hash; use SHA-256.",
+        ),
+    ],
+    "go": [
+        (
+            "sql_injection",
+            re.compile(
+                rf"(?:Query|Exec|QueryRow)(?:Context)?\s*\(\s*(?:[^,)\n]*,\s*)?(?:fmt\.Sprintf\(\s*)?\"[^\"\n]*\b{_SQLW}\b[^\"\n]*(?:%[sv]|\"\s*\+)",
+                re.I,
+            ),
+            "SQL built by formatting; use $1 placeholders.",
+        ),
+        (
+            "command_injection",
+            re.compile(r"exec\.Command\(\s*\"(?:sh|bash)\"\s*,\s*\"-c\""),
+            "Shell invoked with a string; pass argv directly.",
+        ),
+        (
+            "path_traversal",
+            re.compile(r"os\.(?:Open|ReadFile)\(\s*[^)\n]*(?:r\.URL|FormValue|\.Query\(\)|\+)"),
+            "File path from request data; clean and confine it.",
+        ),
+        ("weak_hash", re.compile(r"\b(?:md5|sha1)\.(?:New|Sum)\("), "Weak hash; use sha256."),
+    ],
+}
+_LANG_RULES["typescript"] = _LANG_RULES["javascript"]
+_COMMENT = re.compile(r"^\s*(?://|#|\*|/\*)")
+_LANG_ALIASES = {
+    "py": "python", "js": "javascript", "jsx": "javascript", "mjs": "javascript",
+    "ts": "typescript", "tsx": "typescript", "golang": "go",
+}  # fmt: skip
+
+
+def _line_findings(
+    code: str, rules: list[tuple[str, re.Pattern[str], str]], desc_prefix: str = ""
+) -> list[_Finding]:
+    out: list[_Finding] = []
+    seen: set[tuple[str, int]] = set()
+    for i, line in enumerate(code.split("\n"), 1):
+        if _COMMENT.match(line):
+            continue
+        for name, rx, desc in rules:
+            if (name, i) not in seen and rx.search(line):
+                seen.add((name, i))
+                out.append(
+                    _Finding(
+                        name, i, i, 0.4, f"{desc_prefix}{desc} Detection only; no automatic patch."
+                    )
+                )
+    return out
+
+
+def _generic_findings(code: str, language: str) -> list[_Finding]:
+    rules = list(_LANG_RULES.get(language, []))
+    rules.append(
+        (
+            "hardcoded_credentials",
+            _CRED,
+            "Credential literal in source; load it from the environment or a secret store.",
+        )
+    )
+    return _line_findings(code, rules)
+
+
+def _python_fallback(code: str) -> list[_Finding]:
+    """Regex detection for Python that does not parse; never produces a patch."""
+    rules = [(r.name, r.detector, r.description + ".") for r in PATTERNS]
+    found = _line_findings(code, rules, "Source does not parse. ")
+    first: dict[str, _Finding] = {}
+    for f in found:
+        first.setdefault(f.pattern, f)
+    for f in first.values():
+        f.confidence = _RULES[f.pattern].confidence
+    return list(first.values())
+
+
+# ── Generator ─────────────────────────────────────────────
+
+
+def _snippet(code: str, starts: list[int], line: int, end_line: int) -> tuple[int, int]:
+    """Character range of lines [line-2, end_line+2]."""
+    lo = max(1, line - 2)
+    hi = min(len(starts), end_line + 2)
+    a = starts[lo - 1]
+    b = starts[hi] if hi < len(starts) else len(code)
+    return a, b
+
+
+def _map(off: int, edits: list[Edit], end: bool) -> int:
+    shift = 0
+    for e in edits:
+        if e.end <= off and not (end and e.start == e.end == off):
+            shift += len(e.text) - (e.end - e.start)
+    return off + shift
 
 
 class PatchGenerator:
     """Detects risk patterns and emits verified patch candidates."""
 
-    def detect_patterns(self, code: str) -> list[str]:
-        return [rule.name for rule in PATTERNS if rule.detector.search(code)]
+    def detect_patterns(self, code: str, language: str = "python") -> list[str]:
+        """Names of the patterns found in ``code`` (each once)."""
+        try:
+            return list(dict.fromkeys(f.pattern for f in self._findings(code, language)[1]))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("detect_patterns failed: %s", exc)
+            return []
 
-    def generate(self, code: str) -> list[PatchCandidate]:
-        """Return one patch candidate per detected pattern, verified heuristically."""
-        candidates: list[PatchCandidate] = []
-        for rule in PATTERNS:
-            if not rule.detector.search(code):
+    def _findings(self, code: str, language: str) -> tuple[_Ctx | None, list[_Finding]]:
+        lang = _LANG_ALIASES.get(language.lower(), language.lower())
+        if lang != "python":
+            return None, _generic_findings(code, lang)
+        try:
+            tree = ast.parse(code)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None, _python_fallback(code)
+        ctx = _Ctx(code, tree)
+        return ctx, _detect_all(ctx)
+
+    def generate(
+        self, code: str, *, file_path: str | None = None, language: str = "python"
+    ) -> list[PatchCandidate]:
+        """Findings for ``code``; each is independent and diffed against the original file."""
+        try:
+            return self._generate(code, file_path, language)
+        except Exception as exc:  # noqa: BLE001 - public API must not raise on arbitrary input
+            logger.warning("Patch generation failed: %s", exc)
+            return []
+
+    def _generate(self, code: str, file_path: str | None, language: str) -> list[PatchCandidate]:
+        ctx, findings = self._findings(code, language)
+        starts = [0] + [m.end() for m in re.finditer("\n", code)]
+        counts = Counter(f.pattern for f in findings)
+        out: list[PatchCandidate] = []
+        for f in findings:
+            a, b = _snippet(code, starts, f.line, f.end_line)
+            cand = PatchCandidate(
+                pattern=f.pattern,
+                original=code[a:b].rstrip("\n"),
+                patched="",
+                confidence=round(f.confidence, 2),
+                line=f.line,
+                description=f.description,
+                file_path=file_path,
+            )
+            if ctx is not None and f.edits:
+                self._attach_patch(ctx, f, cand, counts[f.pattern], (a, b))
+            out.append(cand)
+        return out
+
+    def _attach_patch(
+        self, ctx: _Ctx, f: _Finding, cand: PatchCandidate, before: int, region: tuple[int, int]
+    ) -> None:
+        edits = f.edits + _insertions(ctx, set(f.imports), f.helper)
+        applied = _apply(ctx.code, edits)
+        if applied is None:
+            cand.description += " (edit conflict; not patched)"
+            return
+        patched, spans = applied
+        checks = _verify(ctx, f, edits, patched, spans, before)
+        cand.test_results = checks
+        if not checks["compiles"]:
+            return
+        cand.verified = all(checks.values())
+        cand.patched_file = patched
+        cand.edits = f.edits
+        cand.imports = f.imports
+        cand.needs_helper = f.helper
+        lo, hi = _map(region[0], edits, False), _map(region[1], edits, True)
+        cand.patched = patched[lo:hi].rstrip("\n")
+        name = cand.file_path or "source.py"
+        old = (ctx.code if ctx.code.endswith("\n") else ctx.code + "\n").splitlines(keepends=True)
+        new = (patched if patched.endswith("\n") else patched + "\n").splitlines(keepends=True)
+        cand.diff = "".join(difflib.unified_diff(old, new, f"a/{name}", f"b/{name}"))
+        if f.imports:
+            cand.description += f" Adds: {', '.join('import ' + m for m in f.imports)}."
+
+    def apply_all(self, code: str, candidates: list[PatchCandidate]) -> str:
+        """Apply every verified, non-overlapping candidate to ``code``; the result always compiles."""
+        try:
+            tree = ast.parse(code)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return code
+        ctx = _Ctx(code, tree)
+        chosen: list[PatchCandidate] = []
+        result = code
+        for cand in sorted((c for c in candidates if c.verified and c.edits), key=lambda c: c.line):
+            trial = chosen + [cand]
+            edits = [e for c in trial for e in c.edits]
+            edits += _insertions(
+                ctx, {m for c in trial for m in c.imports}, any(c.needs_helper for c in trial)
+            )
+            applied = _apply(code, edits)
+            if applied is None:
                 continue
             try:
-                patched = rule.patcher(code)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Patcher for %s failed: %s", rule.name, exc)
+                compile(applied[0], "<patched>", "exec")
+            except (SyntaxError, ValueError, RecursionError, MemoryError):
                 continue
-            if patched.strip() == code.strip():
-                continue
-            candidate = PatchCandidate(
-                pattern=rule.name,
-                original=code,
-                patched=patched,
-                confidence=rule.confidence,
-            )
-            candidate.verified, candidate.test_results = self._verify(rule, patched)
-            candidates.append(candidate)
-        return candidates
-
-    def _verify(self, rule: PatternRule, patched: str) -> tuple[bool, dict[str, int]]:
-        """Lightweight invariant check: patched code no longer matches the risk pattern."""
-        still_vulnerable = bool(rule.detector.search(patched))
-        passed = 0 if still_vulnerable else 1
-        return (not still_vulnerable), {"passed": passed, "failed": int(still_vulnerable)}
+            chosen, result = trial, applied[0]
+        return result
 
 
 _generator: PatchGenerator | None = None
 
 
 def get_patch_generator() -> PatchGenerator:
+    """Process-wide PatchGenerator."""
     global _generator
     if _generator is None:
         _generator = PatchGenerator()

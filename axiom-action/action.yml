@@ -1,60 +1,106 @@
-# action.yml — AXIOM risk-analysis GitHub Action (PRD §7.11).
-name: "AXIOM Risk Analysis"
-description: "Semantic runtime code-intelligence risk gate for pull requests"
+# action.yml — AXIOM risk gate for pull requests: offline `axiom check`, no server needed.
+name: "AXIOM Risk Check"
+description: "Static + graph risk gate: flags risky changed functions, their blast radius and verified patches"
 branding:
   icon: "shield"
   color: "blue"
 
 inputs:
-  axiom-server:
-    description: "URL of the AXIOM backend"
-    required: true
-  axiom-token:
-    description: "AXIOM API token (CI-scoped)"
-    required: true
-  project-id:
-    description: "AXIOM project id to analyze"
-    required: true
+  path:
+    description: "Project root to analyze"
+    required: false
+    default: "."
+  base:
+    description: "Git ref to diff against (needs fetch-depth: 0 on checkout). Empty = whole repo."
+    required: false
+    default: ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
   risk-threshold:
-    description: "Block/warn threshold in [0,1]"
+    description: "Fail when a changed function has risk >= this (0..1)"
     required: false
     default: "0.7"
+  fail-on-new:
+    description: "Also fail on new vulnerabilities that have a verified patch"
+    required: false
+    default: "false"
   block-on-high-risk:
-    description: "Fail the job when any function exceeds the threshold"
+    description: "Fail the job when the gate trips (false = report only)"
     required: false
     default: "true"
-  post-pr-comment:
-    description: "Post a summary comment on the PR"
+  upload-sarif:
+    description: "Upload SARIF to GitHub code scanning (needs security-events: write)"
     required: false
-    default: "true"
+    default: "false"
+  package:
+    description: "pip requirement to install. Default: the AXIOM source this action was checked out from."
+    required: false
+    default: ""
+  python-version:
+    description: "Python version"
+    required: false
+    default: "3.12"
 
 outputs:
-  report-path:
-    description: "Path to the generated axiom-report.json"
-    value: ${{ steps.analyze.outputs.report-path }}
   max-risk:
-    description: "Highest function risk score found"
-    value: ${{ steps.analyze.outputs.max-risk }}
+    description: "Highest function risk score in scope"
+    value: ${{ steps.check.outputs.max_risk }}
+  findings:
+    description: "Number of findings (risky functions or patch candidates)"
+    value: ${{ steps.check.outputs.findings }}
+  sarif-path:
+    description: "Path to the SARIF report"
+    value: ${{ steps.check.outputs.sarif }}
 
 runs:
   using: "composite"
   steps:
-    - id: analyze
-      shell: bash
-      env:
-        AXIOM_SERVER: ${{ inputs.axiom-server }}
-        AXIOM_TOKEN: ${{ inputs.axiom-token }}
-        AXIOM_PROJECT: ${{ inputs.project-id }}
-        RISK_THRESHOLD: ${{ inputs.risk-threshold }}
-        BLOCK: ${{ inputs.block-on-high-risk }}
-      run: python "${GITHUB_ACTION_PATH}/entrypoint.py"
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
 
-    - id: comment
-      if: ${{ inputs.post-pr-comment == 'true' && github.event_name == 'pull_request' }}
+    - name: Install AXIOM
       shell: bash
       env:
-        GH_TOKEN: ${{ github.token }}
+        PKG: ${{ inputs.package }}
+      run: python -m pip install --quiet "${PKG:-${GITHUB_ACTION_PATH}/..}"
+
+    - name: Run axiom check
+      id: check
+      shell: bash
+      env:
+        AXIOM_EMBED_PROVIDER: local
+        AXIOM_AIR_GAPPED: "true"
+        PROJECT_PATH: ${{ inputs.path }}
+        BASE: ${{ inputs.base }}
+        THRESHOLD: ${{ inputs.risk-threshold }}
+        FAIL_ON_NEW: ${{ inputs.fail-on-new }}
+        BLOCK: ${{ inputs.block-on-high-risk }}
       run: |
-        if [ -f axiom-report.md ]; then
-          gh pr comment "${{ github.event.number }}" --body-file axiom-report.md || true
+        args=("$PROJECT_PATH" --threshold "$THRESHOLD" --format github \
+              --sarif axiom.sarif --json axiom-report.json)
+        [ -n "$BASE" ] && args+=(--base "$BASE")
+        [ "$FAIL_ON_NEW" = "true" ] && args+=(--fail-on-new)
+        set +e
+        axiom check "${args[@]}"
+        rc=$?
+        set -e
+        # rc 2 = tool error: always fail, a broken gate must never pass silently.
+        if [ "$rc" -ge 2 ] || [ ! -f axiom-report.json ]; then
+          echo "::error::axiom check failed to run (exit $rc)"; exit 2
         fi
+        python - <<'PY' >> "$GITHUB_OUTPUT"
+        import json
+        r = json.load(open("axiom-report.json"))
+        print(f"max_risk={r['max_risk']}")
+        print(f"findings={len(r['findings'])}")
+        print("sarif=axiom.sarif")
+        PY
+        if [ "$rc" -eq 1 ] && [ "$BLOCK" = "true" ]; then
+          echo "::error::AXIOM gate failed (risk >= $THRESHOLD). See annotations above."; exit 1
+        fi
+
+    - name: Upload SARIF
+      if: ${{ always() && inputs.upload-sarif == 'true' && hashFiles('axiom.sarif') != '' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: axiom.sarif
+        category: axiom

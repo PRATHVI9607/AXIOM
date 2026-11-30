@@ -1,56 +1,115 @@
-"""Integration tests: eBPF client fallback, WebSocket auth gate, GNN model, patches API."""
+"""Integration tests: eBPF client fallback and the WebSocket auth/ownership protocol."""
 
+from __future__ import annotations
+
+import jwt
 import pytest
+from starlette.websockets import WebSocketDisconnect
 
+from axiom.core.config import get_settings
+from axiom.core.security import create_access_token, create_refresh_token
 from axiom.services.ebpf_service import EbpfTracerClient
 
 
 @pytest.mark.asyncio
 async def test_ebpf_client_returns_empty_when_disabled():
-    client = EbpfTracerClient()
-    client.settings.ebpf_enabled = False
+    client = EbpfTracerClient(get_settings().model_copy(update={"ebpf_enabled": False}))
     assert await client.fetch_events() == []
     assert await client.summarize() == {}
 
 
 @pytest.mark.asyncio
 async def test_ebpf_client_static_only_when_daemon_down():
-    client = EbpfTracerClient()
-    client.settings.ebpf_enabled = True
-    client.settings.ebpf_tracer_port = 59999  # nothing listening
-    assert await client.fetch_events(timeout=0.5) == []
+    s = get_settings().model_copy(update={"ebpf_enabled": True, "ebpf_tracer_port": 59999})
+    assert await EbpfTracerClient(s).fetch_events(timeout=0.5) == []
 
 
-def test_websocket_rejects_bad_token(client):
-    with pytest.raises(Exception):
-        with client.websocket_connect("/ws/proj1?token=not-a-jwt"):
-            pass
+def _closed_code(ws) -> int:
+    with pytest.raises(WebSocketDisconnect) as exc:
+        ws.receive_json()
+    return int(exc.value.code)
 
 
-def test_websocket_accepts_valid_token(client):
-    from axiom.core.security import create_access_token
-
-    token, _ = create_access_token("user:test")
-    with client.websocket_connect(f"/ws/proj1?token={token}") as ws:
-        ws.send_json({"type": "subscribe_function", "function_id": "sha256:x"})
-        reply = ws.receive_json()
-        assert reply["type"] == "ack"
+@pytest.fixture
+def owner(make_user, make_project):
+    uid, headers = make_user()
+    return uid, headers, make_project(headers)
 
 
-def test_gnn_model_loaded_and_scores_bounded():
-    from axiom.services.ast_service import get_parser
-    from axiom.services.gnn_service import get_gnn
-
-    gnn = get_gnn()
-    fns = get_parser().parse_file("axiom/services/patch_service.py")
-    graph = gnn.build_graph(fns)
-    assert all(0.0 <= n.risk_score <= 1.0 for n in graph.nodes.values())
-    assert 0.0 <= gnn.codebase_health(graph) <= 1.0
+def _token(headers):
+    return headers["Authorization"].split()[1]
 
 
-def test_patch_generate_and_list(client, auth_headers, tmp_path):
-    bad = tmp_path / "vuln.py"
-    bad.write_text('def q(u):\n    return db.execute(f"SELECT * FROM t WHERE id={u}")\n')
-    gen = client.post(f"/api/v1/patches/proj-x/generate?file_path={bad}", headers=auth_headers)
-    assert gen.status_code == 200
-    assert any(p["pattern"] == "sql_injection" for p in gen.json())
+def test_ws_rejects_bad_token(client, owner):
+    _, _, pid = owner
+    with client.websocket_connect(f"/ws/{pid}?token=not-a-jwt") as ws:
+        assert _closed_code(ws) == 4401
+
+
+def test_ws_rejects_refresh_token(client, owner):
+    uid, _, pid = owner
+    with client.websocket_connect(f"/ws/{pid}?token={create_refresh_token(f'user:{uid}')}") as ws:
+        assert _closed_code(ws) == 4401
+
+
+def test_ws_first_frame_auth_ping_pong_and_malformed(client, owner):
+    _, headers, pid = owner
+    with client.websocket_connect(f"/ws/{pid}") as ws:
+        ws.send_json({"type": "auth", "token": _token(headers)})
+        assert ws.receive_json() == {"type": "ready"}
+        ws.send_text("{not json")
+        ws.send_json({"type": "whatever"})
+        ws.send_json({"type": "ping"})
+        assert ws.receive_json() == {"type": "pong"}
+
+
+def test_ws_query_token_accepted(client, owner):
+    _, headers, pid = owner
+    with client.websocket_connect(f"/ws/{pid}?token={_token(headers)}") as ws:
+        assert ws.receive_json() == {"type": "ready"}
+
+
+def test_ws_bad_first_frame(client, owner):
+    _, _, pid = owner
+    with client.websocket_connect(f"/ws/{pid}") as ws:
+        ws.send_text("garbage")
+        assert _closed_code(ws) == 4401
+
+
+def test_ws_foreign_project_404_code(client, owner, make_user):
+    _, _, pid = owner
+    _, other = make_user()
+    with client.websocket_connect(f"/ws/{pid}?token={_token(other)}") as ws:
+        assert _closed_code(ws) == 4404
+
+
+def test_ws_api_key(client, owner):
+    _, headers, pid = owner
+    key = client.post("/api/v1/auth/apikeys", json={"name": "ci"}, headers=headers).json()[
+        "api_key"
+    ]
+    with client.websocket_connect(f"/ws/{pid}") as ws:
+        ws.send_json({"type": "auth", "token": key})
+        assert ws.receive_json()["type"] == "ready"
+
+
+def test_ws_local_mode_needs_no_token(client, set_env, make_project, make_user):
+    set_env(AXIOM_AUTH_REQUIRED="false")
+    pid = make_project({})
+    with client.websocket_connect(f"/ws/{pid}") as ws:
+        assert ws.receive_json() == {"type": "ready"}
+
+
+def test_expired_access_token_rejected_on_ws(client, owner):
+    from datetime import UTC, datetime, timedelta
+
+    uid, _, pid = owner
+    s = get_settings()
+    tok = jwt.encode(
+        {"sub": f"user:{uid}", "type": "access", "exp": datetime.now(UTC) - timedelta(hours=1)},
+        s.jwt_dev_secret,
+        algorithm="HS256",
+    )
+    with client.websocket_connect(f"/ws/{pid}?token={tok}") as ws:
+        assert _closed_code(ws) == 4401
+    assert create_access_token("user:x")[1] > 0

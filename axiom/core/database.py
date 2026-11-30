@@ -6,6 +6,8 @@ import logging
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
+from sqlalchemy import event, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -36,6 +38,20 @@ engine = create_async_engine(
     future=True,
 )
 
+if settings.database_url.startswith("sqlite"):
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _sqlite_pragmas(dbapi_conn, _record) -> None:  # type: ignore[no-untyped-def]
+        """Enforce FK cascades and allow concurrent readers/writers on SQLite."""
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA foreign_keys=ON")
+        cur.execute("PRAGMA busy_timeout=5000")
+        if ":memory:" not in settings.database_url:
+            cur.execute("PRAGMA journal_mode=WAL")
+            cur.execute("PRAGMA synchronous=NORMAL")
+        cur.close()
+
+
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
     class_=AsyncSession,
@@ -57,12 +73,10 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 async def ping() -> bool:
     """Return True if the database is reachable. Used by the health endpoint."""
-    from sqlalchemy import text
-
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
         return True
-    except Exception as exc:  # noqa: BLE001 - health check must never raise
+    except (OSError, SQLAlchemyError) as exc:
         logger.warning("Database ping failed: %s", exc)
         return False

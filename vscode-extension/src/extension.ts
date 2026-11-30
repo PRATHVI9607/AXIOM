@@ -1,150 +1,192 @@
-// extension.ts — AXIOM VS Code extension entry point: status bar, commands, on-save analysis.
+// extension.ts — AXIOM VS Code extension entry point: status bar, commands, debounced on-save analysis, live updates.
+import * as path from "path";
 import * as vscode from "vscode";
-import { AxiomClient } from "./axiomClient";
+import { AxiomClient, type GraphNode } from "./axiomClient";
+import { ensureBackend, stopBackend } from "./backend";
+import { LiveSocket } from "./live";
+import { currentProjectId, withProject } from "./project";
 import { RiskDecorations } from "./providers/RiskDecorations";
+import { debounceByKey, describeError } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
-import { stopBackend } from "./backend";
 
-const client = new AxiomClient();
+const SUPPORTED = ["python", "javascript", "typescript", "go", "cpp"];
+
+let client: AxiomClient;
 let statusBar: vscode.StatusBarItem;
 let decorations: RiskDecorations;
-let riskView: RiskViewProvider;
+let live: LiveSocket;
+let nodes: GraphNode[] = [];
 
-function projectId(): string {
-  return vscode.workspace.getConfiguration("axiom").get<string>("projectId", "default");
+const cfg = () => vscode.workspace.getConfiguration("axiom");
+
+function fail(prefix: string, e: unknown): void {
+  void vscode.window.showErrorMessage(`${prefix}: ${describeError(e)}`);
+}
+
+function setNodes(next: GraphNode[]): void {
+  nodes = next;
+  decorations.apply(next);
 }
 
 async function refreshDecorations(context: vscode.ExtensionContext): Promise<void> {
   try {
-    const graph = await client.getGraph(context, projectId());
-    decorations.apply(graph.nodes);
+    setNodes((await client.getGraph(currentProjectId(context))).nodes);
   } catch {
-    // No graph yet (analysis not run) — leave gutters clear.
+    // No graph yet, backend down or unauthorized: leave gutters as they are; commands surface real errors.
   }
-}
-
-export function activate(context: vscode.ExtensionContext): void {
-  const cfg = vscode.workspace.getConfiguration("axiom");
-  decorations = new RiskDecorations(
-    cfg.get<number>("riskThreshold.warning", 0.5),
-    cfg.get<number>("riskThreshold.error", 0.8)
-  );
-  decorations.register(context);
-
-  // Sidebar risk view (Loki-scepter activity-bar icon).
-  riskView = new RiskViewProvider(context, client, (nodes) => decorations.apply(nodes));
-  context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider(RiskViewProvider.viewType, riskView),
-    vscode.commands.registerCommand("axiom.scanWorkspace", () => {
-      riskView.reveal();
-      void riskView.scan();
-    })
-  );
-
-  statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  statusBar.command = "axiom.openDashboard";
-  context.subscriptions.push(statusBar);
-  void refreshStatus();
-  void refreshDecorations(context);
-
-  // Re-apply decorations when switching editors.
-  context.subscriptions.push(
-    vscode.window.onDidChangeActiveTextEditor((editor) => {
-      if (editor) decorations.applyToEditor(editor);
-    })
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand("axiom.analyzeFile", () => analyzeCurrentFile(context)),
-    vscode.commands.registerCommand("axiom.analyzeWorkspace", () =>
-      vscode.window.showInformationMessage("AXIOM: workspace analysis queued.")
-    ),
-    vscode.commands.registerCommand("axiom.showBlastRadius", () =>
-      vscode.window.showInformationMessage("AXIOM: run analysis first, then select a function.")
-    ),
-    vscode.commands.registerCommand("axiom.setToken", async () => {
-      const token = await vscode.window.showInputBox({
-        prompt: "Paste your AXIOM JWT (from `python scripts/demo.py`)",
-        password: true,
-        ignoreFocusOut: true,
-      });
-      if (token) {
-        await context.secrets.store("axiom.token", token);
-        void vscode.window.showInformationMessage("AXIOM token saved.");
-        await refreshDecorations(context);
-      }
-    }),
-    vscode.commands.registerCommand("axiom.setProject", async () => {
-      const id = await vscode.window.showInputBox({
-        prompt: "AXIOM project id (printed by the demo seeder)",
-        value: projectId(),
-        ignoreFocusOut: true,
-      });
-      if (id) {
-        await vscode.workspace
-          .getConfiguration("axiom")
-          .update("projectId", id, vscode.ConfigurationTarget.Workspace);
-        await refreshDecorations(context);
-      }
-    }),
-    vscode.commands.registerCommand("axiom.openDashboard", () => {
-      const url = vscode.workspace.getConfiguration("axiom").get<string>("serverUrl", "");
-      void vscode.env.openExternal(vscode.Uri.parse("http://localhost:3000"));
-      void url;
-    })
-  );
-
-  // Auto-analyze on save when enabled.
-  context.subscriptions.push(
-    vscode.workspace.onDidSaveTextDocument((doc) => {
-      const auto = vscode.workspace.getConfiguration("axiom").get<boolean>("autoAnalyzeOnSave", true);
-      if (auto && isSupported(doc.languageId)) {
-        void analyzeDocument(context, doc);
-      }
-    })
-  );
 }
 
 async function refreshStatus(): Promise<void> {
   try {
-    const health = await client.health();
-    statusBar.text = `$(pulse) AXIOM: ${health.status}`;
-    statusBar.tooltip = `AXIOM v${health.version} · eBPF ${health.ebpf_available ? "on" : "off"}`;
+    const h = await client.health();
+    statusBar.text = `$(pulse) AXIOM: ${h.status}`;
+    statusBar.tooltip = `AXIOM v${h.version} | eBPF ${h.ebpf_available ? "on" : "off"}`;
   } catch {
     statusBar.text = "$(warning) AXIOM: offline";
-    statusBar.tooltip = "AXIOM backend unreachable — start it with `make run-dev`";
+    statusBar.tooltip = "AXIOM backend unreachable. It starts automatically on the next analysis (axiom.autoStartBackend).";
   }
   statusBar.show();
 }
 
-async function analyzeCurrentFile(context: vscode.ExtensionContext): Promise<void> {
+function resolveFile(p: string): string {
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
+  return path.isAbsolute(p) ? p : path.join(root, p);
+}
+
+async function openAt(filePath: string, line: number): Promise<void> {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(resolveFile(filePath)));
+  const editor = await vscode.window.showTextDocument(doc);
+  const pos = new vscode.Position(Math.max(0, line - 1), 0);
+  editor.selection = new vscode.Selection(pos, pos);
+  editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+}
+
+async function analyzeWorkspace(context: vscode.ExtensionContext): Promise<void> {
+  if (!(await ensureBackend())) return;
+  try {
+    const { projectId } = await withProject(context, client, (pid) => client.analyzeWorkspace(pid));
+    live.start(projectId);
+    void vscode.window.setStatusBarMessage("$(sync~spin) AXIOM: workspace analysis started", 4000);
+    setTimeout(() => void refreshDecorations(context), 5000); // fallback if the live socket is unavailable
+  } catch (e) {
+    fail("AXIOM workspace analysis failed", e);
+  }
+}
+
+async function analyzeDocument(context: vscode.ExtensionContext, doc: vscode.TextDocument): Promise<void> {
+  if (!(await ensureBackend())) return;
+  try {
+    await withProject(context, client, (pid) => client.analyzeFile(pid, doc.fileName));
+    void vscode.window.setStatusBarMessage(`$(check) AXIOM analyzed ${path.basename(doc.fileName)}`, 3000);
+    setTimeout(() => void refreshDecorations(context), 2000);
+  } catch (e) {
+    fail("AXIOM analysis failed", e);
+  }
+}
+
+async function showBlastRadius(context: vscode.ExtensionContext): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
-    void vscode.window.showWarningMessage("AXIOM: no active file.");
+    void vscode.window.showWarningMessage("AXIOM: open a source file and place the cursor in a function.");
     return;
   }
-  await analyzeDocument(context, editor.document);
-}
-
-async function analyzeDocument(
-  context: vscode.ExtensionContext,
-  doc: vscode.TextDocument
-): Promise<void> {
+  const line = editor.selection.active.line + 1;
+  // Innermost function containing the cursor.
+  const target = decorations
+    .matchNodes(editor.document)
+    .filter((n) => line >= n.start_line && line <= n.end_line)
+    .sort((a, b) => a.end_line - a.start_line - (b.end_line - b.start_line))[0];
+  if (!target) {
+    void vscode.window.showInformationMessage("AXIOM: no analyzed function at the cursor. Run 'AXIOM: Analyze Current File' first.");
+    return;
+  }
   try {
-    await client.analyzeFile(context, projectId(), doc.fileName);
-    void vscode.window.setStatusBarMessage(`$(check) AXIOM analyzed ${doc.fileName}`, 3000);
-    // Analysis is async on the backend; refresh gutters shortly after.
-    setTimeout(() => void refreshDecorations(context), 2000);
-  } catch (err) {
-    void vscode.window.showErrorMessage(`AXIOM analysis failed: ${(err as Error).message}`);
+    if (!(await ensureBackend())) return;
+    const analysis = await client.analyzeFunction(currentProjectId(context), target.id);
+    if (analysis.blast_radius.length === 0) {
+      void vscode.window.showInformationMessage(`AXIOM: nothing else breaks if ${target.label} fails.`);
+      return;
+    }
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const items = analysis.blast_radius.map((b) => ({
+      label: b.function_name,
+      description: `risk ${b.risk_score.toFixed(2)} | ${b.failure_path.join(" > ")}`,
+      detail: b.failure_reason,
+      entry: b,
+    }));
+    const pick = await vscode.window.showQuickPick(items, { title: `Blast radius of ${target.label}`, matchOnDescription: true, matchOnDetail: true });
+    if (!pick) return;
+    const hit = byId.get(pick.entry.function_id);
+    await openAt(hit?.file_path ?? pick.entry.file_path, hit?.start_line ?? 1);
+  } catch (e) {
+    fail("AXIOM blast radius failed", e);
   }
 }
 
-function isSupported(languageId: string): boolean {
-  return ["python", "javascript", "typescript", "go", "cpp"].includes(languageId);
+export function activate(context: vscode.ExtensionContext): void {
+  client = new AxiomClient(context);
+  decorations = new RiskDecorations(cfg().get<number>("riskThreshold.warning", 0.5), cfg().get<number>("riskThreshold.error", 0.8));
+  decorations.register(context);
+  live = new LiveSocket(
+    client,
+    () => void refreshDecorations(context),
+    (error) => void vscode.window.showWarningMessage(`AXIOM analysis failed: ${error}`),
+  );
+  const saves = debounceByKey((_file: string, doc: vscode.TextDocument) => void analyzeDocument(context, doc), 500);
+
+  const riskView = new RiskViewProvider(context, client, setNodes, (pid) => live.start(pid));
+  statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  statusBar.command = "axiom.openDashboard";
+
+  context.subscriptions.push(
+    statusBar,
+    { dispose: () => (live.stop(), saves.dispose()) },
+    vscode.window.registerWebviewViewProvider(RiskViewProvider.viewType, riskView),
+    vscode.window.onDidChangeActiveTextEditor((editor) => editor && decorations.applyToEditor(editor)),
+    vscode.commands.registerCommand("axiom.scanWorkspace", () => {
+      riskView.reveal();
+      void riskView.scan();
+    }),
+    vscode.commands.registerCommand("axiom.analyzeFile", () => {
+      const doc = vscode.window.activeTextEditor?.document;
+      if (doc) void analyzeDocument(context, doc);
+      else void vscode.window.showWarningMessage("AXIOM: no active file.");
+    }),
+    vscode.commands.registerCommand("axiom.analyzeWorkspace", () => analyzeWorkspace(context)),
+    vscode.commands.registerCommand("axiom.showBlastRadius", () => showBlastRadius(context)),
+    vscode.commands.registerCommand("axiom.setToken", async () => {
+      const token = await vscode.window.showInputBox({
+        prompt: "Paste an AXIOM access token, API key, or the JSON from /auth/local (stores the refresh token too)",
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (!token) return;
+      await client.saveToken(token);
+      void vscode.window.showInformationMessage("AXIOM token saved.");
+      live.start(currentProjectId(context));
+      await refreshDecorations(context);
+    }),
+    vscode.commands.registerCommand("axiom.setProject", async () => {
+      const id = await vscode.window.showInputBox({ prompt: "AXIOM project id", value: currentProjectId(context), ignoreFocusOut: true });
+      if (!id) return;
+      await cfg().update("projectId", id, vscode.ConfigurationTarget.Workspace);
+      live.start(id);
+      await refreshDecorations(context);
+    }),
+    vscode.commands.registerCommand("axiom.openDashboard", () => {
+      const url = cfg().get<string>("dashboardUrl", "http://localhost:5173");
+      void vscode.env.openExternal(vscode.Uri.parse(url));
+    }),
+    vscode.workspace.onDidSaveTextDocument((doc) => {
+      if (cfg().get<boolean>("autoAnalyzeOnSave", true) && SUPPORTED.includes(doc.languageId)) saves.call(doc.fileName, doc);
+    }),
+  );
+
+  void refreshStatus();
+  void refreshDecorations(context);
+  live.start(currentProjectId(context));
 }
 
 export function deactivate(): void {
-  statusBar?.dispose();
   stopBackend();
 }

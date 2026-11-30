@@ -1,13 +1,12 @@
-// axiomClient.ts — thin HTTP client for the AXIOM backend used by the extension.
+// axiomClient.ts — typed HTTP client for the AXIOM backend: timeouts, encoded paths, typed errors, token refresh.
 import * as vscode from "vscode";
+import { AxiomError } from "./util";
 
 export interface HealthResponse {
   status: string;
   version: string;
-  database: boolean;
   ebpf_available: boolean;
 }
-
 export interface GraphNode {
   id: string;
   label: string;
@@ -17,109 +16,159 @@ export interface GraphNode {
   start_line: number;
   end_line: number;
 }
-
 export interface GraphResponse {
   nodes: GraphNode[];
-  edges: unknown[];
   total_nodes: number;
+  page: number;
+  version?: number;
+  truncated?: boolean;
+}
+export interface HealthScore {
+  current_score: number;
+  high_risk_count: number;
+  medium_risk_count: number;
+  low_risk_count: number;
+}
+export interface BlastEntry {
+  function_id: string;
+  function_name: string;
+  file_path: string;
+  risk_score: number;
+  failure_path: string[];
+  failure_reason: string;
+}
+export interface FunctionAnalysis {
+  function_id: string;
+  function_name: string;
+  risk_score: number;
+  blast_radius: BlastEntry[];
+}
+interface TokenPair {
+  access_token: string;
+  refresh_token: string;
 }
 
+const T_ANALYZE = 10_000;
+const T_DEFAULT = 5_000;
+const enc = encodeURIComponent;
+
 export class AxiomClient {
-  private get baseUrl(): string {
-    return vscode.workspace.getConfiguration("axiom").get<string>("serverUrl", "http://localhost:8000");
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  get baseUrl(): string {
+    return vscode.workspace.getConfiguration("axiom").get<string>("serverUrl", "http://localhost:8000").replace(/\/$/, "");
   }
 
-  private async token(context: vscode.ExtensionContext): Promise<string | undefined> {
-    return context.secrets.get("axiom.token");
+  async getToken(): Promise<string | undefined> {
+    return this.context.secrets.get("axiom.token");
   }
 
-  async health(): Promise<HealthResponse> {
-    const res = await fetch(`${this.baseUrl}/health`);
-    if (!res.ok) {
-      throw new Error(`Health check failed: ${res.status}`);
+  /** Store a pasted token; accepts a raw access token or the JSON body of /auth/local (access + refresh). */
+  async saveToken(input: string): Promise<void> {
+    const text = input.trim();
+    try {
+      const pair = JSON.parse(text) as Partial<TokenPair>;
+      if (pair.access_token) {
+        await this.context.secrets.store("axiom.token", pair.access_token);
+        if (pair.refresh_token) await this.context.secrets.store("axiom.refresh", pair.refresh_token);
+        return;
+      }
+    } catch {
+      /* not JSON: treat as a raw token */
     }
-    return (await res.json()) as HealthResponse;
+    await this.context.secrets.store("axiom.token", text);
   }
 
-  async analyzeFile(
-    context: vscode.ExtensionContext,
-    projectId: string,
-    filePath: string
-  ): Promise<void> {
-    const token = await this.token(context);
-    const res = await fetch(`${this.baseUrl}/api/v1/analyze/file`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ project_id: projectId, file_path: filePath, force_reembed: false }),
-    });
-    if (!res.ok) {
-      throw new Error(`Analyze failed: ${res.status}`);
-    }
-  }
-
-  async getGraph(context: vscode.ExtensionContext, projectId: string): Promise<GraphResponse> {
-    const token = await this.token(context);
-    const res = await fetch(`${this.baseUrl}/api/v1/graph/${projectId}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) {
-      throw new Error(`Graph fetch failed: ${res.status}`);
-    }
-    return (await res.json()) as GraphResponse;
-  }
-
-  private async authHeaders(context: vscode.ExtensionContext): Promise<Record<string, string>> {
-    const token = await this.token(context);
-    return {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-  }
-
-  async createProject(
-    context: vscode.ExtensionContext,
-    name: string,
-    rootPath: string
-  ): Promise<string> {
-    const res = await fetch(`${this.baseUrl}/api/v1/projects`, {
-      method: "POST",
-      headers: await this.authHeaders(context),
-      body: JSON.stringify({ name, root_path: rootPath.replace(/\\/g, "/"), languages: [] }),
-    });
-    if (!res.ok) {
-      throw new Error(`Create project failed: ${res.status}`);
-    }
-    return ((await res.json()) as { id: string }).id;
-  }
-
-  async analyzeWorkspace(context: vscode.ExtensionContext, projectId: string): Promise<void> {
-    const res = await fetch(
-      `${this.baseUrl}/api/v1/analyze/workspace?project_id=${projectId}`,
-      { method: "POST", headers: await this.authHeaders(context) }
-    );
-    if (!res.ok) {
-      throw new Error(`Analyze failed: ${res.status}`);
+  private async fetchJson<T>(path: string, init: RequestInit, timeoutMs: number, token: string | undefined): Promise<T> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
+        signal: ctrl.signal,
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      });
+      if (!res.ok) {
+        let detail = res.statusText;
+        try {
+          const body = (await res.json()) as { detail?: unknown };
+          if (typeof body.detail === "string") detail = body.detail;
+        } catch {
+          /* non-JSON error body */
+        }
+        throw new AxiomError(detail, res.status);
+      }
+      return (await res.json()) as T;
+    } catch (e) {
+      if (e instanceof AxiomError) throw e;
+      if (e instanceof DOMException && e.name === "AbortError") throw new AxiomError(`AXIOM request timed out after ${timeoutMs / 1000} s.`, 0);
+      throw new AxiomError(`Cannot reach the AXIOM backend at ${this.baseUrl}.`, 0);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  async getHealthScore(
-    context: vscode.ExtensionContext,
-    projectId: string
-  ): Promise<{ current_score: number; high_risk_count: number; medium_risk_count: number; low_risk_count: number }> {
-    const res = await fetch(`${this.baseUrl}/api/v1/graph/${projectId}/health`, {
-      headers: await this.authHeaders(context),
-    });
-    if (!res.ok) {
-      throw new Error(`Health fetch failed: ${res.status}`);
+  private async refresh(): Promise<string | undefined> {
+    const refresh = await this.context.secrets.get("axiom.refresh");
+    if (!refresh) return undefined;
+    try {
+      const pair = await this.fetchJson<TokenPair>("/api/v1/auth/refresh", { method: "POST", body: JSON.stringify({ refresh_token: refresh }) }, T_DEFAULT, undefined);
+      await this.context.secrets.store("axiom.token", pair.access_token);
+      await this.context.secrets.store("axiom.refresh", pair.refresh_token);
+      return pair.access_token;
+    } catch (e) {
+      if (e instanceof AxiomError && e.status === 401) await this.context.secrets.delete("axiom.refresh");
+      return undefined;
     }
-    return (await res.json()) as {
-      current_score: number;
-      high_risk_count: number;
-      medium_risk_count: number;
-      low_risk_count: number;
-    };
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}, timeoutMs = T_DEFAULT): Promise<T> {
+    const token = await this.getToken();
+    try {
+      return await this.fetchJson<T>(path, init, timeoutMs, token);
+    } catch (e) {
+      if (!(e instanceof AxiomError && e.status === 401)) throw e;
+      const fresh = await this.refresh();
+      if (!fresh) throw e;
+      return this.fetchJson<T>(path, init, timeoutMs, fresh);
+    }
+  }
+
+  health(): Promise<HealthResponse> {
+    return this.fetchJson<HealthResponse>("/health", {}, T_DEFAULT, undefined);
+  }
+
+  async analyzeFile(projectId: string, filePath: string): Promise<void> {
+    await this.request("/api/v1/analyze/file", { method: "POST", body: JSON.stringify({ project_id: projectId, file_path: filePath, force_reembed: false }) }, T_ANALYZE);
+  }
+
+  async analyzeWorkspace(projectId: string): Promise<void> {
+    await this.request(`/api/v1/analyze/workspace?project_id=${enc(projectId)}`, { method: "POST" }, T_ANALYZE);
+  }
+
+  analyzeFunction(projectId: string, functionId: string): Promise<FunctionAnalysis> {
+    return this.request("/api/v1/analyze/function", { method: "POST", body: JSON.stringify({ project_id: projectId, function_id: functionId }) }, T_ANALYZE);
+  }
+
+  /** All nodes of the project, paging at the server maximum (2000). */
+  async getGraph(projectId: string): Promise<GraphResponse> {
+    const nodes: GraphNode[] = [];
+    let first: GraphResponse | undefined;
+    for (let page = 1; page <= 25; page++) {
+      const r = await this.request<GraphResponse>(`/api/v1/graph/${enc(projectId)}?page=${page}&page_size=2000`);
+      first ??= r;
+      nodes.push(...r.nodes);
+      if (r.nodes.length === 0 || nodes.length >= r.total_nodes) break;
+    }
+    return { ...(first as GraphResponse), nodes };
+  }
+
+  getHealthScore(projectId: string): Promise<HealthScore> {
+    return this.request(`/api/v1/graph/${enc(projectId)}/health`);
+  }
+
+  async createProject(name: string, rootPath: string): Promise<string> {
+    const r = await this.request<{ id: string }>("/api/v1/projects", { method: "POST", body: JSON.stringify({ name, root_path: rootPath.replace(/\\/g, "/"), languages: [] }) });
+    return r.id;
   }
 }

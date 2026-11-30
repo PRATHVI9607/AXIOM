@@ -1,21 +1,38 @@
 """LLM semantic embedding engine with Ollama / OpenAI / local fallback (PRD §7.2).
 
-Only vectors ever leave the machine — never raw source. When no provider is
-reachable, a deterministic hash-based pseudo-embedding keeps the pipeline alive.
+Privacy (Critical Rule #1): raw source text is only ever sent to a LOOPBACK
+Ollama. For any non-loopback endpoint (OpenAI always; Ollama when its URL host is
+not localhost/127.0.0.1/::1) a source-free structural descriptor is embedded
+instead: language, qualified name, parameter names, called identifiers, imported
+modules and size counts. Docstrings and bodies are never included. With
+``air_gapped`` set only the offline hashing fallback runs.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
-import struct
-from typing import Sequence
+import math
+import re
+import time
+from collections.abc import Sequence
+from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
 from axiom.core.config import Settings, get_settings
 
 logger = logging.getLogger(__name__)
+
+FALLBACK_DIM = 768
+FALLBACK_TAG = "fallback"
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+MAX_LOCAL_LINES = 50
+BREAKER_COOLDOWN_S = 30.0
+OPENAI_URL = "https://api.openai.com/v1/embeddings"
+OPENAI_MODEL = "text-embedding-3-small"
 
 PROMPT_TEMPLATE = (
     "You are analyzing source code. Describe the semantic purpose and behavior of this "
@@ -24,46 +41,79 @@ PROMPT_TEMPLATE = (
     "Function source:\n{source}\n\nFile: {file_path} ({language})\nCalled by: {callers}"
 )
 
+_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
+_CAMEL_RE = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
+_PARAMS_RE = re.compile(r"\(([^)]*)\)")
+
+
+def is_loopback_url(url: str) -> bool:
+    """True when the URL's host is a loopback address."""
+    return (urlparse(url).hostname or "").lower() in LOOPBACK_HOSTS
+
+
+def _tokens(text: str) -> list[str]:
+    """Lower-cased sub-word tokens (snake/camel split) of identifiers in text."""
+    out: list[str] = []
+    for ident in _TOKEN_RE.findall(text):
+        parts = [p.lower() for p in _CAMEL_RE.findall(ident)] or [ident.lower()]
+        out.extend(parts)
+    return out
+
+
+def hash_embedding(text: str, dim: int = FALLBACK_DIM) -> list[float]:
+    """Deterministic L2-normalised feature-hashing embedding over token 1-/2-grams.
+
+    Offline and not truly semantic, but texts sharing identifiers get similar vectors.
+    """
+    vec = [0.0] * dim
+    toks = _tokens(text)
+    grams = toks + [f"{a} {b}" for a, b in zip(toks, toks[1:], strict=False)]
+    for g in grams:
+        h = int.from_bytes(hashlib.blake2b(g.encode(), digest_size=8).digest(), "big")
+        vec[h % dim] += 1.0 if (h >> 63) & 1 else -1.0
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm == 0.0:  # empty text: stable non-zero unit vector
+        vec[0] = 1.0
+        return vec
+    return [v / norm for v in vec]
+
 
 class Embedder:
-    """Generates and caches semantic embeddings for functions."""
+    """Generates semantic embeddings for functions with safe fallbacks."""
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
         self.provider = self.settings.embed_provider
-        # Circuit breaker: once a provider is unreachable, stop retrying it for the
-        # rest of the run so a workspace scan doesn't stall N × connect-timeout.
-        self._degraded = False
+        self._client: httpx.AsyncClient | None = None
+        # Circuit breaker: after a provider failure, use the fallback until this time.
+        self._degraded_until = 0.0
 
-    async def embed_text(self, text: str) -> list[float]:
-        """Embed a single string via the configured provider, with fallbacks."""
-        if self._degraded or self.provider == "local":
-            return self._embed_fallback(text)
-        try:
-            if self.provider == "ollama":
-                return await self._embed_ollama(text)
-            if self.provider == "openai":
-                return await self._embed_openai(text)
-        except Exception as exc:  # noqa: BLE001 - fall back rather than crash
-            self._degraded = True
-            logger.warning(
-                "Embedding provider '%s' unreachable; using local fallback for this run: %s",
-                self.provider,
-                exc,
-            )
-        return self._embed_fallback(text)
+    # ── routing ─────────────────────────────────────────
+    @property
+    def sends_source(self) -> bool:
+        """True only when the active provider is a local Ollama that may see raw source."""
+        return (
+            self.provider == "ollama"
+            and not self.settings.air_gapped
+            and is_loopback_url(self.settings.ollama_url)
+        )
 
-    async def embed_batch(self, texts: Sequence[str], batch_size: int = 32) -> list[list[float]]:
-        """Embed a batch of strings (sequentially per item; providers vary on batching)."""
-        results: list[list[float]] = []
-        for text in texts:
-            results.append(await self.embed_text(text))
-        return results
+    def _client_(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=2.0))
+        return self._client
 
+    async def aclose(self) -> None:
+        """Close the shared HTTP client."""
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    # ── prompts ─────────────────────────────────────────
     def build_prompt(self, source: str, file_path: str, language: str, callers: list[str]) -> str:
-        # Long functions get a summarized form to respect model context limits.
-        if source.count("\n") > 50:
-            source = "\n".join(source.splitlines()[:50]) + "\n# ...(truncated)"
+        """Full-source prompt (LOCAL providers only); long functions are truncated."""
+        if source.count("\n") > MAX_LOCAL_LINES:
+            source = "\n".join(source.splitlines()[:MAX_LOCAL_LINES]) + "\n# ...(truncated)"
         return PROMPT_TEMPLATE.format(
             source=source,
             file_path=file_path,
@@ -71,51 +121,113 @@ class Embedder:
             callers=", ".join(callers) or "none",
         )
 
-    # ── Providers ───────────────────────────────────────
-    async def _embed_ollama(self, text: str) -> list[float]:
-        # Short connect timeout so an absent Ollama trips the breaker fast.
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=1.0)) as client:
-            resp = await client.post(
-                f"{self.settings.ollama_url}/api/embeddings",
-                json={"model": self.settings.ollama_model, "prompt": text},
-            )
-            resp.raise_for_status()
-            return resp.json()["embedding"]
+    @staticmethod
+    def build_descriptor(fn: Any) -> str:
+        """Source-free structural description, safe to send to external APIs."""
+        name = getattr(fn, "qualified_name", "") or fn.function_name
+        header = (fn.source_text or "").split("\n", 1)[0]
+        m = _PARAMS_RE.search(header)
+        parts = m.group(1).split(",") if m else []
+        param_names = [
+            ids[0]
+            for ids in (_TOKEN_RE.findall(x) for x in parts)
+            if ids and ids[0] not in ("self", "cls")
+        ]
+        lines = (fn.source_text or "").count("\n") + 1
+        return (
+            f"language: {fn.language}\nfunction: {name}\n"
+            f"parameters: {', '.join(param_names) or 'none'}\n"
+            f"calls: {', '.join(sorted(set(fn.calls))[:40]) or 'none'}\n"
+            f"imports: {', '.join(sorted(set(fn.imports))[:20]) or 'none'}\n"
+            f"counts: lines={lines} calls={len(fn.calls)} callers={len(fn.called_by)}"
+        )
 
-    async def _embed_openai(self, text: str) -> list[float]:
+    def build_input(self, fn: Any) -> str:
+        """Text to embed for a function, honouring the source-privacy rule."""
+        if self.sends_source:
+            return self.build_prompt(fn.source_text, fn.file_path, fn.language, fn.called_by)
+        return self.build_descriptor(fn)
+
+    # ── embedding ───────────────────────────────────────
+    async def embed_with_source(self, text: str) -> tuple[list[float], str]:
+        """Embed one string; returns (vector, provider tag actually used)."""
+        res = await self.embed_batch_with_source([text])
+        return res[0]
+
+    async def embed_text(self, text: str) -> list[float]:
+        """Embed a single string via the configured provider, with fallback."""
+        return (await self.embed_with_source(text))[0]
+
+    async def embed_batch(self, texts: Sequence[str], batch_size: int = 32) -> list[list[float]]:
+        """Embed many strings, preserving order."""
+        return [v for v, _ in await self.embed_batch_with_source(texts, batch_size)]
+
+    async def embed_batch_with_source(
+        self, texts: Sequence[str], batch_size: int = 32
+    ) -> list[tuple[list[float], str]]:
+        """Embed many strings; each result carries the provider tag that produced it."""
+        if not texts:
+            return []
+        if (
+            self.provider == "local"
+            or self.settings.air_gapped
+            or time.monotonic() < self._degraded_until
+        ):
+            return [(hash_embedding(t), FALLBACK_TAG) for t in texts]
+        out: list[tuple[list[float], str]] = []
+        for i in range(0, len(texts), max(1, batch_size)):
+            chunk = list(texts[i : i + batch_size])
+            try:
+                if self.provider == "openai":
+                    vecs = await self._embed_openai(chunk)
+                else:
+                    vecs = await self._embed_ollama(chunk)
+                out.extend((v, self.provider) for v in vecs)
+            except (httpx.HTTPError, RuntimeError, KeyError, ValueError, IndexError) as exc:
+                self._degraded_until = time.monotonic() + BREAKER_COOLDOWN_S
+                logger.warning(
+                    "Embedding provider '%s' failed; using fallback: %s", self.provider, exc
+                )
+                out.extend((hash_embedding(t), FALLBACK_TAG) for t in chunk)
+        return out
+
+    # ── providers ───────────────────────────────────────
+    async def _embed_ollama(self, texts: list[str]) -> list[list[float]]:
+        client = self._client_()
+        url = f"{self.settings.ollama_url.rstrip('/')}/api/embeddings"
+
+        async def one(t: str) -> list[float]:
+            resp = await client.post(url, json={"model": self.settings.ollama_model, "prompt": t})
+            resp.raise_for_status()
+            return list(resp.json()["embedding"])
+
+        return list(await asyncio.gather(*(one(t) for t in texts)))
+
+    async def _embed_openai(self, texts: list[str]) -> list[list[float]]:
         if not self.settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY not set")
-        if self.settings.air_gapped:
-            raise RuntimeError("OpenAI embedding blocked in air-gapped mode")
-        async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.post(
-                "https://api.openai.com/v1/embeddings",
-                headers={"Authorization": f"Bearer {self.settings.openai_api_key}"},
-                json={"model": "text-embedding-3-small", "input": text},
-            )
-            resp.raise_for_status()
-            return resp.json()["data"][0]["embedding"]
+        resp = await self._client_().post(
+            OPENAI_URL,
+            headers={"Authorization": f"Bearer {self.settings.openai_api_key}"},
+            json={"model": OPENAI_MODEL, "input": texts},
+        )
+        resp.raise_for_status()
+        data = sorted(resp.json()["data"], key=lambda d: d["index"])
+        if len(data) != len(texts):
+            raise RuntimeError("OpenAI returned wrong number of embeddings")
+        return [list(d["embedding"]) for d in data]
 
     @staticmethod
-    def _embed_fallback(text: str, dim: int = 768) -> list[float]:
-        """Deterministic hash-seeded vector — offline, not semantic, but stable."""
-        vec: list[float] = []
-        counter = 0
-        while len(vec) < dim:
-            digest = hashlib.sha256(f"{text}:{counter}".encode()).digest()
-            for i in range(0, len(digest), 4):
-                if len(vec) >= dim:
-                    break
-                (val,) = struct.unpack("I", digest[i : i + 4])
-                vec.append((val / 0xFFFFFFFF) * 2 - 1)  # normalize to [-1, 1]
-            counter += 1
-        return vec
+    def _embed_fallback(text: str, dim: int = FALLBACK_DIM) -> list[float]:
+        """Offline token n-gram hashing embedding (kept for compatibility)."""
+        return hash_embedding(text, dim)
 
 
 _embedder: Embedder | None = None
 
 
 def get_embedder() -> Embedder:
+    """Process-wide Embedder singleton."""
     global _embedder
     if _embedder is None:
         _embedder = Embedder()

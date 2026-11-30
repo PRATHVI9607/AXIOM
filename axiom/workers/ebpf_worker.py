@@ -1,12 +1,12 @@
-"""Privileged eBPF tracer daemon — runs INSIDE WSL/Linux as root (PRD §7.3).
+"""Privileged eBPF tracer daemon — runs as root on Linux/WSL (PRD §7.3).
 
-Loads ebpf/syscall_tracer.bpf.c via BCC, polls the perf ring buffer, and serves
-recent RuntimeEvents as newline-delimited JSON over a localhost TCP socket that
-the (possibly Windows-side) API reads. This is a SEPARATE process from the API
-(Critical Rule #2) — never import it into the FastAPI event loop.
+Loads ebpf/syscall_tracer.bpf.c via BCC, polls the perf buffer, and serves recent
+events as one JSON line over a TCP socket that the API client reads. By default
+it binds 127.0.0.1 only and traces only the invoking user's processes (SUDO_UID)
+or an explicit --comm allowlist; tracing everything requires --all-users.
+This is a SEPARATE process from the API (Critical Rule #2).
 
-Run it in WSL:
-    sudo python3 -m axiom.workers.ebpf_worker --port 8770
+    sudo python3 -m axiom.workers.ebpf_worker --port 8770 [--comm python --comm node]
 """
 
 from __future__ import annotations
@@ -14,11 +14,12 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import socket
 import threading
-import time
 from collections import deque
 from pathlib import Path
+from typing import Any
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [ebpf] %(message)s")
 logger = logging.getLogger(__name__)
@@ -32,33 +33,69 @@ class RingBuffer:
     """Thread-safe fixed-size event ring (oldest dropped when full, per PRD §7.3)."""
 
     def __init__(self, maxlen: int = 10_000) -> None:
-        self._events: deque[dict] = deque(maxlen=maxlen)
+        self._events: deque[dict[str, Any]] = deque(maxlen=maxlen)
         self._lock = threading.Lock()
 
-    def push(self, event: dict) -> None:
+    def push(self, event: dict[str, Any]) -> None:
+        """Append an event."""
         with self._lock:
             self._events.append(event)
 
-    def snapshot(self, limit: int = 1000) -> list[dict]:
+    def snapshot(self, limit: int = 1000) -> list[dict[str, Any]]:
+        """Most recent ``limit`` events."""
         with self._lock:
             return list(self._events)[-limit:]
 
 
-def build_bpf():
-    """Compile and load the eBPF program. Requires bcc + root + Linux."""
-    from bcc import BPF  # imported lazily so the module is importable anywhere
+def build_bpf(uid: int | None, comms: list[str]) -> Any:
+    """Compile and load the eBPF program with the scope filter. Requires bcc + root."""
+    from bcc import BPF  # lazy: module stays importable without bcc
 
-    text = BPF_SOURCE.read_text(encoding="utf-8")
-    logger.info("Compiling eBPF program from %s", BPF_SOURCE.name)
-    return BPF(text=text)
+    cflags: list[str] = []
+    if uid is not None:
+        cflags.append(f"-DFILTER_UID={uid}")
+    if comms:
+        cflags.append("-DFILTER_COMMS=1")
+    bpf = BPF(text=BPF_SOURCE.read_text(encoding="utf-8"), cflags=cflags)
+    if comms:
+        table = bpf["allowed_comms"]
+        for comm in comms:
+            key = table.Key()
+            key.comm = comm.encode()[:15]
+            table[key] = table.Leaf(1)
+    return bpf
 
 
-def run_tracer(port: int) -> None:
+def start_server(host: str, port: int, ring: RingBuffer) -> socket.socket:
+    """Bind and serve ring snapshots in a daemon thread; returns the listening socket."""
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((host, port))
+    srv.listen(8)
+
+    def serve() -> None:
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:  # socket closed
+                return
+            with conn:
+                conn.settimeout(2.0)
+                try:
+                    conn.sendall(json.dumps({"events": ring.snapshot()}).encode() + b"\n")
+                except OSError as exc:
+                    logger.warning("Client send failed: %s", exc)
+
+    threading.Thread(target=serve, daemon=True).start()
+    return srv
+
+
+def run_tracer(host: str, port: int, uid: int | None, comms: list[str]) -> None:
     """Main daemon loop: attach probes, stream perf events into the ring buffer."""
     ring = RingBuffer()
-    bpf = build_bpf()
+    bpf = build_bpf(uid, comms)
 
-    def handle_event(cpu, data, size):  # noqa: ARG001 - BCC callback signature
+    def handle_event(cpu: int, data: Any, size: int) -> None:  # noqa: ARG001 - BCC signature
         event = bpf["events"].event(data)
         ring.push(
             {
@@ -73,9 +110,8 @@ def run_tracer(port: int) -> None:
         )
 
     bpf["events"].open_perf_buffer(handle_event, page_cnt=64)
-    _start_socket_server(port, ring)
-    logger.info("Tracer running. Serving events on 127.0.0.1:%d (Ctrl-C to stop).", port)
-
+    start_server(host, port, ring)
+    logger.info("Tracer running on %s:%d (uid=%s comms=%s).", host, port, uid, comms or "any")
     try:
         while True:
             bpf.perf_buffer_poll(timeout=100)
@@ -83,36 +119,33 @@ def run_tracer(port: int) -> None:
         logger.info("Shutting down tracer.")
 
 
-def _start_socket_server(port: int, ring: RingBuffer) -> None:
-    """Serve the current ring buffer as JSON to any client that connects."""
-
-    def serve() -> None:
-        srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind(("0.0.0.0", port))
-        srv.listen(8)
-        while True:
-            conn, _ = srv.accept()
-            with conn:
-                payload = json.dumps({"events": ring.snapshot()}).encode() + b"\n"
-                try:
-                    conn.sendall(payload)
-                except OSError as exc:
-                    logger.warning("Client send failed: %s", exc)
-
-    threading.Thread(target=serve, daemon=True).start()
-
-
 def main() -> None:
-    parser = argparse.ArgumentParser(description="AXIOM eBPF tracer daemon (Linux/WSL, root)")
-    parser.add_argument("--port", type=int, default=8770)
-    args = parser.parse_args()
+    """CLI entry point."""
+    from axiom.core.config import get_settings
+
+    s = get_settings()
+    ap = argparse.ArgumentParser(description="AXIOM eBPF tracer daemon (Linux/WSL, root)")
+    ap.add_argument("--host", default=getattr(s, "ebpf_host", None) or s.ebpf_tracer_host)
+    ap.add_argument("--port", type=int, default=getattr(s, "ebpf_port", None) or s.ebpf_tracer_port)
+    ap.add_argument("--uid", type=int, help="trace only this uid (default: $SUDO_UID)")
+    ap.add_argument("--comm", action="append", default=[], help="trace only these process names")
+    ap.add_argument("--all-users", action="store_true", help="trace every process on the host")
+    args = ap.parse_args()
+
+    uid = args.uid
+    if uid is None and not args.all_users and not args.comm:
+        sudo_uid = os.environ.get("SUDO_UID")
+        uid = int(sudo_uid) if sudo_uid and sudo_uid.isdigit() else None
+        if uid is None:
+            ap.error("no scope: pass --uid, --comm, or --all-users (or run via sudo)")
+    if args.host not in ("127.0.0.1", "::1", "localhost"):
+        logger.warning("Binding %s exposes raw syscall events beyond loopback!", args.host)
     try:
-        run_tracer(args.port)
+        run_tracer(args.host, args.port, None if args.all_users else uid, args.comm)
     except ImportError:
         logger.error("bcc not installed. In WSL run: scripts/setup_ebpf_wsl.sh")
         raise
-    except Exception as exc:  # noqa: BLE001
+    except OSError as exc:
         logger.error("Tracer failed (need root? run with sudo): %s", exc)
         raise
 

@@ -1,27 +1,31 @@
-"""Multi-language AST parser (tree-sitter) that extracts function-level units.
+"""Multi-language AST parser (tree-sitter) extracting function units, calls and imports.
 
-Supports Python, JavaScript, TypeScript, Go, and C++. If tree-sitter grammars
-are unavailable it degrades to a lightweight regex parser so the rest of the
-pipeline still functions (PRD §7.1).
+Supports Python, JavaScript/JSX, TypeScript/TSX, Go, C++, Rust and Java. If a
+grammar wheel is missing, that language degrades to a small regex parser so the
+rest of the pipeline still works (PRD §7.1).
 """
 
 from __future__ import annotations
 
 import hashlib
+import importlib
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Map file extensions to language names.
+MAX_FILE_BYTES = 1_500_000
+
 EXT_TO_LANG: dict[str, str] = {
     ".py": "python",
     ".js": "javascript",
     ".jsx": "javascript",
+    ".mjs": "javascript",
+    ".cjs": "javascript",
     ".ts": "typescript",
     ".tsx": "typescript",
     ".go": "go",
@@ -30,16 +34,85 @@ EXT_TO_LANG: dict[str, str] = {
     ".cxx": "cpp",
     ".hpp": "cpp",
     ".h": "cpp",
+    ".rs": "rust",
+    ".java": "java",
 }
 
-# tree-sitter node types that represent a function/method per language.
-FUNCTION_NODE_TYPES: dict[str, set[str]] = {
-    "python": {"function_definition"},
-    "javascript": {"function_declaration", "method_definition", "arrow_function"},
-    "typescript": {"function_declaration", "method_definition", "arrow_function"},
-    "go": {"function_declaration", "method_declaration"},
-    "cpp": {"function_definition"},
+# Grammar wheel (module, loader fn) per grammar key; ".tsx" needs its own grammar.
+_GRAMMARS: dict[str, tuple[str, str]] = {
+    "python": ("tree_sitter_python", "language"),
+    "javascript": ("tree_sitter_javascript", "language"),
+    "typescript": ("tree_sitter_typescript", "language_typescript"),
+    "tsx": ("tree_sitter_typescript", "language_tsx"),
+    "go": ("tree_sitter_go", "language"),
+    "cpp": ("tree_sitter_cpp", "language"),
+    "rust": ("tree_sitter_rust", "language"),
+    "java": ("tree_sitter_java", "language"),
 }
+
+
+@dataclass(frozen=True)
+class _Cfg:
+    """Per-language AST node vocabulary."""
+
+    funcs: frozenset[str]
+    classes: frozenset[str]
+    calls: frozenset[str]
+    namespaces: frozenset[str] = frozenset()
+
+
+_JS_FUNCS = frozenset(
+    {
+        "function_declaration",
+        "generator_function_declaration",
+        "method_definition",
+        "function_expression",
+        "function",
+        "generator_function",
+        "arrow_function",
+    }
+)
+_JS = _Cfg(
+    _JS_FUNCS,
+    frozenset({"class_declaration", "class"}),
+    frozenset({"call_expression", "new_expression"}),
+)
+_CFGS: dict[str, _Cfg] = {
+    "python": _Cfg(
+        frozenset({"function_definition"}), frozenset({"class_definition"}), frozenset({"call"})
+    ),
+    "javascript": _JS,
+    "typescript": _JS,
+    "go": _Cfg(
+        frozenset({"function_declaration", "method_declaration"}),
+        frozenset(),
+        frozenset({"call_expression"}),
+    ),
+    "cpp": _Cfg(
+        frozenset({"function_definition"}),
+        frozenset({"class_specifier", "struct_specifier"}),
+        frozenset({"call_expression"}),
+        frozenset({"namespace_definition"}),
+    ),
+    "rust": _Cfg(
+        frozenset({"function_item"}),
+        frozenset({"impl_item", "trait_item"}),
+        frozenset({"call_expression"}),
+        frozenset({"mod_item"}),
+    ),
+    "java": _Cfg(
+        frozenset({"method_declaration", "constructor_declaration"}),
+        frozenset(
+            {"class_declaration", "interface_declaration", "enum_declaration", "record_declaration"}
+        ),
+        frozenset({"method_invocation", "object_creation_expression"}),
+    ),
+}
+
+_NAME_NODES = frozenset(
+    {"identifier", "field_identifier", "property_identifier", "type_identifier", "name"}
+)
+_SELF_RECEIVERS = frozenset({"self", "this", "cls", "super", "super()", "Self"})
 
 
 @dataclass
@@ -55,206 +128,658 @@ class ParsedFunction:
     source_text: str
     calls: list[str] = field(default_factory=list)
     called_by: list[str] = field(default_factory=list)
-    imports: list[str] = field(default_factory=list)
-    last_modified: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    # local bound name -> dotted import target (file level, shared by every function in the file)
+    imports: dict[str, str] = field(default_factory=dict)
+    last_modified: datetime = field(default_factory=lambda: datetime.now(UTC))
     content_hash: str = ""
+    qualified_name: str = ""
+    class_name: str = ""  # innermost enclosing class / impl type / receiver ("" for free functions)
+    call_refs: list[list[str]] = field(default_factory=list)  # [callee, receiver] per distinct call
+
+    def __post_init__(self) -> None:
+        if not self.qualified_name:
+            self.qualified_name = self.function_name
 
     def to_dict(self) -> dict[str, Any]:
+        """JSON-safe dict with every field (inverse of `from_dict`)."""
         return {
             "id": self.id,
             "file_path": self.file_path,
             "language": self.language,
             "function_name": self.function_name,
+            "qualified_name": self.qualified_name,
+            "class_name": self.class_name,
             "start_line": self.start_line,
             "end_line": self.end_line,
+            "source_text": self.source_text,
+            "calls": list(self.calls),
+            "call_refs": [list(r) for r in self.call_refs],
+            "called_by": list(self.called_by),
+            "imports": dict(self.imports),
+            "last_modified": self.last_modified.isoformat(),
             "content_hash": self.content_hash,
         }
 
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> ParsedFunction:
+        """Rebuild from `to_dict` output; tolerant of missing optional keys."""
+        lm = d.get("last_modified")
+        try:
+            stamp = datetime.fromisoformat(lm) if lm else datetime.now(UTC)
+        except (TypeError, ValueError):
+            stamp = datetime.now(UTC)
+        text = d.get("source_text", "")
+        return cls(
+            id=d["id"],
+            file_path=d["file_path"],
+            language=d["language"],
+            function_name=d["function_name"],
+            start_line=int(d.get("start_line", 0)),
+            end_line=int(d.get("end_line", 0)),
+            source_text=text,
+            calls=list(d.get("calls", [])),
+            called_by=list(d.get("called_by", [])),
+            imports=dict(d.get("imports", {})),
+            last_modified=stamp,
+            content_hash=d.get("content_hash") or (content_hash(text) if text else ""),
+            qualified_name=d.get("qualified_name", ""),
+            class_name=d.get("class_name", ""),
+            call_refs=[list(r) for r in d.get("call_refs", [])],
+        )
 
-def function_id(file_path: str, name: str, start_line: int) -> str:
-    return "sha256:" + hashlib.sha256(f"{file_path}:{name}:{start_line}".encode()).hexdigest()[:32]
+
+def function_id(file_path: str, qualified_name: str, ordinal: int = 0) -> str:
+    """Stable id: depends on file, qualified name and duplicate ordinal, never on line numbers."""
+    raw = f"{file_path}\0{qualified_name}\0{ordinal}"
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()[:32]
 
 
 def content_hash(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
+    """SHA-256 hex digest of the source text."""
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
 
 
 def detect_language(file_path: str) -> str | None:
+    """Language name for a file path, or None if unsupported."""
     return EXT_TO_LANG.get(Path(file_path).suffix.lower())
 
 
-class ASTParser:
-    """Parses source files into `ParsedFunction` units.
+@dataclass
+class _Unit:
+    """Function under construction during the AST walk."""
 
-    Lazily loads tree-sitter grammars; on failure, falls back to regex parsing.
-    """
+    node: Any
+    name: str
+    qname: str
+    class_name: str
+    calls: dict[tuple[str, str], None] = field(default_factory=dict)  # ordered set
+
+
+class ASTParser:
+    """Parses source files into `ParsedFunction` units (tree-sitter, regex fallback)."""
 
     def __init__(self) -> None:
         self._parsers: dict[str, Any] = {}
-        self._tree_sitter_ready = self._try_load_tree_sitter()
+        self._missing: set[str] = set()
 
-    def _try_load_tree_sitter(self) -> bool:
-        # Preferred: the bundled tree_sitter_languages (one dep, all grammars).
-        try:
-            from tree_sitter_languages import get_parser  # type: ignore
-
-            self._get_parser = get_parser  # type: ignore[assignment]
-            return True
-        except Exception:  # noqa: BLE001 - try per-language grammar modules next
-            pass
-        # Fallback: individual tree-sitter-<lang> packages (work on Python 3.12+).
+    def _parser_for(self, grammar: str) -> Any | None:
+        """Lazily build a tree-sitter Parser for a grammar key; None if unavailable."""
+        if grammar in self._parsers:
+            return self._parsers[grammar]
+        if grammar in self._missing:
+            return None
         try:
             from tree_sitter import Language, Parser
 
-            loaders = {
-                "python": ("tree_sitter_python", "language"),
-                "javascript": ("tree_sitter_javascript", "language"),
-                "typescript": ("tree_sitter_typescript", "language_typescript"),
-                "go": ("tree_sitter_go", "language"),
-                "cpp": ("tree_sitter_cpp", "language"),
-            }
-            import importlib
-
-            for lang, (module_name, fn_name) in loaders.items():
-                try:
-                    mod = importlib.import_module(module_name)
-                    self._parsers[lang] = Parser(Language(getattr(mod, fn_name)()))
-                except Exception as exc:  # noqa: BLE001 - skip grammars not installed
-                    logger.debug("grammar %s unavailable: %s", lang, exc)
-            if self._parsers:
-                self._get_parser = None  # signals per-language dict mode
-                return True
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("tree-sitter core unavailable: %s", exc)
-        logger.warning("tree-sitter unavailable, using regex fallback parser")
-        return False
-
-    def _parser_for(self, language: str) -> Any:
-        """Return a tree-sitter Parser for a language, from either load mode."""
-        if getattr(self, "_get_parser", None) is not None:
-            return self._get_parser(language)
-        return self._parsers.get(language)
+            module_name, fn_name = _GRAMMARS[grammar]
+            mod = importlib.import_module(module_name)
+            parser = Parser(Language(getattr(mod, fn_name)()))
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError) as exc:
+            logger.warning("grammar %s unavailable, regex fallback: %s", grammar, exc)
+            self._missing.add(grammar)
+            return None
+        self._parsers[grammar] = parser
+        return parser
 
     def parse_file(self, file_path: str, source: str | None = None) -> list[ParsedFunction]:
-        """Parse a file and return its functions. Reads from disk if source is None."""
+        """Parse a file into functions. Reads from disk if source is None. Never raises."""
         language = detect_language(file_path)
         if language is None:
             return []
-        if source is None:
-            try:
-                source = Path(file_path).read_text(encoding="utf-8", errors="replace")
-            except OSError as exc:
-                logger.error("Cannot read %s: %s", file_path, exc)
+        try:
+            if source is None:
+                path = Path(file_path)
+                if path.stat().st_size > MAX_FILE_BYTES:
+                    logger.info("skipping %s: larger than %d bytes", file_path, MAX_FILE_BYTES)
+                    return []
+                source = path.read_text(encoding="utf-8", errors="replace")
+            elif len(source) > MAX_FILE_BYTES:
                 return []
-
-        if self._tree_sitter_ready:
-            try:
-                return self._parse_tree_sitter(file_path, language, source)
-            except Exception as exc:  # noqa: BLE001 - never fail the pipeline
-                logger.warning("tree-sitter parse failed for %s, falling back: %s", file_path, exc)
-        return self._parse_regex(file_path, language, source)
+            if not source.strip():
+                return []
+            grammar = "tsx" if file_path.lower().endswith(".tsx") else language
+            parser = self._parser_for(grammar)
+            if parser is not None:
+                return self._parse_tree_sitter(parser, file_path, language, source)
+            return self._parse_regex(file_path, language, source)
+        except OSError as exc:
+            logger.error("Cannot read %s: %s", file_path, exc)
+        except Exception as exc:  # noqa: BLE001 - parser must never break the pipeline
+            logger.warning("parse failed for %s: %s", file_path, exc)
+        return []
 
     # ── tree-sitter path ────────────────────────────────
     def _parse_tree_sitter(
-        self, file_path: str, language: str, source: str
+        self, parser: Any, file_path: str, language: str, source: str
     ) -> list[ParsedFunction]:
-        parser = self._parser_for(language)
-        if parser is None:
-            return self._parse_regex(file_path, language, source)
-        tree = parser.parse(source.encode())
-        wanted = FUNCTION_NODE_TYPES.get(language, {"function_definition"})
+        data = source.encode("utf-8", "replace")
+        tree = parser.parse(data)
+        cfg = _CFGS[language]
+        imports: dict[str, str] = {}
+
+        def text(n: Any) -> str:
+            return data[n.start_byte : n.end_byte].decode("utf-8", "replace")
+
+        def field_text(n: Any, name: str) -> str:
+            c = n.child_by_field_name(name)
+            return text(c) if c is not None else ""
+
+        def callee(n: Any) -> tuple[str, str] | None:
+            return _callee(n, language, text)
+
+        # Pass: iterative DFS with enter/leave markers keeping scope + unit stacks.
+        units: list[_Unit] = []
+        done: list[_Unit] = []
+        scopes: list[tuple[str, str, bool]] = []  # (kind, name, is_class)
+        stack: list[tuple[Any, str | None]] = [(tree.root_node, None)]
+        while stack:
+            node, leave = stack.pop()
+            if leave is not None:
+                if leave == "unit":
+                    units.pop()
+                scopes.pop()
+                continue
+            t = node.type
+            if t in cfg.funcs:
+                info = _func_info(node, language, text)
+                if info is not None:
+                    name, recv = info
+                    prefix = [s[1] for s in scopes if s[1]]
+                    cls = next((s[1] for s in reversed(scopes) if s[2]), "")
+                    if recv:
+                        prefix += recv.split(".")
+                        cls = recv.split(".")[-1]
+                    unit = _Unit(node, name, ".".join(prefix + [name]), cls)
+                    units.append(unit)
+                    done.append(unit)
+                    scopes.append(("func", name, False))
+                    stack.append((None, "unit"))
+            elif t in cfg.classes:
+                cname = _class_name(node, language, text)
+                if cname is not None:
+                    scopes.append(("class", cname, True))
+                    stack.append((None, "scope"))
+            elif t in cfg.namespaces:
+                nm = field_text(node, "name")
+                scopes.append(("ns", nm, False))
+                stack.append((None, "scope"))
+            elif t in cfg.calls:
+                if units:
+                    fnode = node
+                    ref = _call_ref(fnode, language, callee)
+                    if ref is not None:
+                        units[-1].calls.setdefault(ref)
+            elif t in _IMPORT_NODES.get(language, ()):
+                _collect_imports(node, language, text, imports)
+            elif t == "variable_declarator" and language in ("javascript", "typescript"):
+                _collect_require(node, text, imports)
+            for child in reversed(node.children):
+                stack.append((child, None))
+
+        counts: dict[str, int] = {}
         functions: list[ParsedFunction] = []
-        source_bytes = source.encode()
-
-        _NAME_TYPES = ("identifier", "name", "field_identifier", "property_identifier")
-
-        def _text(child: Any) -> str:
-            return source_bytes[child.start_byte : child.end_byte].decode(errors="replace")
-
-        def node_name(node: Any) -> str:
-            for child in node.children:
-                if child.type in _NAME_TYPES:
-                    return _text(child)
-            # Anonymous (e.g. arrow function) — borrow the name it's assigned to:
-            #   const foo = () => …   |   foo: () => …   |   foo = () => …
-            parent = node.parent
-            if parent and parent.type in (
-                "variable_declarator",
-                "assignment_expression",
-                "pair",
-                "public_field_definition",
-                "property_signature",
-            ):
-                for child in parent.children:
-                    if child.type in _NAME_TYPES + ("shorthand_property_identifier",):
-                        return _text(child)
-            return "<anonymous>"
-
-        def walk(node: Any) -> None:
-            if node.type in wanted:
-                text = source_bytes[node.start_byte : node.end_byte].decode(errors="replace")
-                name = node_name(node)
-                start = node.start_point[0] + 1
-                functions.append(
-                    ParsedFunction(
-                        id=function_id(file_path, name, start),
-                        file_path=file_path,
-                        language=language,
-                        function_name=name,
-                        start_line=start,
-                        end_line=node.end_point[0] + 1,
-                        source_text=text,
-                        content_hash=content_hash(text),
-                        calls=self._extract_calls(text),
-                    )
+        for u in sorted(done, key=lambda x: x.node.start_byte):
+            ordinal = counts.get(u.qname, 0)
+            counts[u.qname] = ordinal + 1
+            body = data[u.node.start_byte : u.node.end_byte].decode("utf-8", "replace")
+            refs = [[n, r] for n, r in u.calls]
+            names = list(dict.fromkeys(n for n, _ in u.calls))
+            functions.append(
+                ParsedFunction(
+                    id=function_id(file_path, u.qname, ordinal),
+                    file_path=file_path,
+                    language=language,
+                    function_name=u.name,
+                    start_line=u.node.start_point[0] + 1,
+                    end_line=u.node.end_point[0] + 1,
+                    source_text=body,
+                    calls=names,
+                    imports=imports,
+                    content_hash=content_hash(body),
+                    qualified_name=u.qname,
+                    class_name=u.class_name,
+                    call_refs=refs,
                 )
-            for child in node.children:
-                walk(child)
-
-        walk(tree.root_node)
+            )
         return functions
 
-    # ── regex fallback ──────────────────────────────────
+    # ── regex fallback (grammar missing) ────────────────
+    _KEYWORDS = frozenset(
+        {"if", "for", "while", "switch", "catch", "return", "else", "do", "try", "sizeof",
+         "function", "def", "func", "fn", "new", "throw", "elif", "match", "with", "await"}
+    )  # fmt: skip
     _REGEX_BY_LANG: dict[str, re.Pattern[str]] = {
-        "python": re.compile(r"^\s*def\s+(\w+)\s*\(", re.MULTILINE),
-        "javascript": re.compile(r"\bfunction\s+(\w+)\s*\(|(\w+)\s*[:=]\s*(?:async\s*)?\("),
-        "typescript": re.compile(r"\bfunction\s+(\w+)\s*\(|(\w+)\s*[:=]\s*(?:async\s*)?\("),
-        "go": re.compile(r"^\s*func\s+(?:\([^)]*\)\s*)?(\w+)\s*\(", re.MULTILINE),
-        "cpp": re.compile(r"^\s*[\w:<>*&\s]+?\s+(\w+)\s*\([^;]*\)\s*\{", re.MULTILINE),
+        "python": re.compile(r"^[ \t]*(?:async\s+)?def\s+(\w+)\s*\(", re.MULTILINE),
+        "javascript": re.compile(
+            r"\bfunction\s*\*?\s*(\w+)\s*\("
+            r"|\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>"
+            r"|^[ \t]*(?:async\s+|static\s+)*(\w+)\s*\([^)\n]*\)\s*\{",
+            re.MULTILINE,
+        ),
+        "go": re.compile(r"^func\s+(?:\([^)]*\)\s*)?(\w+)\s*\(", re.MULTILINE),
+        "cpp": re.compile(
+            r"^[ \t]*[\w:<>~*&][\w:<>~*&\s,]*?[\s*&]([\w:~]+|operator\s*\S+)\s*\([^;{}]*\)"
+            r"\s*(?:const\s*)?(?:noexcept\s*)?\{",
+            re.MULTILINE,
+        ),
+        "rust": re.compile(
+            r"^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)", re.MULTILINE
+        ),
+        "java": re.compile(
+            r"^[ \t]*(?:(?:public|private|protected|static|final|abstract|synchronized)\s+)+"
+            r"[\w<>\[\],\s?]*?\s*(\w+)\s*\([^;{)]*\)\s*(?:throws\s+[\w.,\s]+)?\{",
+            re.MULTILINE,
+        ),
     }
+    _REGEX_BY_LANG["typescript"] = _REGEX_BY_LANG["javascript"]
+    _CALL_RE = re.compile(r"(?:\b(\w+)\s*\.\s*)?\b(\w+)\s*\(")
 
     def _parse_regex(self, file_path: str, language: str, source: str) -> list[ParsedFunction]:
         pattern = self._REGEX_BY_LANG.get(language)
         if pattern is None:
             return []
         lines = source.splitlines()
+        found: list[tuple[str, int]] = []
+        for m in pattern.finditer(source):
+            name = next((g for g in m.groups() if g), "")
+            if not name or name in self._KEYWORDS:
+                continue
+            found.append((name, source.count("\n", 0, m.start()) + 1))
+        counts: dict[str, int] = {}
         functions: list[ParsedFunction] = []
-        for match in pattern.finditer(source):
-            name = next((g for g in match.groups() if g), "<anonymous>")
-            start_line = source[: match.start()].count("\n") + 1
-            end_line = min(start_line + 20, len(lines))  # coarse bound in fallback mode
-            text = "\n".join(lines[start_line - 1 : end_line])
+        for name, start in found:
+            end = (
+                self._py_end(lines, start)
+                if language == "python"
+                else self._brace_end(lines, start, language)
+            )
+            body = "\n".join(lines[start - 1 : end])
+            ordinal = counts.get(name, 0)
+            counts[name] = ordinal + 1
+            refs: dict[tuple[str, str], None] = {}
+            skip_own = True
+            for cm in self._CALL_RE.finditer(body):
+                callee_name, recv = cm.group(2), cm.group(1) or ""
+                if callee_name in self._KEYWORDS:
+                    continue
+                if skip_own and callee_name == name and not recv:
+                    skip_own = False  # the definition itself
+                    continue
+                refs.setdefault((callee_name, recv))
             functions.append(
                 ParsedFunction(
-                    id=function_id(file_path, name, start_line),
+                    id=function_id(file_path, name, ordinal),
                     file_path=file_path,
                     language=language,
                     function_name=name,
-                    start_line=start_line,
-                    end_line=end_line,
-                    source_text=text,
-                    content_hash=content_hash(text),
-                    calls=self._extract_calls(text),
+                    start_line=start,
+                    end_line=end,
+                    source_text=body,
+                    calls=list(dict.fromkeys(n for n, _ in refs)),
+                    content_hash=content_hash(body),
+                    qualified_name=name,
+                    call_refs=[[n, r] for n, r in refs],
                 )
             )
         return functions
 
     @staticmethod
-    def _extract_calls(text: str) -> list[str]:
-        """Best-effort extraction of called identifiers for building CALLS edges."""
-        calls = set(re.findall(r"(\w+)\s*\(", text))
-        keywords = {"if", "for", "while", "switch", "catch", "return", "func", "def", "function"}
-        return sorted(calls - keywords)
+    def _py_end(lines: list[str], start: int) -> int:
+        """Last line of an indentation-delimited block starting at 1-based `start`."""
+        head = lines[start - 1]
+        indent = len(head) - len(head.lstrip())
+        end = start
+        for i in range(start, len(lines)):
+            ln = lines[i]
+            if ln.strip() and len(ln) - len(ln.lstrip()) <= indent:
+                break
+            if ln.strip():
+                end = i + 1
+        return end
+
+    @staticmethod
+    def _brace_end(lines: list[str], start: int, language: str) -> int:
+        """Last line of a brace-delimited body; naive (ignores braces in strings)."""
+        depth, opened = 0, False
+        for i in range(start - 1, len(lines)):
+            for ch in lines[i]:
+                if ch == "{":
+                    depth += 1
+                    opened = True
+                elif ch == "}":
+                    depth -= 1
+            if opened and depth <= 0:
+                return i + 1
+            if not opened and language == "rust" and lines[i].rstrip().endswith(";"):
+                return i + 1
+        return len(lines)
+
+
+# ── tree-sitter helpers (module level: pure functions of node + text getter) ──
+def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
+    """Return (function name, receiver/qualifier or "") or None if node is not a named unit."""
+    t = node.type
+    if language == "cpp":
+        d = node.child_by_field_name("declarator")
+        while d is not None and d.type != "function_declarator":
+            nxt = d.child_by_field_name("declarator")
+            if nxt is None:
+                nxt = next(
+                    (
+                        c
+                        for c in d.named_children
+                        if c.type.endswith("_declarator") or c.type == "function_declarator"
+                    ),
+                    None,
+                )
+            d = nxt
+        if d is None:
+            return None
+        nm = d.child_by_field_name("declarator")
+        if nm is None:
+            return None
+        full = text(nm).replace("::", ".")
+        if nm.type == "template_function" or "<" in full and nm.type != "operator_name":
+            full = re.sub(r"<[^<>]*>", "", full)
+        if "." in full and nm.type != "operator_name":
+            prefix, _, name = full.rpartition(".")
+            return (name, prefix) if name else None
+        return (full, "") if full else None
+    if language == "go":
+        name_n = node.child_by_field_name("name")
+        if name_n is None:
+            return None
+        recv = ""
+        if t == "method_declaration":
+            r = node.child_by_field_name("receiver")
+            if r is not None:
+                m = re.search(
+                    r"\*?\s*([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*\)?\s*$", text(r).strip("() \n")
+                )
+                recv = m.group(1) if m else ""
+        return text(name_n), recv
+    name_n = node.child_by_field_name("name")
+    if name_n is not None:
+        return text(name_n), ""
+    if language in ("javascript", "typescript") and t in (
+        "arrow_function",
+        "function_expression",
+        "function",
+        "generator_function",
+    ):
+        nm = _assigned_name(node, text)
+        return (nm, "") if nm else None
+    return None
+
+
+def _assigned_name(node: Any, text: Any) -> str:
+    """Name a JS/TS anonymous function receives from its binding site, else ''."""
+    p = node.parent
+    if p is not None and p.type == "arguments":  # const f = useCallback(() => ..)
+        call = p.parent
+        if call is not None and call.type == "call_expression":
+            p = call.parent
+    while p is not None and p.type in (
+        "parenthesized_expression",
+        "as_expression",
+        "satisfies_expression",
+        "non_null_expression",
+    ):
+        p = p.parent
+    if p is None:
+        return ""
+    t = p.type
+    if t == "variable_declarator":
+        n = p.child_by_field_name("name")
+        return text(n) if n is not None and n.type == "identifier" else ""
+    if t == "assignment_expression":
+        left = p.child_by_field_name("left")
+        if left is None:
+            return ""
+        if left.type == "identifier":
+            return str(text(left))
+        if left.type == "member_expression":
+            prop = left.child_by_field_name("property")
+            return text(prop) if prop is not None else ""
+        return ""
+    if t == "pair":
+        k = p.child_by_field_name("key")
+        return text(k).strip("'\"") if k is not None else ""
+    if t in ("field_definition", "public_field_definition"):
+        k = p.child_by_field_name("property") or p.child_by_field_name("name")
+        return text(k) if k is not None else ""
+    return ""
+
+
+def _class_name(node: Any, language: str, text: Any) -> str | None:
+    """Enclosing-type name for a class-like node (impl type for Rust)."""
+    field_name = "type" if node.type == "impl_item" else "name"
+    n = node.child_by_field_name(field_name)
+    if n is None:
+        return None
+    if n.type == "generic_type":
+        inner = n.child_by_field_name("type")
+        n = inner if inner is not None else n
+    return re.sub(r"<.*", "", text(n)).replace("::", ".")
+
+
+def _callee(n: Any, language: str, text: Any) -> tuple[str, str] | None:
+    """(callee name, receiver text) from a call's function expression."""
+    t = n.type
+    if t in _NAME_NODES:
+        return text(n), ""
+    pairs = {
+        "attribute": ("object", "attribute"),
+        "member_expression": ("object", "property"),
+        "selector_expression": ("operand", "field"),
+        "field_expression": ("argument" if language == "cpp" else "value", "field"),
+        "qualified_identifier": ("scope", "name"),
+        "scoped_identifier": ("path", "name"),
+    }
+    if t in pairs:
+        recv_f, name_f = pairs[t]
+        name_n, recv_n = n.child_by_field_name(name_f), n.child_by_field_name(recv_f)
+        if name_n is None:
+            return None
+        inner = (
+            _callee(name_n, language, text)
+            if name_n.type not in _NAME_NODES
+            else (text(name_n), "")
+        )
+        if inner is None:
+            return None
+        recv = text(recv_n)[:80].replace("::", ".") if recv_n is not None else ""
+        return inner[0], recv
+    if t in ("template_function", "generic_function", "template_method"):
+        inner_n = n.child_by_field_name("name") or n.child_by_field_name("function")
+        return _callee(inner_n, language, text) if inner_n is not None else None
+    if t in ("parenthesized_expression", "await_expression", "non_null_expression"):
+        return None
+    return None
+
+
+def _call_ref(node: Any, language: str, callee: Any) -> tuple[str, str] | None:
+    """Extract (name, receiver) from a call-like node."""
+    t = node.type
+    if language == "java":
+        if t == "method_invocation":
+            name = node.child_by_field_name("name")
+            obj = node.child_by_field_name("object")
+            if name is None:
+                return None
+            recv = _node_text(obj)[:80] if obj is not None else ""
+            return _node_text(name), recv
+        ty = node.child_by_field_name("type")
+        if ty is None:
+            return None
+        return re.sub(r"<.*", "", _node_text(ty)).rsplit(".", 1)[-1], "new"
+    f = node.child_by_field_name("constructor" if t == "new_expression" else "function")
+    if f is None:
+        return None
+    ref = callee(f)
+    if ref is None:
+        return None
+    if t == "new_expression":
+        return ref[0], "new"
+    return ref  # type: ignore[no-any-return]
+
+
+def _node_text(n: Any) -> str:
+    """Text of a node via tree-sitter's own buffer (used where no source getter is threaded)."""
+    raw = n.text
+    return raw.decode("utf-8", "replace") if raw is not None else ""
+
+
+_IMPORT_NODES: dict[str, frozenset[str]] = {
+    "python": frozenset({"import_statement", "import_from_statement"}),
+    "javascript": frozenset({"import_statement"}),
+    "typescript": frozenset({"import_statement"}),
+    "go": frozenset({"import_spec"}),
+    "cpp": frozenset({"preproc_include"}),
+    "rust": frozenset({"use_declaration"}),
+    "java": frozenset({"import_declaration"}),
+}
+
+
+def _norm_module(path: str) -> str:
+    """Normalise a path-like module spec ('../utils/x.js') to dotted form ('utils.x')."""
+    p = re.sub(r"\.(?:js|jsx|ts|tsx|mjs|cjs|h|hpp)$", "", path.strip("'\"<> "))
+    segs = [s for s in re.split(r"[/\\]", p) if s and s not in (".", "..")]
+    return ".".join(segs)
+
+
+def _collect_imports(node: Any, language: str, text: Any, imp: dict[str, str]) -> None:
+    """Record local-name -> dotted target for one import node."""
+    t = node.type
+    if language == "python":
+        if t == "import_statement":
+            for c in node.named_children:
+                if c.type == "dotted_name":
+                    full = text(c)
+                    imp.setdefault(full, full)
+                    imp.setdefault(full.split(".")[0], full.split(".")[0])
+                elif c.type == "aliased_import":
+                    nm, al = c.child_by_field_name("name"), c.child_by_field_name("alias")
+                    if nm is not None and al is not None:
+                        imp[text(al)] = text(nm)
+        else:
+            mod_n = node.child_by_field_name("module_name")
+            mod = text(mod_n).lstrip(".") if mod_n is not None else ""
+            for c in node.children_by_field_name("name"):
+                if c.type == "aliased_import":
+                    nm, al = c.child_by_field_name("name"), c.child_by_field_name("alias")
+                    if nm is not None and al is not None:
+                        imp[text(al)] = f"{mod}.{text(nm)}" if mod else text(nm)
+                else:
+                    nm_t = text(c)
+                    imp[nm_t] = f"{mod}.{nm_t}" if mod else nm_t
+    elif language in ("javascript", "typescript"):
+        src = node.child_by_field_name("source")
+        if src is None:
+            return
+        mod = _norm_module(text(src))
+        for c in node.named_children:
+            if c.type != "import_clause":
+                continue
+            for cc in c.named_children:
+                if cc.type == "identifier":  # default import
+                    imp[text(cc)] = mod
+                elif cc.type == "namespace_import":
+                    ids = [x for x in cc.named_children if x.type == "identifier"]
+                    if ids:
+                        imp[text(ids[-1])] = mod
+                elif cc.type == "named_imports":
+                    for sp in cc.named_children:
+                        nm, al = sp.child_by_field_name("name"), sp.child_by_field_name("alias")
+                        if nm is not None:
+                            imp[text(al or nm)] = f"{mod}.{text(nm)}"
+    elif language == "go":
+        path_n, name_n = node.child_by_field_name("path"), node.child_by_field_name("name")
+        if path_n is None:
+            return
+        mod = _norm_module(text(path_n))
+        local = text(name_n) if name_n is not None else mod.rsplit(".", 1)[-1]
+        imp[local] = mod
+    elif language == "cpp":
+        p = node.child_by_field_name("path")
+        if p is not None:
+            mod = _norm_module(text(p))
+            imp[mod.rsplit(".", 1)[-1]] = mod
+    elif language == "java":
+        for c in node.named_children:
+            if c.type == "scoped_identifier":
+                full = text(c)
+                imp[full.rsplit(".", 1)[-1]] = full
+    elif language == "rust":
+        arg = node.child_by_field_name("argument")
+        if arg is not None:
+            _rust_use(arg, "", text, imp)
+
+
+def _rust_use(n: Any, prefix: str, text: Any, imp: dict[str, str]) -> None:
+    """Flatten a Rust use-tree into local -> dotted path entries."""
+    t = n.type
+    join = lambda s: f"{prefix}.{s}" if prefix else s  # noqa: E731
+    if t == "scoped_identifier":
+        full = join(text(n).replace("::", "."))
+        imp[full.rsplit(".", 1)[-1]] = full
+    elif t == "identifier":
+        imp[text(n)] = join(text(n))
+    elif t == "use_as_clause":
+        p, al = n.child_by_field_name("path"), n.child_by_field_name("alias")
+        if p is not None and al is not None:
+            imp[text(al)] = join(text(p).replace("::", "."))
+    elif t == "scoped_use_list":
+        p, lst = n.child_by_field_name("path"), n.child_by_field_name("list")
+        if lst is not None:
+            new_prefix = join(text(p).replace("::", ".")) if p is not None else prefix
+            for c in lst.named_children:
+                _rust_use(c, new_prefix, text, imp)
+    elif t == "use_list":
+        for c in n.named_children:
+            _rust_use(c, prefix, text, imp)
+
+
+def _collect_require(node: Any, text: Any, imp: dict[str, str]) -> None:
+    """`const x = require('m')` / `const {a, b: c} = require('m')`."""
+    val, name = node.child_by_field_name("value"), node.child_by_field_name("name")
+    if val is None or name is None or val.type != "call_expression":
+        return
+    fn = val.child_by_field_name("function")
+    args = val.child_by_field_name("arguments")
+    if fn is None or text(fn) != "require" or args is None or not args.named_children:
+        return
+    mod = _norm_module(text(args.named_children[0]))
+    if name.type == "identifier":
+        imp[text(name)] = mod
+    elif name.type == "object_pattern":
+        for c in name.named_children:
+            if c.type == "shorthand_property_identifier_pattern":
+                imp[text(c)] = f"{mod}.{text(c)}"
+            elif c.type == "pair_pattern":
+                k, v = c.child_by_field_name("key"), c.child_by_field_name("value")
+                if k is not None and v is not None:
+                    imp[text(v)] = f"{mod}.{text(k)}"
 
 
 # Module-level singleton used by the service layer.
@@ -262,6 +787,7 @@ _parser: ASTParser | None = None
 
 
 def get_parser() -> ASTParser:
+    """Process-wide parser instance."""
     global _parser
     if _parser is None:
         _parser = ASTParser()

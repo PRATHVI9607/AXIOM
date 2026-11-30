@@ -1,6 +1,6 @@
 # Makefile — common AXIOM developer commands. Run `make help` to list them.
 .DEFAULT_GOAL := help
-.PHONY: help install run run-dev test migrate lint build-ext build-dash setup-ebpf trace serve build-binary build-wheel publish publish-test
+.PHONY: help install run run-dev test migrate lint build-ext build-dash setup-ebpf trace serve build-binary build-wheel publish publish-test keys check
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -9,14 +9,21 @@ help:  ## Show this help
 install:  ## Install all Python dependencies (base + dev)
 	pip install -e ".[dev]"
 
-run:  ## Start full stack with Docker Compose
+keys:  ## Generate RS256 JWT keys into ./secrets (used by docker compose)
+	mkdir -p secrets && openssl genrsa -out secrets/jwt_private.pem 2048 && \
+	  openssl rsa -in secrets/jwt_private.pem -pubout -out secrets/jwt_public.pem && chmod 600 secrets/jwt_private.pem
+
+run:  ## Start full stack with Docker Compose (run `make keys` once first)
 	docker compose up --build
 
-run-dev:  ## Start backend in hot-reload mode (needs local Postgres or SQLite URL)
-	uvicorn axiom.main:app --reload --host 0.0.0.0 --port 8000
+check:  ## Offline AXIOM risk gate on this repo
+	axiom check . --threshold 0.7
 
-serve:  ## Start backend via the axiom CLI (migrates then serves)
-	axiom serve --port 8000
+run-dev:  ## Start backend in hot-reload mode (127.0.0.1)
+	axiom serve --reload
+
+serve:  ## Start backend via the axiom CLI (validates config, migrates, serves)
+	axiom serve
 
 build-binary:  ## Build a standalone backend binary with PyInstaller (dist/axiom)
 	pip install pyinstaller
@@ -36,21 +43,22 @@ publish:  ## Upload to PyPI (needs a token; see PUBLISHING.md)
 	twine upload dist/loki_axiom-*
 
 test:  ## Run all tests with coverage
-	pytest tests/ -v --cov=axiom --cov-report=term-missing
+	pytest --cov=axiom --cov-fail-under=80 -m "not slow"
 
 migrate:  ## Run Alembic migrations to latest
-	alembic upgrade head
+	axiom migrate
 
-lint:  ## Run black + isort + mypy
-	black axiom tests
-	isort axiom tests
+lint:  ## Run ruff + black + isort + mypy
+	ruff check axiom tests scripts
+	black axiom tests scripts
+	isort axiom tests scripts
 	mypy axiom
 
 build-ext:  ## Build VS Code extension
-	cd vscode-extension && npm install && npm run compile
+	cd vscode-extension && npm ci && npm run compile
 
 build-dash:  ## Build React dashboard
-	cd dashboard && npm install && npm run build
+	cd dashboard && npm ci && npm run build
 
 setup-ebpf:  ## Install BCC in WSL for the real eBPF tracer (run once)
 	wsl.exe -e bash -lc "cd \$$(wslpath '$(CURDIR)') && bash scripts/setup_ebpf_wsl.sh"

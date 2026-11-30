@@ -16,9 +16,15 @@ GITHUB_CLIENT_SECRET=...
 # RS256 signing keys (generate, keep private key secret):
 #   openssl genrsa -out private.pem 2048
 #   openssl rsa -in private.pem -pubout -out public.pem
-AXIOM_JWT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
-AXIOM_JWT_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
+# Preferred: point at files (mounted secrets). No newline-escaping pitfalls.
+AXIOM_JWT_PRIVATE_KEY_PATH=/run/keys/jwt_private.pem
+AXIOM_JWT_PUBLIC_KEY_PATH=/run/keys/jwt_public.pem
+# Or inline PEM with real newlines, or "\n" escapes (single line):
+# AXIOM_JWT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
 ```
+
+`axiom serve --host 0.0.0.0` (the container default) refuses to start without
+`AXIOM_AUTH_REQUIRED=true` and parseable RS256 keys (`AXIOM_ALLOW_INSECURE=true` overrides; never in production).
 With auth on, the dashboard uses the GitHub OAuth flow and CI uses API keys
 (`POST /api/v1/auth/apikeys`). The VS Code extension points at the server via
 `axiom.serverUrl` + `AXIOM: Set API Token`.
@@ -29,14 +35,15 @@ SQLite is the local default. In production:
 ```bash
 DATABASE_URL=postgresql+asyncpg://axiom:STRONGPASS@postgres:5432/axiom
 ```
-Run migrations on deploy: `alembic upgrade head` (the Docker/Helm entrypoints do this).
-Never use `create_all` in production — always Alembic.
+Migrations: `axiom migrate` (also run by `axiom serve`; Helm runs it once as a post-install/pre-upgrade Job).
+There is no `create_all` fallback; a failed migration stops startup.
 
 ## 3. Deploy with Docker Compose or Kubernetes
 
 **Compose (single host):**
 ```bash
-docker compose up --build -d      # api + postgres + chromadb, health-checked
+make keys                         # RS256 keys into ./secrets (mounted read-only)
+docker compose up --build -d      # api + postgres + chromadb, health-checked, API on 127.0.0.1:8000
 ```
 **Kubernetes (Helm):**
 ```bash
@@ -79,7 +86,7 @@ runs static-only automatically.
 
 ## 9. Distributing the VS Code extension
 
-- Internal: share `vscode-extension/axiom-intelligence-1.0.0.vsix` (`code --install-extension …`).
+- Internal: share a built `.vsix` (`npx vsce package`) (`code --install-extension …`).
 - Public: `vsce publish` to the Marketplace (needs a publisher + token).
 - Set `axiom.serverUrl` to the hosted backend in the shared settings so teammates just install and go.
 

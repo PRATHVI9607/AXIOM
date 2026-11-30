@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import secrets
 import sys
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
@@ -40,18 +42,27 @@ class Settings(BaseSettings):
     # ── Auth ─────────────────────────────────────────────
     jwt_private_key: str = Field(default="", alias="AXIOM_JWT_PRIVATE_KEY")
     jwt_public_key: str = Field(default="", alias="AXIOM_JWT_PUBLIC_KEY")
+    jwt_private_key_path: str = Field(default="", alias="AXIOM_JWT_PRIVATE_KEY_PATH")
+    jwt_public_key_path: str = Field(default="", alias="AXIOM_JWT_PUBLIC_KEY_PATH")
+    # HS256 dev fallback: random per process unless explicitly set (tokens die on restart).
     jwt_dev_secret: str = Field(
-        default="axiom-dev-only-secret-change-me-32bytes+", alias="AXIOM_JWT_DEV_SECRET"
+        default_factory=lambda: secrets.token_urlsafe(48), alias="AXIOM_JWT_DEV_SECRET"
     )
     jwt_expiry_hours: int = 24
     jwt_refresh_days: int = 7
     github_client_id: str = Field(default="", alias="GITHUB_CLIENT_ID")
     github_client_secret: str = Field(default="", alias="GITHUB_CLIENT_SECRET")
     auth_provider: Literal["github", "local"] = Field(default="github", alias="AXIOM_AUTH_PROVIDER")
-    # Auth is OFF by default: AXIOM is a laptop-runnable single-user tool on
-    # localhost (PRD "usable in 5 minutes"). Turn ON for shared/team/prod servers
-    # exposed beyond localhost — then GitHub OAuth or API keys are enforced.
+    # Auth may be OFF only while bound to loopback (see security.validate_startup).
     auth_required: bool = Field(default=False, alias="AXIOM_AUTH_REQUIRED")
+    # Escape hatch: allow a non-loopback bind without auth/RS256. Never for production.
+    allow_insecure: bool = Field(default=False, alias="AXIOM_ALLOW_INSECURE")
+    # Comma-separated absolute directories projects must live under (empty = any).
+    allowed_roots: str = Field(default="", alias="AXIOM_ALLOWED_ROOTS")
+
+    # ── Server bind ──────────────────────────────────────
+    host: str = Field(default="127.0.0.1", alias="AXIOM_HOST")
+    port: int = Field(default=8000, alias="AXIOM_PORT")
 
     # ── eBPF ─────────────────────────────────────────────
     ebpf_enabled: bool = Field(default=True, alias="AXIOM_EBPF_ENABLED")
@@ -67,14 +78,43 @@ class Settings(BaseSettings):
     air_gapped: bool = Field(default=False, alias="AXIOM_AIR_GAPPED")
 
     # ── Derived / computed properties ────────────────────
+    @staticmethod
+    def _pem(value: str, path: str) -> str:
+        """Resolve a PEM from a file path or an env value with literal "\\n" escapes."""
+        if path.strip():
+            return Path(path).expanduser().read_text(encoding="utf-8").strip()
+        return value.replace("\\n", "\n").strip()
+
+    @property
+    def private_pem(self) -> str:
+        """RS256 private key PEM ('' if unset). Raises OSError if the file is unreadable."""
+        return self._pem(self.jwt_private_key, self.jwt_private_key_path)
+
+    @property
+    def public_pem(self) -> str:
+        """RS256 public key PEM ('' if unset). Raises OSError if the file is unreadable."""
+        return self._pem(self.jwt_public_key, self.jwt_public_key_path)
+
     @property
     def use_rs256(self) -> bool:
-        """True when RS256 PEM keys are configured; otherwise HS256 dev fallback."""
-        return bool(self.jwt_private_key.strip() and self.jwt_public_key.strip())
+        """True when both RS256 keys are configured; otherwise HS256 dev fallback."""
+        return bool(
+            (self.jwt_private_key.strip() or self.jwt_private_key_path.strip())
+            and (self.jwt_public_key.strip() or self.jwt_public_key_path.strip())
+        )
 
     @property
     def jwt_algorithm(self) -> str:
         return "RS256" if self.use_rs256 else "HS256"
+
+    @property
+    def allowed_root_list(self) -> list[Path]:
+        """Resolved allowed project roots (empty = unrestricted)."""
+        return [
+            Path(p.strip()).expanduser().resolve()
+            for p in self.allowed_roots.split(",")
+            if p.strip()
+        ]
 
     @property
     def ebpf_native(self) -> bool:

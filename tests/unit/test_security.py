@@ -1,6 +1,7 @@
 """Unit tests for JWT, API-key hashing, and password helpers (PRD §7.13, §12.1)."""
 
-import time
+
+from datetime import UTC
 
 import jwt
 import pytest
@@ -31,12 +32,12 @@ def test_refresh_token_typed():
 
 
 def test_expired_token_rejected():
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from axiom.core.config import get_settings
 
     s = get_settings()
-    past = datetime.now(timezone.utc) - timedelta(hours=1)
+    past = datetime.now(UTC) - timedelta(hours=1)
     token = jwt.encode(
         {"sub": "x", "type": "access", "exp": past}, s.jwt_dev_secret, algorithm=s.jwt_algorithm
     )
@@ -62,3 +63,98 @@ def test_password_hash_verify():
     assert h != "s3cret"
     assert verify_password("s3cret", h)
     assert not verify_password("wrong", h)
+
+
+# ── startup validation / PEM handling ────────────────────
+def _rsa_pair() -> tuple[str, str]:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    priv = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    pub = (
+        key.public_key()
+        .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        .decode()
+    )
+    return priv, pub
+
+
+def _settings(**kw):
+    from axiom.core.config import Settings
+
+    return Settings(_env_file=None, **kw)
+
+
+def test_validate_startup_matrix():
+    from axiom.core.security import validate_startup
+
+    priv, pub = _rsa_pair()
+    validate_startup(_settings(), "127.0.0.1")  # auth off on loopback is fine
+    validate_startup(_settings(), "::1")
+    validate_startup(_settings(), "localhost")
+    with pytest.raises(RuntimeError, match="non-loopback"):
+        validate_startup(_settings(), "0.0.0.0")
+    with pytest.raises(RuntimeError, match="RS256"):
+        validate_startup(_settings(AXIOM_AUTH_REQUIRED=True), "0.0.0.0")  # no keys
+    validate_startup(
+        _settings(AXIOM_AUTH_REQUIRED=True, AXIOM_JWT_PRIVATE_KEY=priv, AXIOM_JWT_PUBLIC_KEY=pub),
+        "0.0.0.0",
+    )
+    validate_startup(_settings(AXIOM_ALLOW_INSECURE=True), "0.0.0.0")
+
+
+def test_validate_startup_single_or_bad_key():
+    from axiom.core.security import validate_startup
+
+    priv, pub = _rsa_pair()
+    with pytest.raises(RuntimeError, match="Only one"):
+        validate_startup(_settings(AXIOM_JWT_PRIVATE_KEY=priv), "127.0.0.1")
+    with pytest.raises(RuntimeError, match="Invalid RS256"):
+        validate_startup(
+            _settings(AXIOM_JWT_PRIVATE_KEY="junk", AXIOM_JWT_PUBLIC_KEY=pub), "127.0.0.1"
+        )
+    with pytest.raises(RuntimeError, match="Cannot read"):
+        validate_startup(
+            _settings(AXIOM_JWT_PRIVATE_KEY_PATH="/nope/x.pem", AXIOM_JWT_PUBLIC_KEY=pub),
+            "127.0.0.1",
+        )
+
+
+def test_pem_with_literal_newlines_and_files(tmp_path):
+    from axiom.core.security import validate_startup
+
+    priv, pub = _rsa_pair()
+    escaped = _settings(
+        AXIOM_JWT_PRIVATE_KEY=priv.strip().replace("\n", "\\n"),
+        AXIOM_JWT_PUBLIC_KEY=pub.strip().replace("\n", "\\n"),
+    )
+    assert "\n" not in escaped.jwt_private_key  # env value is a single escaped line
+    validate_startup(escaped, "127.0.0.1")
+    token, _ = create_access_token("user:1", settings=escaped)
+    assert decode_token(token, escaped)["sub"] == "user:1"
+    assert jwt.get_unverified_header(token)["alg"] == "RS256"
+
+    (tmp_path / "k.pem").write_text(priv)
+    (tmp_path / "k.pub").write_text(pub)
+    from_files = _settings(
+        AXIOM_JWT_PRIVATE_KEY_PATH=str(tmp_path / "k.pem"),
+        AXIOM_JWT_PUBLIC_KEY_PATH=str(tmp_path / "k.pub"),
+    )
+    validate_startup(from_files, "127.0.0.1")
+    assert decode_token(create_access_token("user:2", settings=from_files)[0], from_files)
+
+
+def test_dev_secret_is_random_per_settings_instance(monkeypatch):
+    monkeypatch.delenv("AXIOM_JWT_DEV_SECRET")
+    assert _settings().jwt_dev_secret != _settings().jwt_dev_secret
+    assert len(_settings().jwt_dev_secret) >= 48
+
+
+def test_decode_token_type_enforced():
+    with pytest.raises(jwt.InvalidTokenError):
+        decode_token(create_refresh_token("user:1"), token_type="access")

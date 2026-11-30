@@ -2,54 +2,60 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-import jwt
-from fastapi import FastAPI, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from axiom import __version__
 from axiom.api import analysis, auth, graph, health, patches, projects
+from axiom.api.deps import get_owned_project
+from axiom.core import database
 from axiom.core.config import get_settings
-from axiom.core.security import decode_token
+from axiom.core.security import authenticate_token, ensure_local_user, validate_startup
 from axiom.core.websocket import manager
 
-settings = get_settings()
+_boot = get_settings()
 logging.basicConfig(
-    level=settings.log_level, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+    level=_boot.log_level, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
 logger = logging.getLogger("axiom")
 
+WS_AUTH_TIMEOUT = 5.0
+WS_UNAUTHORIZED, WS_NOT_FOUND = 4401, 4404
+
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Startup/shutdown hooks (PRD §7.7 startup sequence)."""
+    settings = get_settings()
+    validate_startup(settings, settings.host)  # raises RuntimeError on unsafe config
     logger.info(
-        "AXIOM v%s starting — embed=%s eBPF=%s air_gapped=%s auth=%s",
+        "AXIOM v%s starting — embed=%s eBPF=%s air_gapped=%s auth=%s jwt=%s",
         __version__,
         settings.embed_provider,
         settings.ebpf_available,
         settings.air_gapped,
-        "required" if settings.auth_required else "OFF (local mode)",
+        "required" if settings.auth_required else "OFF (loopback only)",
+        settings.jwt_algorithm,
     )
+    if not settings.use_rs256:
+        logger.warning("Using a per-process HS256 dev secret; tokens do not survive restarts.")
     if not settings.auth_required:
-        logger.warning(
-            "Auth is OFF — every request is a local admin. Fine for localhost; "
-            "set AXIOM_AUTH_REQUIRED=true before exposing AXIOM to a network."
-        )
+        async with database.AsyncSessionLocal() as db:
+            await ensure_local_user(db)
+            await db.commit()
     # Warm the analysis worker (loads parser, GNN weights if present).
     from axiom.workers.analysis_worker import get_worker
 
     get_worker()
-    if settings.ebpf_available:
-        logger.info(
-            "eBPF enabled — API will pull events from tracer at %s:%d",
-            settings.ebpf_tracer_host,
-            settings.ebpf_tracer_port,
-        )
     yield
     logger.info("AXIOM shutting down.")
+    await database.engine.dispose()
 
 
 app = FastAPI(
@@ -59,16 +65,17 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Auth uses bearer headers, not cookies, so credentials mode is not needed.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.frontend_url, "http://localhost:3000", "http://localhost:5173"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=sorted({_boot.frontend_url, "http://localhost:3000", "http://localhost:5173"}),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
 )
 
 # ── REST routers ─────────────────────────────────────────
-app.include_router(health.router)  # /health, /metrics
+app.include_router(health.router)  # /health, /ready, /metrics
 API = "/api/v1"
 app.include_router(auth.router, prefix=API)  # /api/v1/auth/*
 app.include_router(projects.router, prefix=API)  # /api/v1/projects/*
@@ -79,27 +86,68 @@ app.include_router(patches.router, prefix=API)  # /api/v1/patches/*
 
 @app.get("/")
 async def root() -> dict[str, str]:
+    """Service banner."""
     return {"name": "AXIOM", "version": __version__, "docs": "/docs"}
 
 
 # ── WebSocket (PRD §7.8) ─────────────────────────────────
+async def _ws_first_token(websocket: WebSocket) -> str:
+    """Read the `{"type":"auth","token":...}` first frame; '' if missing/malformed/late."""
+    try:
+        raw = await asyncio.wait_for(websocket.receive_text(), WS_AUTH_TIMEOUT)
+        frame = json.loads(raw)
+    except (TimeoutError, json.JSONDecodeError, WebSocketDisconnect):
+        return ""
+    if isinstance(frame, dict) and frame.get("type") == "auth":
+        return str(frame.get("token", ""))
+    return ""
+
+
+async def _ws_authorize(websocket: WebSocket, project_id: str, token: str) -> bool:
+    """Authenticate and check project ownership; closes the socket with 4401/4404 on failure."""
+    settings = get_settings()
+    async with database.AsyncSessionLocal() as db:
+        try:
+            if settings.auth_required:
+                token = token or await _ws_first_token(websocket)
+                user = await authenticate_token(token, settings, db) if token else None
+                if user is None:
+                    await websocket.close(code=WS_UNAUTHORIZED)
+                    return False
+            else:
+                from axiom.core.security import CurrentUser
+
+                user = CurrentUser(await ensure_local_user(db))
+            await get_owned_project(project_id, user, db)
+            await db.commit()
+        except HTTPException as exc:
+            code = WS_NOT_FOUND if exc.status_code == 404 else WS_UNAUTHORIZED
+            await websocket.close(code=code)
+            return False
+    return True
+
+
 @app.websocket("/ws/{project_id}")
 async def websocket_endpoint(
     websocket: WebSocket, project_id: str, token: str = Query(default="")
 ) -> None:
-    """Real-time channel. Requires a valid JWT as the `token` query param
-    unless auth is disabled (local single-user mode)."""
-    if settings.auth_required:
-        try:
-            decode_token(token)
-        except jwt.InvalidTokenError:
-            await websocket.close(code=1008)  # policy violation
-            return
-    await manager.connect(project_id, websocket)
+    """Real-time channel: first-frame (or `?token=`) auth, ownership check, ping/pong."""
+    await websocket.accept()
     try:
+        if not await _ws_authorize(websocket, project_id, token):
+            return
+        await manager.connect(project_id, websocket, accept=False)
+        await websocket.send_json({"type": "ready"})
         while True:
-            msg = await websocket.receive_json()
-            # Echo subscribe/analyze acks; full command handling in Phase 1D+.
-            await websocket.send_json({"type": "ack", "received": msg.get("type", "unknown")})
+            try:
+                msg = json.loads(await websocket.receive_text())
+            except json.JSONDecodeError:
+                continue  # malformed frames are ignored
+            if isinstance(msg, dict) and msg.get("type") == "ping":
+                await websocket.send_json({"type": "pong"})
     except WebSocketDisconnect:
+        pass
+    except (RuntimeError, OSError) as exc:  # socket already closed / transport error
+        logger.debug("WS %s ended: %s", project_id, exc)
+    finally:
         await manager.disconnect(project_id, websocket)

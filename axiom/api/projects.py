@@ -1,15 +1,18 @@
-"""Project CRUD endpoints (PRD §8.4)."""
+"""Project CRUD endpoints (PRD §8.4) — every route is owner-scoped."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from axiom.api.deps import get_owned_project, validate_root_path
+from axiom.core.config import Settings, get_settings
 from axiom.core.database import get_db
 from axiom.core.security import CurrentUser, get_current_user
 from axiom.models.api_models import ProjectCreateRequest, ProjectOut
 from axiom.models.db_models import Project
+from axiom.workers.analysis_worker import get_worker
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -19,14 +22,18 @@ async def create_project(
     body: ProjectCreateRequest,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> ProjectOut:
-    # Synthetic local principal has no users row — leave owner unset (FK-safe).
-    owner_id = None if current.sub == "user:local" else current.sub.removeprefix("user:")
+    """Create a project owned by the caller. Root must be an existing absolute directory."""
+    if current.key_project_id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Project-scoped API keys cannot create projects"
+        )
     project = Project(
         name=body.name,
-        root_path=body.root_path,
+        root_path=validate_root_path(body.root_path, settings.allowed_root_list),
         languages=body.languages,
-        owner_id=owner_id,
+        owner_id=current.user_id,
     )
     db.add(project)
     await db.flush()
@@ -35,32 +42,36 @@ async def create_project(
 
 @router.get("", response_model=list[ProjectOut])
 async def list_projects(
+    all: bool = False,  # noqa: A002 - public query param name
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ProjectOut]:
-    result = await db.execute(select(Project))
+    """List the caller's projects; `?all=true` (admin only) lists every project."""
+    query = select(Project).order_by(Project.created_at)
+    if all:
+        if not current.is_admin:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Requires role 'admin'")
+    else:
+        query = query.where(Project.owner_id == current.user_id)
+    if current.key_project_id:
+        query = query.where(Project.id == current.key_project_id)
+    result = await db.execute(query)
     return [ProjectOut.model_validate(p) for p in result.scalars().all()]
 
 
 @router.get("/{project_id}", response_model=ProjectOut)
-async def get_project(
-    project_id: str,
-    current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> ProjectOut:
-    project = await db.get(Project, project_id)
-    if project is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+async def get_project(project: Project = Depends(get_owned_project)) -> ProjectOut:
+    """Return one project (404 if unknown or not yours)."""
     return ProjectOut.model_validate(project)
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project(
-    project_id: str,
-    current: CurrentUser = Depends(get_current_user),
+    project: Project = Depends(get_owned_project),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    project = await db.get(Project, project_id)
-    if project is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
-    await db.delete(project)
+    """Delete a project; the DB cascades patches/jobs/snapshots/keys, then caches are evicted."""
+    project_id = project.id
+    await db.execute(delete(Project).where(Project.id == project_id))
+    await db.commit()
+    await get_worker().drop_project(project_id)

@@ -1,4 +1,6 @@
-// api.ts — typed client for the AXIOM REST API (proxied to :8000 in dev).
+// api.ts — typed client for the AXIOM REST API: 10 s timeouts, typed errors, 401 notification.
+import { getToken } from "./lib/session";
+
 export interface HealthResponse {
   status: string;
   version: string;
@@ -7,7 +9,11 @@ export interface HealthResponse {
   embed_provider: string;
   air_gapped: boolean;
 }
-
+export interface ProjectOut {
+  id: string;
+  name: string;
+  root_path: string;
+}
 export interface GraphNode {
   id: string;
   label: string;
@@ -17,7 +23,20 @@ export interface GraphNode {
   start_line: number;
   end_line: number;
 }
-
+export interface GraphEdge {
+  source: string;
+  target: string;
+  type: string;
+  weight: number;
+}
+export interface GraphResponse {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  total_nodes: number;
+  page: number;
+  version?: number;
+  truncated?: boolean;
+}
 export interface BlastEntry {
   function_id: string;
   function_name: string;
@@ -25,8 +44,10 @@ export interface BlastEntry {
   risk_score: number;
   failure_path: string[];
   failure_reason: string;
+  hops?: number;
+  impact?: number;
+  path_ids?: string[];
 }
-
 export interface FunctionAnalysis {
   function_id: string;
   function_name: string;
@@ -34,53 +55,166 @@ export interface FunctionAnalysis {
   blast_radius: BlastEntry[];
   analysis_time_ms: number;
 }
-
-export interface GraphEdge {
-  source: string;
-  target: string;
-  type: string;
-  weight: number;
+export interface FnRef {
+  id: string;
+  label: string;
+  file_path?: string;
 }
-
-export interface GraphResponse {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  total_nodes: number;
-  page: number;
+export interface FunctionDetail {
+  id: string;
+  label: string;
+  file_path: string;
+  start_line: number;
+  end_line: number;
+  risk_score: number;
+  callers: FnRef[];
+  callees: FnRef[];
+  signals: Record<string, string | number | boolean>;
 }
-
 export interface HealthScore {
   current_score: number;
+  trend_7d?: number;
+  trend_30d?: number;
   high_risk_count: number;
   medium_risk_count: number;
   low_risk_count: number;
 }
-
-const BASE = "/api/v1";
-
-function authHeaders(): HeadersInit {
-  const token = localStorage.getItem("axiom_token");
-  return token ? { Authorization: `Bearer ${token}` } : {};
+export interface PatchOut {
+  patch_id: string;
+  pattern: string;
+  confidence: number;
+  verified: boolean;
+  line?: number;
+  diff?: string;
+  description?: string;
+  file_path?: string | null;
+  original: string;
+  patched: string;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path.startsWith("/health") ? path : `${BASE}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...authHeaders(), ...init.headers },
-  });
-  if (!res.ok) {
-    throw new Error(`${res.status} ${res.statusText}`);
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
   }
-  return res.json() as Promise<T>;
+  get isUnauthorized(): boolean {
+    return this.status === 401;
+  }
+}
+
+/** Map any thrown value to a user-facing message (pure, unit-tested). */
+export function describeError(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.status === 0) return e.message;
+    if (e.status === 401) return "Authentication required.";
+    if (e.status === 404) return "Not found — the project or function may no longer exist.";
+    if (e.status === 409) return "No graph yet — run an analysis first.";
+    return `Backend error ${e.status}: ${e.message}`;
+  }
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** Fires on every 401 so the shell can prompt for a token. */
+export const authEvents = new EventTarget();
+const TIMEOUT_MS = 10_000;
+
+async function errorFromResponse(res: Response): Promise<ApiError> {
+  let detail = res.statusText;
+  try {
+    const body = (await res.json()) as { detail?: unknown };
+    if (typeof body.detail === "string") detail = body.detail;
+  } catch {
+    /* non-JSON error body */
+  }
+  return new ApiError(detail || `HTTP ${res.status}`, res.status);
+}
+
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const token = getToken();
+  try {
+    const url = /^\/(health|ready)/.test(path) ? path : `/api/v1${path}`;
+    const res = await fetch(url, {
+      ...init,
+      signal: ctrl.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
+    });
+    if (!res.ok) {
+      const err = await errorFromResponse(res);
+      if (err.isUnauthorized) authEvents.dispatchEvent(new Event("unauthorized"));
+      throw err;
+    }
+    return (await res.json()) as T;
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    if (e instanceof DOMException && e.name === "AbortError") throw new ApiError("Request timed out after 10 s.", 0);
+    throw new ApiError("Cannot reach the AXIOM backend.", 0);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const enc = encodeURIComponent;
+
+function asRefs(v: unknown): FnRef[] {
+  if (!Array.isArray(v)) return [];
+  return v.map((r): FnRef => {
+    if (typeof r === "string") return { id: r, label: r };
+    const o = r as Partial<FnRef> & { function_id?: string; function_name?: string; name?: string };
+    const id = o.id ?? o.function_id ?? "";
+    return { id, label: o.label ?? o.function_name ?? o.name ?? id, file_path: o.file_path };
+  });
+}
+
+/** Tolerant normalizer: the detail endpoint's exact shape may evolve additively. */
+export function normalizeDetail(raw: Record<string, unknown>): FunctionDetail {
+  const r = raw as Partial<FunctionDetail> & { function_id?: string; function_name?: string; name?: string };
+  return {
+    id: r.id ?? r.function_id ?? "",
+    label: r.label ?? r.function_name ?? r.name ?? "",
+    file_path: r.file_path ?? "",
+    start_line: r.start_line ?? 0,
+    end_line: r.end_line ?? 0,
+    risk_score: r.risk_score ?? 0,
+    callers: asRefs(r.callers),
+    callees: asRefs(r.callees),
+    signals: (r.signals ?? {}) as FunctionDetail["signals"],
+  };
+}
+
+export interface GraphQuery {
+  q?: string;
+  minRisk?: number;
 }
 
 export const api = {
   health: () => request<HealthResponse>("/health"),
-  graph: (projectId: string) => request<GraphResponse>(`/graph/${projectId}`),
-  health_score: (projectId: string) => request<HealthScore>(`/graph/${projectId}/health`),
-  analyzeFunction: (projectId: string, functionId: string) =>
+  projects: () => request<ProjectOut[]>("/projects"),
+  graph: (pid: string, { q, minRisk }: GraphQuery = {}) => {
+    const p = new URLSearchParams({ page: "1", page_size: "2000" });
+    if (q) p.set("q", q);
+    if (minRisk) p.set("min_risk", String(minRisk));
+    return request<GraphResponse>(`/graph/${enc(pid)}?${p}`);
+  },
+  healthScore: (pid: string) => request<HealthScore>(`/graph/${enc(pid)}/health`),
+  functionDetail: async (pid: string, fid: string) =>
+    normalizeDetail(await request<Record<string, unknown>>(`/graph/${enc(pid)}/function/${enc(fid)}`)),
+  analyzeFunction: (pid: string, fid: string) =>
     request<FunctionAnalysis>("/analyze/function", {
       method: "POST",
-      body: JSON.stringify({ project_id: projectId, function_id: functionId }),
+      body: JSON.stringify({ project_id: pid, function_id: fid }),
+    }),
+  generatePatches: (pid: string, filePath: string) =>
+    request<PatchOut[]>(`/patches/${enc(pid)}/generate`, {
+      method: "POST",
+      body: JSON.stringify({ file_path: filePath }),
     }),
 };

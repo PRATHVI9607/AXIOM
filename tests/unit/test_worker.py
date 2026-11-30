@@ -1,0 +1,211 @@
+"""Analysis worker: incremental merge, hashing skip, discovery, persistence, events."""
+
+import pytest
+
+from axiom.core.websocket import ConnectionManager, manager
+from axiom.services.embed_service import Embedder
+from axiom.workers.analysis_worker import AnalysisWorker
+
+
+@pytest.fixture
+def worker():
+    w = AnalysisWorker()
+    w.embedder = Embedder(w.embedder.settings)
+    w.embedder.provider = "local"
+    return w
+
+
+async def make_project(pid: str) -> None:
+    """Insert a bare project row so the snapshot FK is satisfied."""
+    from axiom.core import database
+    from axiom.models.db_models import Project
+
+    async with database.AsyncSessionLocal() as s:
+        s.add(Project(id=pid, name=pid, root_path="/tmp", languages=[]))
+        await s.commit()
+
+
+def names(graph):
+    return sorted(n.label for n in graph.nodes.values())
+
+
+def write(p, text):
+    p.write_text(text)
+    return str(p)
+
+
+async def test_merge_does_not_wipe_other_files(worker, tmp_path):
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n\ndef two():\n    return one()\n")
+    b = write(tmp_path / "b.py", "def three():\n    return 3\n")
+    g, _ = await worker.analyze_paths("m1", [a])
+    assert len(g.nodes) == 2
+    g, fns = await worker.analyze_paths("m1", [b])
+    assert len(g.nodes) == 3 and len(fns) == 3
+    write(tmp_path / "a.py", "def one():\n    return 1\n")  # two() deleted
+    g, fns = await worker.analyze_paths("m1", [a])
+    assert len(g.nodes) == 2
+    assert not any(f.function_name == "two" for f in fns)
+    assert any(f.function_name == "three" for f in fns)
+
+
+async def test_removed_file_drops_functions_and_full_replaces(worker, tmp_path):
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    b = write(tmp_path / "b.py", "def two():\n    return 2\n")
+    await worker.analyze_paths("m2", [a, b])
+    (tmp_path / "a.py").unlink()
+    g, _ = await worker.analyze_paths("m2", [a])
+    assert len(g.nodes) == 1
+    g, _ = await worker.analyze_paths("m2", [b], full=True)
+    assert len(g.nodes) == 1
+
+
+async def test_unchanged_file_skips_embedding(worker, tmp_path, monkeypatch):
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    calls = []
+    real = worker.embedder.embed_with_source
+
+    async def spy(t):
+        calls.append(t)
+        return await real(t)
+
+    monkeypatch.setattr(worker.embedder, "embed_with_source", spy)
+    await worker.analyze_paths("m3", [a])
+    n = len(calls)
+    assert n == 1
+    await worker.analyze_paths("m3", [a])
+    assert len(calls) == n
+    v = worker._states["m3"].version
+    await worker.analyze_paths("m3", [a])
+    assert worker._states["m3"].version == v  # nothing changed, no rebuild
+
+
+async def test_embedding_failure_does_not_fail_analysis(worker, tmp_path, monkeypatch):
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+
+    async def boom(_t):
+        raise ValueError("nope")
+
+    monkeypatch.setattr(worker.embedder, "embed_with_source", boom)
+    g, _ = await worker.analyze_paths("m4", [a])
+    assert len(g.nodes) == 1
+
+
+async def test_persist_reload_and_merge_after_restart(worker, tmp_path):
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    b = write(tmp_path / "b.py", "def two():\n    return 2\n")
+    await make_project("m5")
+    await worker.analyze_paths("m5", [a])
+    fresh = AnalysisWorker()
+    fresh.embedder = worker.embedder
+    g = await fresh.ensure_graph("m5")
+    assert g is not None and len(g.nodes) == 1
+    g, _ = await fresh.analyze_paths("m5", [b])
+    assert len(g.nodes) == 2
+    await fresh.drop_project("m5")
+    assert await AnalysisWorker().ensure_graph("m5") is None
+
+
+async def test_analyze_function_errors(worker, tmp_path):
+    with pytest.raises(KeyError):
+        await worker.analyze_function("nope", "x")
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    g, _ = await worker.analyze_paths("m6", [a])
+    with pytest.raises(KeyError):
+        await worker.analyze_function("m6", "missing")
+    res = await worker.analyze_function("m6", next(iter(g.nodes)))
+    assert "blast_radius" in res
+
+
+async def test_events_and_failure(worker, tmp_path, monkeypatch):
+    sent = []
+
+    async def fake(pid, msg):
+        sent.append(msg)
+
+    monkeypatch.setattr(manager, "broadcast", fake)
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    await worker.analyze_paths("m7", [a], job_id="J")
+    types = [m["type"] for m in sent]
+    assert types[0] == "analysis_started" and "health_update" in types
+    assert all(m["job_id"] == "J" for m in sent)
+
+    def boom(*_a):
+        raise RuntimeError("kaput")
+
+    monkeypatch.setattr(worker.gnn, "build_graph", boom)
+    write(tmp_path / "a.py", "def two():\n    return 2\n")
+    with pytest.raises(RuntimeError):
+        await worker.analyze_paths("m7", [a], job_id="K")
+    assert sent[-1]["type"] == "analysis_failed" and sent[-1]["job_id"] == "K"
+
+
+def test_collect_source_files(tmp_path):
+    (tmp_path / "node_modules" / "x").mkdir(parents=True)
+    write(tmp_path / "node_modules" / "x" / "dep.js", "function a(){}")
+    write(tmp_path / "ok.py", "def f(): pass\n")
+    write(tmp_path / "app.js", "function g(){}\n")
+    write(tmp_path / "app.min.js", "function h(){}\n")
+    write(tmp_path / "huge_line.js", "var x=" + "1," * 2000 + "\n")
+    write(tmp_path / "big.py", "x = 1\n" + "# pad\n" * 300_000)
+    write(tmp_path / "notes.md", "hi")
+    got = [p.split("/")[-1] for p in AnalysisWorker.collect_source_files(str(tmp_path))]
+    assert got == ["app.js", "ok.py"]
+    got = AnalysisWorker.collect_source_files(str(tmp_path), ["python"])
+    assert [p.split("/")[-1] for p in got] == ["ok.py"]
+
+
+def test_ignore_dirs_only_relative_to_root(tmp_path):
+    root = tmp_path / "build" / "proj"  # root itself lives under an ignored name
+    root.mkdir(parents=True)
+    write(root / "m.py", "def f(): pass\n")
+    assert len(AnalysisWorker.collect_source_files(str(root))) == 1
+
+
+def test_map_runtime_exact_only():
+    from types import SimpleNamespace
+
+    fns = [
+        SimpleNamespace(id="1", file_path="/x/server.py"),
+        SimpleNamespace(id="2", file_path="/x/ser.py"),
+    ]
+    rt = {"server": {"n": 1}, "ser": {"n": 2}, "serv": {"n": 3}}
+    m = AnalysisWorker._map_runtime(fns, rt)
+    assert m == {"1": {"n": 1}, "2": {"n": 2}}
+    assert AnalysisWorker._map_runtime(fns, {"proj": {"n": 9}}, "proj") == {
+        "1": {"n": 9},
+        "2": {"n": 9},
+    }
+
+
+# ── websocket manager ────────────────────────────────
+class FakeWS:
+    def __init__(self, delay=0.0, fail=False):
+        self.delay, self.fail, self.got = delay, fail, []
+
+    async def accept(self):
+        pass
+
+    async def send_json(self, m):
+        import asyncio
+
+        if self.fail:
+            raise RuntimeError("closed")
+        await asyncio.sleep(self.delay)
+        self.got.append(m)
+
+
+async def test_ws_slow_and_dead_clients_pruned():
+    import time
+
+    m = ConnectionManager()
+    ok, slow, dead = FakeWS(), FakeWS(delay=5), FakeWS(fail=True)
+    for w in (ok, slow, dead):
+        await m.connect("p", w)
+    assert m.count("p") == 3
+    t = time.monotonic()
+    await m.broadcast("p", {"type": "x"})
+    assert time.monotonic() - t < 2.0
+    assert ok.got == [{"type": "x", "project_id": "p"}]
+    assert m.count("p") == 1
+    await m.disconnect("p", ok)
+    assert m.count("p") == 0 and m.count("zzz") == 0

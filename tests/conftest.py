@@ -1,51 +1,209 @@
-"""Shared pytest fixtures: isolated SQLite DB + authenticated TestClient."""
+"""Shared pytest fixtures: isolated SQLite DB, per-test settings, fake worker, users, client."""
 
 from __future__ import annotations
 
 import os
+import sqlite3
 import tempfile
+import uuid
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 # Point the app at a throwaway SQLite DB before any axiom import reads settings.
 _tmp = tempfile.mkdtemp()
-os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_tmp}/test.db"
+DB_PATH = Path(_tmp) / "test.db"
+os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{DB_PATH}"
 os.environ["AXIOM_JWT_DEV_SECRET"] = "test-secret-key-that-is-long-enough-32b"
 os.environ["AXIOM_EBPF_ENABLED"] = "false"
-# Exercise the real auth path in tests (product default is auth-off local mode).
+# Exercise the real auth path by default; tests flip it via `set_env`.
 os.environ["AXIOM_AUTH_REQUIRED"] = "true"
+
+_TABLES = [
+    "graph_snapshots",
+    "patches",
+    "analysis_jobs",
+    "api_keys",
+    "functions",
+    "projects",
+    "users",
+]
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _create_schema():
-    """Create tables once for the whole test session."""
-    import asyncio
+def _create_schema() -> Iterator[None]:
+    """Create tables once for the whole test session (sync engine: no loop coupling)."""
+    from sqlalchemy import create_engine
 
-    from axiom.core.database import Base, engine
+    from axiom.core.database import Base
     from axiom.models import db_models  # noqa: F401 - register tables
 
-    async def _init() -> None:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-
-    asyncio.run(_init())
+    eng = create_engine(f"sqlite:///{DB_PATH}")
+    Base.metadata.create_all(eng)
+    eng.dispose()
     yield
 
 
+def sql(query: str, *params: Any) -> list[tuple[Any, ...]]:
+    """Run raw SQL against the test DB (FKs off so fixtures can insert freely)."""
+    con = sqlite3.connect(DB_PATH)
+    try:
+        con.execute("PRAGMA foreign_keys=OFF")
+        rows = con.execute(query, params).fetchall()
+        con.commit()
+        return rows
+    finally:
+        con.close()
+
+
+@pytest.fixture(autouse=True)
+def _isolate() -> Iterator[None]:
+    """Fresh settings cache + empty tables + reset module-level state for every test."""
+    from axiom.api import auth, health
+    from axiom.core.config import get_settings
+
+    get_settings.cache_clear()
+    for t in _TABLES:
+        sql(f"DELETE FROM {t}")
+    auth._login_hits.clear()
+    health._ebpf_cache = (0.0, False)
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture
-def client():
+def set_env(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Set env vars (None unsets) and rebuild settings; undone automatically."""
+    from axiom.core.config import get_settings
+
+    def _set(**env: str | None) -> None:
+        for k, v in env.items():
+            if v is None:
+                monkeypatch.delenv(k, raising=False)
+            else:
+                monkeypatch.setenv(k, v)
+        get_settings.cache_clear()
+
+    return _set
+
+
+class FakeWorker:
+    """Stand-in for AnalysisWorker honoring the pipeline contract, with canned graphs."""
+
+    def __init__(self) -> None:
+        self.graphs: dict[str, Any] = {}
+        self.dropped: list[str] = []
+        self.calls: list[dict[str, Any]] = []
+        self.fail = False
+        self.gnn = SimpleNamespace(_model_ready=True, codebase_health=lambda g: 0.75)
+
+    async def ensure_graph(self, project_id: str) -> Any:
+        return self.graphs.get(project_id)
+
+    def collect_source_files(self, root: str, languages: list[str] | None = None) -> list[str]:
+        return [str(p) for p in Path(root).glob("*.py")]
+
+    async def analyze_paths(self, project_id: str, paths: list[str], **kw: Any) -> Any:
+        self.calls.append({"project_id": project_id, "paths": paths, **kw})
+        if self.fail:
+            raise ValueError("boom")
+        return self.graphs.get(project_id, SimpleNamespace(nodes={})), [object()] * len(paths)
+
+    async def analyze_function(self, project_id: str, function_id: str) -> dict[str, Any]:
+        graph = self.graphs.get(project_id)
+        if graph is None or function_id not in graph.nodes:
+            raise KeyError(function_id)
+        n = graph.nodes[function_id]
+        return {
+            "function_id": n.id,
+            "function_name": n.label,
+            "risk_score": n.risk_score,
+            "blast_radius": [],
+            "analysis_time_ms": 1,
+        }
+
+    async def drop_project(self, project_id: str) -> None:
+        self.dropped.append(project_id)
+        self.graphs.pop(project_id, None)
+
+
+@pytest.fixture
+def worker(monkeypatch: pytest.MonkeyPatch) -> FakeWorker:
+    """Install a FakeWorker everywhere `get_worker` was imported."""
+    w = FakeWorker()
+    for mod in (
+        "axiom.workers.analysis_worker",
+        "axiom.api.graph",
+        "axiom.api.analysis",
+        "axiom.api.projects",
+    ):
+        monkeypatch.setattr(f"{mod}.get_worker", lambda: w)
+    return w
+
+
+@pytest.fixture
+def client(worker: FakeWorker) -> Iterator[Any]:
+    """TestClient running the app lifespan (single event loop, engine disposed on exit)."""
     from fastapi.testclient import TestClient
 
     from axiom.main import app
 
-    return TestClient(app)
+    with TestClient(app) as c:
+        yield c
 
 
 @pytest.fixture
-def auth_headers():
+def make_user() -> Callable[..., tuple[str, dict[str, str]]]:
+    """Insert a user row; return (user_id, bearer headers)."""
     from axiom.core.security import create_access_token
 
-    token, _ = create_access_token(
-        "user:test", {"username": "tester", "email": "t@axiom.dev", "roles": ["admin"]}
+    def _make(role: str = "developer", name: str | None = None) -> tuple[str, dict[str, str]]:
+        uid = str(uuid.uuid4())
+        name = name or f"u{uid[:6]}"
+        sql(
+            "INSERT INTO users (id, username, email, role, created_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)",
+            uid,
+            name,
+            f"{name}@axiom.test",
+            role,
+        )
+        token, _ = create_access_token(f"user:{uid}")
+        return uid, {"Authorization": f"Bearer {token}"}
+
+    return _make
+
+
+@pytest.fixture
+def auth_headers(make_user: Callable[..., tuple[str, dict[str, str]]]) -> dict[str, str]:
+    """Headers for a fresh admin user."""
+    return make_user("admin")[1]
+
+
+@pytest.fixture
+def project_dir(tmp_path: Path) -> Path:
+    """A small project directory with one Python file."""
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "app.py").write_text(
+        'def q(u):\n    return db.execute(f"SELECT * FROM t WHERE id={u}")\n'
     )
-    return {"Authorization": f"Bearer {token}"}
+    return root
+
+
+@pytest.fixture
+def make_project(client: Any, project_dir: Path) -> Callable[[dict[str, str]], str]:
+    """Create a project via the API for the given headers; returns its id."""
+
+    def _make(headers: dict[str, str], root: Path | None = None) -> str:
+        r = client.post(
+            "/api/v1/projects",
+            json={"name": "demo", "root_path": str(root or project_dir), "languages": ["python"]},
+            headers=headers,
+        )
+        assert r.status_code == 201, r.text
+        return str(r.json()["id"])
+
+    return _make

@@ -9,19 +9,19 @@ import "@fontsource/geist-sans/600.css";
 import "@fontsource/geist-mono/400.css";
 import "@fontsource/geist-mono/500.css";
 import "./index.css";
+import { setProject, setToken } from "./lib/session";
 
-// Convenience: accept ?token=…&project=… once and persist to localStorage,
-// then clean them out of the URL. Lets the demo seeder hand you a ready link.
+// Accept ?token=...&project=... once (token -> sessionStorage, project -> localStorage), then scrub the URL.
 const params = new URLSearchParams(window.location.search);
 const urlToken = params.get("token");
 const urlProject = params.get("project");
-if (urlToken) localStorage.setItem("axiom_token", urlToken);
-if (urlProject) localStorage.setItem("axiom_project", urlProject);
+if (urlToken) setToken(urlToken);
+if (urlProject) setProject(urlProject);
 if (urlToken || urlProject) {
   window.history.replaceState({}, "", window.location.pathname);
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <BrowserRouter>
       <App />

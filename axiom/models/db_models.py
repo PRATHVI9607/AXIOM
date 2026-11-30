@@ -11,7 +11,9 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     func,
@@ -67,10 +69,14 @@ class Project(Base):
 
 class Function(Base):
     __tablename__ = "functions"
+    __table_args__ = (
+        Index("idx_functions_project", "project_id"),
+        Index("idx_functions_risk", "current_risk"),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True)  # SHA256 hash
     project_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("projects.id", ondelete="CASCADE"), index=True
+        String(36), ForeignKey("projects.id", ondelete="CASCADE")
     )
     file_path: Mapped[str] = mapped_column(String, nullable=False)
     function_name: Mapped[str] = mapped_column(String, nullable=False)
@@ -78,7 +84,7 @@ class Function(Base):
     start_line: Mapped[int] = mapped_column(Integer, nullable=False)
     end_line: Mapped[int] = mapped_column(Integer, nullable=False)
     content_hash: Mapped[str] = mapped_column(String, nullable=False)
-    current_risk: Mapped[float] = mapped_column(Float, default=0.0, index=True)
+    current_risk: Mapped[float] = mapped_column(Float, default=0.0)
     last_analyzed: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -114,6 +120,9 @@ class Patch(Base):
     confidence: Mapped[float] = mapped_column(Float, nullable=False)
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
     test_results: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    file_path: Mapped[str | None] = mapped_column(String, nullable=True)
+    line: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    diff: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String, default="pending")  # pending|accepted|rejected
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -130,3 +139,24 @@ class ApiKey(Base):
     name: Mapped[str] = mapped_column(String, nullable=False)
     last_used: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class GraphSnapshot(Base):
+    """Persisted intent graph per project so restarts and replicas share state.
+
+    ``payload`` is zlib-compressed JSON produced by ``axiom.services.graph_store``.
+    """
+
+    __tablename__ = "graph_snapshots"
+
+    project_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    node_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    edge_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    health: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    payload: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

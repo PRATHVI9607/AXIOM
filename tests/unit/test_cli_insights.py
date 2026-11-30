@@ -59,7 +59,7 @@ def _run(capsys, *argv: str) -> tuple[int, str]:
 def test_insights_text_explains_each_section(repo, capsys):
     code, out = _run(capsys, "insights", str(repo))
     assert code == 0
-    assert "== Dead code ==" in out and "== Import cycles ==" in out
+    assert "== Dead code ==" in out and "== Call cycles ==" in out
     assert "dead (high): _old_parse in b.py:11 — nothing calls it; safe to delete." in out
     assert "cycle: a.py → b.py → a.py. Cut b.py → a.py:" in out
     assert "unused import: os in b.py:2" in out
@@ -151,3 +151,32 @@ def test_check_notes_do_not_mask_gate(repo, capsys):
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "vuln")
     assert cli.main(["check", str(repo), "--base", "main", "--threshold", "0.1"]) == 1
+
+
+def test_notes_empty_scope_does_not_reparse(repo, capsys, monkeypatch):
+    _git(repo, "checkout", "-q", "main")  # nothing changed vs main
+    monkeypatch.setattr(cli, "load_project", lambda *a, **k: pytest.fail("re-parsed repo"))
+    code, out = _run(capsys, "check", str(repo), "--base", "main", "--format", "json")
+    assert code == 0 and json.loads(out)["notes"] == []
+
+
+def test_notes_parse_tests_only_for_dead_candidates(repo, capsys, monkeypatch):
+    calls = []
+    real = cli.load_project
+    monkeypatch.setattr(cli, "load_project", lambda *a, **k: calls.append(1) or real(*a, **k))
+    _run(capsys, "check", str(repo), "--base", "main", "--format", "json")
+    assert calls == [1]  # b.py has dead helper -> one full parse for liveness
+    calls.clear()
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "checkout", "-q", "-b", "f2")
+    (repo / "d.py").write_text("X = 1\n")  # touched, but defines no function
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "d")
+    _run(capsys, "check", str(repo), "--base", "main", "--format", "json")
+    assert calls == []
+
+
+def test_notes_failure_never_changes_exit_code(repo, capsys, monkeypatch):
+    monkeypatch.setattr(cli, "compute_insights", lambda *a, **k: 1 / 0)
+    code, out = _run(capsys, "check", str(repo), "--base", "main", "--format", "json")
+    assert code == 0 and json.loads(out)["notes"] == []

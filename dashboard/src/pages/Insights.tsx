@@ -92,7 +92,7 @@ function Overview() {
           <StatTile label="Dead functions" info={TIP.dead} value={s.dead.high + s.dead.medium + s.dead.low} hint={`${s.dead.high} high, ${s.dead.medium} medium, ${s.dead.low} low`} tone={s.dead.high ? "bad" : "default"} />
           <StatTile label="Unused imports" info="Imports a file never uses. Safe to delete; fewer is cleaner." value={s.unusedImports} />
           <StatTile label="Dead files" info="Files nothing imports. Zero is best." value={s.deadFiles} />
-          <StatTile label="Import cycles" info={TIP.cycles} value={s.cycles} hint={s.cycles ? `largest spans ${s.largestCycle} files` : undefined} tone={s.cycles ? "bad" : "good"} />
+          <StatTile label="Call cycles" info={TIP.cycles} value={s.cycles} hint={s.cycles ? `largest spans ${s.largestCycle} files` : undefined} tone={s.cycles ? "bad" : "good"} />
           <StatTile label="Duplicate groups" info={TIP.clones} value={s.cloneGroups} hint={`${s.duplicatedLines} duplicated lines`} />
           <StatTile label="Top hotspot" info={TIP.hotspot} value={<span className="break-all text-sm">{s.topHotspot}</span>} />
           <StatTile label="Modules" info={TIP.modules} value={s.modules} />
@@ -201,7 +201,7 @@ function CyclesTab() {
         const edges = cycleEdges(c.path, c.suggestions);
         return (
           <div className="space-y-6">
-          <Explainer finds="Files that import each other in a loop." matters="Cycles make changes ripple and can break builds." todo="Cut the highlighted import by moving shared code into a new module." />
+          <Explainer finds="Files whose functions call each other in a loop." matters="Cycles make changes ripple and can break builds." todo="Cut the highlighted call by moving the shared code into a new module." />
           <div className="grid gap-6 lg:grid-cols-3">
             <ul aria-label="Cycles" className="space-y-2 lg:col-span-1">
               {cycles.map((x, i) => (
@@ -248,7 +248,7 @@ function CyclesTab() {
               </section>
               <div className="flex flex-wrap gap-2 rounded-xl border border-line bg-ink-900 p-4">
                 <span className="text-sm text-slate-100">Why is this a problem?</span>
-                <Why reason={`${c.size} files import each other, so a change in any of them can affect all the others.`} confidence={c.suggestions.length ? "High: a single edge cut breaks the loop" : "Medium: no single cut found"} action={c.suggestions[0]?.hint ?? "Move shared code into a new module that both sides import."} />
+                <Why reason={`${c.size} files call each other, so a change in any of them can affect all the others.`} confidence={c.suggestions.length ? "High: a single edge cut breaks the loop" : "Medium: no single cut found"} action={c.suggestions[0]?.hint ?? "Move shared code into a new module that both sides import."} />
               </div>
             </div>
           </div>

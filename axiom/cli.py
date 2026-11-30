@@ -15,6 +15,7 @@ import fnmatch
 import functools
 import json
 import logging
+import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -65,6 +66,17 @@ def cmd_migrate(_args: argparse.Namespace) -> int:
         return EXIT_ERROR
     print("Database is up to date.")
     return EXIT_OK
+
+
+def _add_scan_flags(p: argparse.ArgumentParser) -> None:
+    """--jobs / --no-cache for the commands that scan a whole tree."""
+    p.add_argument(
+        "--jobs",
+        type=int,
+        default=min(os.cpu_count() or 1, 8),
+        help="Worker processes (1 = serial)",
+    )
+    p.add_argument("--no-cache", action="store_true", help="Ignore and do not write the scan cache")
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -175,8 +187,13 @@ _NONPROD_DIRS = {
 
 
 def is_nonprod_path(rel: str) -> bool:
-    """True for examples/docs/demo/benchmark code (never shipped), on a root-relative posix path."""
-    return any(d in _NONPROD_DIRS for d in rel.split("/")[:-1])
+    """True for examples/docs/demo/benchmark code under the FIRST segment of a root-relative path.
+
+    Top level only: a real app may legitimately live at `pkg/sample/views.py` or `sample/views.py`
+    inside a subproject; test dirs (is_test_path) stay any-depth.
+    """
+    parts = rel.split("/")
+    return len(parts) > 1 and parts[0] in _NONPROD_DIRS
 
 
 def is_test_path(rel: str) -> bool:
@@ -218,21 +235,26 @@ def run_check(
     top_n: int,
     include_tests: bool = False,
     exclude: list[str] | None = None,
+    jobs: int = 1,
+    use_cache: bool = False,
+    parsed: dict[str, Any] | None = None,
 ) -> tuple[list[Finding], dict[str, Any], Path]:
     """Parse the repo, build the graph, and score the in-scope functions. Returns
-    (findings sorted by risk desc, summary, path-base used for relative paths)."""
-    from axiom.services.ast_service import collect_source_files, detect_language, get_parser
+    (findings sorted by risk desc, summary, path-base used for relative paths).
+
+    `parsed`, if given, is filled with `functions`, `graph` and `scope` so callers can reuse them.
+    """
+    from axiom.services.ast_service import collect_source_files
     from axiom.services.gnn_service import get_gnn
-    from axiom.services.patch_service import PATTERN_SEVERITY, PatchGenerator
+    from axiom.services.patch_service import PATTERN_SEVERITY
     from axiom.services.predict_service import get_predictor
+    from axiom.services.scan_cache import scan_files
 
     rel_base = root
     scope: set[Path] | None = None
     if base:
         scope, rel_base = _changed_files(root, base)
 
-    parser = get_parser()
-    functions = []
     cli_globs = exclude or []
     ignore_globs = load_ignore_globs(root, base)
     files: list[str] = []
@@ -253,21 +275,17 @@ def run_check(
             ignored_count += 1
         else:
             files.append(path)
-    excluded_changed_functions = 0
-    for path in excluded:
-        if scope is not None and resolved_of[path] in scope:
-            try:
-                excluded_changed_functions += len(parser.parse_file(path))
-            except Exception as exc:  # counting only; never fatal
-                logger.warning("skipping %s: %s", path, exc)
-    for path in files:
-        try:
-            functions.extend(parser.parse_file(path))
-        except Exception as exc:  # one unparsable file must not abort the run
-            logger.warning("skipping %s: %s", path, exc)
+    excl_changed = [p for p in excluded if scope is not None and resolved_of[p] in scope]
+    tasks = [(p, scope is None or resolved_of[p] in scope) for p in files]
+    tasks += [(p, False) for p in excl_changed]
+    scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None)
+    functions = [f for fns, _ in scanned[: len(files)] for f in fns]
+    excluded_changed_functions = sum(len(fns) for fns, _ in scanned[len(files) :])
+    patches_by_file = {p: c for (p, want), (_, c) in zip(tasks, scanned, strict=True) if want}
     graph = get_gnn().build_graph(functions)
+    if parsed is not None:
+        parsed.update(functions=functions, graph=graph, scope=scope, top=rel_base)
     predictor = get_predictor()
-    patcher = PatchGenerator()
 
     base_resolved = rel_base.resolve()
 
@@ -284,17 +302,6 @@ def run_check(
 
     in_scope = [n for n in graph.nodes.values() if scope is None or real(n.file_path) in scope]
     in_scope.sort(key=lambda n: n.risk_score, reverse=True)
-
-    # Patch detection per in-scope file (text only; one pass per file).
-    patches_by_file: dict[str, list[Any]] = {}
-    scan = [f for f in files if scope is None or real(f) in scope]
-    for fp in sorted(scan):
-        lang = detect_language(fp) or "python"
-        try:
-            code = Path(fp).read_text(encoding="utf-8", errors="replace")
-            patches_by_file[fp] = patcher.generate(code, file_path=fp, language=lang)
-        except (OSError, ValueError) as exc:
-            logger.warning("patch scan skipped for %s: %s", fp, exc)
 
     findings: list[Finding] = []
     for i, n in enumerate(in_scope):
@@ -336,7 +343,7 @@ def run_check(
     spans: dict[str, list[tuple[int, int]]] = {}
     for n in graph.nodes.values():
         spans.setdefault(n.file_path, []).append((n.start_line, n.end_line))
-    for fp, cands in patches_by_file.items():
+    for fp, cands in sorted(patches_by_file.items()):
         for c in cands:
             line = int(getattr(c, "line", 0) or 0)
             if any(s <= line <= e for s, e in spans.get(fp, [])):
@@ -471,7 +478,11 @@ def _gh_prop(s: str) -> str:
 
 
 def _render_text(
-    findings: list[Finding], summary: dict[str, Any], threshold: float, top: int
+    findings: list[Finding],
+    summary: dict[str, Any],
+    threshold: float,
+    top: int,
+    show_all: bool = False,
 ) -> str:
     n_patch = sum(len(f.patches) for f in findings)
     n_ver = sum(1 for f in findings for p in f.patches if p["verified"])
@@ -482,8 +493,8 @@ def _render_text(
         f"{summary['files_scanned']} files, health {summary['health']} ({scope}: "
         f"{summary['functions_in_scope']} functions"
         + (
-            f", {summary['excluded_changed_functions']} excluded as tests/examples"
-            if summary["base"]
+            f", {summary['excluded_changed_functions']} changed functions in tests/examples"
+            if summary["base"] and summary["excluded_changed_functions"]
             else ""
         )
         + (
@@ -492,9 +503,15 @@ def _render_text(
             else ""
         )
         + ")",
-        f"{over} at/above risk {threshold}; {n_patch} patch candidates ({n_ver} verified)",
     ]
-    for f in findings[:top]:
+    if summary["excluded_files"]:
+        lines.append(
+            f"{summary['excluded_files']} files excluded as tests/examples "
+            "(use --include-tests to scan them)"
+        )
+    lines.append(f"{over} at/above risk {threshold}; {n_patch} patch candidates ({n_ver} verified)")
+
+    def row(f: Finding) -> None:
         mark = "!" if f.risk >= threshold else " "
         sig = f"  signals: {', '.join(f.signals)}" if f.signals else ""
         callers = f"  callers: {', '.join(f.blast_top)}" if f.blast_top else ""
@@ -505,6 +522,18 @@ def _render_text(
         for p in f.patches:
             v = "verified" if p["verified"] else "unverified"
             lines.append(f"          patch: {p['pattern']} line {p['line']} ({v})")
+
+    shown = [f for f in findings if show_all or f.signals or f.patches]
+    if over or n_patch:
+        for f in shown[:top]:
+            row(f)
+    else:
+        lines.append(f"No risky changes found ({summary['functions_in_scope']} functions scanned).")
+        worth = shown[:3]
+        if worth:
+            lines.append("Worth a look:")
+            for f in worth:
+                row(f)
     return "\n".join(lines)
 
 
@@ -513,6 +542,7 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
     if not root.exists():
         print(f"error: path does not exist: {root}", file=sys.stderr)
         return EXIT_ERROR
+    parsed: dict[str, Any] = {}
     try:
         findings, summary, _ = run_check(
             root,
@@ -520,6 +550,8 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
             args.top,
             getattr(args, "include_tests", False),
             getattr(args, "exclude", None),
+            parsed=parsed,
+            **scan_opts(args),
         )
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -532,9 +564,9 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
     notes: list[Note] = []
     if getattr(args, "base", None):  # report-only: never touches `failed` / the exit code
         try:
-            notes = _change_notes(Path(args.path).resolve(), args.base)
-        except (RuntimeError, OSError) as exc:
-            logger.warning("insight notes skipped: %s", exc)
+            notes = _change_notes(root, parsed, **scan_opts(args))
+        except Exception as exc:  # notes are advisory: no failure may change the exit code
+            logger.warning("insight notes skipped: %s", exc, exc_info=True)
     threshold = args.threshold
     over = [f for f in findings if f.risk >= threshold]
     new_vulns = [f for f in findings if any(p["verified"] for p in f.patches)]
@@ -570,9 +602,9 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
                     f"title={_gh_prop('AXIOM ' + str(p['pattern']))}::{_gh_escape(msg)}"
                 )
         _print_notes(notes, github=True)
-        print(_render_text(findings, summary, threshold, args.top))
+        print(_render_text(findings, summary, threshold, args.top, getattr(args, "all", False)))
     else:
-        print(_render_text(findings, summary, threshold, args.top))
+        print(_render_text(findings, summary, threshold, args.top, getattr(args, "all", False)))
         _print_notes(notes)
 
     if getattr(args, "sarif", ""):
@@ -609,8 +641,8 @@ _HELP = {
     "delete it, or add the test that proves it is needed.",
     "imports": "Unused imports: names imported but never used. They slow startup and confuse "
     "readers; remove them.",
-    "cycles": "Import cycles: files that depend on each other in a loop, so a change in one can "
-    "break all of them. Cut one edge to break the loop.",
+    "cycles": "Call cycles: files whose functions call each other in a loop, so a change in one "
+    "can break all of them. Cut one edge to break the loop.",
     "hotspots": "Hotspots: functions many others depend on, weighted by risk. A bug here spreads "
     "far; test and review these first.",
     "modules": "Unstable modules: files that depend on many others while few depend on them. "
@@ -633,20 +665,33 @@ class Note:
         return {"rule": self.rule, "file": self.file, "line": self.line, "message": self.message}
 
 
-def load_project(root: Path) -> tuple[list[Any], Any]:
-    """Parse every source file under `root` (tests included: test-only callers keep code alive)."""
-    from axiom.services.ast_service import collect_source_files, get_parser
-    from axiom.services.gnn_service import get_gnn
+def _cache_dir(root: Path) -> Path:
+    """Scan cache location: $AXIOM_CACHE_DIR/v1, else <root>/.axiom/cache/v1."""
+    from axiom.core.config import get_settings
 
-    parser = get_parser()
-    functions: list[Any] = []
-    for path in collect_source_files(str(root)):
-        if not Path(path).resolve().is_relative_to(root):  # symlink pointing outside the project
-            continue
-        try:
-            functions.extend(parser.parse_file(path))
-        except Exception as exc:  # one unparsable file must not abort the run
-            logger.warning("skipping %s: %s", path, exc)
+    env = get_settings().cache_dir
+    return (Path(env) if env else root / ".axiom" / "cache") / "v1"
+
+
+def scan_opts(args: argparse.Namespace) -> dict[str, Any]:
+    """`jobs` / `use_cache` keyword args from the parsed CLI flags (serial + uncached if absent)."""
+    return {
+        "jobs": getattr(args, "jobs", None) or 1,
+        "use_cache": not getattr(args, "no_cache", True),
+    }
+
+
+def load_project(root: Path, jobs: int = 1, use_cache: bool = False) -> tuple[list[Any], Any]:
+    """Parse every source file under `root` (tests included: test-only callers keep code alive)."""
+    from axiom.services.ast_service import collect_source_files
+    from axiom.services.gnn_service import get_gnn
+    from axiom.services.scan_cache import scan_files
+
+    paths = [
+        p for p in collect_source_files(str(root)) if Path(p).resolve().is_relative_to(root)
+    ]  # a symlink pointing outside the project is skipped
+    scanned = scan_files([(p, False) for p in paths], jobs, _cache_dir(root) if use_cache else None)
+    functions = [f for fns, _ in scanned for f in fns]
     return functions, get_gnn().build_graph(functions)
 
 
@@ -782,14 +827,24 @@ def _print_notes(notes: list[Note], github: bool = False) -> None:
             print(f"  ... {len(notes) - _ROWS * 2} more (use --format json)")
 
 
-def _change_notes(root: Path, base: str) -> list[Note]:
-    """Dead code / cycles / duplicates that touch the files changed vs `base`."""
-    scope, top = _changed_files(root, base)
-    functions, graph = load_project(root)
+def _change_notes(root: Path, parsed: dict[str, Any], **scan: Any) -> list[Note]:
+    """Dead code / cycles / duplicates that touch the files changed vs the base.
+
+    Reuses what run_check already parsed (`parsed`); the test files, needed only for dead-code
+    liveness, are parsed (via the cache and pool) only when there are dead candidates.
+    """
+    scope, top = parsed["scope"], parsed["top"]
+    if not scope:
+        return []
+    functions, graph = parsed["functions"], parsed["graph"]
     data = compute_insights(root, functions, graph, {"dead", "cycles", "clones"})
 
     def touched(rel: str) -> bool:
         return (root / rel).resolve() in scope
+
+    if any(touched(d["file_path"]) for d in data.get("dead", [])):
+        all_f, all_g = load_project(root, **scan)  # tests count: test-only callers keep code alive
+        data["dead"] = compute_insights(root, all_f, all_g, {"dead"})["dead"]
 
     def show(rel: str) -> str:
         return (root / rel).resolve().relative_to(top.resolve()).as_posix()
@@ -835,7 +890,13 @@ def render_insights(data: dict[str, Any], root: Path, n_funcs: int, only: set[st
         ]
         lines += _section("hotspots", rows)
     if "modules" in only:
-        live = [n for n in data["modules"]["nodes"] if n["ce"] >= 2 and n["instability"] >= 0.7]
+        live = [
+            n
+            for n in data["modules"]["nodes"]
+            if n["ca"] > 0
+            and n["ce"] >= 2
+            and n["instability"] >= 0.7  # entry points aren't "unstable"
+        ]
         live.sort(key=lambda n: (-n["instability"], -n["ce"], n["file"]))
         rows = [
             f"unstable: {n['file']} — depends on {n['ce']} files, used by {n['ca']} "
@@ -879,7 +940,7 @@ def cmd_insights(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    functions, graph = load_project(root)
+    functions, graph = load_project(root, **scan_opts(args))
     data = compute_insights(root, functions, graph, only, args.include_tests)
     if args.format == "json":
         print(json.dumps(data, indent=2))
@@ -989,6 +1050,8 @@ def main(argv: list[str] | None = None) -> int:
     p_chk.add_argument("--exclude", action="append", default=[], metavar="GLOB",
                        help="Skip paths matching GLOB (relative to root; repeatable)")  # fmt: skip
     p_chk.add_argument("--top", type=int, default=10, help="Rows in the text report")
+    p_chk.add_argument("--all", action="store_true", help="Also list rows with no signals")
+    _add_scan_flags(p_chk)
     p_chk.set_defaults(func=cmd_check)
 
     p_an = sub.add_parser("analyze", help="Analyze a project (never fails the build)")
@@ -996,6 +1059,7 @@ def main(argv: list[str] | None = None) -> int:
     p_an.add_argument("--threshold", type=float, default=0.7)
     p_an.add_argument("--top", type=int, default=15, help="How many top-risk functions to print")
     p_an.add_argument("--json", default="", help="Also write the JSON report to this file")
+    _add_scan_flags(p_an)
     p_an.set_defaults(func=cmd_analyze)
 
     p_ins = sub.add_parser("insights", help="Dead code, cycles, hotspots, duplicates")
@@ -1003,6 +1067,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ins.add_argument("--format", choices=["text", "json", "sarif"], default="text")
     p_ins.add_argument("--only", default=None, help=f"Comma list of: {', '.join(SECTIONS)}")
     p_ins.add_argument("--include-tests", action="store_true", help="Also report test/example code")
+    _add_scan_flags(p_ins)
     p_ins.set_defaults(func=cmd_insights)
 
     p_dc = sub.add_parser("deadcode", help="Functions and files nothing uses")

@@ -89,7 +89,8 @@ def test_clones_carry_capped_source(client, pid):
 
 
 def test_hotspots_modules_articulation(client, pid):
-    assert _get(client, pid, "/hotspots", top=2).json()[0]["file_path"] in FILES
+    # Hotspots need fan-in >= 3; this tiny project has none, so the list is empty but well-formed.
+    assert _get(client, pid, "/hotspots", top=2).json() == []
     assert {n["file"] for n in _get(client, pid, "/modules").json()["nodes"]} <= set(FILES)
     assert isinstance(_get(client, pid, "/articulation").json(), list)
 
@@ -159,3 +160,12 @@ def test_cache_is_bounded(client, pid):
     for i in range(1, 80):
         _get(client, pid, "/hotspots", top=i)
     assert len(api._CACHE) == api.CACHE_SIZE
+
+
+def test_graph_and_functions_come_from_one_snapshot(client, pid, worker, monkeypatch):
+    async def boom(*_a: Any) -> None:
+        raise AssertionError("separate reads can pair a graph with another version's functions")
+
+    monkeypatch.setattr(worker, "ensure_graph", boom)
+    monkeypatch.setattr(worker, "ensure_functions", boom)
+    assert _get(client, pid).status_code == 200

@@ -65,6 +65,9 @@ test("security page: scan a file, see what it fixes and the verified diff", asyn
   await mockBackend(page);
   await page.goto("/security");
   await expect(page.getByTestId("security-file").first()).toContainText("/src/pay.py");
+  const findings = page.getByTestId("security-file").first().getByTestId("file-findings");
+  await expect(findings).toContainText("shell_injection");  // shown before any scan
+  await expect(findings).toContainText("top finding: process_payment, risk 0.91");
   await page.getByTestId("security-file").first().getByRole("button", { name: "Scan for fixes" }).click();
   const patch = page.getByTestId("patch").first();
   await expect(patch).toContainText("verified");
@@ -75,7 +78,7 @@ test("security page: scan a file, see what it fixes and the verified diff", asyn
 test("overview insight rows link to the matching tab", async ({ page }) => {
   await mockBackend(page);
   await page.goto("/");
-  await page.getByRole("link", { name: /Import cycles/ }).click();
+  await page.getByRole("link", { name: /Call cycles/ }).click();
   await expect(page).toHaveURL(/tab=cycles/);
   await expect(page.getByRole("tab", { name: "Cycles" })).toHaveAttribute("aria-selected", "true");
 });

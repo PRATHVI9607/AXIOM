@@ -176,3 +176,24 @@ def test_regex_fallback_accuracy():
 )
 def test_all_fixtures_parse(name):
     assert parse(name)
+
+
+def test_python_decorators_recorded_and_roundtrip() -> None:
+    from axiom.services.ast_service import ParsedFunction, get_parser
+
+    src = "@app.route('/x')\ndef view(cmd):\n    return cmd\n"
+    fn = get_parser().parse_file("a.py", source=src)[0]
+    assert fn.decorators == ["@app.route('/x')"]
+    assert ParsedFunction.from_dict(fn.to_dict()).decorators == fn.decorators
+
+
+def test_licensed_first_party_js_not_vendored(tmp_path) -> None:
+    from axiom.services.ast_service import looks_vendored
+
+    body = "/* @license MIT */\nconst cp = require('child_process');\ncp.exec(req.query.cmd);\n"
+    p = tmp_path / "server.js"
+    p.write_text(body)
+    assert not looks_vendored(p, "src/server.js", len(body))
+    mini = "/*! lib v1 */\n" + "x=1;" * 500
+    p.write_text(mini)
+    assert looks_vendored(p, "src/lib.js", len(mini))

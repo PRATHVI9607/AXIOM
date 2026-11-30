@@ -139,6 +139,7 @@ class ParsedFunction:
     class_name: str = ""  # innermost enclosing class / impl type / receiver ("" for free functions)
     call_refs: list[list[str]] = field(default_factory=list)  # [callee, receiver] per distinct call
     class_bases: list[str] = field(default_factory=list)  # base classes / traits of class_name
+    decorators: list[str] = field(default_factory=list)  # decorator lines (`@app.route(..)`)
 
     def __post_init__(self) -> None:
         if not self.qualified_name:
@@ -159,6 +160,7 @@ class ParsedFunction:
             "calls": list(self.calls),
             "call_refs": [list(r) for r in self.call_refs],
             "class_bases": list(self.class_bases),
+            "decorators": list(self.decorators),
             "called_by": list(self.called_by),
             "imports": dict(self.imports),
             "last_modified": self.last_modified.isoformat(),
@@ -191,6 +193,7 @@ class ParsedFunction:
             class_name=d.get("class_name", ""),
             call_refs=[list(r) for r in d.get("call_refs", [])],
             class_bases=list(d.get("class_bases", [])),
+            decorators=list(d.get("decorators", [])),
         )
 
 
@@ -397,6 +400,7 @@ class ASTParser:
                     class_name=u.class_name,
                     call_refs=refs,
                     class_bases=_ancestors(u.bases, file_bases),
+                    decorators=_decorators(u.node, data),
                 )
             )
         return functions
@@ -932,6 +936,18 @@ def looks_generated(path: Path, head: str | None = None) -> bool:
     return any(len(line) > 2000 for line in head.split("\n"))
 
 
+def _decorators(node: Any, data: bytes) -> list[str]:
+    """Decorator lines of a Python function (they live on the wrapping decorated_definition)."""
+    p = node.parent
+    if p is None or p.type != "decorated_definition":
+        return []
+    return [
+        data[c.start_byte : c.end_byte].decode("utf-8", "replace")
+        for c in p.children
+        if c.type == "decorator"
+    ]
+
+
 _VENDOR_DIRS = ("vendor/", "third_party/", "static/lib/", "bower_components/")
 _BANNER_RX = re.compile(r"/\*!|@license|@preserve|\bjQuery v|\(c\)[^\n]{0,80}\|\s*MIT", re.I)
 _MAX_JS_BYTES = 200_000
@@ -949,9 +965,12 @@ def looks_vendored(path: Path, rel: str, size: int, head: str | None = None) -> 
     if head is None:
         head = _read_head(path)
     # minified bundles: 200+ chars/line on average (hand-written code is ~40)
-    return bool(_BANNER_RX.search(head[:2048])) or (
-        len(head) >= 2048 and len(head) > 200 * (head.count("\n") + 1)
-    )
+    lines = head.split("\n")
+    if len(head) >= 2048 and len(head) > 200 * len(lines):
+        return True
+    # a license banner alone is not enough: first-party files carry them too
+    big = size > 100_000 or any(len(ln) > 1000 for ln in lines)
+    return big and bool(_BANNER_RX.search(head[:2048]))
 
 
 def collect_source_files(root: str, languages: list[str] | None = None) -> list[str]:

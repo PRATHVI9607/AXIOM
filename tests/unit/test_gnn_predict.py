@@ -213,3 +213,17 @@ def test_collect_source_files_drops_symlinks_outside_root(tmp_path):
     (root / "link.py").symlink_to(out / "secret.py")
     (root / "dirlink").symlink_to(out, target_is_directory=True)
     assert [Path(f).name for f in collect_source_files(str(root))] == ["a.py"]
+
+
+def test_framework_receiver_not_bound_to_module_function() -> None:
+    from axiom.services.ast_service import ParsedFunction
+    from axiom.services.gnn_service import GNNEngine
+
+    def mk(i: str, name: str, refs: list[list[str]]) -> ParsedFunction:
+        return ParsedFunction(
+            id=i, file_path=f"{name}.js", language="javascript", function_name=name,
+            start_line=1, end_line=2, source_text="x", calls=[r[0] for r in refs], call_refs=refs,
+        )  # fmt: skip
+
+    fns = [mk("a", "handler", [["redirect", "res"]]), mk("b", "redirect", [])]
+    assert not GNNEngine._resolve_calls(fns)

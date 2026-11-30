@@ -22,6 +22,9 @@ export interface GraphNode {
   file_path: string;
   start_line: number;
   end_line: number;
+  /** Matched risk-signal names (graph API `signals`; `features.signals` kept for older backends). */
+  signals?: string[];
+  features?: { signals?: string[] };
 }
 export interface GraphEdge {
   source: string;

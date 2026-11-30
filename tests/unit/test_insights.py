@@ -242,7 +242,7 @@ def test_hotspots_rank_hub_first_and_are_deterministic():
     top = ins.hotspots(g, top=3)
     hub = next(t for t in top if t["function_id"] == "hub")  # hub and bridge are the chokepoints
     assert hub["fan_in"] == 3 and hub["fan_out"] == 1
-    assert {t["function_id"] for t in top[:2]} == {"hub", "bridge"}
+    assert {t["function_id"] for t in top} == {"hub"}  # bridge has fan_in 1: below the floor
     assert ins.hotspots(g, top=3) == top
     assert {"pagerank", "betweenness", "fan_in", "fan_out", "risk_score", "score"} <= hub.keys()
 
@@ -255,6 +255,8 @@ def test_betweenness_sampled_matches_exact_ordering_for_bridge():
         g.nodes[f"n{i}"] = GraphNode(f"n{i}", f"n{i}", "python", "f.py")
     for i in range(n - 1):
         g.edges.append(GraphEdge(f"n{i}", f"n{i + 1}", "CALLS"))
+    for i in range(3, n):  # fan_in >= 3 everywhere; the chain still dominates betweenness
+        g.edges += [GraphEdge(f"n{i - k}", f"n{i}", "CALLS") for k in (2, 3)]
     top = ins.hotspots(g, top=1)
     assert 300 < int(top[0]["function_id"][1:]) < 1800
 
@@ -408,3 +410,50 @@ def test_summary_shape_on_fixture():
     )
     assert s["unused_imports"] >= 1 and s["modules"]["count"] >= 2
     assert set(s) >= {"dead_files", "cycles", "largest_cycle", "clones", "top_hotspot"}
+
+
+def test_dynamic_prefix_and_external_base_are_low(tmp_path: Path) -> None:
+    write(
+        tmp_path,
+        {
+            "m.py": (
+                "import textwrap\n\n"
+                "class W(textwrap.TextWrapper):\n    def wrap_it(self):\n        return 1\n\n"
+                "class D:\n    def _get_current_year(self):\n        return 1\n\n"
+                "    def go(self, k):\n        return getattr(self, '_get_current_%s' % k)()\n"
+            )
+        },
+    )
+    g, fns = build(tmp_path)
+    dead = ins.dead_code(g, fns, root=str(tmp_path))
+    assert conf_of(dead, "_get_current_year") == "low"
+    assert conf_of(dead, "wrap_it") == "low"
+
+
+def test_cycles_ignore_edges_into_tests_and_suggest_on_path() -> None:
+    g = IntentGraph()
+    for i, f in (("a", "a.py"), ("b", "b.py"), ("t", "tests/test_x.py")):
+        g.nodes[i] = GraphNode(i, i, "python", f)
+    g.edges += [
+        GraphEdge("a", "b", "CALLS"),
+        GraphEdge("b", "a", "CALLS"),
+        GraphEdge("b", "t", "CALLS"),
+        GraphEdge("t", "a", "CALLS"),
+    ]
+    (c,) = ins.cycles(g)
+    assert c["size"] == 2
+    path = c["example_path"]
+    assert all(
+        (s["source"], s["target"]) in set(zip(path, path[1:], strict=False))
+        for s in c["break_suggestions"][:1]
+    )
+
+
+def test_nested_function_is_not_its_own_clone() -> None:
+    body = "\n".join(f"    x{i} = foo({i}) + bar({i}) * baz({i})" for i in range(12))
+    inner = "\n".join("    " + ln for ln in body.split("\n"))
+    src = f"def outer():\n{body}\n    def inner():\n{inner}\n    return inner\n"
+    from axiom.services.ast_service import get_parser
+
+    fns = get_parser().parse_file("n.py", source=src)
+    assert not ins.clones(fns, min_lines=3, min_tokens=10)

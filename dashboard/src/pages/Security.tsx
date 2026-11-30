@@ -6,6 +6,7 @@ import PatchCard from "../components/PatchCard";
 import { Card, EmptyState, ErrorState, Explainer, PageHeader, RiskBadge, Skeleton } from "../components/ui";
 import { useApp } from "../context";
 
+type FileRow = { path: string; risk: number; fns: number; signals: string[]; top?: { name: string; risk: number; signals: string[] } };
 type FileState = { busy?: boolean; error?: string; patches?: PatchOut[] };
 const SCAN_TOP = 5;
 
@@ -29,10 +30,12 @@ export default function Security() {
   }, [load, socket.version]);
 
   const files = useMemo(() => {
-    const m = new Map<string, { path: string; risk: number; fns: number }>();
+    const m = new Map<string, FileRow>();
     for (const n of graph?.nodes ?? []) {
-      const f = m.get(n.file_path) ?? { path: n.file_path, risk: 0, fns: 0 };
-      m.set(n.file_path, { path: f.path, risk: Math.max(f.risk, n.risk_score), fns: f.fns + 1 });
+      const f = m.get(n.file_path) ?? { path: n.file_path, risk: 0, fns: 0, signals: [] };
+      const sigs = n.signals ?? n.features?.signals ?? [];
+      const top = n.risk_score > f.risk || !f.top ? { name: n.label, risk: n.risk_score, signals: sigs } : f.top;
+      m.set(n.file_path, { path: f.path, risk: Math.max(f.risk, n.risk_score), fns: f.fns + 1, signals: [...new Set([...f.signals, ...sigs])], top });
     }
     return [...m.values()].sort((a, b) => b.risk - a.risk);
   }, [graph]);
@@ -105,6 +108,16 @@ export default function Security() {
                       </span>
                     }
                   >
+                    <p data-testid="file-findings" className="mb-3 text-sm text-slate-300">
+                      {f.signals.length > 0 ? (
+                        <>
+                          Detected: <span className="font-mono text-risk-med">{f.signals.join(", ")}</span>
+                          {f.top && f.top.signals.length > 0 && <> (top finding: <span className="font-mono">{f.top.name}</span>, risk {f.top.risk.toFixed(2)})</>}
+                        </>
+                      ) : (
+                        "No risky patterns detected."
+                      )}
+                    </p>
                     {st.error && <ErrorState message={st.error} />}
                     {st.patches && st.patches.length === 0 && <p className="text-sm text-slate-400">No patchable risk patterns found in this file.</p>}
                     {st.patches && st.patches.length > 0 && (

@@ -59,7 +59,7 @@ export default function Dashboard() {
   const deadTotal = summary ? summary.dead.high + summary.dead.medium + summary.dead.low : null;
   const insightRows = [
     { tab: "dead", label: "Dead code", what: "Functions nothing calls", n: deadTotal },
-    { tab: "cycles", label: "Import cycles", what: "Files that import each other", n: summary?.cycles ?? null },
+    { tab: "cycles", label: "Call cycles", what: "Files that call each other in a loop", n: summary?.cycles ?? null },
     { tab: "duplicates", label: "Duplicates", what: "Near-identical code groups", n: summary?.cloneGroups ?? null },
   ];
 

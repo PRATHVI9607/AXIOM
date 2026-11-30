@@ -1,0 +1,193 @@
+"""Per-file scan (parse + patch detection) with a content cache and an optional process pool."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import logging
+import os
+import time
+import zlib
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from axiom import __version__
+from axiom.services.ast_service import ParsedFunction
+
+logger = logging.getLogger(__name__)
+
+SCHEMA = 1
+PARALLEL_MIN_FILES = 64
+MAX_CACHE_BYTES = 200 * 1024 * 1024
+_RULE_MODULES = (
+    "axiom.services.ast_service",
+    "axiom.services.gnn_service",
+    "axiom.services.taint",
+    "axiom.services.patch_service",
+    "axiom.services.credentials",
+)
+_PATCH_KEYS = ("pattern", "line", "description", "verified", "confidence")
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """The patch-candidate fields the CLI reports (the heavy edit data is never needed)."""
+
+    pattern: str
+    line: int
+    description: str
+    verified: bool
+    confidence: float
+
+
+@lru_cache(maxsize=1)
+def rules_hash() -> str:
+    """Stable hash of every source file that decides what a scan finds."""
+    h = hashlib.sha256()
+    for name in _RULE_MODULES:
+        src = getattr(importlib.import_module(name), "__file__", None)
+        h.update(Path(src).read_bytes() if src else name.encode())
+    return h.hexdigest()[:16]
+
+
+# Task = (path, want_patches). Entry point for workers: module-level, so spawn can import it.
+def scan_one(task: tuple[str, bool]) -> dict[str, Any]:
+    """Parse one file and (optionally) detect patches. Returns plain dicts; never raises."""
+    from axiom.services.ast_service import detect_language, get_parser
+    from axiom.services.patch_service import PatchGenerator
+
+    path, want = task
+    out: dict[str, Any] = {"functions": [], "patches": [] if want else None, "warn": []}
+    try:
+        out["functions"] = [f.to_dict() for f in get_parser().parse_file(path)]
+    except Exception as exc:  # one unparsable file must not abort the run
+        out["warn"].append(f"skipping {path}: {exc}")
+    if want:
+        try:
+            code = Path(path).read_text(encoding="utf-8", errors="replace")
+            cands = PatchGenerator().generate(
+                code, file_path=path, language=detect_language(path) or "python"
+            )
+            out["patches"] = [
+                {k: getattr(c, k, 0) for k in _PATCH_KEYS} | {"verified": bool(c.verified)}
+                for c in cands
+            ]
+        except (OSError, ValueError) as exc:
+            out["warn"].append(f"patch scan skipped for {path}: {exc}")
+    return out
+
+
+def _key(path: str) -> str | None:
+    try:
+        digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return None
+    # The path is part of the key: function ids are derived from it.
+    raw = f"{digest}\0{path}\0{__version__}\0{rules_hash()}"
+    return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
+
+
+def _entry_path(cache_dir: Path, key: str) -> Path:
+    return cache_dir / key[:2] / key
+
+
+def _load(cache_dir: Path, key: str, want: bool) -> dict[str, Any] | None:
+    """A validated entry, or None (missing, corrupt, wrong schema, or lacking needed patches)."""
+    p = _entry_path(cache_dir, key)
+    try:
+        data: dict[str, Any] = json.loads(zlib.decompress(p.read_bytes()))
+        if data["schema"] != SCHEMA:
+            return None
+        data["functions"] = [ParsedFunction.from_dict(d) for d in data["functions"]]
+        os.utime(p)  # keep atime fresh for pruning even on noatime mounts
+        patches = data["patches"]
+        if patches is None:
+            return None if want else data
+        data["patches"] = [Candidate(**{k: d[k] for k in _PATCH_KEYS}) for d in patches]
+        return data
+    except (OSError, zlib.error, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def _store(cache_dir: Path, key: str, res: dict[str, Any]) -> None:
+    p = _entry_path(cache_dir, key)
+    tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        blob = {"schema": SCHEMA, "functions": res["functions"], "patches": res["patches"]}
+        tmp.write_bytes(zlib.compress(json.dumps(blob).encode(), 1))
+        os.replace(tmp, p)  # atomic: readers never see a partial entry
+    except OSError as exc:
+        logger.warning("cache write failed: %s", exc)
+        tmp.unlink(missing_ok=True)
+
+
+def prune(cache_dir: Path, limit: int = MAX_CACHE_BYTES) -> int:
+    """Delete least-recently-used entries until the cache fits `limit`; returns files removed."""
+    files = []
+    for p in cache_dir.glob("*/*"):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        files.append((st.st_atime, st.st_size, p))
+    total = sum(s for _, s, _ in files)
+    removed = 0
+    for _, size, p in sorted(files, key=lambda t: t[0]):
+        if total <= limit:
+            break
+        try:
+            p.unlink()
+        except OSError:
+            continue
+        total -= size
+        removed += 1
+    return removed
+
+
+def _compute(todo: list[tuple[str, bool]], jobs: int) -> list[dict[str, Any]]:
+    if jobs != 1 and len(todo) > PARALLEL_MIN_FILES:
+        try:
+            with ProcessPoolExecutor(max_workers=jobs) as ex:
+                # chunked map keeps input order (deterministic) and avoids per-file pickling
+                return list(ex.map(scan_one, todo, chunksize=max(1, len(todo) // (jobs * 8))))
+        except (OSError, BrokenProcessPool, NotImplementedError, RuntimeError) as exc:
+            logger.warning("process pool unavailable (%s); scanning serially", exc)
+    return [scan_one(t) for t in todo]
+
+
+def scan_files(
+    tasks: list[tuple[str, bool]], jobs: int = 1, cache_dir: Path | None = None
+) -> list[tuple[list[ParsedFunction], list[Candidate]]]:
+    """Scan each (path, want_patches) task; results are in task order, cached by content."""
+    keys = [_key(p) if cache_dir else None for p, _ in tasks]
+    hits: dict[int, dict[str, Any]] = {}
+    for i, k in enumerate(keys):
+        if cache_dir and k and (e := _load(cache_dir, k, tasks[i][1])) is not None:
+            hits[i] = e
+    miss = [i for i in range(len(tasks)) if i not in hits]
+    t0 = time.perf_counter()
+    computed = _compute([tasks[i] for i in miss], jobs)
+    out: list[tuple[list[ParsedFunction], list[Candidate]]] = [([], [])] * len(tasks)
+    for i, e in hits.items():
+        out[i] = (e["functions"], e["patches"] or [])
+    for i, res in zip(miss, computed, strict=True):
+        for w in res["warn"]:
+            logger.warning(w)
+        out[i] = (
+            [ParsedFunction.from_dict(d) for d in res["functions"]],
+            [Candidate(**{k: d[k] for k in _PATCH_KEYS}) for d in res["patches"] or []],
+        )
+        if cache_dir and keys[i] and not res["warn"]:
+            _store(cache_dir, str(keys[i]), res)
+    if cache_dir and miss:
+        logger.info(
+            "scanned %d files in %.1fs (%d cached)", len(miss), time.perf_counter() - t0, len(hits)
+        )
+        prune(cache_dir)  # only after writes, and at most once per run
+    return out

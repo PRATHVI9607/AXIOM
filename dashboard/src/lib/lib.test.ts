@@ -8,7 +8,7 @@ import { formatDelta, sparklinePoints, trendSummary } from "./trend";
 import { HitGrid, Simulation } from "./sim";
 
 describe("riskBand", () => {
-  it("splits at 0.3 and 0.6", () => {
+  it("splits at 0.4, 0.7 and 0.85 (same bands as the CLI)", () => {
     expect(riskBand(0)).toBe("low");
     expect(riskBand(0.39)).toBe("low");
     expect(riskBand(0.4)).toBe("med");

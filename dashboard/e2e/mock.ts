@@ -94,7 +94,7 @@ export async function mockBackend(page: Page): Promise<Mock> {
     if (p === `/api/v1/graph/${PID}`) {
       mock.graphRequests.push(url.search);
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
-      const nodes = NODES.filter((n) => n.label.includes(q));
+      const nodes = NODES.filter((n) => n.label.includes(q)).map((n) => ({ ...n, features: { signals: SIGNALS[n.id] ?? [] } }));
       const ids = new Set(nodes.map((n) => n.id));
       return json(route, {
         nodes,

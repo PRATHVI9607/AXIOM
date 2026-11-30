@@ -9,7 +9,7 @@ from collections import Counter
 # `<name> = "<literal>"` where the name looks credential-ish (any language: =, :, :=).
 SECRET_ASSIGN = re.compile(
     r"""(?i)\b(?P<name>\w*(?:password|passwd|pwd|secret|api_?key|token|private_?key|credential)\w*)["']?"""
-    r"""\s*(?::=|=|:)\s*[rbu]?(?P<q>["'`])(?P<val>[^"'`\n]{6,})(?P=q)"""
+    r"""\s*(?::=|=|:)\s*[rbu]?(?P<q>["'`])(?P<val>[^"'`\n]{5,})(?P=q)"""
 )
 # Well-known secret formats: Stripe, OpenAI, GitHub, Slack, AWS, Google, JWT, PEM.
 _KNOWN_PREFIX = re.compile(
@@ -23,7 +23,20 @@ _PLACEHOLDER = re.compile(
 )
 _IDENTIFIER = re.compile(r"^[a-z]+(?:[_.:\-][a-z0-9]+)*$")
 _UPPER = re.compile(r"^[A-Z][A-Z0-9_]*$")
-_SKIP_LAST = frozenset({"header", "template", "hasher", "algorithm", "policy", "field", "format"})
+_SKIP_LAST = frozenset(
+    {
+        "header",
+        "template",
+        "hasher",
+        "algorithm",
+        "policy",
+        "field",
+        "format",
+        "type",
+        "kind",
+        "name",
+    }
+)
 _NAME_PARTS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
 _PATH_LIKE = re.compile(r"^[a-z0-9_.\-]+(?:/[a-z0-9_.\-]+)+/?$")
 _FILE_EXT = re.compile(
@@ -44,7 +57,7 @@ def _entropy(value: str) -> float:
 # never treated as placeholders, because they ship to production surprisingly often.
 _WEAK_DEFAULTS = frozenset(
     {"keyboard cat", "changeme", "change-me", "change me", "secret", "password", "development",
-     "default", "supersecret", "super secret", "mysecret", "admin", "123456", "s3cr3t"}
+     "supersecret", "super secret", "mysecret", "admin", "123456", "s3cr3t"}
 )  # fmt: skip
 _PROSE = re.compile(r"[A-Za-z][A-Za-z ,.'!?:-]*")
 
@@ -56,18 +69,20 @@ def looks_like_secret(name: str, value: str) -> bool:
     Token/key/secret names need a known secret format or a random-looking value, which skips
     storage keys and identifiers such as ``TOKEN_KEY = "axiom_token"``.
     """
-    if value.lower() == name.lower():
+    low, nl = value.lower(), name.lower()
+    stem = low.rstrip("0123456789")
+    if low == nl or (stem != low and stem in nl):  # password_field_name = "password1"
         return False
-    if value.lower() in _WEAK_DEFAULTS:
+    parts = _NAME_PARTS.findall(name)
+    if parts and parts[-1].lower() in _SKIP_LAST:  # token_kind = "secret"
+        return False
+    if low in _WEAK_DEFAULTS:
         return True
     if len(value) < 6 or _PLACEHOLDER.match(value):
         return False
     if " " in value and _PROSE.fullmatch(value) and len(value.split()) >= 2:
         return False  # a sentence ("Enter your password"), not a secret
     if value.startswith(("http://", "https://", "/", "./")):
-        return False
-    parts = _NAME_PARTS.findall(name)
-    if parts and parts[-1].lower() in _SKIP_LAST:
         return False
     if _HTTP_HEADER.match(value) or _FILE_EXT.search(value) or _PATH_LIKE.match(value):
         return False

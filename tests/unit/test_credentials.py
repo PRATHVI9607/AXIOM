@@ -116,3 +116,20 @@ def test_subscript_and_attribute_targets_and_js_objects() -> None:
     }
     assert lines == {1, 2}
     assert SECRET_MATCHER.search("app.use(session({ secret: 'keyboard cat' }))") is not None
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("PASSWORD_FIELD", "password"),
+        ("TOKEN_TYPE", "default"),
+        ("token_kind", "secret"),
+        ("password_field_name", "password1"),
+    ],
+)
+def test_name_echo_values_not_flagged(name: str, value: str) -> None:
+    assert not looks_like_secret(name, value)
+
+
+def test_five_char_admin_default_flagged() -> None:
+    assert SECRET_MATCHER.search('DB_PASSWORD = "admin"')

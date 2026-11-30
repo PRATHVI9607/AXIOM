@@ -1,5 +1,33 @@
 # AXIOM Session Handoff
 
+## Overnight report (2026-12-01, 00:30 → 06:00 IST)
+
+### Numbers
+| Area | Before tonight | Now |
+|---|---|---|
+| Security recall on known-vulnerable apps (DSVW, dvna, Vulnerable-Flask-App) | 0.40 | 0.97 |
+| Security precision on the same apps | 0.33 | 0.94 |
+| Findings at or above 0.7 on clean repos (click, requests, express) | 1 | 0 |
+| Django `axiom check`, 1 CPU, same core | 22.0 s | ~10 s (byte-identical output) |
+| Django, 12 cores, cold / warm cache | — | 5.3 s / 3.6 s |
+| Backend coverage | 89% | 92% |
+
+The benchmark is re-runnable: `.venv/bin/python scripts/eval_corpus.py --cache /tmp/claude-1000/corpus` (it pins the repos and lists their known vulnerabilities in `eval/corpus.yaml`). For speed, run `.venv/bin/python scripts/bench.py`.
+
+### Built tonight
+- **Taint-gated security sinks:** SSRF, path traversal and file inclusion, SSTI, XSS, XXE, open redirect, header and NoSQL injection. Flask, Django and Express request sources are recognised. A sink counts as critical only when user input reaches it.
+- **Noise cuts:** race-condition warnings only in concurrent code. Top-level examples, docs and demo folders are excluded, and vendored or minified files are skipped. Weak default secrets are caught (`keyboard cat`, `app.config['SECRET_KEY']`).
+- **Insights:** dead code, unused imports and dead files; call cycles with concrete "cut here" suggestions; hotspots; single points of failure; module coupling; duplicate code; test impact. Available through the API, the CLI (`axiom insights | deadcode | impact`), the dashboard and the extension. `axiom check --base` adds report-only notes.
+- **Dashboard:** a left sidebar with a project switcher, a plain-language explanation on every metric, and Overview, Graph, Insights, Security and Settings pages. Mobile layout included.
+- **Health trends and multi-replica safety on Postgres:** CI now runs the integration suite on Postgres 16.
+- **Speed:** single-core 2× faster. Multi-core `--jobs N` and a content cache at `.axiom/cache`, which the GitHub Action also caches.
+
+### Decisions for you
+- **Cache key:** it includes the file path, because function ids depend on it. Moving a file means it is re-analysed. This is cheap, so I kept it simple.
+- **Lower severities:** open redirect (0.6) and XSS (0.65) stay below the 0.7 gate. They are reported but don't fail PRs. Raising them to 0.7 would make the gate stricter.
+- **Express inline handlers:** callbacks like `app.get('/', (req, res) => ...)` are not parsed as separate functions, so sinks inside them are attributed to the enclosing module or function. Proper support needs parser work.
+- **Single-core target:** Django on 1 CPU is ~10 s, not the 6 s target. The rest of the time is AST work for patch detection (~40%) and tree-sitter parsing. The next lever is a small Rust/C extension for those two, or skipping patch detection for files with no risk signal.
+
 ## Session Date
 2026-11-30, 21:40–23:30 IST. v1.0.0 → v2.0.0 hardening and accuracy release.
 

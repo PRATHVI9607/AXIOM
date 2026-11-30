@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import re
 import textwrap
 
@@ -162,6 +163,7 @@ def _tainted_names(nodes: list[ast.AST]) -> set[str]:
     for f in nodes:
         if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
             _dotted(d.func if isinstance(d, ast.Call) else d).rsplit(".", 1)[-1] in _ROUTE_DECOS
+            or _dotted(d.func if isinstance(d, ast.Call) else d).startswith("router.")
             for d in f.decorator_list
         ):
             tainted |= {a.arg for a in (*f.args.posonlyargs, *f.args.args, *f.args.kwonlyargs)}
@@ -320,11 +322,11 @@ def _sql_builds(nodes: list[ast.AST]) -> list[list[ast.expr]]:
     return out
 
 
-def _python_taint(text: str, kinds: list[str]) -> dict[str, str]:
+def _python_taint(text: str, kinds: list[str], decorators: list[str]) -> dict[str, str]:
     try:
-        tree = ast.parse(textwrap.dedent(text))
+        tree = ast.parse(textwrap.dedent("\n".join([*decorators, text])))
     except (SyntaxError, ValueError, RecursionError):
-        return {k: "safe" if k in REQUEST_SINKS else "tainted" for k in kinds}
+        return {k: "tainted" for k in kinds}  # unparsable: assume the worst
     nodes = list(ast.walk(tree))  # one walk shared by every analysis below
     const = _const_names(nodes)
     calls = [n for n in nodes if isinstance(n, ast.Call)]
@@ -378,24 +380,33 @@ def _region(text: str, m: re.Match[str], kind: str) -> str:
 _JS_SRC = re.compile(
     r"\breq(?:uest)?\.(?:query|body|params|cookies|signedCookies|headers|files|url|originalUrl)\b"
 )
-_ASSIGN_RX = re.compile(r"(?:\b(?:var|let|const)\s+)?(\{[^}=]*\}|[\w$]+)\s*=(?![=>])\s*([^;\n]*)")
+_ASSIGN_RX = re.compile(
+    r"(?:\b(?:var|let|const)\s+)?(\{[^}=]*\}|(?<![\w$])[\w$]+)\s*=(?![=>])\s*([^;\n]*)"
+)
 _IDENT_RX = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*")
 
 
-def _js_sees(raw: str, tainted: set[str]) -> bool:
+def _js_sees(raw: str, tainted: set[str] | frozenset[str]) -> bool:
     """Does ``raw`` (string literals ignored) read a request source or a derived name?"""
     code = _STR_RX.sub('""', raw) + " " + " ".join(_INTERP_RX.findall(raw))
     return bool(_JS_SRC.search(code)) or any(i in tainted for i in _IDENT_RX.findall(code))
 
 
-def _js_request_verdict(kind: str, text: str, region: str) -> bool:
-    """JS/TS request-flow sink: tainted when the call arguments derive from `req.*`."""
+@functools.lru_cache(maxsize=8)
+def _js_tainted(text: str) -> frozenset[str]:
+    """Names assigned (transitively) from request data; computed once per function text."""
     tainted: set[str] = set()
     assigns = [(re.findall(r"[\w$]+", a), r) for a, r in _ASSIGN_RX.findall(text)]
     for _ in range(4):  # shortcut: bounded propagation depth, enough for handler-sized code
         for names, rhs in assigns:
             if _js_sees(rhs, tainted):
                 tainted.update(names)
+    return frozenset(tainted)
+
+
+def _js_request_verdict(kind: str, text: str, region: str) -> bool:
+    """JS/TS request-flow sink: tainted when the call arguments derive from `req.*`."""
+    tainted = _js_tainted(text)
     if kind == "xxe":
         return bool(re.search(r"\bnoent\s*:\s*true", region))
     if kind == "xss" and not _HTML_RX.search(region):
@@ -426,11 +437,15 @@ def _token_taint(matches: dict[str, tuple[str, re.Match[str]]]) -> dict[str, str
 
 
 def analyze(
-    language: str, text: str, kinds: list[str], matches: dict[str, tuple[str, re.Match[str]]]
+    language: str,
+    text: str,
+    kinds: list[str],
+    matches: dict[str, tuple[str, re.Match[str]]],
+    decorators: list[str] | None = None,
 ) -> dict[str, str]:
     """Map each matched sink signal to "tainted" or "constant"."""
     if language == "python":
-        return _python_taint(text, kinds)
+        return _python_taint(text, kinds, decorators or [])
     return _token_taint({k: matches[k] for k in kinds if k in matches}) | {
         k: "tainted" for k in kinds if k not in matches
     }

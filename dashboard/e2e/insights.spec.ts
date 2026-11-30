@@ -97,7 +97,7 @@ test("tab deep link and explainers", async ({ page }) => {
   await mockBackend(page);
   await page.goto("/insights?tab=cycles");
   await expect(page.getByRole("tab", { name: "Cycles" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("explainer")).toContainText("import each other");
+  await expect(page.getByTestId("explainer")).toContainText("call each other");
   for (const name of ["Hotspots", "Modules", "Duplicates"]) {
     await page.getByRole("tab", { name }).click();
     await expect(page.getByTestId("explainer")).toBeVisible();

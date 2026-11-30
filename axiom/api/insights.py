@@ -43,11 +43,10 @@ _CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
 async def _load(project: Project) -> tuple[IntentGraph, list[ParsedFunction]]:
     """Graph and parsed functions of a project; 409 when it has not been analyzed yet."""
     worker = get_worker()
-    graph = await worker.ensure_graph(project.id)
-    functions = await worker.ensure_functions(project.id) if graph is not None else None
-    if graph is None or functions is None:
+    snap = await worker.ensure_snapshot(project.id)
+    if snap is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "No graph — run analysis first")
-    return graph, functions
+    return snap
 
 
 async def _cached(

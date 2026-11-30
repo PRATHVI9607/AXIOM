@@ -330,3 +330,30 @@ def test_request_sink_severity_and_sql_quote():
     assert "sql_concat" in sigs(
         "function f(n) { return db.q(`SELECT * FROM t WHERE n='${n}'`) }", "javascript"
     )
+
+
+def test_unparsable_python_request_sink_is_tainted() -> None:
+    from axiom.services import taint
+
+    assert taint.analyze("python", "def f(:\n  !!", ["command_injection"], {}) == {
+        "command_injection": "tainted"
+    }
+
+
+def test_route_decorator_taints_params() -> None:
+    from axiom.services import taint
+
+    src = "def view(p):\n    return open(p)\n"
+    assert taint._python_taint(src, ["file_inclusion"], []) == {"file_inclusion": "safe"}
+    got = taint._python_taint(src, ["file_inclusion"], ["@bp.get('/x')"])
+    assert got == {"file_inclusion": "tainted"}
+
+
+def test_assign_regex_not_quadratic() -> None:
+    import time
+
+    from axiom.services import taint
+
+    t = time.perf_counter()
+    taint._js_tainted("a" * 200_000)
+    assert time.perf_counter() - t < 0.5

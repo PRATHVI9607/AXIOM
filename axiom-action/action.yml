@@ -67,10 +67,19 @@ runs:
         PKG: ${{ inputs.package }}
       run: python -m pip install --quiet "${PKG:-${GITHUB_ACTION_PATH}/..}"
 
+    - name: Cache AXIOM scan results
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/axiom-cache
+        key: axiom-${{ runner.os }}-${{ hashFiles('**/*.py','**/*.js','**/*.ts') }}
+        restore-keys: |
+          axiom-${{ runner.os }}-
+
     - name: Run axiom check
       id: check
       shell: bash
       env:
+        AXIOM_CACHE_DIR: ${{ runner.temp }}/axiom-cache
         AXIOM_EMBED_PROVIDER: local
         AXIOM_AIR_GAPPED: "true"
         PROJECT_PATH: ${{ inputs.path }}

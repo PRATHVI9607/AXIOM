@@ -66,6 +66,14 @@ Every section opens with what it is and what to do:
 
 `--format json|sarif` for tooling (SARIF results are level `note`). `axiom check --base REF` also prints report-only notes for dead code, cycles and duplicates in the changed files; they never change the exit code. The same data is served at `/api/v1/insights/{project_id}` and shown on the dashboard's Insights page. Tests and example code are skipped unless you pass `--include-tests`.
 
+## Performance
+
+`axiom check` and `axiom insights` parse files in parallel (`--jobs N`, default `min(cpus, 8)`; `--jobs 1`
+is the serial path, and output is identical either way). Per-file results are cached by content in
+`.axiom/cache/v1/` under the scanned root (or `$AXIOM_CACHE_DIR`); any change to the file, the AXIOM
+version or the detection rules misses the cache. `--no-cache` bypasses it; it is pruned to 200 MB.
+Django (3k files): about 8 s cold on one core, about 3.5 s with a warm cache.
+
 ## Components
 
 | Piece | Where |

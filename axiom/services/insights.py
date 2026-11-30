@@ -188,6 +188,9 @@ def _decorators(lines: list[str], start: int) -> list[str]:
     return out
 
 
+_DYN_PREFIX = re.compile(r"""["']([A-Za-z_]\w*)(?:%[sd]|\{)|["']([A-Za-z_]\w*)["']\s*\+""")
+
+
 def _base_name(b: str) -> str:
     return re.split(r"[\[<(]", b)[0].split(".")[-1].strip()
 
@@ -212,28 +215,42 @@ def dead_code(
     for fn in functions:
         by_file[fn.file_path].append(fn)
     corpus: Counter[str] = Counter()
+    prefixes: set[str] = set()  # "_get_current_%s" % x -> functions named _get_current_* are live
     for path, fns in by_file.items():
         text = files.text(path)
         if text is None:
             text = "\n".join(f.source_text or "" for f in fns)
         corpus.update(_WORD.findall(text))
+        prefixes.update(p for g in _DYN_PREFIX.findall(text) for p in g if len(p) >= 4)
     # class -> bases / methods, to detect overrides
     cls_bases: dict[str, set[str]] = defaultdict(set)
     cls_methods: dict[str, set[str]] = defaultdict(set)
+    ext_cls: set[str] = set()  # dotted or same-named base: an external class we cannot see
     for fn in functions:
         if fn.class_name:
+            ext_cls.update(
+                [fn.class_name]
+                if any(
+                    "." in re.split(r"[\[<(]", b)[0].strip() or _base_name(b) == fn.class_name
+                    for b in fn.class_bases
+                )
+                else []
+            )
             cls_bases[fn.class_name].update(_base_name(b) for b in fn.class_bases)
             cls_methods[fn.class_name].add(fn.function_name)
 
     def ancestors(cls: str) -> tuple[set[str], bool]:
         seen: set[str] = set()
-        external = False
+        external = cls in ext_cls
         todo = list(cls_bases.get(cls, ()))
         while todo:
             b = todo.pop()
+            if b == cls:
+                external = True  # class Foo(mod.Foo) / Foo(Foo): the base lives elsewhere
             if b in seen or b == cls:
                 continue
             seen.add(b)
+            external = external or b in ext_cls
             if b in cls_methods:
                 todo.extend(cls_bases.get(b, ()))
             else:
@@ -272,7 +289,10 @@ def dead_code(
         lines = files.lines(fn.file_path)
         here = lines[fn.start_line - 1] if 0 < fn.start_line <= len(lines) else ""
         here = here or (fn.source_text or "").split("\n", 1)[0]
-        decos = _decorators(lines, fn.start_line) if lines else []
+        if fn.decorators:
+            decos = [m.group(1) for d in fn.decorators if (m := _DECO.match(d))]
+        else:
+            decos = _decorators(lines, fn.start_line) if lines else []
         tails = {d.split(".")[-1] for d in decos}
         if any(
             d.startswith(("pytest.", "click.")) or d.split(".")[-1] in _ENTRY_DECO_TAILS
@@ -306,6 +326,8 @@ def dead_code(
             private = True  # not exported (checked above): file-local helper
         if conf == "low":
             pass
+        elif any(name.startswith(p) for p in prefixes):
+            conf, reason = "low", "name matches a dynamically built prefix (getattr/format)"
         elif decos and not set(decos) <= _IGNORABLE_DECOS:
             conf, reason = "low", f"decorated (@{decos[0]}), may be registered dynamically"
         elif refs > 0:
@@ -558,6 +580,18 @@ def _shortest_cycle(start: int, comp: set[int], adj: dict[int, list[int]]) -> li
 def cycles(graph: IntentGraph, *, level: str = "file", limit: int = 50) -> list[dict[str, Any]]:
     """SCCs (size > 1) with a shortest example cycle and weak-edge break suggestions."""
     ids, src, dst, w = _arrays(graph)
+    nodes0 = graph.nodes
+    if len(src):  # edges into test/nonprod files are not architecture
+        try:
+            base = os.path.commonpath(
+                [os.path.dirname(n.file_path) or "." for n in nodes0.values()]
+            )
+        except ValueError:  # mixed absolute/relative paths
+            base = ""
+        keep = np.array(
+            [not _is_test_file(nodes0[ids[d]].file_path[len(base) :]) for d in dst.tolist()]
+        )
+        src, dst, w = src[keep], dst[keep], w[keep]
     if not len(src):
         return []
     nodes = graph.nodes
@@ -591,8 +625,17 @@ def cycles(graph: IntentGraph, *, level: str = "file", limit: int = 50) -> list[
         cedges = [(a, b, x) for (a, b), x in wedge.items() if a in cs and b in cs]
         local = [(loc[a], loc[b], x) for a, b, x in cedges]
         fas = _prune_fas(len(comp), local, _els_back_edges(len(comp), local))
+        adj_c: dict[int, list[int]] = defaultdict(list)
+        for a, b, _ in cedges:
+            adj_c[a].append(b)
+        path = _shortest_cycle(comp[0], cs, adj_c)
+        on_path = set(zip(path, path[1:], strict=False))  # suggestions must cut the printed cycle
+        cuts = sorted(  # cuts on the printed cycle first, then the rest of the minimum cut
+            fas,
+            key=lambda e: ((comp[e[0]], comp[e[1]]) not in on_path, e[2], comp[e[0]], comp[e[1]]),
+        )
         sugg = []
-        for u, v, x in sorted(fas, key=lambda e: (e[2], comp[e[0]], comp[e[1]])):
+        for u, v, x in cuts:
             a, b = comp[u], comp[v]
             pairs = detail[(a, b)]
             callees = sorted({c for _, c in pairs})[:5]
@@ -605,10 +648,6 @@ def cycles(graph: IntentGraph, *, level: str = "file", limit: int = 50) -> list[
                 "or pass it in as a callback"
             )
             sugg.append({"source": keys[a], "target": keys[b], "weight": round(x, 4), "hint": hint})
-        adj_c: dict[int, list[int]] = defaultdict(list)
-        for a, b, _ in cedges:
-            adj_c[a].append(b)
-        path = _shortest_cycle(comp[0], cs, adj_c)
         out.append(
             {
                 "nodes": [keys[g] for g in comp],
@@ -691,7 +730,7 @@ def _norm(a: np.ndarray) -> np.ndarray:
 
 
 def hotspots(graph: IntentGraph, *, top: int = 20) -> list[dict[str, Any]]:
-    """Top functions by 0.4*PageRank + 0.3*betweenness + 0.3*risk (each normalised)."""
+    """Top functions (fan_in >= 3) by centrality x (0.5 + risk)."""
     ids, src, dst, w = _arrays(graph)
     n = len(ids)
     if n == 0 or top <= 0:
@@ -702,8 +741,9 @@ def hotspots(graph: IntentGraph, *, top: int = 20) -> list[dict[str, Any]]:
     fout = np.bincount(src, minlength=n)
     risk = np.clip(np.array([graph.nodes[i].risk_score or 0.0 for i in ids]), 0.0, 1.0)
     parts = np.stack([0.4 * _norm(pr), 0.3 * _norm(bt), 0.3 * risk], axis=1)
-    score = parts.sum(axis=1)
-    order = sorted(range(n), key=lambda i: (-round(float(score[i]), 12), ids[i]))[:top]
+    score = (parts[:, 0] + parts[:, 1]) / 0.7 * (0.5 + risk)
+    pool = [i for i in range(n) if fin[i] >= 3]
+    order = sorted(pool, key=lambda i: (-round(float(score[i]), 12), ids[i]))[:top]
     return [
         {
             "function_id": ids[i],
@@ -963,6 +1003,18 @@ def clones(
         mem = sorted(
             (cand[i][0] for i in idxs), key=lambda f: (f.file_path, f.start_line, f.function_name)
         )
+        # a function that contains another member of its own file is not a clone of it
+        mem = [
+            f
+            for f in mem
+            if not any(
+                g is not f
+                and g.file_path == f.file_path
+                and f.start_line <= g.start_line
+                and g.end_line <= f.end_line
+                for g in mem
+            )
+        ]
         return {
             "kind": kind,
             "similarity": round(similarity, 4),
@@ -980,11 +1032,13 @@ def clones(
         }
 
     res = [group("exact", m, 1.0) for m in exact.values() if len(m) > 1]
+    res = [g for g in res if len(g["members"]) > 1]
     # near groups list one representative per distinct body (exact twins are in exact groups)
     res += [
-        group("near", rs, min(sim.get(x, 1.0) for x in rs))
+        g
         for rs in comp_reps.values()
         if len(rs) > 1
+        and len((g := group("near", rs, min(sim.get(x, 1.0) for x in rs)))["members"]) > 1
     ]
     res.sort(
         key=lambda g: (
@@ -1084,7 +1138,7 @@ def summary(
     cl = clones(functions)
     hs = hotspots(graph, top=1)
     mods = modules(graph, root=root)
-    live = [m for m in mods["nodes"] if m["ca"] + m["ce"]]
+    live = [m for m in mods["nodes"] if m["ca"] > 0]
     unstable = max(live, key=lambda m: (m["instability"], m["ce"], m["file"]), default=None)
     return {
         "dead": {

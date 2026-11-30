@@ -173,6 +173,11 @@ class FakeWorker:
     async def ensure_functions(self, project_id: str) -> list[Any] | None:
         return self.functions.get(project_id) if project_id in self.graphs else None
 
+    async def ensure_snapshot(self, project_id: str) -> tuple[Any, list[Any]] | None:
+        if project_id not in self.graphs:
+            return None
+        return self.graphs[project_id], self.functions.get(project_id, [])
+
     def collect_source_files(self, root: str, languages: list[str] | None = None) -> list[str]:
         return [str(p) for p in Path(root).glob("*.py")]
 

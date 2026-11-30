@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     ebpf_tracer_port: int = Field(default=8770, alias="AXIOM_EBPF_TRACER_PORT")
     # Shared secret the tracer daemon requires before streaming syscall events.
     ebpf_token: str = Field(default="", alias="AXIOM_EBPF_TOKEN")
+    # Scan cache for `axiom check|insights` (default: <project>/.axiom/cache).
+    cache_dir: str = Field(default="", alias="AXIOM_CACHE_DIR")
 
     # ── Deployment ───────────────────────────────────────
     base_url: str = Field(default="http://localhost:8000", alias="AXIOM_BASE_URL")

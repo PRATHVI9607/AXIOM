@@ -48,3 +48,9 @@ Rules:
   - Lead added worker.ensure_functions and replaced the API's access to the private `_states`.
 - Waiting on B (perf). After it lands, run the full gate, then commit.
 - 04:31: perf builder B resumed after the rate-limit reset (it was mid-way through gnn_service). A's work is still uncommitted, waiting on B.
+- 05:00: commit 57c7424 (local only) has insights API/CLI/UI wiring and 2x single-core speed: Django went from 22.0 s to about 10 s on the same core, with identical output. All gates were green, including Postgres.
+- Running now:
+  - Opus pre-push review + usefulness review (read-only)
+  - multi-core + content-cache builder (cli.py, scan_cache.py)
+- Next: fix HOLD items, commit, push, `gh run watch`, then the HANDOFF overnight report before 06:00.
+- 05:10: multi-core and cache done (uncommitted). Django on 12 cores: 5.3 s cold, 3.6 s warm. Lead routed AXIOM_CACHE_DIR through config. Waiting on the Opus review.

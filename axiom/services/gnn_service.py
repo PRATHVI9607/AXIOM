@@ -670,6 +670,7 @@ def _ctors(source: str) -> dict[str, str]:
 
 _SELF_RECV = frozenset({"self", "this", "cls", "super", "super()", "Self"})
 # Receivers that are stdlib/runtime namespaces, never project code.
+_FRAMEWORK_RECV = frozenset({"res", "req", "request", "response", "ctx", "app"})
 _EXTERNAL_RECV = frozenset(
     {"console", "Math", "JSON", "Object", "Array", "Promise", "String", "Number", "window",
      "document", "fmt", "os", "sys", "re", "json", "time", "logging", "logger", "log", "std",
@@ -968,7 +969,9 @@ class GNNEngine:
                     hits[name] = (nocomment, m)  # type: ignore[arg-type]
                     break
         sinks = [n for n in seen if n in SINKS]
-        taint = analyze(fn.language, text, sinks, hits) if sinks else {}  # lazy: sinks only
+        taint = (
+            analyze(fn.language, text, sinks, hits, fn.decorators) if sinks else {}
+        )  # lazy: sinks only
         for n in [n for n, v in taint.items() if v == "safe"]:
             del seen[n], taint[n]  # request-flow sink without attacker-controlled data
         for n, verdict in taint.items():
@@ -1088,6 +1091,8 @@ class GNNEngine:
                     if name in _COMMON_METHODS or len(cands_all) != 1:
                         continue
                     j = cands_all[0]
+                    if head in _FRAMEWORK_RECV and not functions[j].class_name:
+                        continue  # res.redirect() is not our exported redirect()
                     if j != i and edges.get((i, j), 0.0) < 0.5:
                         edges[(i, j)] = 0.5
                     continue

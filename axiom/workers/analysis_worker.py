@@ -176,6 +176,16 @@ class AnalysisWorker:
         st = self._states.get(project_id)
         return st.functions() if st is not None else None
 
+    async def ensure_snapshot(
+        self, project_id: str
+    ) -> tuple[IntentGraph, list[ParsedFunction]] | None:
+        """Graph and functions from ONE state read, so they always belong together."""
+        graph = await self.ensure_graph(project_id)
+        st = self._states.get(project_id)
+        if graph is None or st is None or st.graph is None:
+            return None
+        return st.graph, st.functions()
+
     async def ensure_graph(self, project_id: str) -> IntentGraph | None:
         """Graph from memory, else the DB snapshot, else None (also None if unreadable)."""
         try:

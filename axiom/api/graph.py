@@ -82,6 +82,7 @@ async def get_graph(
                 file_path=n.file_path,
                 start_line=n.start_line,
                 end_line=n.end_line,
+                signals=[str(x) for x in (n.features or {}).get("signals", [])],
             )
             for n in page_nodes
         ],

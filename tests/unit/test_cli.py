@@ -278,7 +278,10 @@ def test_examples_and_vendored_excluded_by_default(tmp_path: Path, capsys) -> No
         (tmp_path / d).mkdir()
         (tmp_path / d / "v.py").write_text(VULN)
     (tmp_path / "app").mkdir()
-    (tmp_path / "app" / "lib.js").write_text("/*! jQuery v1 | (c) x */\nexec(a + b);\n")
+    # Banner alone is not enough (first-party files carry licences too): vendored = banner + minified.
+    (tmp_path / "app" / "lib.js").write_text(
+        "/*! jQuery v1 | (c) x */\n" + "var a=1;" * 200 + "exec(a + b);\n"
+    )
     (tmp_path / "ok.py").write_text(SAFE)
     args = ["check", str(tmp_path), "--threshold", "0.3", "--format", "json"]
     assert cli.main(args) == 0
@@ -288,8 +291,24 @@ def test_examples_and_vendored_excluded_by_default(tmp_path: Path, capsys) -> No
 
 @pytest.mark.parametrize(
     ("rel", "expected"),
-    [("examples/a.py", True), ("src/docs/a.py", True), ("src/bench/a.py", True), ("src/a.py", False),
-     ("a/examples.py", False)],
+    [("examples/a.py", True), ("docs/x/a.py", True), ("sample/views.py", True),
+     ("src/docs/a.py", False), ("src/sample/views.py", False), ("src/a.py", False),
+     ("a/examples.py", False), ("examples.py", False)],
 )  # fmt: skip
 def test_is_nonprod_path(rel: str, expected: bool) -> None:
     assert cli.is_nonprod_path(rel) is expected
+
+
+def test_text_hides_quiet_rows_and_says_nothing_risky(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "ok.py").write_text(SAFE)
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text(SAFE)
+    assert cli.main(["check", str(tmp_path), "--no-cache"]) == 0
+    out = capsys.readouterr().out
+    assert "No risky changes found (" in out
+    assert "1 files excluded as tests/examples (use --include-tests to scan them)" in out
+    assert "Worth a look" not in out  # nothing has signals
+    assert cli.main(["check", str(tmp_path), "--no-cache", "--all"]) == 0
+    assert "Worth a look:" in capsys.readouterr().out

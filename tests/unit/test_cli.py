@@ -229,3 +229,43 @@ def test_module_level_secret_fails_gate_but_weak_hash_does_not(tmp_path: Path, c
     other.mkdir()
     (other / "h.py").write_text("import hashlib\nDIGEST = hashlib.md5(b'x').hexdigest()\n")
     assert cli.main(["check", str(other), "--threshold", "0.7"]) == 0
+
+
+def test_pr_cannot_bypass_gate_via_axiomignore(repo: Path, capsys) -> None:
+    (repo / ".axiomignore").write_text("*\n")
+    (repo / "new.py").write_text(VULN)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "evade")
+    assert cli.main(["check", str(repo), "--base", "main", "--threshold", "0.3"]) == 1
+
+
+def test_axiomignore_from_base_is_honored(repo: Path) -> None:
+    _git(repo, "checkout", "-q", "main")
+    (repo / ".axiomignore").write_text("gen/*\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "ignore")
+    _git(repo, "checkout", "-q", "-b", "pr")
+    (repo / "gen").mkdir()
+    (repo / "gen" / "g.py").write_text(VULN)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "gen")
+    assert cli.main(["check", str(repo), "--base", "main", "--threshold", "0.3"]) == 0
+
+
+def test_symlink_outside_root_is_skipped(tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "v.py").write_text(VULN)
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "ok.py").write_text(SAFE)
+    (proj / "link.py").symlink_to(outside / "v.py")
+    assert cli.main(["check", str(proj), "--threshold", "0.3"]) == 0
+
+
+def test_unexpected_exception_exits_2(monkeypatch, tmp_path: Path) -> None:
+    def boom(*_a, **_k):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(cli, "run_check", boom)
+    assert cli.main(["check", str(tmp_path)]) == 2

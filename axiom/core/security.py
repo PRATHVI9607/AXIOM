@@ -9,7 +9,7 @@ import hashlib
 import ipaddress
 import logging
 import secrets
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -308,6 +308,15 @@ async def consume_refresh_jti(db: AsyncSession, payload: dict[str, Any]) -> bool
     return True
 
 
+def is_public_bind(scope: Mapping[str, Any]) -> bool:
+    """True unless the real listen address is a loopback IP; unknown scope fails closed."""
+    server = scope.get("server")
+    addr = str(server[0]) if server else ""
+    if not addr:
+        return True
+    return not is_loopback(addr)  # hostnames other than "localhost" are unknown: public
+
+
 class BindGuardMiddleware:
     """Pure-ASGI guard: refuse (503) when the real listening address is non-loopback and
     auth is off, which `validate_startup` cannot see under `uvicorn --host ...`."""
@@ -319,15 +328,8 @@ class BindGuardMiddleware:
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] in {"http", "websocket"}:
             settings = get_settings()
-            server = scope.get("server")
-            addr = server[0] if server else None
-            if (
-                addr
-                and not settings.auth_required
-                and not settings.allow_insecure
-                and _is_ip(str(addr))
-                and not is_loopback(str(addr))
-            ):
+            addr = (scope.get("server") or ("",))[0]
+            if not settings.auth_required and not settings.allow_insecure and is_public_bind(scope):
                 if not self._logged:
                     self._logged = True
                     logger.error(

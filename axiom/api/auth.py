@@ -28,7 +28,7 @@ from axiom.core.security import (
     decode_token,
     generate_api_key,
     get_current_user,
-    is_loopback,
+    is_public_bind,
     verify_password,
 )
 from axiom.models.api_models import (
@@ -145,7 +145,10 @@ async def callback(
                 org_resp = await client.get(
                     GITHUB_ORGS, headers={"Authorization": f"Bearer {access}"}
                 )
-                orgs = [str(o.get("login", "")).lower() for o in org_resp.json()]
+                data = org_resp.json()
+                if getattr(org_resp, "status_code", 200) != 200 or not isinstance(data, list):
+                    raise HTTPException(status.HTTP_502_BAD_GATEWAY, "GitHub org lookup failed")
+                orgs = [str(o.get("login", "")).lower() for o in data]
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         logger.warning("GitHub OAuth failed: %s", exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "GitHub OAuth failed") from exc
@@ -153,7 +156,7 @@ async def callback(
     login_name = str(gh.get("login", "unknown"))
     user = (await db.execute(select(User).where(User.github_id == github_id))).scalar_one_or_none()
     if user is None:
-        _check_signup_allowed(settings, login_name, orgs)
+        _check_signup_allowed(settings, request, login_name, orgs)
         email = gh.get("email") or f"{login_name}@users.noreply.github.com"
         existing = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
         if existing is not None and existing.github_id is None and gh.get("email"):
@@ -167,17 +170,19 @@ async def callback(
     user.last_login = datetime.now(UTC)
     await db.flush()
     tokens = _issue_tokens(user)
-    frag = urlencode({"token": tokens.access_token, "refresh_token": tokens.refresh_token})
+    frag = urlencode({"token": tokens.access_token})
     resp = RedirectResponse(f"{settings.frontend_url.rstrip('/')}/#{frag}")
     resp.delete_cookie(_STATE_COOKIE)
     return resp
 
 
-def _check_signup_allowed(settings: Settings, login_name: str, orgs: list[str]) -> None:
+def _check_signup_allowed(
+    settings: Settings, request: Request, login_name: str, orgs: list[str]
+) -> None:
     """Gate new GitHub sign-ups: allowlists if set; closed on non-loopback servers if unset."""
     users, allowed_orgs = settings.github_users, settings.github_orgs
     if not users and not allowed_orgs:
-        if is_loopback(settings.host):
+        if not is_public_bind(request.scope):
             return
         raise HTTPException(status.HTTP_403_FORBIDDEN, "New sign-ups are disabled")
     if login_name.lower() in users or set(orgs) & set(allowed_orgs):
@@ -263,6 +268,8 @@ async def list_api_keys(
     db: AsyncSession = Depends(get_db),
 ) -> list[ApiKeyOut]:
     """List the caller's API keys (never the key material)."""
+    if current.via_api_key:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "API keys cannot manage API keys")
     rows = (
         (await db.execute(select(ApiKey).where(ApiKey.user_id == current.user_id))).scalars().all()
     )
@@ -285,6 +292,8 @@ async def revoke_api_key(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Revoke one of the caller's API keys (404 if not theirs)."""
+    if current.via_api_key:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "API keys cannot manage API keys")
     key = await db.get(ApiKey, key_id)
     if key is None or key.user_id != current.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "API key not found")

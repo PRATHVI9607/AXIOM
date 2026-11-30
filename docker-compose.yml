@@ -35,10 +35,13 @@ services:
       DATABASE_URL: postgresql+asyncpg://axiom:${POSTGRES_PASSWORD:-axiom}@postgres:5432/axiom
       CHROMA_URL: http://chromadb:8000
       AXIOM_AUTH_REQUIRED: "true"
+      AXIOM_ALLOWED_ROOTS: /workspace # projects must live under here (mounted below)
+      AXIOM_ALLOWED_HOSTS: api,localhost,127.0.0.1 # "api" = the dashboard proxy's Host header
       AXIOM_JWT_PRIVATE_KEY_PATH: /run/keys/jwt_private.pem
       AXIOM_JWT_PUBLIC_KEY_PATH: /run/keys/jwt_public.pem
     volumes:
       - ./secrets:/run/keys:ro
+      - ${AXIOM_WORKSPACE:-./workspace}:/workspace # put the code to analyze here
     ports:
       - "127.0.0.1:8000:8000" # loopback only; put a TLS proxy in front to expose it
     depends_on:

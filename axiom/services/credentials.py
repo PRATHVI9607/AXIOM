@@ -8,12 +8,12 @@ from collections import Counter
 
 # `<name> = "<literal>"` where the name looks credential-ish (any language: =, :, :=).
 SECRET_ASSIGN = re.compile(
-    r"""(?i)\b(?P<name>\w*(?:password|passwd|pwd|secret|api_?key|token|private_?key|credential)\w*)"""
+    r"""(?i)\b(?P<name>\w*(?:password|passwd|pwd|secret|api_?key|token|private_?key|credential)\w*)["']?"""
     r"""\s*(?::=|=|:)\s*[rbu]?(?P<q>["'`])(?P<val>[^"'`\s]{6,})(?P=q)"""
 )
 # Well-known secret formats: Stripe, OpenAI, GitHub, Slack, AWS, Google, JWT, PEM.
 _KNOWN_PREFIX = re.compile(
-    r"^(?:sk_|rk_|pk_live_|sk-|ghp_|gho_|ghs_|ghu_|github_pat_|xox[abposr]-|AKIA|ASIA|AIza|eyJ"
+    r"^(?:sk_|rk_|pk_live_|sk-|ghp_|gho_|ghs_|ghu_|github_pat_|xox[abposr]-|AKIA|ASIA|AIza|eyJ|glpat-|npm_|hf_|dop_v1_|shpat_"
     r"|-----BEGIN)"
 )
 _PLACEHOLDER = re.compile(
@@ -21,7 +21,15 @@ _PLACEHOLDER = re.compile(
     r"password|secret|none|null|todo)$",
     re.IGNORECASE,
 )
-_IDENTIFIER = re.compile(r"^[a-z]+(?:[_.:\-][a-z0-9]+)*$|^[A-Z][A-Z0-9_]*$")
+_IDENTIFIER = re.compile(r"^[a-z]+(?:[_.:\-][a-z0-9]+)*$")
+_UPPER = re.compile(r"^[A-Z][A-Z0-9_]*$")
+_SKIP_LAST = frozenset({"header", "template", "hasher", "algorithm", "policy", "field", "format"})
+_NAME_PARTS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
+_PATH_LIKE = re.compile(r"^[a-z0-9_.\-]+(?:/[a-z0-9_.\-]+)+/?$")
+_FILE_EXT = re.compile(
+    r"\.(?:html?|txt|json|ya?ml|xml|j2|jinja2?|tpl|tmpl|md|css|js|png|svg)$", re.I
+)
+_HTTP_HEADER = re.compile(r"^[Xx]-[\w-]+$")
 _PASSWORD_NAME = re.compile(r"password|passwd|pwd", re.IGNORECASE)
 
 
@@ -43,11 +51,18 @@ def looks_like_secret(name: str, value: str) -> bool:
         return False
     if value.startswith(("http://", "https://", "/", "./")):
         return False
+    parts = _NAME_PARTS.findall(name)
+    if parts and parts[-1].lower() in _SKIP_LAST:
+        return False
+    if _HTTP_HEADER.match(value) or _FILE_EXT.search(value) or _PATH_LIKE.match(value):
+        return False
     if _KNOWN_PREFIX.match(value):
         return True
     if _PASSWORD_NAME.search(name):
         return True
-    if _IDENTIFIER.match(value):
+    if _IDENTIFIER.match(value) or (
+        _UPPER.match(value) and ("_" in value or (len(value) <= 16 and not re.search(r"\d", value)))
+    ):
         return False
     classes = sum(
         bool(re.search(p, value)) for p in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]")

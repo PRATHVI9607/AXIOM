@@ -38,3 +38,4 @@ build/
 test-results/
 playwright-report/
 secrets/
+workspace/

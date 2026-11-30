@@ -121,10 +121,6 @@ for _name, _w, _langs, _rx in _SIGNAL_DEFS:
         _SIGNALS[_lang].append((_public, _w, _pat, _name in _STRING_SIGNALS))
     _SEV[_public] = _w
 
-_C_RX = re.compile(
-    r"""(?P<c>//[^\n]*|/\*.*?\*/)|(?P<s>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)""",
-    re.S,
-)
 _PY_RX = re.compile(
     r"""(?P<c>\#[^\n]*)|(?P<s>[rRbBuUfF]{0,2}(?:\"\"\".*?\"\"\"|\'\'\'.*?\'\'\'|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'))""",
     re.S,
@@ -137,9 +133,9 @@ def _blank(t: str) -> str:
     return re.sub(r"[^\n]", " ", t)
 
 
-def _mask_rx(text: str, language: str) -> tuple[str, str]:
+def _mask_rx(text: str) -> tuple[str, str]:
     """Regex masker -> (code, nocomment): code has comments and string contents blanked."""
-    rx = _PY_RX if language == "python" else _C_RX
+    rx = _PY_RX
     code: list[str] = []
     nocom: list[str] = []
     pos = 0
@@ -164,12 +160,119 @@ def _mask_rx(text: str, language: str) -> tuple[str, str]:
     return "".join(code), "".join(nocom)
 
 
+_REGEX_PREV = frozenset("(,=:[!&|?{};+-*%<>~^")
+
+
+def _mask_c(text: str, language: str) -> tuple[str, str]:
+    """Scanner masker for C-like languages -> (code, nocomment).
+
+    Template-literal `${...}` bodies stay code (nesting handled by recursion); regex literals and
+    anything unterminated are left unmasked: under-masking only risks false positives.
+    """
+    n = len(text)
+    code, nocom = list(text), list(text)
+    js = language in ("javascript", "typescript")
+    quote_max = n if js else 12  # C/Rust/Go char literals and lifetimes are short
+
+    def blank(buf: list[str], a: int, b: int) -> None:
+        for k in range(a, b):
+            if buf[k] != "\n":
+                buf[k] = " "
+
+    def template(i: int) -> int:
+        """Mask a JS template literal starting at the backtick at i; return index after it."""
+        j, seg = i + 1, i + 1
+        while j < n:
+            ch = text[j]
+            if ch == "\\":
+                j += 2
+            elif ch == "`":
+                blank(code, seg, j)
+                return j + 1
+            elif ch == "$" and text.startswith("{", j + 1):
+                blank(code, seg, j)
+                j = scan(j + 2, True) + 1
+                seg = j
+            else:
+                j += 1
+        return i + 1  # unterminated: leave as code
+
+    def scan(i: int, in_expr: bool) -> int:
+        depth, prev = 0, ""
+        while i < n:
+            c = text[i]
+            nxt = text[i + 1] if i + 1 < n else ""
+            if c == "/" and nxt == "/":
+                e = text.find("\n", i)
+                e = n if e < 0 else e
+                blank(code, i, e)
+                blank(nocom, i, e)
+                i = e
+                continue
+            if c == "/" and nxt == "*":
+                e = text.find("*/", i + 2)
+                if e >= 0:
+                    blank(code, i, e + 2)
+                    blank(nocom, i, e + 2)
+                    i = e + 2
+                    continue
+            elif c in "\"'":
+                j = i + 1
+                while j < n and text[j] != c and text[j] != "\n" and j - i <= quote_max:
+                    j += 2 if text[j] == "\\" else 1
+                if j < n and text[j] == c:
+                    blank(code, i + 1, j)
+                    i, prev = j + 1, c
+                    continue
+            elif c == "`":
+                if js:
+                    i, prev = template(i), "`"
+                    continue
+                if language == "go":  # raw string: no escapes, no nesting
+                    e = text.find("`", i + 1)
+                    if e >= 0:
+                        blank(code, i + 1, e)
+                        i, prev = e + 1, "`"
+                        continue
+            elif c == "/" and js and (not prev or prev in _REGEX_PREV):
+                j, cls = i + 1, False
+                while j < n and text[j] != "\n":
+                    ch = text[j]
+                    if ch == "\\":
+                        j += 2
+                        continue
+                    if ch == "[":
+                        cls = True
+                    elif ch == "]":
+                        cls = False
+                    elif ch == "/" and not cls:
+                        break
+                    j += 1
+                if j < n and text[j] == "/":
+                    i, prev = j + 1, "/"  # regex literal: keep as code
+                    continue
+            if in_expr:
+                if c == "{":
+                    depth += 1
+                elif c == "}":
+                    if depth == 0:
+                        return i
+                    depth -= 1
+            if not c.isspace():
+                prev = c
+            i += 1
+        return i
+
+    scan(0, False)
+    return "".join(code), "".join(nocom)
+
+
 def _mask_py(text: str) -> tuple[str, str]:
     """Python masker via stdlib tokenize; falls back to the regex masker on tokenize errors."""
     try:
         toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
     except (tokenize.TokenError, IndentationError, SyntaxError):
-        return _mask_rx(text, "python")
+        return _mask_rx(text)
     starts = [0]
     for ln in text.splitlines(keepends=True):
         starts.append(starts[-1] + len(ln))
@@ -204,7 +307,7 @@ def mask_source(text: str, language: str) -> tuple[str, str]:
     """
     if not any(c in text for c in "#\"'/`"):
         return text, text
-    return _mask_py(text) if language == "python" else _mask_rx(text, language)
+    return _mask_py(text) if language == "python" else _mask_c(text, language)
 
 
 _BRANCH_RE = re.compile(r"\b(?:if|elif|for|while|case|catch|except|match)\b|&&|\|\||\band\b|\bor\b")

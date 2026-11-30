@@ -192,6 +192,7 @@ class _Ctx:
         self.alias: dict[str, str] = {}
         self.top_modules: dict[str, str] = {}
         self.other_bound: set[str] = set()
+        self.imported: set[str] = set()
         self.has_helper = any(
             isinstance(n, ast.FunctionDef) and n.name == _HELPER_NAME for n in tree.body
         )
@@ -219,6 +220,7 @@ class _Ctx:
         elif isinstance(n, ast.ImportFrom):
             for a in n.names:
                 bound = a.asname or a.name
+                self.imported.add(bound)
                 self.other_bound.add(bound)
                 if n.module and not n.level:
                     self.alias[bound] = f"{n.module}.{a.name}"
@@ -500,7 +502,41 @@ _DRIVER_PH = {
 _SA_RECV = re.compile(r"session|engine|\bsess\b|\bsa_", re.IGNORECASE)
 
 
-def _drivers(ctx: _Ctx, node: ast.AST, depth: int = 0) -> set[str] | None:
+def _scope_assigns(nodes: list[ast.AST], name: str) -> list[ast.expr]:
+    """Values bound to ``name`` by assignment or ``with ... as`` among ``nodes``."""
+    out: list[ast.expr] = []
+    for n in nodes:
+        if isinstance(n, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == name for t in n.targets
+        ):
+            out.append(n.value)
+        elif (
+            isinstance(n, ast.withitem)
+            and isinstance(n.optional_vars, ast.Name)
+            and n.optional_vars.id == name
+        ):
+            out.append(n.context_expr)
+    return out
+
+
+def _module_nodes(ctx: _Ctx) -> list[ast.AST]:
+    """Module-level nodes, excluding function and class bodies."""
+    out: list[ast.AST] = []
+    stack: list[ast.AST] = list(ctx.tree.body)
+    while stack:
+        n = stack.pop()
+        out.append(n)
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            stack.extend(ast.iter_child_nodes(n))
+    return out
+
+
+def _drivers(
+    ctx: _Ctx,
+    node: ast.AST,
+    scope: ast.FunctionDef | ast.AsyncFunctionDef | None,
+    depth: int = 0,
+) -> set[str] | None:
     """Placeholder styles of every `*.connect(...)` the receiver may come from; None if untraceable."""
     if depth > 6:
         return None
@@ -509,29 +545,29 @@ def _drivers(ctx: _Ctx, node: ast.AST, depth: int = 0) -> set[str] | None:
         if name in _DRIVER_PH:
             return {_DRIVER_PH[name]}
         if isinstance(node.func, ast.Attribute) and node.func.attr in ("cursor", "execute"):
-            return _drivers(ctx, node.func.value, depth + 1)
+            return _drivers(ctx, node.func.value, scope, depth + 1)
         return None
-    if isinstance(node, ast.Name):
-        found: set[str] = set()
-        for n in ctx.nodes:
-            value: ast.expr | None = None
-            if isinstance(n, ast.Assign) and any(
-                isinstance(t, ast.Name) and t.id == node.id for t in n.targets
-            ):
-                value = n.value
-            elif isinstance(n, ast.withitem) and (
-                isinstance(n.optional_vars, ast.Name) and n.optional_vars.id == node.id
-            ):
-                value = n.context_expr
-            elif isinstance(n, ast.arg) and n.arg == node.id:
-                return None
-            if value is not None:
-                sub = _drivers(ctx, value, depth + 1)
-                if sub is None:
-                    return None
-                found |= sub
-        return found or None
-    return None
+    if not isinstance(node, ast.Name):
+        return None
+    values: list[ast.expr] = []
+    if scope is not None:
+        a = scope.args
+        if node.id in {x.arg for x in a.args + a.kwonlyargs + a.posonlyargs}:
+            return None
+        if any(isinstance(g, ast.Global) and node.id in g.names for g in ast.walk(scope)):
+            return None
+        values = _scope_assigns(list(ast.walk(scope)), node.id)
+    if not values:
+        if node.id in ctx.imported:
+            return None
+        values = _scope_assigns(_module_nodes(ctx), node.id)
+    found: set[str] = set()
+    for v in values:
+        sub = _drivers(ctx, v, scope, depth + 1)
+        if sub is None:
+            return None
+        found |= sub
+    return found or None
 
 
 def _is_sqlalchemy(ctx: _Ctx, recv: ast.expr) -> bool:
@@ -576,7 +612,7 @@ def _detect_sql(ctx: _Ctx) -> list[_Finding]:
             continue
         covered.update(id(n) for n in ast.walk(arg))
         tokens, problem = got
-        drivers = _drivers(ctx, recv)
+        drivers = _drivers(ctx, recv, ctx.enclosing_function(call))
         certain = drivers is not None and len(drivers) == 1
         sa = wrapped or (not certain and _is_sqlalchemy(ctx, recv))
         ph = next(iter(drivers)) if certain and drivers else guess
@@ -656,7 +692,7 @@ def _is_const(n: ast.expr) -> bool:
     return isinstance(n, ast.Constant)
 
 
-_SHELL_META = re.compile(r"[|;&<>$`]")
+_SHELL_META = re.compile(r"[|;&<>$`*?\[\]{}~\n\\]|^\s*\w+=")
 
 
 def _shell_meta(node: ast.expr) -> bool:

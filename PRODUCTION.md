@@ -34,7 +34,8 @@ With auth on, the dashboard uses the GitHub OAuth flow and CI uses API keys
 - `AXIOM_ALLOWED_ROOTS`: required when exposed beyond loopback with auth on; projects must live under these directories.
 - `AXIOM_ALLOWED_HOSTS`: accepted Host headers.
 - `AXIOM_GITHUB_ALLOWED_USERS` / `AXIOM_GITHUB_ALLOWED_ORGS`: who may sign in via GitHub (empty = anyone with a GitHub account).
-- `AXIOM_EBPF_TOKEN`: shared secret for the tracer daemon; set the same value on both sides.
+- `AXIOM_EBPF_TOKEN`: shared secret for the tracer daemon; set the same value on both sides. With Helm GitOps (ArgoCD, `helm template`) set `secrets.values.ebpfToken` explicitly; otherwise every render generates a new token.
+- `axiom check --base` reads `.axiomignore` from the base commit, so a PR cannot exempt itself.
 
 ## 2. Use PostgreSQL, not SQLite
 

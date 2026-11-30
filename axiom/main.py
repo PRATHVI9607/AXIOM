@@ -35,6 +35,16 @@ WS_AUTH_TIMEOUT = 5.0
 WS_UNAUTHORIZED, WS_FORBIDDEN, WS_NOT_FOUND = 4401, 4403, 4404
 
 
+class _ProbeAwareTrustedHost(TrustedHostMiddleware):
+    """Host check that exempts /health and /ready (k8s probes send the pod IP as Host)."""
+
+    async def __call__(self, scope, receive, send) -> None:  # type: ignore[no-untyped-def]
+        if scope["type"] == "http" and scope.get("path") in {"/health", "/ready"}:
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Startup/shutdown hooks (PRD §7.7 startup sequence)."""
@@ -81,7 +91,7 @@ app.add_middleware(
 )
 
 # Added last = outermost: bind check runs first, then Host validation (DNS rebinding).
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=_boot.host_list)
+app.add_middleware(_ProbeAwareTrustedHost, allowed_hosts=_boot.host_list)
 app.add_middleware(BindGuardMiddleware)
 
 # ── REST routers ─────────────────────────────────────────

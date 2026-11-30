@@ -36,6 +36,8 @@ env:
 # Secret keys: database-url (full DSN, the API and migrate Job read it), postgres-password (only
 # when postgres.enabled), jwt-private.pem, jwt-public.pem, github-client-id, github-client-secret, ebpf-token
 # (optional; auto-generated when the chart renders the Secret, or set secrets.values.ebpfToken).
+# GitOps (ArgoCD, helm template, --dry-run) cannot `lookup` the live Secret, so a new random token is
+# generated on every render: set secrets.values.ebpfToken explicitly there.
 # With existingSecret you supply database-url yourself (percent-encode special characters in the
 # password). When the chart renders the Secret, the DSN is built with urlquery from postgresPassword,
 # or set secrets.values.databaseUrl explicitly (required for an external DB: postgres.enabled=false). Create it yourself (recommended) or let the chart render one from

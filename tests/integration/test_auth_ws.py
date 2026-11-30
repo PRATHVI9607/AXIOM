@@ -94,7 +94,9 @@ def test_ws_api_key(client, owner):
 
 
 def test_ws_local_mode_needs_no_token(client, set_env, make_project, make_user):
-    set_env(AXIOM_AUTH_REQUIRED="false")
+    set_env(
+        AXIOM_AUTH_REQUIRED="false", AXIOM_ALLOW_INSECURE="true"
+    )  # TestClient ws server is "testserver"
     pid = make_project({})
     with client.websocket_connect(f"/ws/{pid}") as ws:
         assert ws.receive_json() == {"type": "ready"}

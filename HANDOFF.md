@@ -68,8 +68,9 @@ reviews followed; the first found 24 more issues, and all were fixed. Commits
 ## Current State of the Build
 - **Phase:** v2.0.0 is feature-complete for Phases 1A–1G. Remaining work is optional
   optimisation (see below).
-- **Last completed step:** v2.0.0 accuracy pass (commit `2012c4a`), followed by a final Opus
-  review.
+- **Last completed step:** fixes for the final Opus review: public-bind detection for sign-up,
+  k8s probes skip the host check, `.axiomignore` read from base, symlinks confined, JS template
+  masking, stricter shell/SQL verification, credential heuristics. All gates green; pushed to `main`.
 - **Next step:** check the GitHub Actions run on `main` and the dogfood Action on the next PR.
 - **Estimated steps remaining:** 0 required; see the optional list.
 
@@ -119,7 +120,7 @@ make keys && docker compose up --build     # full stack (Postgres + Chroma)
 ```
 
 ## Tests Passing
-- **Backend:** 287 tests (unit, integration, e2e with a real uvicorn, wheel contents). 89%
+- **Backend:** 300+ tests (unit, integration, e2e with a real uvicorn, wheel contents). 89%
   coverage. ruff, black, isort and mypy are clean.
 - **Dashboard:** `npm run lint`, `npm run build`, vitest (10), Playwright (6 mocked).
   `npm run test:e2e:real` passed against a live backend with

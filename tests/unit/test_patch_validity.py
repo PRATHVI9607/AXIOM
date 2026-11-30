@@ -287,3 +287,46 @@ def test_unknown_command_content_unverified():
         c = one(code, "command_injection")
         assert not c.verified and c.confidence <= 0.6 and c.patched_file
         assert "verify the command has no shell syntax" in c.description
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        'import subprocess\nsubprocess.run(f"ls *.log {d}", shell=True)\n',
+        'import subprocess\nsubprocess.run(f"cp {d} ~/backup", shell=True)\n',
+        'import subprocess\nsubprocess.run(f"LANG=C sort {d}", shell=True)\n',
+        'import os\nos.system(f"rm {d}/*.tmp")\n',
+        'import os\nos.system(f"ls {d}\\nls")\n',
+    ],
+)
+def test_shell_glob_tilde_assignment_unverified(code):
+    c = one(code, "command_injection")
+    assert not c.verified and "shell syntax" in c.description
+
+
+def test_sql_scope_import_shadow_unverified():
+    code = (
+        "import sqlite3\nfrom mydb import cur\n"
+        "def other():\n    cur = sqlite3.connect('d').cursor()\n    return cur\n"
+        'def f(uid):\n    cur.execute(f"SELECT * FROM u WHERE id={uid}")\n'
+    )
+    assert not one(code, "sql_injection").verified
+
+
+def test_sql_scope_param_and_global_unverified():
+    base = "import sqlite3\ncur = sqlite3.connect('d').cursor()\n"
+    q = 'cur.execute(f"SELECT * FROM u WHERE id={uid}")\n'
+    assert not one(base + "def f(cur, uid):\n    " + q, "sql_injection").verified
+    assert not one(base + "def f(uid):\n    global cur\n    " + q, "sql_injection").verified
+    assert one(base + "def f(uid):\n    " + q, "sql_injection").verified
+
+
+def test_sql_local_assignment_beats_other_function():
+    code = (
+        "import sqlite3, psycopg2\n"
+        "def g():\n    cur = psycopg2.connect('x').cursor()\n"
+        "def f(uid):\n    cur = sqlite3.connect('d').cursor()\n"
+        '    cur.execute(f"SELECT * FROM u WHERE id={uid}")\n'
+    )
+    c = one(code, "sql_injection")
+    assert c.verified and '"SELECT * FROM u WHERE id=?"' in c.patched_file

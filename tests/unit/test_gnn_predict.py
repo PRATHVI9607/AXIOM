@@ -190,3 +190,26 @@ def test_builtin_method_name_unknown_receiver_does_not_link():
     s = fn("count", file="s.py", cls="S")
     u = fn("unique_thing", file="u.py", cls="U")
     assert edges(get_gnn().build_graph([c, s, u])) == {("c", "unique_thing")}
+
+
+def test_js_template_expressions_and_regex_literals_are_not_masked():
+    sig = lambda src: signals(src, "javascript").features["signals"]  # noqa: E731
+    assert "eval_call" in sig("return `x ${eval(x)}`")
+    assert "eval_call" in sig("return `a ${`b ${eval(y)}`} c`")
+    assert "eval_call" in sig("const r = /a\\/*b/;\neval(x)")
+    assert "eval_call" in sig("const r = /[/*]/;\neval(x)")
+    assert sig("return `just eval(x) text`") == []
+    assert sig("// eval(x)\n/* eval(y) */ return 1") == []
+
+
+def test_collect_source_files_drops_symlinks_outside_root(tmp_path):
+    from axiom.services.ast_service import collect_source_files
+
+    root, out = tmp_path / "proj", tmp_path / "outside"
+    root.mkdir()
+    out.mkdir()
+    (root / "a.py").write_text("def a():\n    return 1\n")
+    (out / "secret.py").write_text("def s():\n    return 2\n")
+    (root / "link.py").symlink_to(out / "secret.py")
+    (root / "dirlink").symlink_to(out, target_is_directory=True)
+    assert [Path(f).name for f in collect_source_files(str(root))] == ["a.py"]

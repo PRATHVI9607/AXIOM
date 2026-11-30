@@ -854,7 +854,8 @@ def collect_source_files(root: str, languages: list[str] | None = None) -> list[
         return []
     wanted = {lang.lower() for lang in languages} if languages else None
     files: list[str] = []
-    for dirpath, dirnames, filenames in os.walk(root):
+    root_real = Path(root).resolve()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]
         for fname in filenames:
             full = os.path.join(dirpath, fname)
@@ -866,6 +867,8 @@ def collect_source_files(root: str, languages: list[str] | None = None) -> list[
                     continue
             except OSError:
                 continue
+            if not Path(full).resolve().is_relative_to(root_real):
+                continue  # symlink pointing outside the project
             if looks_generated(Path(full)):
                 continue
             files.append(full)

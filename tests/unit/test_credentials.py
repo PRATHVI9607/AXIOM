@@ -57,3 +57,36 @@ def test_lowercase_hex_keys_are_secrets() -> None:
     assert looks_like_secret("api_key", "abcdef123456")
     assert looks_like_secret("token", "9f86d081884c7d659a2feaa0c55ad015")
     assert not looks_like_secret("token_kind", "access_token")
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("api_key", "Q7X2P9K4M3N8Z5W1R6T0"),
+        ("token", "glpat-abcdefghij1234567890"),
+        ("npm_token", "npm_abcdefghijklmnop"),
+        ("x", "hf_abcdefghijklmnop"),
+        ("secret", "shpat_0123456789abcdef"),
+    ],
+)
+def test_more_real_secrets(name: str, value: str) -> None:
+    assert looks_like_secret(name, value)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("CSRF_TOKEN_HEADER", "X-CSRF-Token"),
+        ("password_reset_template", "emails/reset.html"),
+        ("PWD_HASHER", "argon2id"),
+        ("password", "X-Auth-Password"),
+        ("password", "emails/reset"),
+    ],
+)
+def test_more_non_secrets(name: str, value: str) -> None:
+    assert not looks_like_secret(name, value)
+
+
+def test_quoted_keys_in_json_and_js_objects() -> None:
+    assert SECRET_MATCHER.search('{"api_key": "sk_live_51HxQe9fakekey000"}') is not None
+    assert SECRET_MATCHER.search("{'token': 'ghp_abcdefghijklmnopqrstuvwxyz0123'}") is not None

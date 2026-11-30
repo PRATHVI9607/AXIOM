@@ -172,11 +172,18 @@ def is_test_path(rel: str) -> bool:
     return any(fnmatch.fnmatchcase(parts[-1], g) for g in _TEST_FILE_GLOBS)
 
 
-def load_ignore_globs(root: Path) -> list[str]:
-    """Globs from `<root>/.axiomignore` (one per line, `#` comments, blanks skipped)."""
+def load_ignore_globs(root: Path, base: str | None = None) -> list[str]:
+    """Globs from `.axiomignore` (one per line, `#` comments, blanks skipped).
+
+    With `base`, the file is read from that commit, never the working tree: a PR must not be
+    able to exempt itself from the gate by editing .axiomignore.
+    """
     try:
-        text = (root / ".axiomignore").read_text(encoding="utf-8")
-    except OSError:
+        if base:
+            text = _git(root, "show", "--end-of-options", f"{base}:./.axiomignore")
+        else:
+            text = (root / ".axiomignore").read_text(encoding="utf-8")
+    except (OSError, RuntimeError):
         return []
     return [
         ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")
@@ -211,12 +218,23 @@ def run_check(
 
     parser = get_parser()
     functions = []
-    globs = [*(exclude or []), *load_ignore_globs(root)]
+    cli_globs = exclude or []
+    ignore_globs = load_ignore_globs(root, base)
     files: list[str] = []
     excluded: list[str] = []
+    ignored_count = 0
     for path in collect_source_files(str(root)):
-        rel_path = Path(path).resolve().relative_to(root).as_posix()
-        (excluded if is_excluded(rel_path, include_tests, globs) else files).append(path)
+        resolved = Path(path).resolve()
+        if not resolved.is_relative_to(root):  # symlink pointing outside the project
+            logger.warning("skipping %s: resolves outside %s", path, root)
+            continue
+        rel_path = resolved.relative_to(root).as_posix()
+        if is_excluded(rel_path, include_tests, cli_globs):
+            excluded.append(path)
+        elif any(fnmatch.fnmatch(rel_path, g) for g in ignore_globs):
+            ignored_count += 1
+        else:
+            files.append(path)
     excluded_changed_functions = 0
     for path in excluded:
         if scope is not None and Path(path).resolve() in scope:
@@ -328,6 +346,7 @@ def run_check(
         "root": str(root),
         "base": base,
         "excluded_files": len(excluded),
+        "ignored_by_axiomignore": ignored_count,
         "excluded_changed_functions": excluded_changed_functions,
         "files_scanned": len(files),
         "functions": len(graph.nodes),
@@ -430,6 +449,11 @@ def _render_text(
             if summary["base"]
             else ""
         )
+        + (
+            f", {summary['ignored_by_axiomignore']} ignored by .axiomignore"
+            if summary["ignored_by_axiomignore"]
+            else ""
+        )
         + ")",
         f"{over} at/above risk {threshold}; {n_patch} patch candidates ({n_ver} verified)",
     ]
@@ -462,6 +486,10 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
         )
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except Exception as exc:  # unexpected crash must not look like a gate failure (exit 1)
+        logger.exception("axiom check crashed")
+        print(f"error: unexpected failure: {type(exc).__name__}: {exc}", file=sys.stderr)
         return EXIT_ERROR
 
     threshold = args.threshold

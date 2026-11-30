@@ -266,13 +266,55 @@ def test_oauth_callback_cookie_redirect_and_signup_gate(client, set_env, monkeyp
     assert client.get(f"/api/v1/auth/callback?code=c&state={state}").status_code == 400
 
 
-def test_oauth_signup_closed_on_public_host_and_allowlist(client, set_env, monkeypatch):
-    set_env(GITHUB_CLIENT_ID="cid", AXIOM_HOST="0.0.0.0")
+def test_oauth_signup_closed_on_public_bind_and_allowlist(set_env, monkeypatch, worker):
+    from fastapi.testclient import TestClient
+
+    from axiom.main import app
+
+    set_env(
+        GITHUB_CLIENT_ID="cid",
+        AXIOM_AUTH_REQUIRED="true",
+    )
     _gh(monkeypatch, {"id": 8, "login": "stranger", "email": "s@x.io"})
-    assert client.get(f"/api/v1/auth/callback?code=c&state={_oauth(client)}").status_code == 403
-    set_env(AXIOM_GITHUB_ALLOWED_USERS="stranger")
-    r = client.get(f"/api/v1/auth/callback?code=c&state={_oauth(client)}", follow_redirects=False)
-    assert r.status_code == 307
+    with TestClient(
+        app, base_url="http://10.0.0.5", headers={"host": "localhost"}
+    ) as c:  # real listen addr is public
+        assert c.get(f"/api/v1/auth/callback?code=c&state={_oauth(c)}").status_code == 403
+        set_env(AXIOM_GITHUB_ALLOWED_USERS="stranger")
+        r = c.get(f"/api/v1/auth/callback?code=c&state={_oauth(c)}", follow_redirects=False)
+        assert r.status_code == 307 and "refresh_token" not in r.headers["location"]
+
+
+def test_probe_paths_skip_host_check(client):
+    assert client.get("/health", headers={"host": "10.0.0.5"}).status_code == 200
+    assert client.get("/ready", headers={"host": "10.0.0.5"}).status_code in {200, 503}
+    assert client.get("/metrics", headers={"host": "10.0.0.5"}).status_code == 400
+
+
+def test_api_key_cannot_manage_keys(client, world):
+    k = client.post("/api/v1/auth/apikeys", json={"name": "ci"}, headers=world["a"]).json()
+    hdr = {"X-API-Key": k["api_key"]}
+    assert client.get("/api/v1/auth/apikeys", headers=hdr).status_code == 403
+    assert client.delete(f"/api/v1/auth/apikeys/{k['id']}", headers=hdr).status_code == 403
+
+
+def test_oauth_org_lookup_error_is_502(client, set_env, monkeypatch):
+    from types import SimpleNamespace
+
+    set_env(GITHUB_CLIENT_ID="cid", AXIOM_GITHUB_ALLOWED_ORGS="acme")
+    _gh(monkeypatch, {"id": 11, "login": "z", "email": "z@x.io"})
+    from axiom.api import auth
+
+    inner = auth.httpx.AsyncClient
+
+    class Bad(inner):  # type: ignore[valid-type, misc]
+        async def get(self, url, **k):
+            if url.endswith("orgs"):
+                return SimpleNamespace(status_code=403, json=lambda: {"message": "no"})
+            return await super().get(url, **k)
+
+    monkeypatch.setattr(auth.httpx, "AsyncClient", Bad)
+    assert client.get(f"/api/v1/auth/callback?code=c&state={_oauth(client)}").status_code == 502
 
 
 def test_oauth_email_link_and_conflict(client, set_env, monkeypatch, make_user):
@@ -286,7 +328,7 @@ def test_oauth_email_link_and_conflict(client, set_env, monkeypatch, make_user):
 
 
 def test_host_header_and_ws_origin(client, make_user, make_project):
-    assert client.get("/health", headers={"host": "evil.example"}).status_code == 400
+    assert client.get("/metrics", headers={"host": "evil.example"}).status_code == 400
     _, h = make_user()
     pid = make_project(h)
     tok = h["Authorization"].split()[1]

@@ -152,7 +152,7 @@ def test_build_graph_10k_fast():
     fns[0].source_text = "def f0(a):\n    os.system(a)"
     t = time.perf_counter()
     get_gnn().build_graph(fns)
-    assert time.perf_counter() - t < 1.0
+    assert time.perf_counter() - t < 3.0  # ~0.5 s locally; slack for CI + coverage tracing
 
 
 @pytest.mark.parametrize(

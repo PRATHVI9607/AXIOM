@@ -1,4 +1,5 @@
 """Unit + property tests for GNN scoring and the failure predictor (PRD §7.4/§7.5)."""
+
 from hypothesis import given, settings
 from hypothesis import strategies as st
 

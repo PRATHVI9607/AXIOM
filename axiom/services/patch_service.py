@@ -4,6 +4,7 @@ Detects the 7 supported vulnerability patterns and produces candidate patches.
 LLM-based rewriting is optional; deterministic template patches ship by default
 so the feature works fully offline and is unit-testable.
 """
+
 from __future__ import annotations
 
 import logging
@@ -37,7 +38,9 @@ def _patch_sql_injection(code: str) -> str:
 
 def _patch_command_injection(code: str) -> str:
     patched = code.replace("shell=True", "shell=False")
-    patched = re.sub(r"os\.system\((.*?)\)", r"subprocess.run([\1], shell=False, check=True)", patched)
+    patched = re.sub(
+        r"os\.system\((.*?)\)", r"subprocess.run([\1], shell=False, check=True)", patched
+    )
     return patched
 
 
@@ -65,7 +68,10 @@ def _patch_hardcoded_secret(code: str) -> str:
 
 
 def _patch_unchecked_null(code: str) -> str:
-    return "# guard added by AXIOM\nif value is None:\n    raise ValueError('value must not be None')\n" + code
+    return (
+        "# guard added by AXIOM\nif value is None:\n    raise ValueError('value must not be None')\n"
+        + code
+    )
 
 
 def _patch_race_condition(code: str) -> str:

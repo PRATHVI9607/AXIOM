@@ -1,4 +1,5 @@
 """Intent-graph endpoints (PRD §8.2) — nodes, edges, and codebase health."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status

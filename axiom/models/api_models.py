@@ -1,4 +1,5 @@
 """Pydantic request/response schemas for the AXIOM REST + WebSocket API (PRD §8)."""
+
 from __future__ import annotations
 
 from datetime import datetime

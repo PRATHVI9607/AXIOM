@@ -1,4 +1,5 @@
 """Async SQLAlchemy 2.0 engine, session factory, and FastAPI dependency."""
+
 from __future__ import annotations
 
 import logging

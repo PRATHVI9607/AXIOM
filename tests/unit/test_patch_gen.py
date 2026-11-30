@@ -1,4 +1,5 @@
 """Unit tests for the patch generator's 7 supported patterns (PRD §7.6)."""
+
 import pytest
 
 from axiom.services.patch_service import PATTERNS, get_patch_generator

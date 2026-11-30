@@ -3,6 +3,7 @@
 Uses an HTTP Chroma client when CHROMA_URL is reachable, otherwise an in-process
 ephemeral client so local development works without the Chroma service.
 """
+
 from __future__ import annotations
 
 import logging
@@ -32,7 +33,9 @@ class VectorStore:
             import chromadb
         except ImportError:
             # chromadb not installed at all — disable vector storage, keep pipeline alive.
-            logger.warning("chromadb not installed; embeddings not persisted (static-only vectors).")
+            logger.warning(
+                "chromadb not installed; embeddings not persisted (static-only vectors)."
+            )
             self._disabled = True
             return None
         try:

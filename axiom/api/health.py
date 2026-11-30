@@ -1,4 +1,5 @@
 """Health and metrics endpoints (PRD §8, unauthenticated)."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends

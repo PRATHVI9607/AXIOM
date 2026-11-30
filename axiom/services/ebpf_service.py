@@ -9,6 +9,7 @@ If the daemon is unreachable (not started, no WSL, no capabilities) the service
 reports unavailable and returns zeroed features so the platform keeps running in
 static-only mode (Critical Rule #7) — a required safety net, not the happy path.
 """
+
 from __future__ import annotations
 
 import asyncio

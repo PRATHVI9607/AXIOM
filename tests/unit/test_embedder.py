@@ -1,4 +1,5 @@
 """Unit tests for the embedding engine's fallback + prompt building (PRD §7.2)."""
+
 import pytest
 
 from axiom.services.embed_service import Embedder

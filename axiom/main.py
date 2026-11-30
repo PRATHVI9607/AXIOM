@@ -1,4 +1,5 @@
 """FastAPI application entry point — wires routers, CORS, WebSocket, lifespan (PRD §7.7)."""
+
 from __future__ import annotations
 
 import logging
@@ -15,16 +16,23 @@ from axiom.core.security import decode_token
 from axiom.core.websocket import manager
 
 settings = get_settings()
-logging.basicConfig(level=settings.log_level, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logging.basicConfig(
+    level=settings.log_level, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+)
 logger = logging.getLogger("axiom")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup/shutdown hooks (PRD §7.7 startup sequence)."""
-    logger.info("AXIOM v%s starting — embed=%s eBPF=%s air_gapped=%s auth=%s",
-                __version__, settings.embed_provider, settings.ebpf_available, settings.air_gapped,
-                "required" if settings.auth_required else "OFF (local mode)")
+    logger.info(
+        "AXIOM v%s starting — embed=%s eBPF=%s air_gapped=%s auth=%s",
+        __version__,
+        settings.embed_provider,
+        settings.ebpf_available,
+        settings.air_gapped,
+        "required" if settings.auth_required else "OFF (local mode)",
+    )
     if not settings.auth_required:
         logger.warning(
             "Auth is OFF — every request is a local admin. Fine for localhost; "
@@ -35,8 +43,11 @@ async def lifespan(app: FastAPI):
 
     get_worker()
     if settings.ebpf_available:
-        logger.info("eBPF enabled — API will pull events from tracer at %s:%d",
-                    settings.ebpf_tracer_host, settings.ebpf_tracer_port)
+        logger.info(
+            "eBPF enabled — API will pull events from tracer at %s:%d",
+            settings.ebpf_tracer_host,
+            settings.ebpf_tracer_port,
+        )
     yield
     logger.info("AXIOM shutting down.")
 
@@ -57,13 +68,13 @@ app.add_middleware(
 )
 
 # ── REST routers ─────────────────────────────────────────
-app.include_router(health.router)                       # /health, /metrics
+app.include_router(health.router)  # /health, /metrics
 API = "/api/v1"
-app.include_router(auth.router, prefix=API)              # /api/v1/auth/*
-app.include_router(projects.router, prefix=API)          # /api/v1/projects/*
-app.include_router(analysis.router, prefix=API)          # /api/v1/analyze/*
-app.include_router(graph.router, prefix=API)             # /api/v1/graph/*
-app.include_router(patches.router, prefix=API)           # /api/v1/patches/*
+app.include_router(auth.router, prefix=API)  # /api/v1/auth/*
+app.include_router(projects.router, prefix=API)  # /api/v1/projects/*
+app.include_router(analysis.router, prefix=API)  # /api/v1/analyze/*
+app.include_router(graph.router, prefix=API)  # /api/v1/graph/*
+app.include_router(patches.router, prefix=API)  # /api/v1/patches/*
 
 
 @app.get("/")

@@ -1,4 +1,5 @@
 """Shared pytest fixtures: isolated SQLite DB + authenticated TestClient."""
+
 from __future__ import annotations
 
 import os

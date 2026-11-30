@@ -1,4 +1,5 @@
 """WebSocket connection manager for real-time analysis push (PRD §7.8)."""
+
 from __future__ import annotations
 
 import asyncio

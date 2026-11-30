@@ -1,4 +1,5 @@
 """Analysis endpoints (PRD §8.1) — trigger and retrieve code intelligence."""
+
 from __future__ import annotations
 
 import logging

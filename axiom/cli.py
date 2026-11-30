@@ -1,9 +1,10 @@
 """AXIOM command-line entry point. Installed as `axiom` (see pyproject scripts).
 
-    axiom serve [--host H] [--port P]     start the backend (ensures schema first)
-    axiom analyze <path> [--server URL]   analyze a project and print a summary
-    axiom version
+axiom serve [--host H] [--port P]     start the backend (ensures schema first)
+axiom analyze <path> [--server URL]   analyze a project and print a summary
+axiom version
 """
+
 from __future__ import annotations
 
 import argparse
@@ -97,8 +98,10 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     med = sum(1 for n in nodes if 0.3 <= n.risk_score < 0.6)
     low = len(nodes) - high - med
 
-    print(f"\n{root.name}: {len(nodes)} functions · health {gnn.codebase_health(graph)} "
-          f"· {high} high / {med} med / {low} low\n")
+    print(
+        f"\n{root.name}: {len(nodes)} functions · health {gnn.codebase_health(graph)} "
+        f"· {high} high / {med} med / {low} low\n"
+    )
     for n in nodes[: args.top]:
         print(f"  {n.risk_score:.2f}  {n.label:28} {Path(n.file_path).name}:{n.start_line}")
     if args.json:
@@ -109,7 +112,12 @@ def cmd_analyze(args: argparse.Namespace) -> int:
                 {
                     "health": gnn.codebase_health(graph),
                     "functions": [
-                        {"name": n.label, "file": n.file_path, "line": n.start_line, "risk": n.risk_score}
+                        {
+                            "name": n.label,
+                            "file": n.file_path,
+                            "line": n.start_line,
+                            "risk": n.risk_score,
+                        }
                         for n in nodes
                     ],
                 },

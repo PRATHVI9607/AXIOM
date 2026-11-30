@@ -1,4 +1,5 @@
 """Cascading failure predictor via personalized PageRank on the intent graph (PRD §7.5)."""
+
 from __future__ import annotations
 
 import logging

@@ -6,6 +6,7 @@ hand-biased so risk-correlated features drive the score up — this is the
 "pre-trained weights bundled with AXIOM" artifact from PRD §7.4 (no user-code
 training). Regenerate with:  python scripts/gen_gnn_weights.py
 """
+
 from __future__ import annotations
 
 from pathlib import Path

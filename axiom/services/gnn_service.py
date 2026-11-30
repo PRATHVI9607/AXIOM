@@ -5,6 +5,7 @@ If torch/torch-geometric are installed and weights exist, uses the trained GNN;
 otherwise falls back to a deterministic heuristic scorer so predictions still
 flow end-to-end without the heavy ML stack (Critical Rule #3, #7).
 """
+
 from __future__ import annotations
 
 import logging
@@ -20,18 +21,33 @@ from axiom.services.ast_service import ParsedFunction
 logger = logging.getLogger(__name__)
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
-WEIGHTS_PATH = MODELS_DIR / "gnn_v1.pt"      # optional torch weights
+WEIGHTS_PATH = MODELS_DIR / "gnn_v1.pt"  # optional torch weights
 NPZ_WEIGHTS_PATH = MODELS_DIR / "gnn_v1.npz"  # bundled numpy weights (default)
 
 FEATURE_DIM = 8
 
 # Lexical signals that correlate with the vulnerability patterns AXIOM targets.
 _RISK_SIGNALS: dict[str, float] = {
-    "eval": 0.35, "exec": 0.35, "system": 0.3, "popen": 0.3, "subprocess": 0.2,
-    "pickle": 0.3, "yaml.load": 0.3, "os.path.join": 0.1, "open": 0.1,
-    "query": 0.15, "execute": 0.15, "format": 0.1, "request": 0.1,
-    "password": 0.2, "secret": 0.2, "token": 0.15, "md5": 0.2, "sha1": 0.15,
-    "..": 0.15, "shell=true": 0.4,
+    "eval": 0.35,
+    "exec": 0.35,
+    "system": 0.3,
+    "popen": 0.3,
+    "subprocess": 0.2,
+    "pickle": 0.3,
+    "yaml.load": 0.3,
+    "os.path.join": 0.1,
+    "open": 0.1,
+    "query": 0.15,
+    "execute": 0.15,
+    "format": 0.1,
+    "request": 0.1,
+    "password": 0.2,
+    "secret": 0.2,
+    "token": 0.15,
+    "md5": 0.2,
+    "sha1": 0.15,
+    "..": 0.15,
+    "shell=true": 0.4,
 }
 
 
@@ -162,7 +178,11 @@ class GNNEngine:
         for fn in functions:
             self_f = feats[fn.id]
             nbrs = neighbors[fn.id]
-            agg = np.mean([feats[n] for n in nbrs], axis=0) if nbrs else np.zeros(FEATURE_DIM, np.float32)
+            agg = (
+                np.mean([feats[n] for n in nbrs], axis=0)
+                if nbrs
+                else np.zeros(FEATURE_DIM, np.float32)
+            )
             x = np.concatenate([self_f, agg])
             h = np.maximum(x @ w1 + b1, 0.0)  # ReLU
             logit = float((h @ w2 + b2).reshape(-1)[0])

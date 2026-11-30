@@ -3,6 +3,7 @@
 Only vectors ever leave the machine — never raw source. When no provider is
 reachable, a deterministic hash-based pseudo-embedding keeps the pipeline alive.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -64,7 +65,10 @@ class Embedder:
         if source.count("\n") > 50:
             source = "\n".join(source.splitlines()[:50]) + "\n# ...(truncated)"
         return PROMPT_TEMPLATE.format(
-            source=source, file_path=file_path, language=language, callers=", ".join(callers) or "none"
+            source=source,
+            file_path=file_path,
+            language=language,
+            callers=", ".join(callers) or "none",
         )
 
     # ── Providers ───────────────────────────────────────

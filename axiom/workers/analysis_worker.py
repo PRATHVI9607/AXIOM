@@ -4,6 +4,7 @@ Runs off the request path (Critical Rule #3): heavy CPU work is dispatched to a
 thread pool and results are broadcast over WebSocket. This is the glue that turns
 the individual services into an end-to-end analysis.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -58,7 +59,9 @@ class AnalysisWorker:
 
         # 2) Embed each function; only vectors leave the machine (Critical Rule #1).
         for fn in functions:
-            prompt = self.embedder.build_prompt(fn.source_text, fn.file_path, fn.language, fn.called_by)
+            prompt = self.embedder.build_prompt(
+                fn.source_text, fn.file_path, fn.language, fn.called_by
+            )
             vector = await self.embedder.embed_text(prompt)
             await loop.run_in_executor(
                 None, self.store.upsert, fn.id, vector, {**fn.to_dict(), "project_id": project_id}
@@ -99,7 +102,9 @@ class AnalysisWorker:
             "blast_radius": blast,
             "analysis_time_ms": int((time.perf_counter() - start) * 1000),
         }
-        await manager.broadcast(project_id, {"type": "blast_radius", "target": function_id, "results": blast})
+        await manager.broadcast(
+            project_id, {"type": "blast_radius", "target": function_id, "results": blast}
+        )
         return result
 
     @staticmethod
@@ -118,13 +123,38 @@ class AnalysisWorker:
         return mapping
 
     # Directories that hold dependencies, build output, or caches — never source.
-    IGNORE_DIRS = frozenset({
-        ".git", "node_modules", ".venv", "venv", "env", "__pycache__",
-        "dist", "build", "out", "bin", "obj", ".next", ".nuxt", ".output",
-        "target", "vendor", "site-packages", ".axiom", ".mypy_cache",
-        ".pytest_cache", ".ruff_cache", ".turbo", ".cache", "coverage", "htmlcov",
-        ".gradle", ".idea", ".vscode-test",
-    })
+    IGNORE_DIRS = frozenset(
+        {
+            ".git",
+            "node_modules",
+            ".venv",
+            "venv",
+            "env",
+            "__pycache__",
+            "dist",
+            "build",
+            "out",
+            "bin",
+            "obj",
+            ".next",
+            ".nuxt",
+            ".output",
+            "target",
+            "vendor",
+            "site-packages",
+            ".axiom",
+            ".mypy_cache",
+            ".pytest_cache",
+            ".ruff_cache",
+            ".turbo",
+            ".cache",
+            "coverage",
+            "htmlcov",
+            ".gradle",
+            ".idea",
+            ".vscode-test",
+        }
+    )
 
     @staticmethod
     def _looks_generated(path: Path) -> bool:

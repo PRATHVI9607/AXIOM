@@ -6,6 +6,7 @@ Prereq: the API server is already running (see printed steps). Run:
 It creates a project for AXIOM itself, runs a full analysis over HTTP, then prints
 a ready dashboard link (token embedded), the project id, and sample curl calls.
 """
+
 from __future__ import annotations
 
 import sys

@@ -2,6 +2,7 @@
 
 Uses RS256 when PEM keys are configured (production), else an HS256 dev secret.
 """
+
 from __future__ import annotations
 
 import hashlib

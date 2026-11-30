@@ -8,6 +8,7 @@ Creates a project, runs a full analysis over HTTP, then prints a ready dashboard
 link (token + project embedded) plus the token/project for the VS Code extension.
 Point it at a Windows path — WSL/Git-Bash `/tmp` paths are invisible to the API.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,7 +39,9 @@ def main() -> int:
     name = args.name or root.name
 
     token, _ = create_access_token("user:cli", {"username": "cli", "roles": ["admin"]})
-    client = httpx.Client(base_url=args.api, headers={"Authorization": f"Bearer {token}"}, timeout=600)
+    client = httpx.Client(
+        base_url=args.api, headers={"Authorization": f"Bearer {token}"}, timeout=600
+    )
 
     try:
         client.get("/health").raise_for_status()

@@ -4,6 +4,7 @@ Supports Python, JavaScript, TypeScript, Go, and C++. If tree-sitter grammars
 are unavailable it degrades to a lightweight regex parser so the rest of the
 pipeline still functions (PRD §7.1).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -178,8 +179,11 @@ class ASTParser:
             #   const foo = () => …   |   foo: () => …   |   foo = () => …
             parent = node.parent
             if parent and parent.type in (
-                "variable_declarator", "assignment_expression", "pair",
-                "public_field_definition", "property_signature",
+                "variable_declarator",
+                "assignment_expression",
+                "pair",
+                "public_field_definition",
+                "property_signature",
             ):
                 for child in parent.children:
                     if child.type in _NAME_TYPES + ("shorthand_property_identifier",):

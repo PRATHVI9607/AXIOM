@@ -4,10 +4,10 @@ Revision ID: 0001_initial
 Revises:
 Create Date: 2026-07-05
 """
+
 from typing import Sequence, Union
 
 import sqlalchemy as sa
-
 from alembic import op
 
 revision: str = "0001_initial"

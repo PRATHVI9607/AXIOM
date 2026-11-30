@@ -1,4 +1,5 @@
 """Property-based verification of patch invariants (PRD §7.6, §12.4) using hypothesis."""
+
 from hypothesis import given, settings
 from hypothesis import strategies as st
 

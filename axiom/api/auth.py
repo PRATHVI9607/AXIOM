@@ -1,4 +1,5 @@
 """Auth endpoints: GitHub OAuth flow, local login, token refresh, API keys (PRD §8.5)."""
+
 from __future__ import annotations
 
 import logging
@@ -80,9 +81,7 @@ async def callback(
         access = token_resp.json().get("access_token")
         if not access:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "GitHub token exchange failed")
-        user_resp = await client.get(
-            GITHUB_USER, headers={"Authorization": f"Bearer {access}"}
-        )
+        user_resp = await client.get(GITHUB_USER, headers={"Authorization": f"Bearer {access}"})
         gh = user_resp.json()
 
     github_id = str(gh["id"])
@@ -108,7 +107,11 @@ async def local_login(
     """Local password login (air-gapped mode / no OAuth)."""
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
-    if user is None or not user.password_hash or not verify_password(body.password, user.password_hash):
+    if (
+        user is None
+        or not user.password_hash
+        or not verify_password(body.password, user.password_hash)
+    ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     return _issue_tokens(user)
 

@@ -1,4 +1,5 @@
 """Patch endpoints (PRD §8.3) — generate, list, accept, reject patches."""
+
 from __future__ import annotations
 
 from pathlib import Path

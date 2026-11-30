@@ -8,6 +8,7 @@ the (possibly Windows-side) API reads. This is a SEPARATE process from the API
 Run it in WSL:
     sudo python3 -m axiom.workers.ebpf_worker --port 8770
 """
+
 from __future__ import annotations
 
 import argparse
@@ -22,7 +23,7 @@ from pathlib import Path
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [ebpf] %(message)s")
 logger = logging.getLogger(__name__)
 
-BPF_SOURCE = Path(__file__).resolve().parent.parent.parent / "ebpf" / "syscall_tracer.bpf.c"
+BPF_SOURCE = Path(__file__).resolve().parent.parent / "ebpf" / "syscall_tracer.bpf.c"
 
 ETYPE_NAMES = {1: "file_open", 2: "net_connect", 3: "process_spawn", 4: "privilege"}
 

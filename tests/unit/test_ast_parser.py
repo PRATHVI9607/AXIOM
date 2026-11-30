@@ -1,14 +1,15 @@
 """Unit tests for the AST parser (works with tree-sitter or the regex fallback)."""
+
 from axiom.services.ast_service import content_hash, detect_language, function_id, get_parser
 
-PY_SOURCE = '''
+PY_SOURCE = """
 def add(a, b):
     return a + b
 
 def process_payment(user, amount):
     db.execute(f"SELECT * FROM accounts WHERE id={user}")
     return charge(amount)
-'''
+"""
 
 
 def test_detect_language():

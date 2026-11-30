@@ -27,3 +27,13 @@ axiom/models/*.pt
 # OS
 .DS_Store
 Thumbs.db
+
+# Build / tool artifacts
+build/
+*.tsbuildinfo
+.hypothesis/
+.ruff_cache/
+.codegraph/
+*.db
+test-results/
+playwright-report/

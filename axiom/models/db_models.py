@@ -1,4 +1,5 @@
 """SQLAlchemy 2.0 ORM models mirroring the PostgreSQL schema in the PRD (§9)."""
+
 from __future__ import annotations
 
 import uuid

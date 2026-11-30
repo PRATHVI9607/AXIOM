@@ -1,4 +1,5 @@
 """Integration tests: eBPF client fallback, WebSocket auth gate, GNN model, patches API."""
+
 import pytest
 
 from axiom.services.ebpf_service import EbpfTracerClient
@@ -50,8 +51,6 @@ def test_gnn_model_loaded_and_scores_bounded():
 def test_patch_generate_and_list(client, auth_headers, tmp_path):
     bad = tmp_path / "vuln.py"
     bad.write_text('def q(u):\n    return db.execute(f"SELECT * FROM t WHERE id={u}")\n')
-    gen = client.post(
-        f"/api/v1/patches/proj-x/generate?file_path={bad}", headers=auth_headers
-    )
+    gen = client.post(f"/api/v1/patches/proj-x/generate?file_path={bad}", headers=auth_headers)
     assert gen.status_code == 200
     assert any(p["pattern"] == "sql_injection" for p in gen.json())

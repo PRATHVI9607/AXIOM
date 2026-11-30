@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """AXIOM Action entrypoint — triggers analysis, gates on risk, writes PR report (PRD §7.11)."""
+
 from __future__ import annotations
 
 import json
@@ -68,7 +69,9 @@ def main() -> int:
         if high:
             fh.write("| Function | File | Risk |\n|---|---|---|\n")
             for n in sorted(high, key=lambda x: -x["risk_score"])[:20]:
-                fh.write(f"| `{n['label']}` | {n['file_path']}:{n.get('start_line',0)} | 🔴 {n['risk_score']:.2f} |\n")
+                fh.write(
+                    f"| `{n['label']}` | {n['file_path']}:{n.get('start_line',0)} | 🔴 {n['risk_score']:.2f} |\n"
+                )
         fh.write("\n---\n*Analysis by AXIOM — Semantic Runtime Code Intelligence*\n")
 
     _set_output("report-path", "axiom-report.json")

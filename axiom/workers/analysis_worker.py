@@ -21,7 +21,12 @@ from typing import Any
 
 from axiom.core.websocket import manager
 from axiom.services import graph_store
-from axiom.services.ast_service import ParsedFunction, detect_language, get_parser
+from axiom.services.ast_service import (
+    IGNORE_DIRS,
+    ParsedFunction,
+    collect_source_files,
+    get_parser,
+)
 from axiom.services.ebpf_service import get_tracer
 from axiom.services.embed_service import get_embedder
 from axiom.services.gnn_service import GNNEngine, IntentGraph, get_gnn
@@ -30,7 +35,6 @@ from axiom.services.vector_store import get_vector_store
 
 logger = logging.getLogger(__name__)
 
-MAX_FILE_BYTES = 1_500_000
 EMBED_CONCURRENCY = 8
 PARSE_THREADS = 8
 VEC_CACHE_MAX = 20_000
@@ -382,77 +386,12 @@ class AnalysisWorker:
         return mapping
 
     # ── file discovery ──────────────────────────────────
-    # Directories that hold dependencies, build output, or caches — never source.
-    IGNORE_DIRS = frozenset(
-        {
-            ".git",
-            "node_modules",
-            ".venv",
-            "venv",
-            "env",
-            "__pycache__",
-            "dist",
-            "build",
-            "out",
-            "bin",
-            "obj",
-            ".next",
-            ".nuxt",
-            ".output",
-            "target",
-            "vendor",
-            "site-packages",
-            ".axiom",
-            ".mypy_cache",
-            ".pytest_cache",
-            ".ruff_cache",
-            ".turbo",
-            ".cache",
-            "coverage",
-            "htmlcov",
-            ".gradle",
-            ".idea",
-            ".vscode-test",
-        }
-    )
+    IGNORE_DIRS = IGNORE_DIRS
 
     @staticmethod
-    def _looks_generated(path: Path) -> bool:
-        """True for *.min.*/bundle names or a >2000-char line in the first 4 KB."""
-        name = path.name.lower()
-        if ".min." in name or name.endswith((".bundle.js", ".bundle.ts", "-min.js")):
-            return True
-        try:
-            with open(path, encoding="utf-8", errors="ignore") as fh:
-                head = fh.read(4096)
-        except OSError:
-            return False
-        return any(len(line) > 2000 for line in head.split("\n"))
-
-    @classmethod
-    def collect_source_files(cls, root: str, languages: list[str] | None = None) -> list[str]:
-        """Walk a project root for supported source files, skipping deps/build/generated files."""
-        if not os.path.isdir(root):
-            return []
-        wanted = {lang.lower() for lang in languages} if languages else None
-        files: list[str] = []
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = [d for d in dirnames if d not in cls.IGNORE_DIRS]  # prune, don't descend
-            for fname in filenames:
-                full = os.path.join(dirpath, fname)
-                lang = detect_language(full)
-                if not lang or (wanted is not None and lang not in wanted):
-                    continue
-                try:
-                    if os.path.getsize(full) > MAX_FILE_BYTES:
-                        continue
-                except OSError:
-                    continue
-                if cls._looks_generated(Path(full)):
-                    continue
-                files.append(full)
-        files.sort()
-        return files
+    def collect_source_files(root: str, languages: list[str] | None = None) -> list[str]:
+        """Walk a project root for supported source files (see ast_service.collect_source_files)."""
+        return collect_source_files(root, languages)
 
 
 _worker: AnalysisWorker | None = None

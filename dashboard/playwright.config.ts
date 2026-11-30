@@ -10,6 +10,7 @@ export default defineConfig({
     command: `npx vite --port ${PORT} --strictPort`,
     port: PORT,
     reuseExistingServer: !process.env.CI,
+    env: { AXIOM_BACKEND: process.env.AXIOM_E2E_BASE_URL ?? "http://localhost:8000" }, // vite proxy target for the real-backend spec
   },
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
 });

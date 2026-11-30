@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import logging
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -792,3 +793,81 @@ def get_parser() -> ASTParser:
     if _parser is None:
         _parser = ASTParser()
     return _parser
+
+
+# ── File discovery (kept here so the CLI never imports the server stack) ──
+# Directories that hold dependencies, build output, or caches — never source.
+IGNORE_DIRS = frozenset(
+    {
+        ".git",
+        "node_modules",
+        ".venv",
+        "venv",
+        "env",
+        "__pycache__",
+        "dist",
+        "build",
+        "out",
+        "bin",
+        "obj",
+        ".next",
+        ".nuxt",
+        ".output",
+        "target",
+        "vendor",
+        "site-packages",
+        ".axiom",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".turbo",
+        ".cache",
+        "coverage",
+        "htmlcov",
+        ".gradle",
+        ".idea",
+        ".vscode-test",
+    }
+)
+
+
+def looks_generated(path: Path) -> bool:
+    """True for *.min.*/bundle names or a >2000-char line in the first 4 KB."""
+    name = path.name.lower()
+    if ".min." in name or name.endswith((".bundle.js", ".bundle.ts", "-min.js")):
+        return True
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            head = fh.read(4096)
+    except OSError:
+        return False
+    return any(len(line) > 2000 for line in head.split("\n"))
+
+
+def collect_source_files(root: str, languages: list[str] | None = None) -> list[str]:
+    """Walk a project root for supported source files, skipping deps/build/generated files.
+
+    Ignored directory names are pruned during the walk (never descended into) and only
+    apply below ``root``, so a project living under e.g. ``~/build/app`` still works.
+    """
+    if not os.path.isdir(root):
+        return []
+    wanted = {lang.lower() for lang in languages} if languages else None
+    files: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]
+        for fname in filenames:
+            full = os.path.join(dirpath, fname)
+            lang = detect_language(full)
+            if not lang or (wanted is not None and lang not in wanted):
+                continue
+            try:
+                if os.path.getsize(full) > MAX_FILE_BYTES:
+                    continue
+            except OSError:
+                continue
+            if looks_generated(Path(full)):
+                continue
+            files.append(full)
+    files.sort()
+    return files

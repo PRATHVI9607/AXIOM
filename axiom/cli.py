@@ -156,11 +156,10 @@ def run_check(
 ) -> tuple[list[Finding], dict[str, Any], Path]:
     """Parse the repo, build the graph, and score the in-scope functions. Returns
     (findings sorted by risk desc, summary, path-base used for relative paths)."""
-    from axiom.services.ast_service import get_parser
+    from axiom.services.ast_service import collect_source_files, get_parser
     from axiom.services.gnn_service import get_gnn
     from axiom.services.patch_service import PatchGenerator
     from axiom.services.predict_service import get_predictor
-    from axiom.workers.analysis_worker import AnalysisWorker
 
     rel_base = root
     scope: set[Path] | None = None
@@ -169,7 +168,7 @@ def run_check(
 
     parser = get_parser()
     functions = []
-    files = AnalysisWorker.collect_source_files(str(root))
+    files = collect_source_files(str(root))
     for path in files:
         try:
             functions.extend(parser.parse_file(path))

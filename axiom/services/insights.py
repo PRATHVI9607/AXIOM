@@ -1,0 +1,1108 @@
+# Pure, deterministic code insights (dead code, cycles, hotspots, clones, test impact).
+from __future__ import annotations
+
+import ast
+import hashlib
+import heapq
+import os
+import re
+import zlib
+from collections import Counter, defaultdict, deque
+from collections.abc import Callable
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+import numpy as np
+
+from axiom.services.ast_service import ParsedFunction
+from axiom.services.gnn_service import IntentGraph
+
+_CONF_ORDER = {"high": 0, "medium": 1, "low": 2}
+_JS = {"javascript", "typescript", "tsx", "jsx"}
+_WORD = re.compile(r"[A-Za-z_$][\w$]*")
+_MAX_FILE_BYTES = 2_000_000
+_MAX_IMPORT_FILES = 2000
+
+
+# ───────────────────────── shared helpers ─────────────────────────
+class _Files:
+    """Cached, confined-by-caller file reader. Missing/unreadable files yield None."""
+
+    def __init__(self, root: str | None) -> None:
+        self.root = root
+        self._text: dict[str, str | None] = {}
+        self._rel: dict[str, str] = {}
+
+    def resolve(self, path: str) -> str:
+        if self.root and path and not os.path.isabs(path):
+            return os.path.join(self.root, path)
+        return path
+
+    def text(self, path: str) -> str | None:
+        if path not in self._text:
+            val: str | None = None
+            try:
+                p = self.resolve(path)
+                if path and os.path.isfile(p) and os.path.getsize(p) <= _MAX_FILE_BYTES:
+                    val = Path(p).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                val = None
+            self._text[path] = val
+        return self._text[path]
+
+    def lines(self, path: str) -> list[str]:
+        t = self.text(path)
+        return t.splitlines() if t else []
+
+    def rel(self, path: str) -> str:
+        if path not in self._rel:
+            val = path
+            if self.root and os.path.isabs(path):
+                try:
+                    val = PurePosixPath(Path(path).relative_to(self.root)).as_posix()
+                except ValueError:
+                    pass
+            self._rel[path] = val
+        return self._rel[path]
+
+
+def _arrays(graph: IntentGraph) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray]:
+    """(ids, src, dst, weight): deduped, self-loop-free edges between known nodes."""
+    ids = list(graph.nodes)
+    pos = {k: i for i, k in enumerate(ids)}
+    n = len(ids)
+    s, t, w = [], [], []
+    for e in graph.edges:
+        a, b = pos.get(e.source), pos.get(e.target)
+        if a is not None and b is not None and a != b:
+            s.append(a)
+            t.append(b)
+            w.append(float(e.weight or 1.0))
+    if not s:
+        z = np.zeros(0, np.int64)
+        return ids, z, z, np.zeros(0)
+    key = np.array(s, np.int64) * n + np.array(t, np.int64)
+    uk, inv = np.unique(key, return_inverse=True)
+    wsum = np.bincount(inv, weights=np.array(w), minlength=len(uk))
+    return ids, uk // n, uk % n, wsum
+
+
+def _csr(n: int, src: np.ndarray, dst: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    order = np.argsort(src, kind="stable")
+    ptr = np.zeros(n + 1, np.int64)
+    np.cumsum(np.bincount(src, minlength=n), out=ptr[1:])
+    return ptr, dst[order]
+
+
+def _tarjan(n: int, adj: list[list[int]]) -> list[list[int]]:
+    """Iterative Tarjan SCC; returns every component (including singletons)."""
+    index = [-1] * n
+    low = [0] * n
+    on = [False] * n
+    stack: list[int] = []
+    out: list[list[int]] = []
+    counter = 0
+    for root in range(n):
+        if index[root] != -1:
+            continue
+        work = [(root, 0)]
+        index[root] = low[root] = counter
+        counter += 1
+        stack.append(root)
+        on[root] = True
+        while work:
+            v, i = work.pop()
+            if i < len(adj[v]):
+                work.append((v, i + 1))
+                w = adj[v][i]
+                if index[w] == -1:
+                    index[w] = low[w] = counter
+                    counter += 1
+                    stack.append(w)
+                    on[w] = True
+                    work.append((w, 0))
+                elif on[w]:
+                    low[v] = min(low[v], index[w])
+            else:
+                if work:
+                    p = work[-1][0]
+                    low[p] = min(low[p], low[v])
+                if low[v] == index[v]:
+                    comp = []
+                    while True:
+                        w = stack.pop()
+                        on[w] = False
+                        comp.append(w)
+                        if w == v:
+                            break
+                    out.append(comp)
+    return out
+
+
+# ───────────────────────── dead code ─────────────────────────
+_IGNORABLE_DECOS = {
+    "staticmethod", "classmethod", "lru_cache", "cache", "wraps", "dataclass", "contextmanager",
+    "asynccontextmanager", "cached_property", "functools.lru_cache", "functools.cache",
+    "functools.wraps", "functools.cached_property", "contextlib.contextmanager",
+}  # fmt: skip
+_ENTRY_DECO_TAILS = {
+    "get", "post", "put", "delete", "patch", "head", "options", "route", "websocket", "command",
+    "group", "callback", "fixture", "task", "shared_task", "on", "on_event", "listener", "hook",
+    "property", "setter", "getter", "deleter", "abstractmethod", "override", "validator",
+    "field_validator", "model_validator", "root_validator", "middleware", "exception_handler",
+    "errorhandler", "before_request", "after_request", "tool", "register", "test", "mark",
+    "parametrize", "overload", "app_template_filter", "context_processor",
+}  # fmt: skip
+_ENTRY_NAMES = {"main", "upgrade", "downgrade", "setUp", "tearDown", "setUpClass", "tearDownClass"}
+_DECO = re.compile(r"^\s*(?:@|#\[)\s*([\w.:]+)")
+
+
+_TEST_DIRS = {"tests", "test", "__tests__", "spec", "e2e"}
+_TEST_FILE = re.compile(
+    r"(^test_.*\.py|_test\.(py|go)|^conftest\.py|\.(test|spec)\.[jt]sx?|Tests?\.java|_test\.rs)$"
+)
+
+
+def _is_test_file(path: str) -> bool:
+    """Local test-path heuristic (axiom.cli imports this module, so it cannot be imported here)."""
+    parts = path.replace("\\", "/").split("/")
+    return any(d in _TEST_DIRS for d in parts[:-1]) or bool(_TEST_FILE.search(parts[-1]))
+
+
+def _decorators(lines: list[str], start: int) -> list[str]:
+    """Decorator/annotation names above 1-based `start` (the parser's start_line excludes them)."""
+    out: list[str] = []
+    i = start - 2
+    while i >= 0 and start - 2 - i < 15:
+        s = lines[i].strip()
+        if (
+            not s
+            or s.startswith(("def ", "class ", "async def ", "fn ", "func "))
+            or s.endswith(":")
+        ):
+            break
+        m = _DECO.match(lines[i])
+        if m:
+            out.append(m.group(1))
+        i -= 1
+    return out
+
+
+def _base_name(b: str) -> str:
+    return re.split(r"[\[<(]", b)[0].split(".")[-1].strip()
+
+
+def dead_code(
+    graph: IntentGraph,
+    functions: list[ParsedFunction],
+    *,
+    root: str | None = None,
+    _files: _Files | None = None,
+) -> list[dict[str, Any]]:
+    """Unreferenced functions with confidence (high only when private and truly unreferenced).
+
+    Decorators and `export` live outside the parsed function text, so they are read from the file
+    lines above/at start_line; when the file is unreadable they are simply not seen (shortcut:
+    that makes such functions medium instead of excluded; upgrade: record decorators).
+    """
+    files = _files or _Files(root)
+    called = {e.target for e in graph.edges if e.source != e.target}
+    # token corpus: every word in every file (or, if unreadable, the function texts)
+    by_file: dict[str, list[ParsedFunction]] = defaultdict(list)
+    for fn in functions:
+        by_file[fn.file_path].append(fn)
+    corpus: Counter[str] = Counter()
+    for path, fns in by_file.items():
+        text = files.text(path)
+        if text is None:
+            text = "\n".join(f.source_text or "" for f in fns)
+        corpus.update(_WORD.findall(text))
+    # class -> bases / methods, to detect overrides
+    cls_bases: dict[str, set[str]] = defaultdict(set)
+    cls_methods: dict[str, set[str]] = defaultdict(set)
+    for fn in functions:
+        if fn.class_name:
+            cls_bases[fn.class_name].update(_base_name(b) for b in fn.class_bases)
+            cls_methods[fn.class_name].add(fn.function_name)
+
+    def ancestors(cls: str) -> tuple[set[str], bool]:
+        seen: set[str] = set()
+        external = False
+        todo = list(cls_bases.get(cls, ()))
+        while todo:
+            b = todo.pop()
+            if b in seen or b == cls:
+                continue
+            seen.add(b)
+            if b in cls_methods:
+                todo.extend(cls_bases.get(b, ()))
+            else:
+                external = True
+        return seen, external
+
+    overridden = {  # base-class methods that a subclass overrides are polymorphic entry points
+        (a, m)
+        for c, ms in cls_methods.items()
+        for a in ancestors(c)[0]
+        for m in ms
+        if m in cls_methods.get(a, ())
+    }
+    cands = [
+        f
+        for f in functions
+        if f.id not in called
+        and (f.class_name, f.function_name) not in overridden
+        and f.function_name not in _ENTRY_NAMES
+        and not (f.function_name.startswith("__") and f.function_name.endswith("__"))
+        and not f.function_name.startswith(("test", "Test", "pytest_"))
+        and os.path.basename(f.file_path) not in ("conftest.py", "__main__.py", "setup.py")
+        and not _is_test_file(files.rel(f.file_path))
+    ]
+    need = {f.function_name for f in cands}
+    own: Counter[str] = Counter()
+    for f in functions:
+        if f.function_name in need:
+            own[f.function_name] += max(
+                1, Counter(_WORD.findall(f.source_text or ""))[f.function_name]
+            )
+
+    out: list[dict[str, Any]] = []
+    for fn in cands:
+        name = fn.function_name
+        lines = files.lines(fn.file_path)
+        here = lines[fn.start_line - 1] if 0 < fn.start_line <= len(lines) else ""
+        here = here or (fn.source_text or "").split("\n", 1)[0]
+        decos = _decorators(lines, fn.start_line) if lines else []
+        tails = {d.split(".")[-1] for d in decos}
+        if any(
+            d.startswith(("pytest.", "click.")) or d.split(".")[-1] in _ENTRY_DECO_TAILS
+            for d in decos
+        ):
+            continue
+        if tails & {"Override", "Test", "Bean", "Get", "Post", "RequestMapping"}:
+            continue
+        lang = fn.language
+        if lang in _JS and re.match(r"\s*export\b", here):
+            continue
+        if lang == "go" and name == "init":
+            continue
+        refs = corpus[name] - own[name]
+        conf, reason = "medium", "public, no callers or references"
+        if fn.class_name:
+            anc, external = ancestors(fn.class_name)
+            if any(name in cls_methods.get(a, ()) for a in anc):
+                continue  # overrides a project base-class method
+            if external:
+                conf, reason = "low", "method of a class with external base (may override)"
+        private = name.startswith("_")
+        exported = False
+        if lang == "go":
+            private, exported = name[:1].islower(), name[:1].isupper()
+        elif lang == "java":
+            private, exported = "private" in here, "public" in here
+        elif lang == "rust":
+            private, exported = not here.lstrip().startswith("pub"), here.lstrip().startswith("pub")
+        elif lang in _JS and not fn.class_name:
+            private = True  # not exported (checked above): file-local helper
+        if conf == "low":
+            pass
+        elif decos and not set(decos) <= _IGNORABLE_DECOS:
+            conf, reason = "low", f"decorated (@{decos[0]}), may be registered dynamically"
+        elif refs > 0:
+            conf, reason = "low", "name referenced elsewhere (callback or dynamic call?)"
+        elif exported:
+            conf, reason = "low", "exported API, no in-repo callers"
+        elif private:
+            conf, reason = "high", "private, no callers or references"
+        out.append(
+            {
+                "function_id": fn.id,
+                "name": name,
+                "qualified_name": fn.qualified_name or name,
+                "file_path": files.rel(fn.file_path),
+                "line": fn.start_line,
+                "confidence": conf,
+                "reason": reason,
+            }
+        )
+    out.sort(key=lambda d: (_CONF_ORDER[d["confidence"]], d["file_path"], d["line"], d["name"]))
+    return out
+
+
+# ───────────────────────── unused imports ─────────────────────────
+def unused_imports(code: str, language: str, file_path: str) -> list[dict[str, Any]]:
+    """Python-only unused import detection; conservative around __all__, re-exports, strings."""
+    if language != "python" or os.path.basename(file_path) == "__init__.py":
+        return []
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError):
+        return []
+    used: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            used.add(node.id)
+        elif (
+            isinstance(node, ast.Constant) and isinstance(node.value, str) and len(node.value) < 300
+        ):
+            # string annotations, __all__ entries, getattr/registry names
+            used.update(_WORD.findall(node.value))
+    lines = code.splitlines()
+    in_try = {
+        id(c) for n in ast.walk(tree) if isinstance(n, ast.Try) for b in n.body for c in ast.walk(b)
+    }
+    out: list[dict[str, Any]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Import | ast.ImportFrom):
+            continue
+        if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+            continue
+        if 0 < node.lineno <= len(lines) and "noqa" in lines[node.lineno - 1]:
+            continue
+        for a in node.names:
+            if a.name == "*":
+                continue
+            bound = a.asname or a.name.split(".")[0]
+            if bound in used:
+                continue
+            mod = (
+                a.name
+                if isinstance(node, ast.Import)
+                else "." * node.level + (node.module or "") + "." + a.name
+            )
+            out.append(
+                {
+                    "file_path": file_path,
+                    "line": node.lineno,
+                    "name": bound,
+                    "module": mod,
+                    "confidence": "medium" if id(node) in in_try else "high",
+                }
+            )
+    out.sort(key=lambda d: (d["line"], d["name"]))
+    return out
+
+
+# ───────────────────────── dead files ─────────────────────────
+_SEP = re.compile(r"[./\\]+")
+
+
+def _mod_parts(path: str) -> list[str]:
+    parts = [
+        x
+        for x in os.path.splitext(path.replace("\\", "/"))[0].split("/")
+        if x not in ("", ".", "..")
+    ]
+    if parts and parts[-1] == "__init__":
+        parts.pop()
+    return parts
+
+
+def _dotted(t: str) -> str:
+    return "." + _SEP.sub(".", t).strip(".") + "."
+
+
+def dead_files(
+    graph: IntentGraph,
+    functions: list[ParsedFunction],
+    dead: list[dict[str, Any]],
+    *,
+    root: str | None = None,
+) -> list[dict[str, Any]]:
+    """Files whose functions are all dead (high/medium) and that no other file imports."""
+    files = _Files(root)
+    dead_ids = {d["function_id"] for d in dead if d.get("confidence") in ("high", "medium")}
+    by_file: dict[str, list[ParsedFunction]] = defaultdict(list)
+    for fn in functions:
+        by_file[fn.file_path].append(fn)
+    targets: dict[str, set[str]] = {}
+    for path, fns in by_file.items():
+        for fn in fns:
+            for t in fn.imports.values():
+                targets.setdefault(t, set()).add(path)
+    padded = {(_dotted(t), q) for t, ps in targets.items() for q in ps}
+    out: list[dict[str, Any]] = []
+    for path, fns in sorted(by_file.items()):
+        rel = files.rel(path)
+        base = os.path.basename(path)
+        if (
+            not fns
+            or any(f.id not in dead_ids for f in fns)
+            or base in ("__init__.py", "__main__.py", "conftest.py", "setup.py", "main.py")
+            or _is_test_file(rel)
+        ):
+            continue
+        parts = _mod_parts(rel)
+        needle = "." + ".".join(parts[-2:] if len(parts) > 1 else parts) + "."
+        if any(needle in t and p != path for t, p in padded):
+            continue
+        out.append(
+            {
+                "file_path": rel,
+                "functions": len(fns),
+                "reason": "every function is unused and no module imports this file",
+            }
+        )
+    return out
+
+
+# ───────────────────────── cycles ─────────────────────────
+def _els_back_edges(m: int, edges: list[tuple[int, int, float]]) -> list[tuple[int, int, float]]:
+    """Eades-Lin-Smyth ordering; returns edges pointing backwards in it (a feedback arc set)."""
+    outs: list[list[tuple[int, float]]] = [[] for _ in range(m)]
+    ins: list[list[tuple[int, float]]] = [[] for _ in range(m)]
+    for u, v, w in edges:
+        outs[u].append((v, w))
+        ins[v].append((u, w))
+    outc = [len(x) for x in outs]
+    inc = [len(x) for x in ins]
+    wout = [sum(w for _, w in x) for x in outs]
+    win = [sum(w for _, w in x) for x in ins]
+    alive = [True] * m
+    heap = [(-(wout[v] - win[v]), v) for v in range(m)]
+    heapq.heapify(heap)
+    sinks: list[int] = [v for v in range(m) if outc[v] == 0]
+    sources: list[int] = [v for v in range(m) if inc[v] == 0]
+    s1: list[int] = []
+    s2: list[int] = []
+
+    def remove(v: int) -> None:
+        alive[v] = False
+        for u, w in ins[v]:
+            if alive[u]:
+                outc[u] -= 1
+                wout[u] -= w
+                if outc[u] == 0:
+                    sinks.append(u)
+                else:
+                    heapq.heappush(heap, (-(wout[u] - win[u]), u))
+        for x, w in outs[v]:
+            if alive[x]:
+                inc[x] -= 1
+                win[x] -= w
+                if inc[x] == 0:
+                    sources.append(x)
+                else:
+                    heapq.heappush(heap, (-(wout[x] - win[x]), x))
+
+    left = m
+    while left:
+        if sinks:
+            v = sinks.pop()
+            if alive[v]:
+                s2.append(v)
+                remove(v)
+                left -= 1
+        elif sources:
+            v = sources.pop()
+            if alive[v]:
+                s1.append(v)
+                remove(v)
+                left -= 1
+        else:
+            while True:
+                d, v = heapq.heappop(heap)
+                if alive[v] and abs(-d - (wout[v] - win[v])) < 1e-9:
+                    break
+            s1.append(v)
+            remove(v)
+            left -= 1
+    order = {v: i for i, v in enumerate(s1 + s2[::-1])}
+    return [(u, v, w) for u, v, w in edges if order[u] >= order[v]]
+
+
+def _prune_fas(
+    m: int, edges: list[tuple[int, int, float]], fas: list[tuple[int, int, float]]
+) -> list[tuple[int, int, float]]:
+    """Put back every feedback edge that does not re-create a cycle (heaviest first)."""
+    if len(fas) * len(edges) > 3_000_000:
+        return fas  # shortcut: skip the minimality pass on huge SCCs
+    drop = {(u, v) for u, v, _ in fas}
+    kept: list[set[int]] = [set() for _ in range(m)]
+    for u, v, _ in edges:
+        if (u, v) not in drop:
+            kept[u].add(v)
+    result = []
+    for u, v, w in sorted(fas, key=lambda e: (-e[2], e[0], e[1])):
+        seen = {v}
+        dq = deque([v])
+        while dq and u not in seen:
+            for y in kept[dq.popleft()]:
+                if y not in seen:
+                    seen.add(y)
+                    dq.append(y)
+        if u in seen:
+            result.append((u, v, w))
+        else:
+            kept[u].add(v)
+    return result
+
+
+def _shortest_cycle(start: int, comp: set[int], adj: dict[int, list[int]]) -> list[int]:
+    prev = {start: -1}
+    dq = deque([start])
+    while dq:
+        v = dq.popleft()
+        for w in sorted(adj.get(v, ())):
+            if w == start:
+                path = [v]
+                while prev[path[-1]] != -1:
+                    path.append(prev[path[-1]])
+                return path[::-1] + [start]
+            if w in comp and w not in prev:
+                prev[w] = v
+                dq.append(w)
+    return [start]
+
+
+def cycles(graph: IntentGraph, *, level: str = "file", limit: int = 50) -> list[dict[str, Any]]:
+    """SCCs (size > 1) with a shortest example cycle and weak-edge break suggestions."""
+    ids, src, dst, w = _arrays(graph)
+    if not len(src):
+        return []
+    nodes = graph.nodes
+    if level == "file":
+        keys = sorted({nodes[i].file_path for i in ids})
+        kid = {k: i for i, k in enumerate(keys)}
+        owner = [kid[nodes[i].file_path] for i in ids]
+    else:
+        keys = ids
+        owner = list(range(len(ids)))
+    wedge: dict[tuple[int, int], float] = defaultdict(float)
+    detail: dict[tuple[int, int], list[tuple[str, str]]] = defaultdict(list)
+    for a, b, x in zip(src.tolist(), dst.tolist(), w.tolist(), strict=True):
+        ka, kb = owner[a], owner[b]
+        if ka != kb:
+            wedge[(ka, kb)] += x
+            detail[(ka, kb)].append((nodes[ids[a]].label, nodes[ids[b]].label))
+    adj: list[list[int]] = [[] for _ in keys]
+    for ka, kb in wedge:
+        adj[ka].append(kb)
+    comps = [sorted(c) for c in _tarjan(len(keys), adj) if len(c) > 1]
+    comps.sort(key=lambda c: (-len(c), c[0]))
+
+    def label(k: int) -> str:
+        return keys[k] if level == "file" else nodes[keys[k]].label
+
+    out: list[dict[str, Any]] = []
+    for comp in comps[:limit]:
+        cs = set(comp)
+        loc = {g: i for i, g in enumerate(comp)}
+        cedges = [(a, b, x) for (a, b), x in wedge.items() if a in cs and b in cs]
+        local = [(loc[a], loc[b], x) for a, b, x in cedges]
+        fas = _prune_fas(len(comp), local, _els_back_edges(len(comp), local))
+        sugg = []
+        for u, v, x in sorted(fas, key=lambda e: (e[2], comp[e[0]], comp[e[1]])):
+            a, b = comp[u], comp[v]
+            pairs = detail[(a, b)]
+            callees = sorted({c for _, c in pairs})[:5]
+            callers = sorted({c for c, _ in pairs})[:5]
+            hint = (
+                f"Move {', '.join(callees)} out of {label(b)} (or invert via a callback/interface) "
+                f"so {label(a)} no longer calls it; current callers: {', '.join(callers)}"
+                if level == "file"
+                else f"Break the call {label(a)} -> {label(b)}: inline {label(b)}, move it, "
+                "or pass it in as a callback"
+            )
+            sugg.append({"source": keys[a], "target": keys[b], "weight": round(x, 4), "hint": hint})
+        adj_c: dict[int, list[int]] = defaultdict(list)
+        for a, b, _ in cedges:
+            adj_c[a].append(b)
+        path = _shortest_cycle(comp[0], cs, adj_c)
+        out.append(
+            {
+                "nodes": [keys[g] for g in comp],
+                "size": len(comp),
+                "edges": len(cedges),
+                "example_path": [label(g) for g in path],
+                "break_suggestions": sugg,
+            }
+        )
+    return out
+
+
+# ───────────────────────── hotspots ─────────────────────────
+def _pagerank(n: int, src: np.ndarray, dst: np.ndarray, w: np.ndarray) -> np.ndarray:
+    if n == 0:
+        return np.zeros(0)
+    r = np.full(n, 1.0 / n)
+    outw = np.bincount(src, weights=w, minlength=n)
+    dangling = outw == 0
+    ratio = w / np.where(outw[src] > 0, outw[src], 1.0)
+    for _ in range(100):
+        new = np.bincount(dst, weights=r[src] * ratio, minlength=n)
+        new = 0.85 * (new + r[dangling].sum() / n) + 0.15 / n
+        done = np.abs(new - r).sum() < 1e-8
+        r = new
+        if done:
+            break
+    return r
+
+
+def _betweenness(n: int, src: np.ndarray, dst: np.ndarray) -> np.ndarray:
+    """Brandes (level-synchronous, numpy). Exact when n <= 2000, else 256 seeded sources."""
+    bc = np.zeros(n)
+    if n == 0 or not len(src):
+        return bc
+    ptr, idx = _csr(n, src, dst)
+    has_out = np.flatnonzero(ptr[1:] > ptr[:-1])
+    if n <= 2000:
+        sources = has_out
+    else:
+        sources = np.sort(np.random.default_rng(0).choice(has_out, min(256, len(has_out)), False))
+    for s in sources.tolist():
+        dist = np.full(n, -1, np.int32)
+        sigma = np.zeros(n)
+        dist[s], sigma[s] = 0, 1.0
+        frontier = np.array([s])
+        levels: list[tuple[np.ndarray, np.ndarray]] = []
+        d = 0
+        while frontier.size:
+            st = ptr[frontier]
+            cnt = ptr[frontier + 1] - st
+            tot = int(cnt.sum())
+            if tot == 0:
+                break
+            rs = np.repeat(frontier, cnt)
+            tg = idx[np.arange(tot) + np.repeat(st - (np.cumsum(cnt) - cnt), cnt)]
+            d += 1
+            fresh = np.zeros(n, bool)
+            fresh[tg[dist[tg] < 0]] = True
+            nxt = np.flatnonzero(fresh)
+            dist[nxt] = d
+            ok = dist[tg] == d
+            es, et = rs[ok], tg[ok]
+            sigma += np.bincount(et, weights=sigma[es], minlength=n)
+            levels.append((es, et))
+            frontier = nxt
+        delta = np.zeros(n)
+        for es, et in reversed(levels):
+            delta += np.bincount(es, weights=sigma[es] / sigma[et] * (1 + delta[et]), minlength=n)
+        delta[s] = 0
+        bc += delta
+    if n > 2000 and len(sources):
+        bc *= len(has_out) / len(sources)
+    return bc
+
+
+def _norm(a: np.ndarray) -> np.ndarray:
+    m = float(a.max()) if len(a) else 0.0
+    return a / m if m > 0 else np.zeros_like(a)
+
+
+def hotspots(graph: IntentGraph, *, top: int = 20) -> list[dict[str, Any]]:
+    """Top functions by 0.4*PageRank + 0.3*betweenness + 0.3*risk (each normalised)."""
+    ids, src, dst, w = _arrays(graph)
+    n = len(ids)
+    if n == 0 or top <= 0:
+        return []
+    pr = _pagerank(n, src, dst, w)
+    bt = _betweenness(n, src, dst)
+    fin = np.bincount(dst, minlength=n)
+    fout = np.bincount(src, minlength=n)
+    risk = np.clip(np.array([graph.nodes[i].risk_score or 0.0 for i in ids]), 0.0, 1.0)
+    parts = np.stack([0.4 * _norm(pr), 0.3 * _norm(bt), 0.3 * risk], axis=1)
+    score = parts.sum(axis=1)
+    order = sorted(range(n), key=lambda i: (-round(float(score[i]), 12), ids[i]))[:top]
+    return [
+        {
+            "function_id": ids[i],
+            "name": graph.nodes[ids[i]].label,
+            "file_path": graph.nodes[ids[i]].file_path,
+            "pagerank": float(pr[i]),
+            "betweenness": float(bt[i]),
+            "fan_in": int(fin[i]),
+            "fan_out": int(fout[i]),
+            "risk_score": float(risk[i]),
+            "score": round(float(score[i]), 6),
+            "parts": {
+                "pagerank": round(float(parts[i, 0]), 6),
+                "betweenness": round(float(parts[i, 1]), 6),
+                "risk": round(float(parts[i, 2]), 6),
+            },
+        }
+        for i in order
+    ]
+
+
+def articulation_points(graph: IntentGraph, *, top: int = 50) -> list[dict[str, Any]]:
+    """Cut vertices of the undirected call graph, by components created when removed."""
+    ids, src, dst, _ = _arrays(graph)
+    n = len(ids)
+    adj: list[set[int]] = [set() for _ in range(n)]
+    for a, b in zip(src.tolist(), dst.tolist(), strict=True):
+        adj[a].add(b)
+        adj[b].add(a)
+    nbrs = [sorted(x) for x in adj]
+    disc = [-1] * n
+    low = [0] * n
+    sep = [0] * n  # DFS children c of v with low[c] >= disc[v]
+    roots: set[int] = set()
+    t = 0
+    for root in range(n):
+        if disc[root] != -1 or not nbrs[root]:
+            continue
+        roots.add(root)
+        disc[root] = low[root] = t
+        t += 1
+        work = [(root, -1, 0)]
+        while work:
+            v, par, i = work.pop()
+            if i < len(nbrs[v]):
+                work.append((v, par, i + 1))
+                w = nbrs[v][i]
+                if disc[w] == -1:
+                    disc[w] = low[w] = t
+                    t += 1
+                    work.append((w, v, 0))
+                elif w != par:
+                    low[v] = min(low[v], disc[w])
+            elif par != -1:
+                low[par] = min(low[par], low[v])
+                if low[v] >= disc[par]:
+                    sep[par] += 1
+    out = []
+    for v in range(n):
+        c = sep[v] if v in roots else (sep[v] + 1 if sep[v] else 0)
+        if c >= 2:
+            out.append((c, v))
+    out.sort(key=lambda x: (-x[0], ids[x[1]]))
+    return [
+        {
+            "function_id": ids[v],
+            "name": graph.nodes[ids[v]].label,
+            "file_path": graph.nodes[ids[v]].file_path,
+            "components_if_removed": c,
+        }
+        for c, v in out[:top]
+    ]
+
+
+# ───────────────────────── modules ─────────────────────────
+def _rollup(
+    members: dict[str, dict[str, Any]], pair_w: dict[tuple[str, str], float], key: str
+) -> dict[str, Any]:
+    ca: dict[str, set[str]] = defaultdict(set)
+    ce: dict[str, set[str]] = defaultdict(set)
+    fin: Counter[str] = Counter()
+    fout: Counter[str] = Counter()
+    for (a, b), x in pair_w.items():
+        ce[a].add(b)
+        ca[b].add(a)
+        fout[a] += int(x)
+        fin[b] += int(x)
+    nodes = []
+    for k in sorted(members):
+        m = members[k]
+        na, ne = len(ca[k]), len(ce[k])
+        nodes.append(
+            {
+                key: k,
+                "functions": m["functions"],
+                "fan_in": fin[k],
+                "fan_out": fout[k],
+                "ca": na,
+                "ce": ne,
+                "instability": round(ne / (na + ne), 4) if na + ne else 0.0,
+                "avg_risk": round(m["risk"] / m["functions"], 4) if m["functions"] else 0.0,
+            }
+        )
+    edges = [
+        {"source": a, "target": b, "weight": round(x, 4)} for (a, b), x in sorted(pair_w.items())
+    ]
+    return {"nodes": nodes, "edges": edges}
+
+
+def _dir(p: str) -> str:
+    return p.rpartition("/")[0] or "."
+
+
+def modules(graph: IntentGraph, *, root: str | None = None) -> dict[str, Any]:
+    """File- and directory-level dependency graph aggregated from call edges."""
+    files = _Files(root)
+    nodes = graph.nodes
+    rel = {i: files.rel(n.file_path) for i, n in nodes.items()}
+    fm: dict[str, dict[str, Any]] = defaultdict(lambda: {"functions": 0, "risk": 0.0})
+    pm: dict[str, dict[str, Any]] = defaultdict(lambda: {"functions": 0, "risk": 0.0})
+    for i, n in nodes.items():
+        d = _dir(rel[i])
+        for m, k in ((fm, rel[i]), (pm, d)):
+            m[k]["functions"] += 1
+            m[k]["risk"] += n.risk_score or 0.0
+    fw: dict[tuple[str, str], float] = defaultdict(float)
+    pw: dict[tuple[str, str], float] = defaultdict(float)
+    for e in graph.edges:
+        if e.source in nodes and e.target in nodes:
+            a, b = rel[e.source], rel[e.target]
+            if a != b:
+                fw[(a, b)] += float(e.weight or 1.0)
+                da, db = _dir(a), _dir(b)
+                if da != db:
+                    pw[(da, db)] += float(e.weight or 1.0)
+    res = _rollup(fm, fw, "file")
+    res["packages"] = _rollup(pm, pw, "file")
+    return res
+
+
+# ───────────────────────── clones ─────────────────────────
+_KW = frozenset(
+    "if else elif for while do return def class function fn func let var const import from as "  # noqa: SIM905
+    "try except catch finally raise throw new in not and or is lambda with yield await async "
+    "switch case break continue pass public private protected static void int string bool true "
+    "false none null nil self this struct impl pub use match loop mut type interface enum "
+    "extends implements package go defer chan range del global nonlocal assert".split()  # noqa: SIM905
+)
+_TOK = re.compile(  # groups: comment | string/number literal | identifier | other char
+    r"""(#[^\n]*|//[^\n]*|/\*.*?\*/)|(\"\"\".*?\"\"\"|'''.*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'"""
+    r"""|`[^`]*`|\d[\w.]*)|([A-Za-z_$][\w$]*)|(\S)""",
+    re.S,
+)
+_RNG = np.random.default_rng(12345)
+# multiply-shift universal hashing on 32-bit shingle hashes (uint64 wraparound is intended)
+_MH_A = _RNG.integers(1, 1 << 62, 64, dtype=np.uint64) * np.uint64(2) + np.uint64(1)
+_MH_B = _RNG.integers(0, 1 << 62, 64, dtype=np.uint64)
+
+
+def _tokens(src: str) -> list[str]:
+    """Normalised token stream: identifiers->ID, literals->LIT, comments/whitespace dropped.
+
+    shortcut: one regex tokenizer for every language (tokenize is ~10x slower); upgrade if a
+    language needs real lexing (Rust lifetimes, Python f-string internals).
+    """
+    return [
+        "LIT" if lit else (ident if ident in _KW else "ID") if ident else other
+        for com, lit, ident, other in _TOK.findall(src)
+        if not com
+    ]
+
+
+def clones(
+    functions: list[ParsedFunction], *, min_tokens: int = 40, min_lines: int = 5
+) -> list[dict[str, Any]]:
+    """Type-1/2 clone groups (exact hash) and near clones (5-shingle MinHash + LSH, J >= 0.85)."""
+    cand: list[tuple[ParsedFunction, list[str]]] = []
+    for f in functions:
+        if (f.end_line - f.start_line + 1) < min_lines or not f.source_text:
+            continue
+        tk = _tokens(f.source_text)
+        if len(tk) >= min_tokens:
+            cand.append((f, tk))
+    exact: dict[str, list[int]] = defaultdict(list)
+    for i, (_, tk) in enumerate(cand):
+        exact[hashlib.sha1(" ".join(tk).encode(), usedforsecurity=False).hexdigest()].append(i)
+    reps = [m[0] for m in exact.values()]  # one stream per distinct body
+    sets: dict[int, np.ndarray] = {}
+    sigs: list[np.ndarray] = []
+    th: dict[str, int] = {}
+    for r in reps:
+        tk = cand[r][1]
+        ids = np.array(
+            [th[t] if t in th else th.setdefault(t, zlib.crc32(t.encode())) for t in tk], np.uint64
+        )
+        h = ids[:-4]
+        for k in range(1, 5):  # polynomial 5-token shingle hash (uint64 wraparound is intended)
+            h = h * np.uint64(1000003) + ids[k : len(ids) - 4 + k]
+        sh = (h ^ (h >> np.uint64(32))) & np.uint64(0xFFFFFFFF)
+        sets[r] = sh
+        sigs.append(((_MH_A[:, None] * sh[None, :] + _MH_B[:, None]) >> np.uint64(32)).min(axis=1))
+    sig = np.array(sigs) if sigs else np.zeros((0, 64), np.uint64)
+    buckets: dict[tuple[int, tuple[int, ...]], list[int]] = defaultdict(list)
+    for b in range(16):  # LSH: 16 bands x 4 rows
+        for ri, row in enumerate(sig[:, 4 * b : 4 * b + 4].tolist()):
+            buckets[(b, tuple(row))].append(ri)
+    parent = {r: r for r in reps}
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    sim: dict[int, float] = {}
+    pa: list[int] = []
+    pb: list[int] = []
+    for members in buckets.values():
+        m = members[:24]  # shortcut: cap huge buckets (union-find links families anyway)
+        for i in range(len(m) - 1):
+            pa.extend([m[i]] * (len(m) - i - 1))
+            pb.extend(m[i + 1 :])
+    nr = len(reps)
+    keys = np.unique(np.array(pa, np.int64) * nr + np.array(pb, np.int64))
+    ia, ib = keys // nr, keys % nr
+    est = np.concatenate(  # signature agreement of every candidate pair, in chunks
+        [
+            np.count_nonzero(sig[ia[i : i + 50_000]] == sig[ib[i : i + 50_000]], axis=1)
+            for i in range(0, len(keys), 50_000)
+        ]
+        or [np.zeros(0, np.int64)]
+    )
+    # J=0.85 gives ~54/64 matching minima; 51 is ~1 sigma lower, exact Jaccard decides below
+    for x_i, y_i in zip(ia[est >= 51].tolist(), ib[est >= 51].tolist(), strict=True):
+        x, y = reps[x_i], reps[y_i]
+        if find(x) == find(y):
+            continue
+        sx, sy = np.unique(sets[x]), np.unique(sets[y])
+        inter = len(np.intersect1d(sx, sy, assume_unique=True))
+        j = inter / (len(sx) + len(sy) - inter)
+        if j >= 0.85:
+            parent[find(y)] = find(x)
+            sim[x] = min(sim.get(x, 1.0), j)
+            sim[y] = min(sim.get(y, 1.0), j)
+    comp_reps: dict[int, list[int]] = defaultdict(list)
+    for r in reps:
+        comp_reps[find(r)].append(r)
+
+    def group(kind: str, idxs: list[int], similarity: float) -> dict[str, Any]:
+        mem = sorted(
+            (cand[i][0] for i in idxs), key=lambda f: (f.file_path, f.start_line, f.function_name)
+        )
+        return {
+            "kind": kind,
+            "similarity": round(similarity, 4),
+            "members": [
+                {
+                    "function_id": f.id,
+                    "name": f.function_name,
+                    "file_path": f.file_path,
+                    "start_line": f.start_line,
+                    "end_line": f.end_line,
+                }
+                for f in mem
+            ],
+            "tokens": len(cand[idxs[0]][1]),
+        }
+
+    res = [group("exact", m, 1.0) for m in exact.values() if len(m) > 1]
+    # near groups list one representative per distinct body (exact twins are in exact groups)
+    res += [
+        group("near", rs, min(sim.get(x, 1.0) for x in rs))
+        for rs in comp_reps.values()
+        if len(rs) > 1
+    ]
+    res.sort(
+        key=lambda g: (
+            -g["tokens"] * len(g["members"]),
+            g["members"][0]["file_path"],
+            g["members"][0]["start_line"],
+        )
+    )
+    for n, g in enumerate(res):
+        g["group_id"] = f"c{n + 1}"
+    return [{k: g[k] for k in ("group_id", "kind", "similarity", "members", "tokens")} for g in res]
+
+
+# ───────────────────────── test impact ─────────────────────────
+def _is_test_fn(fn: ParsedFunction, is_test: Callable[[str], bool]) -> bool:
+    if not is_test(fn.file_path):
+        return False
+    if fn.language in _JS or fn.language == "java":
+        return True
+    return fn.function_name.startswith(("test", "Test"))
+
+
+def _node_id(fn: ParsedFunction) -> str:
+    if fn.language == "python":
+        return "::".join(p for p in (fn.file_path, fn.class_name, fn.function_name) if p)
+    if fn.language == "go":
+        return f"{fn.file_path}:{fn.function_name}"
+    if fn.language == "java":
+        return f"{fn.class_name or PurePosixPath(fn.file_path).stem}#{fn.function_name}"
+    return fn.file_path
+
+
+def test_impact(
+    graph: IntentGraph,
+    functions: list[ParsedFunction],
+    changed_ids: set[str],
+    *,
+    is_test: Callable[[str], bool],
+) -> dict[str, Any]:
+    """Tests that (transitively) call any changed function; unmapped changes force run_all."""
+    by_id = {f.id: f for f in functions}
+    callers: dict[str, list[str]] = defaultdict(list)
+    for e in graph.edges:
+        callers[e.target].append(e.source)
+    hit: dict[str, ParsedFunction] = {}
+    unmapped: list[str] = []
+    covered_files: set[str] = set()
+    for cid in sorted(changed_ids):
+        seen = {cid}
+        dq = deque([cid])
+        found = False
+        while dq:
+            cur = dq.popleft()
+            fn = by_id.get(cur)
+            if fn is not None and _is_test_fn(fn, is_test):
+                hit[cur] = fn
+                found = True
+            for c in callers.get(cur, ()):
+                if c not in seen:
+                    seen.add(c)
+                    dq.append(c)
+        cfn = by_id.get(cid)
+        if found and cfn is not None:
+            covered_files.add(cfn.file_path)
+        elif not found:
+            unmapped.append(cid)
+    run_all = any(
+        (by_id[u].file_path not in covered_files) if u in by_id else True for u in unmapped
+    )
+    tests = [
+        {
+            "function_id": i,
+            "name": f.function_name,
+            "file_path": f.file_path,
+            "node_id": _node_id(f),
+        }
+        for i, f in sorted(hit.items(), key=lambda kv: (_node_id(kv[1]), kv[0]))
+    ]
+    return {"tests": tests, "unmapped": unmapped, "run_all": run_all}
+
+
+# ───────────────────────── summary ─────────────────────────
+def summary(
+    graph: IntentGraph, functions: list[ParsedFunction], *, root: str | None = None
+) -> dict[str, Any]:
+    """Headline counts of every analysis."""
+    files = _Files(root)
+    dead = dead_code(graph, functions, root=root, _files=files)
+    n_unused = 0
+    for path in sorted({f.file_path for f in functions if f.language == "python"})[
+        :_MAX_IMPORT_FILES
+    ]:
+        text = files.text(path)
+        if text:
+            n_unused += len(unused_imports(text, "python", path))
+    cyc = cycles(graph, level="file")
+    cl = clones(functions)
+    hs = hotspots(graph, top=1)
+    mods = modules(graph, root=root)
+    live = [m for m in mods["nodes"] if m["ca"] + m["ce"]]
+    unstable = max(live, key=lambda m: (m["instability"], m["ce"], m["file"]), default=None)
+    return {
+        "dead": {
+            "high": sum(d["confidence"] == "high" for d in dead),
+            "medium": sum(d["confidence"] == "medium" for d in dead),
+            "low": sum(d["confidence"] == "low" for d in dead),
+            "total": len(dead),
+        },
+        "unused_imports": n_unused,
+        "dead_files": len(dead_files(graph, functions, dead, root=root)),
+        "cycles": len(cyc),
+        "largest_cycle": max((c["size"] for c in cyc), default=0),
+        "clones": {
+            "groups": len(cl),
+            "duplicated_lines": sum(
+                m["end_line"] - m["start_line"] + 1 for g in cl for m in g["members"][1:]
+            ),
+        },
+        "top_hotspot": {**hs[0], "file_path": files.rel(hs[0]["file_path"])} if hs else None,
+        "modules": {
+            "count": len(mods["nodes"]),
+            "most_unstable": (
+                {"file": unstable["file"], "instability": unstable["instability"]}
+                if unstable
+                else None
+            ),
+        },
+    }

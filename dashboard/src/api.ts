@@ -215,10 +215,211 @@ export function normalizeDetail(raw: Record<string, unknown>): FunctionDetail {
   };
 }
 
+// ---- Insights (normalised tolerantly: the backend shapes may grow additively) ----
+export type Confidence = "high" | "medium" | "low";
+export interface InsightsSummary {
+  dead: Record<Confidence, number>;
+  unusedImports: number;
+  deadFiles: number;
+  cycles: number;
+  largestCycle: number;
+  cloneGroups: number;
+  duplicatedLines: number;
+  topHotspot: string;
+  modules: number;
+  mostUnstable: string;
+}
+export interface DeadFn {
+  id: string;
+  name: string;
+  file_path: string;
+  line: number;
+  confidence: Confidence;
+  reason: string;
+}
+export interface UnusedImport {
+  file_path: string;
+  line: number;
+  name: string;
+  confidence: Confidence;
+}
+export interface DeadFile {
+  file_path: string;
+  functions: number;
+  reason: string;
+}
+export interface DeadCode {
+  functions: DeadFn[];
+  unusedImports: UnusedImport[];
+  deadFiles: DeadFile[];
+}
+export interface CycleSuggestion {
+  source: string;
+  target: string;
+  hint?: string;
+}
+export interface Cycle {
+  nodes: string[];
+  size: number;
+  edges: number;
+  path: string[];
+  suggestions: CycleSuggestion[];
+}
+export interface Hotspot {
+  id: string;
+  name: string;
+  file_path: string;
+  pagerank: number;
+  betweenness: number;
+  fan_in: number;
+  fan_out: number;
+  risk_score: number;
+  score: number;
+}
+export interface ModuleNode {
+  file: string;
+  functions: number;
+  fan_in: number;
+  fan_out: number;
+  instability: number;
+  avg_risk: number;
+}
+export interface ModuleEdge {
+  source: string;
+  target: string;
+  weight: number;
+}
+export interface CloneMember {
+  id: string;
+  name: string;
+  file_path: string;
+  start_line: number;
+  end_line: number;
+  source?: string;
+}
+export interface CloneGroup {
+  id: string;
+  kind: string;
+  similarity: number;
+  tokens: number;
+  members: CloneMember[];
+}
+
+type Rec = Record<string, unknown>;
+const rec = (v: unknown): Rec => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Rec) : {});
+const list = (v: unknown): Rec[] => (Array.isArray(v) ? v.map(rec) : []);
+const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : v == null ? d : String(v));
+const num = (v: unknown, d = 0): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
+/** A count that may arrive as a number, a list, or a `{count|total}` object. */
+const count = (v: unknown): number => (Array.isArray(v) ? v.length : typeof v === "object" && v !== null ? num(rec(v).count ?? rec(v).total) : num(v));
+const conf = (v: unknown): Confidence => (v === "high" || v === "medium" ? v : "low");
+const first = (...v: unknown[]) => v.find((x) => x !== undefined && x !== null);
+
+export function normalizeSummary(raw: Rec): InsightsSummary {
+  const dead = rec(raw.dead);
+  const largest = rec(raw.largest_cycle);
+  const clones = rec(raw.clones);
+  const hot = rec(raw.top_hotspot ?? raw.hotspot);
+  const mods = rec(raw.modules);
+  const unstable = rec(first(mods.most_unstable, raw.most_unstable));
+  return {
+    dead: { high: num(dead.high), medium: num(dead.medium), low: num(dead.low) },
+    unusedImports: count(raw.unused_imports),
+    deadFiles: count(raw.dead_files),
+    cycles: count(raw.cycles),
+    largestCycle: typeof raw.largest_cycle === "number" ? raw.largest_cycle : num(largest.size),
+    cloneGroups: num(clones.groups, count(raw.clones)),
+    duplicatedLines: num(clones.duplicated_lines),
+    topHotspot: str(first(hot.name, raw.top_hotspot), "none"),
+    modules: typeof raw.modules === "number" ? raw.modules : num(mods.count),
+    mostUnstable: str(first(unstable.file, mods.most_unstable, raw.most_unstable), "none"),
+  };
+}
+
+export function normalizeDeadCode(raw: Rec): DeadCode {
+  return {
+    functions: list(raw.functions).map((f) => ({
+      id: str(f.function_id ?? f.id),
+      name: str(f.qualified_name ?? f.name),
+      file_path: str(f.file_path),
+      line: num(f.line ?? f.start_line),
+      confidence: conf(f.confidence),
+      reason: str(f.reason),
+    })),
+    unusedImports: list(raw.unused_imports).map((i) => ({ file_path: str(i.file_path), line: num(i.line), name: str(i.name), confidence: conf(i.confidence) })),
+    deadFiles: list(raw.dead_files).map((d) => ({ file_path: str(d.file_path), functions: num(d.functions), reason: str(d.reason) })),
+  };
+}
+
+function normalizeCycle(c: Rec): Cycle {
+  const nodes = Array.isArray(c.nodes) ? c.nodes.map(String) : [];
+  const path = Array.isArray(c.example_path) ? c.example_path.map(String) : Array.isArray(c.path) ? c.path.map(String) : nodes;
+  const sugg = list(first(c.suggestions, c.break_suggestions, c.break_edges)).map((s) => ({
+    source: str(first(s.source, s.from)),
+    target: str(first(s.target, s.to)),
+    hint: str(first(s.hint, s.reason, s.suggestion)) || undefined,
+  }));
+  return { nodes, size: num(c.size, nodes.length), edges: num(c.edges), path, suggestions: sugg };
+}
+
+export function normalizeCycles(raw: unknown): Cycle[] {
+  const items = Array.isArray(raw) ? raw : rec(raw).cycles;
+  return list(items).map(normalizeCycle).sort((a, b) => b.size - a.size);
+}
+
+export function normalizeHotspots(raw: unknown): Hotspot[] {
+  const items = Array.isArray(raw) ? raw : rec(raw).hotspots;
+  return list(items).map((h) => ({
+    id: str(h.function_id ?? h.id),
+    name: str(h.name),
+    file_path: str(h.file_path),
+    pagerank: num(h.pagerank),
+    betweenness: num(h.betweenness),
+    fan_in: num(h.fan_in),
+    fan_out: num(h.fan_out),
+    risk_score: num(h.risk_score),
+    score: num(h.score),
+  }));
+}
+
+export function normalizeModules(raw: Rec): { nodes: ModuleNode[]; edges: ModuleEdge[] } {
+  return {
+    nodes: list(raw.nodes).map((n) => ({
+      file: str(n.file),
+      functions: num(n.functions),
+      fan_in: num(n.fan_in),
+      fan_out: num(n.fan_out),
+      instability: num(n.instability),
+      avg_risk: num(n.avg_risk),
+    })),
+    edges: list(raw.edges).map((e) => ({ source: str(e.source), target: str(e.target), weight: num(e.weight, 1) })),
+  };
+}
+
+export function normalizeClones(raw: unknown): CloneGroup[] {
+  const items = Array.isArray(raw) ? raw : rec(raw).clones ?? rec(raw).groups;
+  return list(items).map((g, i) => ({
+    id: str(g.group_id ?? g.id, String(i)),
+    kind: str(g.kind, "exact"),
+    similarity: num(g.similarity, 1),
+    tokens: num(g.tokens),
+    members: list(g.members).map((m) => ({
+      id: str(m.function_id ?? m.id),
+      name: str(m.name),
+      file_path: str(m.file_path),
+      start_line: num(m.start_line),
+      end_line: num(m.end_line),
+      source: typeof m.source === "string" ? m.source : typeof m.source_text === "string" ? m.source_text : undefined,
+    })),
+  }));
+}
+
 export interface GraphQuery {
   q?: string;
   minRisk?: number;
 }
+
+const ins = (pid: string, tail = "") => `/insights/${enc(pid)}${tail}`;
 
 export const api = {
   health: () => request<HealthResponse>("/health"),
@@ -237,6 +438,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ project_id: pid, function_id: fid }),
     }),
+  insightsSummary: async (pid: string) => normalizeSummary(await request<Rec>(ins(pid))),
+  deadCode: async (pid: string, minConfidence: Confidence = "low") =>
+    normalizeDeadCode(await request<Rec>(ins(pid, `/deadcode?min_confidence=${minConfidence}`))),
+  cycles: async (pid: string) => normalizeCycles(await request<unknown>(ins(pid, "/cycles?level=file"))),
+  hotspots: async (pid: string) => normalizeHotspots(await request<unknown>(ins(pid, "/hotspots?top=50"))),
+  modules: async (pid: string) => normalizeModules(await request<Rec>(ins(pid, "/modules"))),
+  clones: async (pid: string) => normalizeClones(await request<unknown>(ins(pid, "/clones"))),
   generatePatches: (pid: string, filePath: string) =>
     request<PatchOut[]>(`/patches/${enc(pid)}/generate`, {
       method: "POST",

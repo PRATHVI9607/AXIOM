@@ -1,17 +1,24 @@
-// Dashboard.tsx — codebase health overview: gauge, risk buckets, top-risk functions; refreshes on live health_update.
+// Dashboard.tsx — Overview: health with trend, risk distribution, top 5 risky functions with reasons, insight counts, last analysis time.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { CpuIcon, DatabaseIcon, GraphIcon } from "@phosphor-icons/react";
+import { CaretRightIcon, GraphIcon } from "@phosphor-icons/react";
 import { TrendBlock } from "../components/TrendBlock";
-import { api, describeError, type GraphResponse, type HealthResponse, type HealthScore } from "../api";
-import { EmptyState, ErrorState, Gauge, RiskBadge, Skeleton, StatTile } from "../components/ui";
+import { api, describeError, type GraphResponse, type HealthResponse, type HealthScore, type InsightsSummary } from "../api";
+import { BAND_BG, BAND_TEXT, Card, EmptyState, ErrorState, Gauge, InfoTip, PageHeader, RiskBadge, Skeleton } from "../components/ui";
 import { useApp } from "../context";
+import { TIP, signalText } from "../lib/glossary";
+import { BANDS, RISK_LABEL, RISK_NOTE, RISK_RANGE, riskBand } from "../lib/risk";
+
+const fmtTime = (iso?: string): string =>
+  iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC" : "not yet analyzed";
 
 export default function Dashboard() {
   const { projectId, socket } = useApp();
   const [sys, setSys] = useState<HealthResponse | null>(null);
   const [score, setScore] = useState<HealthScore | null>(null);
   const [graph, setGraph] = useState<GraphResponse | null>(null);
+  const [summary, setSummary] = useState<InsightsSummary | null>(null);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,6 +31,15 @@ export default function Dashboard() {
         const [s, g] = await Promise.all([api.healthScore(projectId), api.graph(projectId)]);
         setScore(s);
         setGraph(g);
+        // Secondary data: a failure (e.g. 409 before the first analysis) only hides that card's numbers.
+        api.insightsSummary(projectId).then(setSummary, () => setSummary(null));
+        const top = [...g.nodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 5);
+        const details = await Promise.allSettled(top.map((n) => api.functionDetail(projectId, n.id)));
+        const next: Record<string, string> = {};
+        details.forEach((d, i) => {
+          if (d.status === "fulfilled" && d.value.signals.length) next[top[i].id] = d.value.signals.map(signalText).join("; ");
+        });
+        setReasons(next);
       }
     } catch (e) {
       setError(describeError(e));
@@ -36,95 +52,156 @@ export default function Dashboard() {
     void load();
   }, [load, socket.version]);
 
-  const topRisk = graph ? [...graph.nodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 8) : [];
+  const nodes = graph?.nodes ?? [];
+  const topRisk = [...nodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 5);
+  const counts = BANDS.map((b) => nodes.filter((n) => riskBand(n.risk_score) === b).length);
+  const last = score?.history?.[score.history.length - 1]?.created_at;
+  const deadTotal = summary ? summary.dead.high + summary.dead.medium + summary.dead.low : null;
+  const insightRows = [
+    { tab: "dead", label: "Dead code", what: "Functions nothing calls", n: deadTotal },
+    { tab: "cycles", label: "Import cycles", what: "Files that import each other", n: summary?.cycles ?? null },
+    { tab: "duplicates", label: "Duplicates", what: "Near-identical code groups", n: summary?.cloneGroups ?? null },
+  ];
+
+  const empty = error ? null : !projectId ? (
+    <EmptyState
+      icon={<GraphIcon size={40} weight="thin" />}
+      title="Analyze your project"
+      hint={
+        <>
+          Run <code className="font-mono text-slate-200">axiom serve</code>, then create a project with{" "}
+          <code className="font-mono text-slate-200">axiom analyze .</code> (or VS Code: AXIOM: Scan Workspace). Results appear here live.
+        </>
+      }
+    />
+  ) : graph && graph.total_nodes === 0 ? (
+    <EmptyState
+      icon={<GraphIcon size={40} weight="thin" />}
+      title="Nothing analyzed yet"
+      hint="This project has no analyzed functions. Run an analysis and this page fills in live."
+      action={
+        <button type="button" onClick={() => void load()} className="rounded-md bg-accent px-3 py-2 text-xs font-medium text-accent-fg">
+          Check again
+        </button>
+      }
+    />
+  ) : null;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-slate-100">Codebase health</h1>
-        <p className="mt-1 text-sm text-slate-500">Semantic risk across the analyzed project, fused with runtime behavior.</p>
-      </div>
-
+    <>
+      <PageHeader
+        title="Overview"
+        description="How healthy your code is, and which functions to look at first."
+        actions={
+          <span className="inline-flex items-center gap-2 text-sm text-slate-300">
+            Last analysis: <span className="tabular-nums text-slate-100">{fmtTime(last)}</span>
+            <InfoTip label="Last analysis">{TIP.analysis}</InfoTip>
+          </span>
+        }
+      />
       {error && <ErrorState message={error} onRetry={() => void load()} />}
-
-      {sys && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <StatTile label="Backend" value={sys.status} tone={sys.status === "ok" ? "good" : "bad"} />
-          <StatTile label="Version" value={sys.version} />
-          <StatTile label="Database" value={sys.database ? "connected" : "down"} tone={sys.database ? "good" : "bad"} />
-          <StatTile label="eBPF" value={sys.ebpf_available ? "live" : "static-only"} />
+      {empty ? (
+        empty
+      ) : error ? null : loading && !graph ? (
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Skeleton className="h-72" />
+          <Skeleton className="h-72" />
+          <Skeleton className="h-72" />
         </div>
-      )}
-
-      {error ? null : !projectId ? (
-        <EmptyState
-          icon={<GraphIcon size={40} weight="thin" />}
-          title="No project yet"
-          hint="Create and analyze a project (VS Code: AXIOM: Scan Workspace, or `axiom serve` then POST /api/v1/projects)."
-        />
-      ) : loading && !graph ? (
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Skeleton className="h-56" />
-          <Skeleton className="h-56 lg:col-span-2" />
-        </div>
-      ) : graph && graph.total_nodes === 0 ? (
-        <EmptyState icon={<GraphIcon size={40} weight="thin" />} title="Nothing analyzed yet" hint="Run an analysis; results appear here live." />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-3">
-          <section aria-label="Health score" className="rounded-lg border border-line bg-ink-900 p-5">
-            <div className="mb-3 text-xs text-slate-500">Health score</div>
-            {score && <Gauge value={score.current_score} label="healthy" />}
+        <div className="grid grid-cols-12 gap-6">
+          <Card title="Health" subtitle="Share of your code without risky patterns." info={TIP.health} className="col-span-12 lg:col-span-4">
+            {score && <Gauge value={score.current_score} />}
             {score && <TrendBlock score={score} />}
-            <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-              <Bucket n={score?.high_risk_count ?? 0} label="high" cls="text-risk-high" />
-              <Bucket n={score?.medium_risk_count ?? 0} label="medium" cls="text-risk-med" />
-              <Bucket n={score?.low_risk_count ?? 0} label="low" cls="text-risk-low" />
-            </div>
-          </section>
+          </Card>
 
-          <section aria-label="Highest-risk functions" className="rounded-lg border border-line bg-ink-900 lg:col-span-2">
-            <div className="flex items-center justify-between border-b border-line px-5 py-3">
-              <h2 className="text-sm font-medium text-slate-200">Highest-risk functions</h2>
-              <Link to="/graph" className="flex items-center gap-1 text-xs text-accent hover:underline">
-                <GraphIcon size={14} weight="bold" aria-hidden /> open graph
+          <Card title="Risk distribution" subtitle="How many functions sit in each risk band." info={TIP.distribution} className="col-span-12 md:col-span-6 lg:col-span-4">
+            <ul className="space-y-4">
+              {BANDS.map((b, i) => (
+                <li key={b}>
+                  <div className="flex items-center justify-between gap-3 text-sm">
+                    <span className="flex items-center gap-2">
+                      <span className={`h-2 w-2 rounded-full ${BAND_BG[b]}`} aria-hidden />
+                      <span className={`font-medium ${BAND_TEXT[b]}`}>{RISK_LABEL[b]}</span>
+                      <span className="text-xs text-slate-400">{RISK_RANGE[b]}</span>
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-100">{counts[i]}</span>
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-800" aria-hidden>
+                    {/* width is runtime data */}
+                    <div className={`h-full ${BAND_BG[b]}`} style={{ width: `${nodes.length ? (counts[i] / nodes.length) * 100 : 0}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          <Card title="Insights" subtitle="Cleanup waiting in your code. Open one to act." className="col-span-12 md:col-span-6 lg:col-span-4" flush>
+            <ul className="divide-y divide-line border-t border-line">
+              {insightRows.map((r) => (
+                <li key={r.tab}>
+                  <Link to={`/insights?tab=${r.tab}`} className="flex h-16 items-center gap-3 px-5 transition-colors hover:bg-ink-850">
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm text-slate-100">{r.label}</span>
+                      <span className="block truncate text-xs text-slate-400">{r.what}</span>
+                    </span>
+                    <span className="font-mono text-lg tabular-nums text-slate-100">{r.n ?? "-"}</span>
+                    <CaretRightIcon size={16} aria-hidden className="text-slate-400" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          <Card
+            title="Top 5 risky functions"
+            subtitle="Fix these first. Each line says why it is risky."
+            info={TIP.risk}
+            className="col-span-12 lg:col-span-8"
+            flush
+            actions={
+              <Link to="/graph" className="whitespace-nowrap text-xs text-accent hover:underline">
+                Open graph
               </Link>
-            </div>
-            <ul className="divide-y divide-line">
+            }
+          >
+            <ul className="divide-y divide-line border-t border-line">
               {topRisk.map((n) => (
-                <li key={n.id} className="flex items-center justify-between px-5 py-2.5" data-testid="top-risk">
+                <li key={n.id} data-testid="top-risk" className="flex items-center justify-between gap-4 px-5 py-3">
                   <div className="min-w-0">
-                    <div className="truncate font-mono text-sm text-slate-200">{n.label}</div>
-                    <div className="truncate text-xs text-slate-500">
-                      {n.file_path.replace(/\\/g, "/").split("/").pop()}:{n.start_line}
+                    <div className="truncate font-mono text-sm text-slate-100">{n.label}</div>
+                    <div className="truncate text-xs text-slate-400">
+                      {reasons[n.id] ?? RISK_NOTE[riskBand(n.risk_score)]}
+                      <span className="text-slate-500"> · {n.file_path.replace(/\\/g, "/").split("/").pop()}:{n.start_line}</span>
                     </div>
                   </div>
                   <RiskBadge score={n.risk_score} />
                 </li>
               ))}
             </ul>
-          </section>
+          </Card>
+
+          <Card title="System" subtitle="What the backend is running." className="col-span-12 lg:col-span-4">
+            {sys && (
+              <dl className="space-y-3 text-sm">
+                {[
+                  ["Backend", sys.status === "ok" ? "Healthy" : sys.status],
+                  ["Version", sys.version],
+                  ["Database", sys.database ? "Connected" : "Down"],
+                  ["Runtime tracing", sys.ebpf_available ? "Live (eBPF)" : "Static only"],
+                  ["Embeddings", sys.embed_provider],
+                  ["Air-gapped", sys.air_gapped ? "Yes" : "No"],
+                ].map(([k, v]) => (
+                  <div key={k} className="flex items-center justify-between gap-3">
+                    <dt className="text-slate-400">{k}</dt>
+                    <dd className="font-mono tabular-nums text-slate-100">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </Card>
         </div>
       )}
-
-      {sys && (
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-600">
-          <span className="inline-flex items-center gap-1.5">
-            <CpuIcon size={14} aria-hidden /> embed: {sys.embed_provider}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <DatabaseIcon size={14} aria-hidden /> air-gapped: {sys.air_gapped ? "yes" : "no"}
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Bucket({ n, label, cls }: { n: number; label: string; cls: string }) {
-  return (
-    <div className="rounded-md border border-line bg-ink-850 py-2">
-      <div className={`font-mono text-lg font-semibold ${cls}`}>{n}</div>
-      <div className="text-[11px] text-slate-500">{label}</div>
-    </div>
+    </>
   );
 }

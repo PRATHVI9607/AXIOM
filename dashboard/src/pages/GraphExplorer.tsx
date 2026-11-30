@@ -3,7 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowsOutIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import ForceGraph, { edgeKey } from "../components/ForceGraph";
 import FunctionPanel from "../components/FunctionPanel";
-import { EmptyState, ErrorState, RiskBadge, Skeleton } from "../components/ui";
+import { BAND_BG, EmptyState, ErrorState, InfoTip, PageHeader, RiskBadge, Skeleton } from "../components/ui";
+import { TIP } from "../lib/glossary";
+import { BANDS, RISK_LABEL } from "../lib/risk";
 import { api, describeError, type FunctionAnalysis, type FunctionDetail, type GraphResponse } from "../api";
 import { useApp } from "../context";
 
@@ -85,55 +87,50 @@ export default function GraphExplorer() {
   const top = useMemo(() => (graph ? [...graph.nodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 30) : []), [graph]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-100">Intent graph</h1>
-          <p className="mt-1 text-sm text-slate-500">Functions colored by risk. Select one to trace its blast radius. Scroll to zoom, drag to pan.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <label className="relative">
-            <span className="sr-only">Search functions</span>
-            <MagnifyingGlassIcon size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden />
-            <input
-              type="search"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search functions"
-              className="w-56 rounded-md border border-line bg-ink-850 py-1.5 pl-8 pr-3 text-xs text-slate-200 placeholder:text-slate-600"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-xs text-slate-400">
-            Min risk
-            <select
-              value={minRisk}
-              onChange={(e) => setMinRisk(Number(e.target.value))}
-              className="rounded-md border border-line bg-ink-850 px-2 py-1.5 text-xs text-slate-200"
-            >
-              <option value={0}>any</option>
-              <option value={0.3}>medium (0.3+)</option>
-              <option value={0.6}>high (0.6+)</option>
-            </select>
-          </label>
-        </div>
-      </div>
-
+    <>
+      <PageHeader
+        title="Graph"
+        description="Every function as a dot, colored by risk. Select one to see what breaks if it fails."
+        actions={
+          <>
+            <label className="relative">
+              <span className="sr-only">Search functions</span>
+              <MagnifyingGlassIcon size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+              <input
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Search functions"
+                className="h-10 w-56 rounded-md border border-line bg-ink-850 pl-9 pr-3 text-sm text-slate-200 placeholder:text-slate-500"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-300">
+              Min risk
+              <select value={minRisk} onChange={(e) => setMinRisk(Number(e.target.value))} className="h-10 rounded-md border border-line bg-ink-850 px-2 text-sm text-slate-200">
+                <option value={0}>Any</option>
+                <option value={0.3}>Medium and up (0.3+)</option>
+                <option value={0.6}>High and up (0.6+)</option>
+                <option value={0.8}>Critical (0.8+)</option>
+              </select>
+            </label>
+          </>
+        }
+      />
       {error && <ErrorState message={error} onRetry={() => void load()} />}
-
       {!projectId ? (
-        <EmptyState icon={<ArrowsOutIcon size={40} weight="thin" />} title="No project loaded" hint="Analyze a workspace first; it will appear here." />
+        <EmptyState icon={<ArrowsOutIcon size={40} weight="thin" />} title="Analyze your project" hint={<>Run <code className="font-mono text-slate-200">axiom serve</code> and analyze a workspace. The graph appears here live.</>} />
       ) : !graph ? (
         loading ? <Skeleton className="h-[640px]" /> : null
       ) : graph.nodes.length === 0 ? (
         <EmptyState
           icon={<ArrowsOutIcon size={40} weight="thin" />}
           title={dq || minRisk ? "No functions match the filters" : "Nothing analyzed yet"}
-          hint={dq || minRisk ? "Clear the search or lower the risk filter." : "Run an analysis; the graph appears live."}
+          hint={dq || minRisk ? "Clear the search or lower the risk filter." : "Run an analysis (axiom analyze .); the graph appears here live."}
         />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+        <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
           <div className="min-w-0">
-            <div className="mb-2 flex items-center gap-4 text-xs text-slate-500">
+            <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-300">
               <span data-testid="graph-summary">
                 {graph.nodes.length} of {graph.total_nodes} functions · {graph.edges.length} edges
                 {graph.truncated ? " · truncated to 2000" : ""}
@@ -149,12 +146,13 @@ export default function GraphExplorer() {
               onSelect={(id) => void select(id)}
             />
           </div>
-          <aside aria-label="Function details" className="max-h-[680px] overflow-y-auto rounded-lg border border-line bg-ink-900 p-4">
+          <aside aria-label="Function details" className="max-h-[680px] overflow-y-auto rounded-xl border border-line bg-ink-900 p-4">
             {selectedId && projectId ? (
               <FunctionPanel projectId={projectId} detail={detail} analysis={analysis} error={panelError} onSelect={(id) => void select(id)} />
             ) : (
               <div>
-                <h2 className="mb-2 text-xs text-slate-500">Highest risk. Select to inspect.</h2>
+                <h2 className="mb-1 text-sm font-medium text-slate-100">Highest risk functions</h2>
+                <p className="mb-3 text-xs text-slate-400">Select one to trace what breaks if it fails.</p>
                 <ul className="space-y-1">
                   {top.map((n) => (
                     <li key={n.id}>
@@ -174,25 +172,20 @@ export default function GraphExplorer() {
           </aside>
         </div>
       )}
-    </div>
+    </>
   );
 }
 
 function Legend() {
   return (
-    <span className="flex items-center gap-3">
-      {(
-        [
-          ["bg-risk-low", "low"],
-          ["bg-risk-med", "medium"],
-          ["bg-risk-high", "high"],
-        ] as const
-      ).map(([c, l]) => (
-        <span key={l} className="inline-flex items-center gap-1.5">
-          <span className={`h-2 w-2 rounded-full ${c}`} aria-hidden />
-          {l}
+    <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {BANDS.map((b) => (
+        <span key={b} className="inline-flex items-center gap-2">
+          <span className={`h-2 w-2 rounded-full ${BAND_BG[b]}`} aria-hidden />
+          {RISK_LABEL[b]}
         </span>
       ))}
+      <InfoTip label="Risk">{TIP.risk}</InfoTip>
     </span>
   );
 }

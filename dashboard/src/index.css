@@ -16,13 +16,18 @@
   --color-accent-fg: #0a0c10;
   --color-risk-low: #34d399;
   --color-risk-med: #fbbf24;
-  --color-risk-high: #f87171;
+  --color-risk-high: #fb923c;
+  --color-risk-crit: #f87171;
   --radius-md: 6px;
   --radius-lg: 10px;
 }
 
 :root {
   color-scheme: dark;
+}
+
+html {
+  scroll-padding-top: 64px;
 }
 
 body {
@@ -47,25 +52,10 @@ body {
   background: transparent;
 }
 
-@keyframes shimmer {
-  100% {
-    transform: translateX(100%);
-  }
-}
 .skeleton {
-  @apply relative overflow-hidden bg-ink-800;
-}
-.skeleton::after {
-  content: "";
-  @apply absolute inset-0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.04), transparent);
-  transform: translateX(-100%);
-  animation: shimmer 1.4s infinite;
+  @apply bg-ink-800;
 }
 @media (prefers-reduced-motion: reduce) {
-  .skeleton::after {
-    animation: none;
-  }
   * {
     transition-duration: 0.01ms !important;
   }

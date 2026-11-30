@@ -14,7 +14,7 @@ SAMPLES = {
     "path_traversal": "open(request.args['file'])",
     "hardcoded_credentials": 'password = "hunter2"',
     "unchecked_null": "name = users.get(uid).name",
-    "race_condition": "self.counter += 1",
+    "race_condition": "import threading\nself.counter += 1",
     "unsafe_eval": "result = eval(user_text)",
     "weak_hash": "h = hashlib.md5(data)",
 }
@@ -81,3 +81,15 @@ def test_non_python_detection_only():
 def test_unparseable_python_falls_back_without_patch():
     cands = gen.generate("def f(:\n    os.system(x)\n")
     assert cands and all(not c.verified and c.patched == "" for c in cands)
+
+
+@pytest.mark.parametrize(
+    ("src", "flagged"),
+    [
+        ("class C:\n    def m(self):\n        self.n += 1\n", False),
+        ("import threading\nclass C:\n    def m(self):\n        self.n += 1\n", True),
+        ("class C:\n    async def m(self):\n        self.n += 1\n", True),
+    ],
+)
+def test_race_condition_needs_concurrency(src, flagged):
+    assert any(c.pattern == "race_condition" for c in gen.generate(src)) is flagged

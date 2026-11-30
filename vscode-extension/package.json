@@ -67,6 +67,14 @@
         "title": "AXIOM: Show Blast Radius for Function"
       },
       {
+        "command": "axiom.showInsights",
+        "title": "AXIOM: Show Insights"
+      },
+      {
+        "command": "axiom.testsForChanges",
+        "title": "AXIOM: Tests for Current Changes"
+      },
+      {
         "command": "axiom.setToken",
         "title": "AXIOM: Set API Token"
       },

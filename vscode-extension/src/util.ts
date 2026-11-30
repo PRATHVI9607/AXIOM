@@ -132,3 +132,61 @@ export function expandMoves(moves: Move[], known: readonly string[]): { gone: st
   }
   return { gone: [...gone], added: [...added], workspace };
 }
+
+export interface DeadFunction {
+  name: string;
+  file_path: string;
+  line: number;
+  end_line?: number;
+  confidence: "high" | "medium" | "low";
+  reason: string;
+}
+export interface ImpactTest {
+  name: string;
+  file_path: string;
+  node_id: string;
+}
+export interface ImpactResult {
+  tests: ImpactTest[];
+  unmapped: string[];
+  run_all: boolean;
+}
+export interface DeadDiagnostic {
+  file: string;
+  /** 0-based inclusive line range. */
+  startLine: number;
+  endLine: number;
+  message: string;
+}
+
+/** Dead functions worth fading: high and medium confidence only (low is plausibly reached dynamically). */
+export function deadDiagnostics(fns: readonly DeadFunction[]): DeadDiagnostic[] {
+  return fns
+    .filter((f) => f.confidence === "high" || f.confidence === "medium")
+    .map((f) => {
+      const startLine = Math.max(0, f.line - 1);
+      return {
+        file: f.file_path,
+        startLine,
+        endLine: Math.max(startLine, (f.end_line ?? f.line) - 1),
+        message: `${f.name} looks unused (${f.confidence} confidence): ${f.reason}`,
+      };
+    });
+}
+
+const shellQuote = (s: string): string => (/^[\w@%+=:,./#-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+/** One pytest command line for the given node ids (deduplicated, shell-quoted). */
+export function pytestCommand(nodeIds: readonly string[]): string {
+  return ["pytest", ...[...new Set(nodeIds)].map(shellQuote)].join(" ");
+}
+
+/** Non-empty lines of `git diff --name-only` output. */
+export function parseChangedFiles(stdout: string): string[] {
+  return stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+/** `<dashboardUrl>/insights` without doubling the slash. */
+export function insightsUrl(dashboardUrl: string): string {
+  return `${dashboardUrl.replace(/\/+$/, "")}/insights`;
+}

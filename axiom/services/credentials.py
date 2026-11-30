@@ -9,7 +9,7 @@ from collections import Counter
 # `<name> = "<literal>"` where the name looks credential-ish (any language: =, :, :=).
 SECRET_ASSIGN = re.compile(
     r"""(?i)\b(?P<name>\w*(?:password|passwd|pwd|secret|api_?key|token|private_?key|credential)\w*)["']?"""
-    r"""\s*(?::=|=|:)\s*[rbu]?(?P<q>["'`])(?P<val>[^"'`\s]{6,})(?P=q)"""
+    r"""\s*(?::=|=|:)\s*[rbu]?(?P<q>["'`])(?P<val>[^"'`\n]{6,})(?P=q)"""
 )
 # Well-known secret formats: Stripe, OpenAI, GitHub, Slack, AWS, Google, JWT, PEM.
 _KNOWN_PREFIX = re.compile(
@@ -17,7 +17,7 @@ _KNOWN_PREFIX = re.compile(
     r"|-----BEGIN)"
 )
 _PLACEHOLDER = re.compile(
-    r"^(?:<.*>|\$\{.*\}|%\(.*\)s|\{\{.*\}\}|x+|\*+|changeme|change-me|example|dummy|test|"
+    r"^(?:<.*>|\$\{.*\}|%\(.*\)s|\{\{.*\}\}|x+|\*+|example|dummy|test|"
     r"password|secret|none|null|todo)$",
     re.IGNORECASE,
 )
@@ -40,6 +40,15 @@ def _entropy(value: str) -> float:
     return -sum(c / n * math.log2(c / n) for c in counts.values())
 
 
+# Real-world weak defaults (express-session's "keyboard cat", Flask tutorials, ...): flagged,
+# never treated as placeholders, because they ship to production surprisingly often.
+_WEAK_DEFAULTS = frozenset(
+    {"keyboard cat", "changeme", "change-me", "change me", "secret", "password", "development",
+     "default", "supersecret", "super secret", "mysecret", "admin", "123456", "s3cr3t"}
+)  # fmt: skip
+_PROSE = re.compile(r"[A-Za-z][A-Za-z ,.'!?:-]*")
+
+
 def looks_like_secret(name: str, value: str) -> bool:
     """True when ``name = value`` plausibly hard-codes a real credential.
 
@@ -47,8 +56,14 @@ def looks_like_secret(name: str, value: str) -> bool:
     Token/key/secret names need a known secret format or a random-looking value, which skips
     storage keys and identifiers such as ``TOKEN_KEY = "axiom_token"``.
     """
-    if len(value) < 6 or value.lower() == name.lower() or _PLACEHOLDER.match(value):
+    if value.lower() == name.lower():
         return False
+    if value.lower() in _WEAK_DEFAULTS:
+        return True
+    if len(value) < 6 or _PLACEHOLDER.match(value):
+        return False
+    if " " in value and _PROSE.fullmatch(value) and len(value.split()) >= 2:
+        return False  # a sentence ("Enter your password"), not a secret
     if value.startswith(("http://", "https://", "/", "./")):
         return False
     parts = _NAME_PARTS.findall(name)

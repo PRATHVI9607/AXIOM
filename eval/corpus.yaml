@@ -1,0 +1,65 @@
+# Benchmark corpus for `scripts/eval_corpus.py`: pinned public repos + ground truth.
+# Ground truth comes from each project's README/docs plus a manual reading of the code,
+# NOT from what AXIOM reports. Classes: sql_injection command_injection code_injection
+# deserialization path_traversal ssrf open_redirect ssti xss xxe header_injection
+# nosql_injection hardcoded_secret verify_disabled.
+# Left out on purpose (no static taint class): CSRF, XPath, clickjacking, DoS, IDOR, DOM XSS,
+# template-level XSS (ejs `<%-`), weak hashes (low severity), library-level XXE (python-docx).
+clean:                      # popular, well-reviewed code: nothing should reach the gate
+  max_gate: 0               # findings at risk >= --threshold (default 0.7)
+  max_total: 2              # findings with a security signal at risk >= --min-risk (default 0.5)
+repos:
+  click:
+    url: https://github.com/pallets/click
+    commit: 08b803cf32ceb2ae6a772c62d5da42757a897d44
+    clean: true
+  requests:
+    url: https://github.com/psf/requests
+    commit: 3c7baaa05ab4aa49cc819ce3a819d260de19c157
+    clean: true
+  express:
+    url: https://github.com/expressjs/express
+    commit: 43fca52d28a422c8be48fd489cbd4f2d6152bab6
+    clean: true
+  DSVW:
+    url: https://github.com/stamparm/DSVW
+    commit: 9ca3c9acf3defa0a6148d40e5f5cebeb5dcbb908
+    expected:               # one request handler (do_GET); README lists every case below
+      - {file: dsvw.py, line: 22, class: sql_injection, note: UNION/blind SQLi via id}
+      - {file: dsvw.py, line: 42, class: sql_injection, note: stored comment INSERT}
+      - {file: dsvw.py, line: 61, class: sql_injection, note: login bypass}
+      - {file: dsvw.py, line: 25, class: xss, note: reflected}
+      - {file: dsvw.py, line: 43, class: xss, note: stored comments}
+      - {file: dsvw.py, line: 27, class: deserialization, note: pickle.loads}
+      - {file: dsvw.py, line: 29, class: path_traversal, note: arbitrary file read}
+      - {file: dsvw.py, line: 29, class: ssrf, note: FETCH(path) via a module-level lambda}
+      - {file: dsvw.py, line: 31, class: command_injection, note: nslookup shell=True}
+      - {file: dsvw.py, line: 33, class: xxe, note: resolve_entities=True}
+      - {file: dsvw.py, line: 48, class: path_traversal, note: file inclusion}
+      - {file: dsvw.py, line: 49, class: code_injection, note: exec(program)}
+      - {file: dsvw.py, line: 55, class: ssti, note: str.format on user template}
+      - {file: dsvw.py, line: 70, class: open_redirect, note: Location header}
+      - {file: dsvw.py, line: 74, class: header_injection, note: Content-Type from params}
+  dvna:
+    url: https://github.com/appsecco/dvna
+    commit: 9ba473add536f66ac9007966acb2a775dd31277a
+    expected:               # docs/solution/*.md
+      - {file: core/appHandler.js, line: 10, class: sql_injection, note: A1 userSearch}
+      - {file: core/appHandler.js, line: 39, class: command_injection, note: A1 ping exec}
+      - {file: core/appHandler.js, line: 197, class: code_injection, note: A1 mathjs.eval}
+      - {file: core/appHandler.js, line: 218, class: deserialization, note: A8 node-serialize}
+      - {file: core/appHandler.js, line: 6, class: deserialization, note: A9 vulnerable node-serialize import}
+      - {file: core/appHandler.js, line: 235, class: xxe, note: A4 libxmljs noent true}
+      - {file: core/appHandler.js, line: 188, class: open_redirect, note: ax unvalidated redirect}
+      - {file: server.js, line: 24, class: hardcoded_secret, note: session secret 'keyboard cat'}
+  Vulnerable-Flask-App:
+    url: https://github.com/we45/Vulnerable-Flask-App
+    commit: b6a4f97afd466e83e1f60781494252dec1c37039
+    expected:
+      - {file: app/app.py, line: 261, class: sql_injection, note: /search string-built query}
+      - {file: app/app.py, line: 114, class: ssti, note: 404 handler renders request.url}
+      - {file: app/app.py, line: 281, class: ssti, note: /search error template}
+      - {file: app/app.py, line: 329, class: deserialization, note: yaml.load upload}
+      - {file: app/app.py, line: 28, class: hardcoded_secret, note: app.secret_key / HMAC key}
+      - {file: app/app.py, line: 63, class: hardcoded_secret, note: admin123}
+      - {file: app/app.py, line: 97, class: verify_disabled, note: jwt.decode verify=False}

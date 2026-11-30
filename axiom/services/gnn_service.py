@@ -34,12 +34,13 @@ _SQL = r"(?:select|insert\s+into|update|delete\s+from)\b"
 # _STRING_SIGNALS which inherently involve literals (run on comment-stripped text, code-anchored).
 # Severities are calibrated per-signal probabilities; combined as 1 - prod(1 - sev).
 _STRING_SIGNALS = frozenset(
-    {"sql_format", "sql_concat", "hardcoded_secret", "path_traversal", "weak_hash_js"}
+    {"sql_format", "sql_concat", "hardcoded_secret", "path_traversal", "weak_hash_js", "xss"}
 )
 _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
     # Severity bands (CWE-style): critical 0.85, high 0.75-0.80, medium 0.5-0.6, low 0.3-0.4.
     # The default gate (0.7) fails on high and critical findings only.
-    ("eval_call", 0.85, ("python", *_JS), r"(?<![\w.])eval\s*\("),
+    ("eval_call", 0.85, ("python", *_JS), r"(?<![\w.])eval\s*\(|\bmathjs\.eval\s*\("),
+    ("js_deserialize", 0.80, _JS, r"\.unserialize\s*\("),
     ("exec_call", 0.85, ("python",), r"(?<![\w.])exec\s*\("),
     ("os_system", 0.85, ("python",), r"\bos\.(?:system|popen)\s*\("),
     (
@@ -73,7 +74,8 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "sql_concat",
         0.80,
         (*_JS, "go", "java", "rust", "cpp"),
-        rf"""(?i)["'`]\s*{_SQL}[^"'`]*(?:["'`]\s*\+|%[sdv]|\$\{{|\{{\}})""",
+        # same-quote backreference: "... LIKE '%" + x still matches despite the inner quote
+        rf"""(?i)(?P<q>["'`])\s*{_SQL}(?s:(?!(?P=q)).)*?(?:(?P=q)\s*\+|%[sdv]|\$\{{|\{{\}})""",
     ),
     ("weak_hash", 0.30, ("python",), r"\bhashlib\.(?:md5|sha1)\s*\("),
     (
@@ -93,6 +95,62 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         0.75,
         _ALL,
         r"""\b(?:open|join|readFile\w*|ReadFile|Open|Path|File)\s*\([^)\n]*["'][^"'\n]*\.\./""",
+    ),
+    # Request-flow sinks (CWE-22/918/601/1336/79/611/113/943): kept only when the argument
+    # derives from a request source (taint.REQUEST_SINKS); otherwise the signal is dropped.
+    (
+        "file_inclusion",
+        0.75,
+        ("python",),
+        r"(?<![\w.])open\s*\(|\b(?:send_file|send_from_directory)\s*\(",
+    ),
+    (
+        "file_inclusion",
+        0.75,
+        _JS,
+        r"\bfs(?:\.promises)?\.(?:readFile\w*|createReadStream|readdir\w*)\s*\(|\bres\.(?:sendFile|sendfile|download)\s*\(",
+    ),
+    (
+        "ssrf",
+        0.75,
+        ("python",),
+        r"\b(?:requests|httpx)\.(?:get|post|put|delete|patch|head|options|request)\s*\(|(?<![\w.])urlopen\s*\(|\burllib\.request\.urlopen\s*\(",
+    ),
+    (
+        "ssrf",
+        0.75,
+        _JS,
+        r"(?<![\w$.])(?:fetch|axios|needle|got|request|superagent)\s*\(|(?<![\w$.])(?:axios|needle|got|request|superagent)\.(?:get|post|put|delete|patch|head|request)\s*\(|\bhttps?\.(?:get|request)\s*\(",
+    ),
+    (
+        "open_redirect",
+        0.60,
+        ("python",),
+        r"\b(?:redirect|HttpResponseRedirect)\s*\(|\.send_header\s*\(",
+    ),
+    ("open_redirect", 0.60, _JS, r"\bres\.redirect\s*\("),
+    ("ssti", 0.85, ("python",), r"\brender_template_string\s*\(|\.format\s*\("),
+    (
+        "xss",
+        0.65,
+        ("python",),
+        r"(?:\breturn|\+=|\bMarkup\s*\(|\bwrite\s*\()(?s:.){0,300}?<[A-Za-z/!]",
+    ),
+    ("xss", 0.65, _JS, r"\bres\.(?:send|write|end)\s*\("),
+    ("xxe", 0.75, ("python",), r"\bXMLParser\s*\(|\b(?:etree|lxml\.etree|minidom)\.\w+\s*\("),
+    ("xxe", 0.75, _JS, r"\bparseXml\w*\s*\("),
+    (
+        "header_injection",
+        0.50,
+        ("python",),
+        r"\.headers\s*\[[^\]\n]*\]\s*=(?!=)|\.(?:send_header|add_header)\s*\(|\.headers\.(?:add|set)\s*\(",
+    ),
+    ("header_injection", 0.50, _JS, r"\bres\.(?:setHeader|header|set|append)\s*\("),
+    (
+        "nosql_injection",
+        0.75,
+        _JS,
+        r"\.(?:find|findOne|findOneAndUpdate|findOneAndDelete|updateOne|updateMany|deleteOne|deleteMany|countDocuments)\s*\(|\$where\b",
     ),
     ("tls_verify_off", 0.55, ("python",), r"\bverify\s*=\s*False\b"),
     ("js_dynamic_code", 0.85, _JS, r"\bnew\s+Function\s*\("),
@@ -280,7 +338,12 @@ def _mask_py(text: str) -> tuple[str, str]:
     """Python masker via stdlib tokenize; falls back to the regex masker on tokenize errors."""
     try:
         toks = list(tokenize.generate_tokens(io.StringIO(text).readline))
-    except (tokenize.TokenError, IndentationError, SyntaxError):
+    except (
+        tokenize.TokenError,
+        IndentationError,
+        SyntaxError,
+        ValueError,
+    ):  # incl. UnicodeDecodeError
         return _mask_rx(text)
     starts = [0]
     for ln in text.splitlines(keepends=True):
@@ -802,6 +865,8 @@ class GNNEngine:
                     break
         sinks = [n for n in seen if n in SINKS]
         taint = analyze(fn.language, text, sinks, hits) if sinks else {}  # lazy: sinks only
+        for n in [n for n, v in taint.items() if v == "safe"]:
+            del seen[n], taint[n]  # request-flow sink without attacker-controlled data
         for n, verdict in taint.items():
             if verdict == "constant":
                 seen[n] *= CONSTANT_FACTOR

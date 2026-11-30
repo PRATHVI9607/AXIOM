@@ -271,3 +271,25 @@ def test_unexpected_exception_exits_2(monkeypatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(cli, "run_check", boom)
     assert cli.main(["check", str(tmp_path)]) == 2
+
+
+def test_examples_and_vendored_excluded_by_default(tmp_path: Path, capsys) -> None:
+    for d in ("examples", "vendor"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "v.py").write_text(VULN)
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "lib.js").write_text("/*! jQuery v1 | (c) x */\nexec(a + b);\n")
+    (tmp_path / "ok.py").write_text(SAFE)
+    args = ["check", str(tmp_path), "--threshold", "0.3", "--format", "json"]
+    assert cli.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["findings"] == []
+    assert cli.main([*args, "--include-tests"]) == 1  # examples/ opt-in; vendor/ never scanned
+
+
+@pytest.mark.parametrize(
+    ("rel", "expected"),
+    [("examples/a.py", True), ("src/docs/a.py", True), ("src/bench/a.py", True), ("src/a.py", False),
+     ("a/examples.py", False)],
+)  # fmt: skip
+def test_is_nonprod_path(rel: str, expected: bool) -> None:
+    assert cli.is_nonprod_path(rel) is expected

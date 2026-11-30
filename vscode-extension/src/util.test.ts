@@ -1,6 +1,6 @@
 // util.test.ts — unit tests for pure extension helpers: path matching, debounce, error mapping, backoff, ws url.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AxiomError, backoffDelay, expandMoves, bestMatch, debounceByKey, describeError, formatStatus, riskBand, toRelative, wsUrl } from "./util";
+import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, expandMoves, bestMatch, debounceByKey, describeError, formatStatus, riskBand, toRelative, wsUrl } from "./util";
 
 afterEach(() => vi.useRealTimers());
 
@@ -74,5 +74,23 @@ describe("formatStatus", () => {
     expect(formatStatus(0.91, 0.04)).toBe("AXIOM 0.91 ▲0.04 (7d)");
     expect(formatStatus(0.5, -0.1)).toBe("AXIOM 0.50 ▼0.10 (7d)");
     expect(formatStatus(0.5, 0)).toBe("AXIOM 0.50");
+  });
+});
+
+describe("insights helpers", () => {
+  const fn = (confidence: "high" | "medium" | "low", line = 5, end_line?: number) => ({ name: "f", file_path: "a.py", line, end_line, confidence, reason: "no callers" });
+  it("maps only high/medium dead functions to 0-based ranges", () => {
+    const d = deadDiagnostics([fn("high", 5, 9), fn("medium"), fn("low")]);
+    expect(d).toHaveLength(2);
+    expect(d[0]).toMatchObject({ file: "a.py", startLine: 4, endLine: 8 });
+    expect(d[1]).toMatchObject({ startLine: 4, endLine: 4 });
+  });
+  it("builds a deduplicated, quoted pytest command", () => {
+    expect(pytestCommand(["t/a.py::T::test_x", "t/a.py::T::test_x", "t/b c.py::test_y"])).toBe("pytest t/a.py::T::test_x 't/b c.py::test_y'");
+    expect(pytestCommand(["it's.py"])).toBe(`pytest 'it'\\''s.py'`);
+  });
+  it("parses changed files and the insights url", () => {
+    expect(parseChangedFiles("a.py\n\n b/c.py \n")).toEqual(["a.py", "b/c.py"]);
+    expect(insightsUrl("http://x:5173//")).toBe("http://x:5173/insights");
   });
 });

@@ -13,7 +13,8 @@ describe("riskBand", () => {
     expect(riskBand(0.29)).toBe("low");
     expect(riskBand(0.3)).toBe("med");
     expect(riskBand(0.6)).toBe("high");
-    expect(riskBand(1)).toBe("high");
+    expect(riskBand(0.8)).toBe("crit");
+    expect(riskBand(1)).toBe("crit");
   });
 });
 

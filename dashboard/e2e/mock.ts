@@ -19,10 +19,44 @@ const EDGES = [
   { source: "f5", target: "f6", type: "calls", weight: 1 },
 ];
 
+const SIGNALS: Record<string, string[]> = { f1: ["shell_injection"], f2: ["sql_injection"] };
+
+const dup = "def total(items):\n    s = 0\n    for i in items:\n        s += i\n    return s";
+export const INSIGHTS: Record<string, unknown> = {
+  "": { dead: { high: 2, medium: 1, low: 1 }, unused_imports: 3, dead_files: 1, cycles: 2, largest_cycle: 3, clones: { groups: 1, duplicated_lines: 10 }, top_hotspot: { name: "handler" }, modules: { count: 4, most_unstable: "src/ui.py" } },
+  "/deadcode": {
+    functions: [
+      { function_id: "f3", name: "log_event", qualified_name: "log_event", file_path: "src/log.py", line: 1, confidence: "high", reason: "no references" },
+      { function_id: "f4", name: "parse_input", qualified_name: "parse_input", file_path: "src/io.py", line: 3, confidence: "medium", reason: "public, unreferenced" },
+      { function_id: "f5", name: "render_page", qualified_name: "render_page", file_path: "src/io.py", line: 40, confidence: "low", reason: "maybe dynamic" },
+    ],
+    unused_imports: [{ file_path: "src/io.py", line: 1, name: "os", module: "os", confidence: "high" }],
+    dead_files: [{ file_path: "src/legacy.py", functions: 2, reason: "nothing imports it" }],
+  },
+  "/cycles": [
+    { nodes: ["a.py", "b.py"], size: 2, edges: 2, example_path: ["a.py", "b.py"], suggestions: [] },
+    { nodes: ["src/pay.py", "src/api.py", "src/ui.py"], size: 3, edges: 3, example_path: ["src/pay.py", "src/api.py", "src/ui.py"], suggestions: [{ source: "src/ui.py", target: "src/pay.py", hint: "Move the shared helper into a new module" }] },
+  ],
+  "/hotspots": [
+    { function_id: "f6", name: "handler", file_path: "src/api.py", pagerank: 0.2, betweenness: 0.5, fan_in: 1, fan_out: 2, risk_score: 0.55, score: 0.61 },
+    { function_id: "f1", name: "process_payment", file_path: "src/pay.py", pagerank: 0.4, betweenness: 0.1, fan_in: 1, fan_out: 2, risk_score: 0.91, score: 0.7 },
+  ],
+  "/modules": {
+    nodes: ["src/api.py", "src/io.py", "src/pay.py", "src/ui.py"].map((file, i) => ({ file, functions: 2, fan_in: i, fan_out: 3 - i, ca: i, ce: 3 - i, instability: i / 3, avg_risk: 0.3 })),
+    edges: [{ source: "src/ui.py", target: "src/api.py", weight: 2 }, { source: "src/api.py", target: "src/pay.py", weight: 1 }],
+  },
+  "/clones": [
+    { group_id: "g1", kind: "near", similarity: 0.9, tokens: 50, members: [
+      { function_id: "f1", name: "total_a", file_path: "src/a.py", start_line: 1, end_line: 5, source: dup },
+      { function_id: "f2", name: "total_b", file_path: "src/b.py", start_line: 1, end_line: 5, source: dup.replace("s += i", "s += i * 2") },
+    ] },
+  ],
+};
+
 export interface Mock {
   graphRequests: string[];
   authHeaders: (string | undefined)[];
-  state: { down: boolean; needAuth: boolean; noHistory?: boolean };
+  state: { down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean };
   ws: () => WebSocketRoute | null;
 }
 
@@ -45,7 +79,16 @@ export async function mockBackend(page: Page): Promise<Mock> {
     const p = url.pathname;
     if (p === "/health")
       return json(route, { status: "ok", version: "1.2.3", database: true, ebpf_available: false, embed_provider: "local", air_gapped: false });
-    if (p === "/api/v1/projects") return json(route, [{ id: PID, name: "demo", root_path: "/src" }]);
+    if (p.startsWith(`/api/v1/insights/${PID}`)) {
+      if (mock.state.noGraph) return json(route, { detail: "No graph" }, 409);
+      const body = INSIGHTS[p.slice(`/api/v1/insights/${PID}`.length)];
+      return body === undefined ? json(route, { detail: "unmocked" }, 404) : json(route, body);
+    }
+    if (p === "/api/v1/projects")
+      return json(route, [
+        { id: PID, name: "demo", root_path: "/src" },
+        { id: "proj-other", name: "billing-api", root_path: "/billing" },
+      ]);
     if (p === `/api/v1/graph/${PID}/health`)
       return json(route, { current_score: 0.62, trend_7d: 0.04, trend_30d: -0.03, history: mock.state.noHistory ? [] : [0.6, 0.58, 0.61, 0.62].map((score, i) => ({ version: i + 1, score, created_at: "2026-11-0" + (i + 1) + "T00:00:00Z" })), high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 });
     if (p === `/api/v1/graph/${PID}`) {
@@ -62,18 +105,23 @@ export async function mockBackend(page: Page): Promise<Mock> {
         truncated: false,
       });
     }
-    if (p === `/api/v1/graph/${PID}/function/f1`)
+    const fm = p.match(new RegExp(`^/api/v1/graph/${PID}/function/(f\\d)$`));
+    if (fm) {
+      const n = NODES.find((x) => x.id === fm[1]);
+      if (!n) return json(route, { detail: "unmocked" }, 404);
       return json(route, {
-        id: "f1",
-        label: "process_payment",
-        file_path: "/src/pay.py",
-        start_line: 10,
-        end_line: 40,
-        risk_score: 0.91,
-        callers: [{ id: "f6", label: "handler" }],
-        callees: [{ id: "f2", label: "charge_card" }],
-        signals: ["shell_injection"], metrics: { fan_in: 1 },
+        id: n.id,
+        label: n.label,
+        file_path: n.file_path,
+        start_line: n.start_line,
+        end_line: n.end_line,
+        risk_score: n.risk_score,
+        callers: n.id === "f1" ? [{ id: "f6", label: "handler" }] : [],
+        callees: n.id === "f1" ? [{ id: "f2", label: "charge_card" }] : [],
+        signals: SIGNALS[n.id] ?? [],
+        metrics: { fan_in: 1 },
       });
+    }
     if (p === "/api/v1/analyze/function")
       return json(route, {
         function_id: "f1",

@@ -7,6 +7,8 @@ export interface AppCtx {
   setProjectId: (id: string) => void;
   socket: SocketState;
   epoch: number;
+  /** Re-run every page fetch (after a token change). */
+  refresh: () => void;
 }
 
 export const AppContext = createContext<AppCtx | null>(null);

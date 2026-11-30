@@ -1,8 +1,19 @@
-// Layout.tsx — sidebar nav, topbar with backend/socket status, analysis progress, failure toast, token prompt.
+// Layout.tsx — app shell: collapsible sidebar (project switcher, nav, status), mobile top drawer, progress strip, failure toast, token prompt.
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { NavLink } from "react-router-dom";
-import { GaugeIcon, GraphIcon, HexagonIcon, XIcon } from "@phosphor-icons/react";
-import { api, authEvents } from "../api";
+import { NavLink, useLocation } from "react-router-dom";
+import {
+  CaretUpDownIcon,
+  GaugeIcon,
+  GearIcon,
+  GraphIcon,
+  HexagonIcon,
+  LightbulbIcon,
+  ListIcon,
+  ShieldCheckIcon,
+  SidebarSimpleIcon,
+  XIcon,
+} from "@phosphor-icons/react";
+import { api, authEvents, type ProjectOut } from "../api";
 import { AppContext } from "../context";
 import { useProjectSocket } from "../hooks/useProjectSocket";
 import { getProject, setProject, setToken } from "../lib/session";
@@ -10,21 +21,32 @@ import { StatusDot } from "./ui";
 
 const NAV = [
   { to: "/", label: "Overview", end: true, icon: GaugeIcon },
-  { to: "/graph", label: "Intent graph", end: false, icon: GraphIcon },
+  { to: "/graph", label: "Graph", end: false, icon: GraphIcon },
+  { to: "/insights", label: "Insights", end: false, icon: LightbulbIcon },
+  { to: "/security", label: "Security", end: false, icon: ShieldCheckIcon },
+  { to: "/settings", label: "Settings", end: false, icon: GearIcon },
 ];
+const COLLAPSE_KEY = "axiom_sidebar_collapsed";
+const ICON = 20;
 
 export default function Layout({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState<boolean | null>(null);
   const [projectId, setPid] = useState<string | null>(getProject());
+  const [projects, setProjects] = useState<ProjectOut[]>([]);
+  const [switcher, setSwitcher] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_KEY) === "1");
+  const [drawer, setDrawer] = useState(false);
   const [needToken, setNeedToken] = useState(false);
   const [epoch, setEpoch] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const socket = useProjectSocket(projectId);
+  const { pathname } = useLocation();
 
   const setProjectId = useCallback((id: string) => {
     setProject(id);
     setPid(id);
   }, []);
+  const refresh = useCallback(() => setEpoch((n) => n + 1), []);
 
   useEffect(() => {
     const on = () => setNeedToken(true);
@@ -50,13 +72,16 @@ export default function Layout({ children }: { children: ReactNode }) {
     };
   }, [epoch]);
 
-  // No stored project: adopt the first one the backend knows about.
+  // Load the project list; with none stored, adopt the first one the backend knows about.
   useEffect(() => {
-    if (projectId) return;
     let alive = true;
     api
       .projects()
-      .then((ps) => alive && ps[0] && setProjectId(ps[0].id))
+      .then((ps) => {
+        if (!alive) return;
+        setProjects(ps);
+        if (!projectId && ps[0]) setProjectId(ps[0].id);
+      })
       .catch(() => undefined); // surfaced by the pages (offline/401 states)
     return () => {
       alive = false;
@@ -67,100 +92,175 @@ export default function Layout({ children }: { children: ReactNode }) {
     if (socket.failure) setToast(`Analysis failed: ${socket.failure.error}`);
   }, [socket.failure]);
 
+  useEffect(() => setDrawer(false), [pathname]);
+
+  const toggleCollapsed = () =>
+    setCollapsed((v) => {
+      localStorage.setItem(COLLAPSE_KEY, v ? "0" : "1");
+      return !v;
+    });
+
   const submitToken = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const value = String(new FormData(e.currentTarget).get("token") ?? "").trim();
     if (!value) return;
     setToken(value);
     setNeedToken(false);
-    setEpoch((n) => n + 1);
+    refresh();
   };
 
   const pct = socket.progress && socket.progress.total > 0 ? Math.round((socket.progress.done / socket.progress.total) * 100) : 0;
+  const current = projects.find((p) => p.id === projectId);
+  const projectName = current?.name ?? (projectId ? projectId.slice(0, 8) : "No project");
+  // Labels hide only when the rail is collapsed on desktop; the mobile drawer is always expanded.
+  const hideLbl = collapsed ? "lg:hidden" : "";
 
   return (
-    <AppContext.Provider value={{ projectId, setProjectId, socket, epoch }}>
-      <div className="flex min-h-dvh">
-        <aside className="flex w-52 flex-col border-r border-line bg-ink-900">
-          <div className="flex items-center gap-2 px-5 py-5">
-            <HexagonIcon size={20} weight="fill" className="text-accent" aria-hidden />
-            <span className="text-[15px] font-semibold tracking-tight text-slate-100">AXIOM</span>
-          </div>
-          <nav aria-label="Main" className="flex-1 space-y-0.5 px-3">
-            {NAV.map(({ to, label, end, icon: Icon }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-md px-3 py-2 text-sm ${
-                    isActive ? "bg-accent-soft text-accent" : "text-slate-400 hover:bg-ink-850 hover:text-slate-200"
-                  }`
-                }
-              >
-                <Icon size={18} weight="bold" aria-hidden />
-                {label}
-              </NavLink>
-            ))}
-          </nav>
-        </aside>
+    <AppContext.Provider value={{ projectId, setProjectId, socket, epoch, refresh }}>
+      <a href="#main" className="sr-only z-50 rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-fg focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
+        Skip to content
+      </a>
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="relative flex h-12 items-center justify-between border-b border-line bg-ink-900 px-6">
-            <span className="font-mono text-xs text-slate-400">
-              {projectId ? `project ${projectId.slice(0, 8)}` : "no project"}
-            </span>
-            <div className="flex items-center gap-4">
-              {projectId && <StatusDot ok={socket.status === "open"} label={`live: ${socket.status}`} />}
-              <StatusDot ok={online === true} label={online === null ? "connecting" : online ? "backend online" : "backend offline"} />
+      <div className="fixed inset-x-0 top-0 z-40 flex h-14 items-center gap-3 border-b border-line bg-ink-900 px-4 lg:hidden">
+        <button
+          type="button"
+          aria-label="Menu"
+          aria-expanded={drawer}
+          aria-controls="sidebar"
+          onClick={() => setDrawer((v) => !v)}
+          className="grid h-9 w-9 place-items-center rounded-md text-slate-300 transition-colors hover:bg-ink-800"
+        >
+          <ListIcon size={ICON} aria-hidden />
+        </button>
+        <span className="text-sm font-semibold text-slate-100">AXIOM</span>
+      </div>
+
+      <aside
+        id="sidebar"
+        aria-label="Sidebar"
+        data-collapsed={collapsed}
+        className={`${drawer ? "flex" : "hidden"} fixed inset-x-0 top-14 z-30 max-h-[calc(100dvh-3.5rem)] flex-col overflow-y-auto border-b border-line bg-ink-900 lg:top-0 lg:flex lg:max-h-none lg:overflow-visible lg:border-b-0 lg:border-r ${
+          collapsed ? "lg:w-16" : "lg:w-60"
+        } lg:inset-x-auto lg:bottom-0 lg:left-0`}
+      >
+        <div className={`hidden h-14 items-center lg:flex ${collapsed ? "justify-center" : "justify-between px-4"}`}>
+          <span className={`flex items-center gap-2 ${collapsed ? "lg:hidden" : ""}`}>
+            <HexagonIcon size={ICON} weight="fill" className="text-accent" aria-hidden />
+            <span className="text-base font-semibold text-slate-100">AXIOM</span>
+          </span>
+          <button
+            type="button"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-pressed={collapsed}
+            onClick={toggleCollapsed}
+            className="grid h-9 w-9 place-items-center rounded-md text-slate-300 transition-colors hover:bg-ink-800"
+          >
+            <SidebarSimpleIcon size={ICON} aria-hidden />
+          </button>
+        </div>
+
+        <div className={`relative p-3 ${collapsed ? "lg:px-3" : ""}`}>
+          <button
+            type="button"
+            aria-label="Switch project"
+            aria-haspopup="listbox"
+            aria-expanded={switcher}
+            onClick={() => setSwitcher((v) => !v)}
+            className="flex h-10 w-full items-center gap-3 rounded-lg border border-line bg-ink-850 px-2 text-left text-sm text-slate-100 transition-colors hover:border-slate-400"
+          >
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-ink-700 text-xs font-medium uppercase">{projectName.slice(0, 1)}</span>
+            <span className={`min-w-0 flex-1 truncate ${hideLbl}`}>{projectName}</span>
+            <CaretUpDownIcon size={16} aria-hidden className={`shrink-0 text-slate-400 ${hideLbl}`} />
+          </button>
+          {switcher && (
+            <ul
+              role="listbox"
+              aria-label="Projects"
+              className={`mt-1 rounded-lg border border-line bg-ink-850 p-1 ${collapsed ? "lg:absolute lg:left-full lg:top-3 lg:ml-2 lg:mt-0 lg:w-56 lg:shadow-lg" : ""}`}
+            >
+              {projects.length === 0 && <li className="px-2 py-2 text-xs text-slate-400">No projects yet</li>}
+              {projects.map((p) => (
+                <li key={p.id} role="option" aria-selected={p.id === projectId}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProjectId(p.id);
+                      setSwitcher(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors hover:bg-ink-700 ${p.id === projectId ? "text-slate-100" : "text-slate-300"}`}
+                  >
+                    <span className="truncate">{p.name}</span>
+                    {p.id === projectId && <span className="text-xs text-accent">Current</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <nav aria-label="Main" className="flex-1 px-3 pb-3">
+          <ul className="space-y-1">
+            {NAV.map(({ to, label, end, icon: Icon }) => (
+              <li key={to}>
+                <NavLink
+                  to={to}
+                  end={end}
+                  aria-label={label}
+                  className={({ isActive }) =>
+                    `flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors ${
+                      isActive ? "bg-ink-700 text-slate-100" : "text-slate-300 hover:bg-ink-800 hover:text-slate-100"
+                    }`
+                  }
+                >
+                  <Icon size={ICON} aria-hidden className="shrink-0" />
+                  <span className={hideLbl}>{label}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <div className="flex flex-col items-start gap-2 border-t border-line p-4">
+          <StatusDot compact={collapsed} ok={online === true} label={online === null ? "Connecting" : online ? "Backend online" : "Backend offline"} />
+          {projectId && <StatusDot compact={collapsed} ok={socket.status === "open"} label={`Live: ${socket.status}`} />}
+        </div>
+      </aside>
+
+      <div className={`min-h-dvh pt-14 lg:pt-0 ${collapsed ? "lg:pl-16" : "lg:pl-60"}`}>
+        {socket.analyzing && (
+          <div className="sticky top-14 z-20 lg:top-0">
+            <div role="progressbar" aria-label="Analysis progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-1 bg-ink-700">
+              {/* width is runtime data; no static Tailwind class can express it */}
+              <div className="h-full bg-accent transition-[width]" style={{ width: `${pct}%` }} />
             </div>
-            {socket.analyzing && (
-              <div
-                role="progressbar"
-                aria-label="Analysis progress"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={pct}
-                className="absolute inset-x-0 bottom-0 h-0.5 bg-ink-700"
-              >
-                {/* width is runtime data; no static Tailwind class can express it */}
-                <div className="h-full bg-accent transition-[width]" style={{ width: `${pct}%` }} />
+            {socket.progress && (
+              <div data-testid="progress-label" className="border-b border-line bg-accent-soft px-6 py-2 text-xs text-accent">
+                Analyzing: {socket.progress.stage} {socket.progress.done}/{socket.progress.total}
               </div>
             )}
-          </header>
-          {socket.analyzing && socket.progress && (
-            <div data-testid="progress-label" className="border-b border-line bg-accent-soft px-6 py-1.5 text-xs text-accent">
-              Analyzing: {socket.progress.stage} {socket.progress.done}/{socket.progress.total}
-            </div>
-          )}
-          <main key={epoch} className="flex-1 overflow-y-auto px-8 py-7">
-            <div className="mx-auto max-w-[1280px]">{children}</div>
-          </main>
-        </div>
+          </div>
+        )}
+        <main id="main" tabIndex={-1} key={epoch} className="mx-auto max-w-[1440px] px-4 py-6 outline-none sm:px-6">
+          {children}
+        </main>
       </div>
 
       {toast && (
-        <div role="alert" className="fixed bottom-4 right-4 flex max-w-sm items-start gap-3 rounded-md border border-risk-high/40 bg-ink-850 px-4 py-3 text-sm text-slate-200">
+        <div role="alert" className="fixed bottom-4 right-4 z-50 flex max-w-sm items-start gap-3 rounded-lg border border-risk-crit/40 bg-ink-850 px-4 py-3 text-sm text-slate-200">
           <span className="flex-1">{toast}</span>
-          <button type="button" aria-label="Dismiss" onClick={() => setToast(null)} className="text-slate-500 hover:text-slate-200">
+          <button type="button" aria-label="Dismiss" onClick={() => setToast(null)} className="text-slate-400 transition-colors hover:text-slate-200">
             <XIcon size={14} weight="bold" />
           </button>
         </div>
       )}
 
       {needToken && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60">
-          <form
-            onSubmit={submitToken}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="tok-title"
-            className="w-96 space-y-3 rounded-lg border border-line bg-ink-900 p-5"
-          >
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
+          <form onSubmit={submitToken} role="dialog" aria-modal="true" aria-labelledby="tok-title" className="w-96 max-w-full space-y-3 rounded-xl border border-line bg-ink-900 p-5">
             <h2 id="tok-title" className="text-sm font-semibold text-slate-100">
               API token required
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs leading-5 text-slate-400">
               The backend rejected the request. Paste an access token or API key. It is kept for this tab only (sessionStorage).
             </p>
             <input
@@ -169,14 +269,14 @@ export default function Layout({ children }: { children: ReactNode }) {
               autoFocus
               aria-label="API token"
               autoComplete="off"
-              className="w-full rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-xs text-slate-200 placeholder:text-slate-600"
+              className="w-full rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-xs text-slate-200 placeholder:text-slate-500"
               placeholder="eyJ... or axk_..."
             />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setNeedToken(false)} className="rounded-md px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200">
+              <button type="button" onClick={() => setNeedToken(false)} className="rounded-md px-3 py-2 text-xs text-slate-300 transition-colors hover:text-slate-100">
                 Cancel
               </button>
-              <button type="submit" className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg">
+              <button type="submit" className="rounded-md bg-accent px-3 py-2 text-xs font-medium text-accent-fg">
                 Save token
               </button>
             </div>

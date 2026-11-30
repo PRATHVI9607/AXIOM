@@ -39,3 +39,4 @@ test-results/
 playwright-report/
 secrets/
 workspace/
+.claude/scheduled_tasks.json

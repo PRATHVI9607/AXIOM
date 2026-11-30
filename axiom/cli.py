@@ -112,6 +112,7 @@ class Finding:
             "function": self.name,
             "file": self.file,
             "line": self.line,
+            "end_line": self.end_line,
             "risk": round(self.risk, 4),
             "signals": self.signals,
             "blast_radius": self.blast_count,
@@ -164,6 +165,17 @@ _TEST_FILE_GLOBS = (
 )  # fmt: skip
 
 
+_NONPROD_DIRS = {
+    "examples", "example", "docs", "doc", "demo", "demos", "samples", "sample",
+    "benchmarks", "bench",
+}  # fmt: skip
+
+
+def is_nonprod_path(rel: str) -> bool:
+    """True for examples/docs/demo/benchmark code (never shipped), on a root-relative posix path."""
+    return any(d in _NONPROD_DIRS for d in rel.split("/")[:-1])
+
+
 def is_test_path(rel: str) -> bool:
     """True for test/fixture code, judged on the posix path relative to the project root."""
     parts = rel.split("/")
@@ -191,8 +203,8 @@ def load_ignore_globs(root: Path, base: str | None = None) -> list[str]:
 
 
 def is_excluded(rel: str, include_tests: bool, globs: list[str]) -> bool:
-    """Excluded by the test matcher (unless opted in) or by any --exclude/.axiomignore glob."""
-    if not include_tests and is_test_path(rel):
+    """Excluded as test/example code (unless opted in) or by any --exclude/.axiomignore glob."""
+    if not include_tests and (is_test_path(rel) or is_nonprod_path(rel)):
         return True
     return any(fnmatch.fnmatch(rel, g) for g in globs)
 
@@ -445,7 +457,7 @@ def _render_text(
         f"{summary['files_scanned']} files, health {summary['health']} ({scope}: "
         f"{summary['functions_in_scope']} functions"
         + (
-            f", {summary['excluded_changed_functions']} excluded as tests"
+            f", {summary['excluded_changed_functions']} excluded as tests/examples"
             if summary["base"]
             else ""
         )
@@ -573,7 +585,9 @@ def main(argv: list[str] | None = None) -> int:
     p_chk.add_argument("--sarif", default="", help="Also write SARIF 2.1.0 to this file")
     p_chk.add_argument("--json", default="", help="Also write the JSON report to this file")
     p_chk.add_argument(
-        "--include-tests", action="store_true", help="Also analyze test/fixture code"
+        "--include-tests",
+        action="store_true",
+        help="Also analyze test, fixture and example/docs/demo/benchmark code",
     )
     p_chk.add_argument("--exclude", action="append", default=[], metavar="GLOB",
                        help="Skip paths matching GLOB (relative to root; repeatable)")  # fmt: skip

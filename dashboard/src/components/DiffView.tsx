@@ -3,10 +3,10 @@ import { classifyDiffLine, type DiffKind } from "../lib/diff";
 
 const CLS: Record<DiffKind, string> = {
   add: "bg-risk-low/10 text-risk-low",
-  del: "bg-risk-high/10 text-risk-high",
+  del: "bg-risk-crit/10 text-risk-crit",
   hunk: "text-accent",
-  meta: "text-slate-500",
-  ctx: "text-slate-400",
+  meta: "text-slate-400",
+  ctx: "text-slate-300",
 };
 
 export default function DiffView({ diff }: { diff: string }) {

@@ -7,7 +7,9 @@ test("overview renders health and top risks", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("1.2.3")).toBeVisible();
   await expect(page.getByTestId("top-risk").first()).toContainText("process_payment");
-  await expect(page.getByTestId("top-risk")).toHaveCount(6);
+  await expect(page.getByTestId("top-risk")).toHaveCount(5);
+  await expect(page.getByTestId("top-risk").first()).toContainText("Input can reach a shell command");
+  await expect(page.getByTestId("top-risk").first()).toContainText("Critical");
   await expect(page.getByRole("img", { name: /Health score 62/ })).toBeVisible();
   await expect(page.getByRole("img", { name: "Health 0.62, up 0.04 over 7 days" })).toBeVisible();
   await expect(page.getByText("▲", { exact: false }).first()).toBeVisible();

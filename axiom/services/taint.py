@@ -6,13 +6,20 @@ import ast
 import re
 import textwrap
 
-SINKS = frozenset(
+# Request-flow sinks: reported only when the argument provably derives from a request source
+# (Flask/Django `request`, Express `req`, BaseHTTPRequestHandler); otherwise the signal is dropped.
+REQUEST_SINKS = frozenset(
     {
-        "eval_call", "exec_call", "os_system", "shell_true", "sql_format", "sql_concat",
-        "pickle_load", "yaml_unsafe_load", "path_traversal", "js_dynamic_code",
-        "js_child_process", "c_system", "java_exec", "go_exec_command", "rust_command",
+        "file_inclusion", "ssrf", "open_redirect", "ssti", "xss", "xxe",
+        "header_injection", "nosql_injection",
     }
 )  # fmt: skip
+SINKS = REQUEST_SINKS | {
+    "eval_call", "exec_call", "os_system", "shell_true", "sql_format", "sql_concat",
+    "pickle_load", "yaml_unsafe_load", "path_traversal", "js_dynamic_code",
+    "js_child_process", "c_system", "java_exec", "go_exec_command", "rust_command",
+    "js_deserialize",
+}  # fmt: skip
 CONSTANT_FACTOR = 0.35  # constant-only sinks become a below-gate "hygiene" finding
 
 _PATH_FNS = frozenset({"open", "join", "Path", "File", "readFile"})
@@ -127,6 +134,162 @@ def _sink_args(kind: str, call: ast.Call) -> list[ast.expr] | None:
     return None
 
 
+_ROUTE_DECOS = frozenset({"route", "get", "post", "put", "delete", "patch"})
+_SELF_SOURCES = frozenset({"self.path", "self.headers", "self.rfile"})
+_HTML_RX = re.compile(r"<[A-Za-z/!]")
+_REQ_CALLS = ("requests.", "httpx.")
+
+
+_SANITIZERS = frozenset(
+    {"secure_filename", "escape", "quote", "quote_plus", "int", "float", "basename"}
+)
+
+
+def _taints(e: ast.AST, tainted: set[str]) -> bool:
+    """True when ``e`` reads a request source or a name derived from one (sanitizers cut flow)."""
+    if isinstance(e, ast.Call) and _dotted(e.func).rsplit(".", 1)[-1] in _SANITIZERS:
+        return False
+    if isinstance(e, ast.Name):
+        return e.id == "request" or e.id in tainted
+    if isinstance(e, ast.Attribute) and _dotted(e) in _SELF_SOURCES:
+        return True
+    return any(_taints(c, tainted) for c in ast.iter_child_nodes(e))
+
+
+def _tainted_names(tree: ast.AST) -> set[str]:
+    """Names (transitively) assigned from request data; route-handler parameters count too."""
+    tainted: set[str] = set()
+    for f in ast.walk(tree):
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+            _dotted(d.func if isinstance(d, ast.Call) else d).rsplit(".", 1)[-1] in _ROUTE_DECOS
+            for d in f.decorator_list
+        ):
+            tainted |= {a.arg for a in (*f.args.posonlyargs, *f.args.args, *f.args.kwonlyargs)}
+    pairs: list[tuple[ast.AST, ast.AST]] = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assign):
+            pairs += [(t, n.value) for t in n.targets]
+        elif isinstance(n, (ast.AnnAssign, ast.NamedExpr, ast.AugAssign)) and n.value is not None:
+            pairs.append((n.target, n.value))
+        elif isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
+            pairs.append((n.target, n.iter))
+        elif isinstance(n, (ast.With, ast.AsyncWith)):
+            pairs += [(i.optional_vars, i.context_expr) for i in n.items if i.optional_vars]
+    changed = True
+    while changed:
+        changed = False
+        for target, value in pairs:
+            if _taints(value, tainted):
+                new = {x.id for x in ast.walk(target) if isinstance(x, ast.Name)} - tainted
+                tainted |= new
+                changed = changed or bool(new)
+    return tainted
+
+
+def _request_verdict(kind: str, tree: ast.AST, const: set[str]) -> bool:
+    """True when a request-flow sink of ``kind`` receives attacker-controlled data."""
+    t = _tainted_names(tree)
+    nodes = list(ast.walk(tree))
+    calls = [n for n in nodes if isinstance(n, ast.Call)]
+
+    def arg(c: ast.Call, i: int = 0, kw: str = "") -> bool:
+        vals = c.args[i : i + 1] + [k.value for k in c.keywords if k.arg == kw and kw]
+        return any(_taints(v, t) for v in vals)
+
+    def last(c: ast.Call) -> str:
+        return _dotted(c.func).rsplit(".", 1)[-1]
+
+    if kind == "file_inclusion":
+        return any(
+            (_dotted(c.func) in ("open", "io.open") and arg(c))
+            or (last(c) == "send_file" and arg(c))
+            or (last(c) == "send_from_directory" and arg(c, 1, "filename"))
+            for c in calls
+        )
+    if kind == "ssrf":
+        return any(
+            (_dotted(c.func).startswith(_REQ_CALLS) or last(c) == "urlopen") and arg(c, 0, "url")
+            for c in calls
+        )
+    if kind == "open_redirect":
+        return any(
+            (last(c) in ("redirect", "HttpResponseRedirect") and arg(c))
+            or (last(c) == "send_header" and _is_header(c, "location") and arg(c, 1))
+            for c in calls
+        )
+    if kind == "ssti":
+        return any(
+            (last(c) == "render_template_string" and c.args and not _is_const(c.args[0], const))
+            or (
+                isinstance(c.func, ast.Attribute)
+                and c.func.attr == "format"
+                and _taints(c.func.value, t)
+            )
+            for c in calls
+        )
+    if kind == "header_injection":
+        return any(
+            isinstance(n, ast.Assign)
+            and any(
+                isinstance(x, ast.Subscript) and _dotted(x.value).endswith("headers")
+                for x in n.targets
+            )
+            and _taints(n.value, t)
+            for n in nodes
+        ) or any(
+            last(c) in ("send_header", "add_header")
+            and arg(c, 1)
+            or _dotted(c.func).endswith(("headers.add", "headers.set"))
+            and any(_taints(a, t) for a in c.args)
+            for c in calls
+        )
+    if kind == "xss":
+        sinks: list[ast.AST] = [
+            n.value for n in nodes if isinstance(n, (ast.Return, ast.AugAssign)) and n.value
+        ]
+        sinks += [a for c in calls if last(c) in ("Markup", "write") for a in c.args]
+        return any(
+            _taints(e, t)
+            and any(
+                isinstance(x, ast.Constant)
+                and isinstance(x.value, str)
+                and _HTML_RX.search(x.value)
+                for x in ast.walk(e)
+            )
+            for e in sinks
+        )
+    if kind == "xxe":
+        parsers = [c for c in calls if last(c) == "XMLParser"]
+        explicit = any(
+            k.arg == "resolve_entities"
+            and isinstance(k.value, ast.Constant)
+            and k.value.value is True
+            for c in parsers
+            for k in c.keywords
+        )
+        hardened = any(
+            k.arg == "resolve_entities"
+            and isinstance(k.value, ast.Constant)
+            and k.value.value is False
+            for c in parsers
+            for k in c.keywords
+        )
+        parse = any(
+            last(c) in ("fromstring", "parse", "XML", "parseString")
+            and ("lxml" in _dotted(c.func) or _dotted(c.func).startswith(("etree.", "minidom.")))
+            and arg(c)
+            for c in calls
+        )
+        return explicit or (parse and not hardened and "defusedxml" not in ast.dump(tree))
+    return False
+
+
+def _is_header(c: ast.Call, name: str) -> bool:
+    return bool(
+        c.args and isinstance(c.args[0], ast.Constant) and str(c.args[0].value).lower() == name
+    )
+
+
 _SQL_WORD = re.compile(r"(?i)^\s*(?:SELECT|INSERT|UPDATE|DELETE)\b")
 
 
@@ -157,11 +320,14 @@ def _python_taint(text: str, kinds: list[str]) -> dict[str, str]:
     try:
         tree = ast.parse(textwrap.dedent(text))
     except (SyntaxError, ValueError, RecursionError):
-        return dict.fromkeys(kinds, "tainted")
+        return {k: "safe" if k in REQUEST_SINKS else "tainted" for k in kinds}
     const = _const_names(tree)
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     out: dict[str, str] = {}
     for kind in kinds:
+        if kind in REQUEST_SINKS:
+            out[kind] = "tainted" if _request_verdict(kind, tree, const) else "safe"
+            continue
         if kind == "sql_concat":
             hits = _sql_builds(tree)
         else:
@@ -202,11 +368,47 @@ def _region(text: str, m: re.Match[str], kind: str) -> str:
     return text[start:end] + tail
 
 
+_JS_SRC = re.compile(
+    r"\breq(?:uest)?\.(?:query|body|params|cookies|signedCookies|headers|files|url|originalUrl)\b"
+)
+_ASSIGN_RX = re.compile(r"(?:\b(?:var|let|const)\s+)?(\{[^}=]*\}|[\w$]+)\s*=(?![=>])\s*([^;\n]*)")
+_IDENT_RX = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*")
+
+
+def _js_sees(raw: str, tainted: set[str]) -> bool:
+    """Does ``raw`` (string literals ignored) read a request source or a derived name?"""
+    code = _STR_RX.sub('""', raw) + " " + " ".join(_INTERP_RX.findall(raw))
+    return bool(_JS_SRC.search(code)) or any(i in tainted for i in _IDENT_RX.findall(code))
+
+
+def _js_request_verdict(kind: str, text: str, region: str) -> bool:
+    """JS/TS request-flow sink: tainted when the call arguments derive from `req.*`."""
+    tainted: set[str] = set()
+    assigns = [(re.findall(r"[\w$]+", a), r) for a, r in _ASSIGN_RX.findall(text)]
+    for _ in range(4):  # shortcut: bounded propagation depth, enough for handler-sized code
+        for names, rhs in assigns:
+            if _js_sees(rhs, tainted):
+                tainted.update(names)
+    if kind == "xxe":
+        return bool(re.search(r"\bnoent\s*:\s*true", region))
+    if kind == "xss" and not _HTML_RX.search(region):
+        return False
+    if kind == "nosql_injection" and (re.search(r"(?<!\$)\bwhere\s*:|=>|\bfunction\b", region)):
+        return False  # Sequelize `{where: ...}` is parameterized SQL; Array.find takes a callback
+    return _js_sees(region, tainted)
+
+
 def _token_taint(matches: dict[str, tuple[str, re.Match[str]]]) -> dict[str, str]:
     """Non-Python heuristic: literal-only arguments are constant, any identifier is tainted."""
     out: dict[str, str] = {}
     for kind, (text, m) in matches.items():
         raw = _region(text, m, kind)
+        if kind in REQUEST_SINKS:
+            # every call site counts, not just the first regex hit
+            regions = [_region(text, mm, kind) for mm in m.re.finditer(text)] or [raw]
+            hot = any(_js_request_verdict(kind, text, r) for r in regions)
+            out[kind] = "tainted" if hot else "safe"
+            continue
         # Template interpolations are code: keep them before blanking string literals.
         inner = " ".join(_INTERP_RX.findall(raw))
         region = _STR_RX.sub('""', raw) + " " + inner

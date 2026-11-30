@@ -27,7 +27,7 @@ def test_real_secrets_flagged(name: str, value: str) -> None:
         ("PROJECT_TOKEN", "axiom-project"),
         ("token_type", "bearer_token"),
         ("SECRET_NAME", "MY_APP_SECRET"),
-        ("password", "changeme"),
+        ("password_hint", "Enter your password"),
         ("api_key", "${API_KEY}"),
         ("token_url", "https://example.com/token"),
         ("secret", "secret"),
@@ -90,3 +90,29 @@ def test_more_non_secrets(name: str, value: str) -> None:
 def test_quoted_keys_in_json_and_js_objects() -> None:
     assert SECRET_MATCHER.search('{"api_key": "sk_live_51HxQe9fakekey000"}') is not None
     assert SECRET_MATCHER.search("{'token': 'ghp_abcdefghijklmnopqrstuvwxyz0123'}") is not None
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("secret", "keyboard cat"),  # express-session's famous default
+        ("SECRET_KEY_HMAC", "secret"),
+        ("password", "changeme"),
+        ("secret_key", r"F12Zr47j\3yX R~X@H!jmM]Lwf/,?KT"),  # random key containing a space
+    ],
+)
+def test_weak_defaults_and_spaced_keys_flagged(name: str, value: str) -> None:
+    assert looks_like_secret(name, value)
+
+
+def test_subscript_and_attribute_targets_and_js_objects() -> None:
+    gen = get_patch_generator()
+    src = (
+        "app.config['SECRET_KEY_HMAC_2'] = 'am0r3C0mpl3xK3y'\n"
+        "app.secret_key = 'F12Zr47j3yXR~X@H!jmM]Lwf/,?KT'\n"
+    )
+    lines = {
+        c.line for c in gen.generate(src, file_path="a.py") if c.pattern == "hardcoded_credentials"
+    }
+    assert lines == {1, 2}
+    assert SECRET_MATCHER.search("app.use(session({ secret: 'keyboard cat' }))") is not None

@@ -1,12 +1,14 @@
 // extension.ts — AXIOM VS Code extension entry point: status bar, commands, debounced on-save analysis, live updates.
+import { execFile } from "child_process";
 import * as path from "path";
+import { promisify } from "util";
 import * as vscode from "vscode";
 import { AxiomClient, type GraphNode } from "./axiomClient";
 import { ensureBackend, stopBackend } from "./backend";
 import { LiveSocket } from "./live";
 import { currentProjectId, withProject } from "./project";
 import { RiskDecorations } from "./providers/RiskDecorations";
-import { debounceByKey, describeError, expandMoves, formatStatus, normalizePath, SOURCE_GLOB, type Move } from "./util";
+import { debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, insightsUrl, normalizePath, parseChangedFiles, pytestCommand, SOURCE_GLOB, type Move } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
 const SUPPORTED = ["python", "javascript", "typescript", "go", "cpp"];
@@ -16,6 +18,8 @@ let statusBar: vscode.StatusBarItem;
 let decorations: RiskDecorations;
 let live: LiveSocket;
 let nodes: GraphNode[] = [];
+let deadDiag: vscode.DiagnosticCollection;
+const execFileP = promisify(execFile);
 
 const cfg = () => vscode.workspace.getConfiguration("axiom");
 
@@ -33,6 +37,62 @@ async function refreshDecorations(context: vscode.ExtensionContext): Promise<voi
     setNodes((await client.getGraph(currentProjectId(context))).nodes);
   } catch {
     // No graph yet, backend down or unauthorized: leave gutters as they are; commands surface real errors.
+  }
+}
+
+/** Fade dead functions (high/medium confidence) via Unnecessary-tagged hints. */
+async function refreshDeadCode(context: vscode.ExtensionContext): Promise<void> {
+  try {
+    const byFile = new Map<string, vscode.Diagnostic[]>();
+    for (const d of deadDiagnostics(await client.getDeadFunctions(currentProjectId(context)))) {
+      const diag = new vscode.Diagnostic(new vscode.Range(d.startLine, 0, d.endLine, Number.MAX_SAFE_INTEGER), d.message, vscode.DiagnosticSeverity.Hint);
+      diag.tags = [vscode.DiagnosticTag.Unnecessary];
+      diag.source = "AXIOM";
+      const file = vscode.Uri.file(resolveFile(d.file)).toString();
+      byFile.set(file, [...(byFile.get(file) ?? []), diag]);
+    }
+    deadDiag.clear();
+    deadDiag.set([...byFile].map(([uri, ds]) => [vscode.Uri.parse(uri), ds] as [vscode.Uri, vscode.Diagnostic[]]));
+  } catch {
+    // No graph yet (409), backend down or unauthorized: keep the previous hints; commands surface real errors.
+  }
+}
+
+async function testsForChanges(context: vscode.ExtensionContext): Promise<void> {
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  if (!root) {
+    void vscode.window.showWarningMessage("AXIOM: open a folder first.");
+    return;
+  }
+  try {
+    const { stdout } = await execFileP("git", ["diff", "--name-only", "HEAD"], { cwd: root });
+    const files = parseChangedFiles(stdout);
+    if (files.length === 0) {
+      void vscode.window.showInformationMessage("AXIOM: no changes against HEAD.");
+      return;
+    }
+    if (!(await ensureBackend())) return;
+    const r = await client.getImpact(currentProjectId(context), files);
+    if (r.run_all) {
+      void vscode.window.showWarningMessage(`AXIOM: Run the full suite. ${r.unmapped.length} changed function(s) have no covering test (${r.unmapped.slice(0, 3).join(", ")}).`);
+      return;
+    }
+    if (r.tests.length === 0) {
+      void vscode.window.showInformationMessage("AXIOM: no tests are affected by these changes.");
+      return;
+    }
+    const copy = "$(copy) Copy as pytest command";
+    const pick = await vscode.window.showQuickPick(
+      [{ label: copy, description: `${r.tests.length} tests` }, ...r.tests.map((t) => ({ label: t.node_id, description: t.name, detail: t.file_path }))],
+      { title: "Tests affected by current changes", matchOnDescription: true },
+    );
+    if (!pick) return;
+    if (pick.label === copy) {
+      await vscode.env.clipboard.writeText(pytestCommand(r.tests.map((t) => t.node_id)));
+      void vscode.window.showInformationMessage("AXIOM: pytest command copied.");
+    } else await openAt(r.tests.find((t) => t.node_id === pick.label)?.file_path ?? "", 1);
+  } catch (e) {
+    fail("AXIOM test impact failed", e);
   }
 }
 
@@ -143,7 +203,7 @@ export function activate(context: vscode.ExtensionContext): void {
   decorations.register(context);
   live = new LiveSocket(
     client,
-    () => (void refreshDecorations(context), void refreshStatus(context)),
+    () => (void refreshDecorations(context), void refreshStatus(context), void refreshDeadCode(context)),
     (error) => void vscode.window.showWarningMessage(`AXIOM analysis failed: ${error}`),
   );
   const saves = debounceByKey((_file: string, run: () => Promise<void>) => void run(), 500);
@@ -153,9 +213,11 @@ export function activate(context: vscode.ExtensionContext): void {
   const riskView = new RiskViewProvider(context, client, setNodes, (pid) => live.start(pid));
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBar.command = "axiom.openDashboard";
+  deadDiag = vscode.languages.createDiagnosticCollection("axiom-dead-code");
 
   context.subscriptions.push(
     statusBar,
+    deadDiag,
     watcher,
     watcher.onDidDelete((uri) => onFilesMoved(context, [{ from: uri.fsPath }], schedule)),
     vscode.workspace.onDidDeleteFiles((e) => onFilesMoved(context, e.files.map((u) => ({ from: u.fsPath })), schedule)),
@@ -197,13 +259,19 @@ export function activate(context: vscode.ExtensionContext): void {
       const url = cfg().get<string>("dashboardUrl", "http://localhost:5173");
       void vscode.env.openExternal(vscode.Uri.parse(url));
     }),
+    vscode.commands.registerCommand("axiom.showInsights", () => {
+      void vscode.env.openExternal(vscode.Uri.parse(insightsUrl(cfg().get<string>("dashboardUrl", "http://localhost:5173"))));
+    }),
+    vscode.commands.registerCommand("axiom.testsForChanges", () => testsForChanges(context)),
     vscode.workspace.onDidSaveTextDocument((doc) => {
+      setTimeout(() => void refreshDeadCode(context), 3000); // after the on-save analysis settles; health_update also refreshes
       if (cfg().get<boolean>("autoAnalyzeOnSave", true) && SUPPORTED.includes(doc.languageId)) schedule(doc.fileName, () => analyzePath(context, doc.fileName));
     }),
   );
 
   void refreshStatus(context);
   void refreshDecorations(context);
+  void refreshDeadCode(context);
   live.start(currentProjectId(context));
 }
 

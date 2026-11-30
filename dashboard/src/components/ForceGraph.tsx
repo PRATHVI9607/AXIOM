@@ -269,7 +269,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
   }, []);
 
   return (
-    <div ref={wrapRef} className="relative h-[640px] overflow-hidden rounded-lg border border-line bg-ink-900">
+    <div ref={wrapRef} className="relative h-[640px] overflow-hidden rounded-xl border border-line bg-ink-900">
       <canvas
         ref={canvasRef}
         data-testid="graph-canvas"

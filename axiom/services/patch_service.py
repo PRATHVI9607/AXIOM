@@ -1121,9 +1121,7 @@ def _cred_value(node: ast.expr, name: str) -> bool:
         return False
     v = node.value
     return (
-        len(v) >= 6
-        and not re.search(r"\s", v)
-        and not re.match(r"https?://", v)
+        not re.match(r"https?://", v)
         and not _CRED_VALUE_SKIP.match(v)
         and looks_like_secret(name, v)
     )
@@ -1175,7 +1173,18 @@ def _detect_creds(ctx: _Ctx) -> list[_Finding]:
                 tname = (
                     t.id
                     if isinstance(t, ast.Name)
-                    else t.attr if isinstance(t, ast.Attribute) else None
+                    else (
+                        t.attr
+                        if isinstance(t, ast.Attribute)
+                        # app.config["SECRET_KEY"] = "..."
+                        else (
+                            t.slice.value
+                            if isinstance(t, ast.Subscript)
+                            and isinstance(t.slice, ast.Constant)
+                            and isinstance(t.slice.value, str)
+                            else None
+                        )
+                    )
                 )
                 if tname and _cred_name(tname) and _cred_value(n.value, tname):
                     emit(n, tname, n.value, len(targets) == 1, 0.85)
@@ -1262,8 +1271,8 @@ def _detect_race(ctx: _Ctx) -> list[_Finding]:
         )
         if fn is not None and isinstance(t, ast.Name):
             shared = any(isinstance(g, ast.Global) and t.id in g.names for g in ast.walk(fn))
-        if not shared:
-            continue
+        if not shared or not (concurrent or isinstance(fn, ast.AsyncFunctionDef)):
+            continue  # no threads/async in this file: a plain `self.x += 1` is not a race
         cur: ast.AST | None = ctx.parents.get(n)
         locked = False
         while cur is not None:
@@ -1281,7 +1290,7 @@ def _detect_race(ctx: _Ctx) -> list[_Finding]:
                 ctx,
                 n,
                 "race_condition",
-                0.5 if concurrent else 0.3,
+                0.5,
                 f"`{ctx.seg(n)}` is a read-modify-write on shared state with no lock. Not auto-patched: the lock"
                 " must be created alongside the owning object (e.g. threading.Lock) and wrap every access.",
                 None,

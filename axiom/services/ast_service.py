@@ -898,6 +898,31 @@ def looks_generated(path: Path) -> bool:
     return any(len(line) > 2000 for line in head.split("\n"))
 
 
+_VENDOR_DIRS = ("vendor/", "third_party/", "static/lib/", "bower_components/")
+_BANNER_RX = re.compile(r"/\*!|@license|@preserve|\bjQuery v|\(c\)[^\n]{0,80}\|\s*MIT", re.I)
+_MAX_JS_BYTES = 200_000
+
+
+def looks_vendored(path: Path, rel: str, size: int) -> bool:
+    """True for bundled third-party code: vendor dirs, license-banner files, huge JS files."""
+    posix = "/" + rel
+    if any(f"/{d}" in posix for d in _VENDOR_DIRS):
+        return True
+    if path.suffix.lower() not in (".js", ".jsx", ".mjs", ".cjs"):
+        return False
+    if size > _MAX_JS_BYTES:
+        return True
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            head = fh.read(4096)
+    except OSError:
+        return False
+    # minified bundles: 200+ chars/line on average (hand-written code is ~40)
+    return bool(_BANNER_RX.search(head[:2048])) or (
+        len(head) >= 2048 and len(head) > 200 * (head.count("\n") + 1)
+    )
+
+
 def collect_source_files(root: str, languages: list[str] | None = None) -> list[str]:
     """Walk a project root for supported source files, skipping deps/build/generated files.
 
@@ -917,13 +942,16 @@ def collect_source_files(root: str, languages: list[str] | None = None) -> list[
             if not lang or (wanted is not None and lang not in wanted):
                 continue
             try:
-                if os.path.getsize(full) > MAX_FILE_BYTES:
-                    continue
+                size = os.path.getsize(full)
             except OSError:
+                continue
+            if size > MAX_FILE_BYTES:
                 continue
             if not Path(full).resolve().is_relative_to(root_real):
                 continue  # symlink pointing outside the project
-            if looks_generated(Path(full)):
+            if looks_generated(Path(full)) or looks_vendored(
+                Path(full), os.path.relpath(full, root).replace(os.sep, "/"), size
+            ):
                 continue
             files.append(full)
     files.sort()

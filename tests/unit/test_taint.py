@@ -219,3 +219,114 @@ def test_parameterized_sql_not_flagged() -> None:
     src = 'def f(cur, name):\n    cur.execute("SELECT * FROM t WHERE n = ?", (name,))\n'
     g = get_gnn().build_graph([mk("f", src)])
     assert next(iter(g.nodes.values())).risk_score < 0.35
+
+
+def sigs(src, lang="python"):
+    return set(node(src, lang).features["signals"])
+
+
+@pytest.mark.parametrize(
+    ("src", "sig", "hit"),
+    [
+        ("def f():\n    return redirect(request.args['next'])", "open_redirect", True),
+        ("def f():\n    return redirect('/home')", "open_redirect", False),
+        ("def f(p):\n    return redirect(p)", "open_redirect", False),  # plain param: not a request
+        ("def f():\n    u = request.args['u']\n    return requests.get(u)", "ssrf", True),
+        ("def f(url):\n    return requests.get(url)", "ssrf", False),
+        ("def f():\n    return send_file(request.args['f'])", "file_inclusion", True),
+        (
+            "def f():\n    return send_from_directory('d', request.args['f'])",
+            "file_inclusion",
+            True,
+        ),
+        (
+            "def f():\n    return send_from_directory(request.args['d'], 'ok.txt')",
+            "file_inclusion",
+            False,
+        ),
+        ("def f():\n    return open(secure_filename(request.args['f']))", "file_inclusion", False),
+        (
+            "def f():\n    return open(os.path.join(BASE, request.args['f']))",
+            "file_inclusion",
+            True,
+        ),
+        (
+            "def f():\n    t = '<p>' + request.args['x']\n    return render_template_string(t)",
+            "ssti",
+            True,
+        ),
+        ("def f():\n    return render_template_string('<p>hi</p>')", "ssti", False),
+        ("def f():\n    return f\"<b>{request.args['q']}</b>\"", "xss", True),
+        ("def f():\n    return f\"<b>{escape(request.args['q'])}</b>\"", "xss", False),
+        ("def f():\n    return '<b>static</b>'", "xss", False),
+        ("def f():\n    r.headers['X'] = request.args['v']", "header_injection", True),
+        ("def f():\n    r.headers['X'] = 'v'", "header_injection", False),
+        (
+            "def f():\n    p = etree.XMLParser(resolve_entities=True)\n    return etree.fromstring(x, p)",
+            "xxe",
+            True,
+        ),
+        (
+            "def f():\n    p = etree.XMLParser(resolve_entities=False)\n    return etree.fromstring(request.data, p)",
+            "xxe",
+            False,
+        ),
+        ("@app.route('/x/<n>')\ndef f(n):\n    return redirect(n)", "open_redirect", True),
+    ],
+)
+def test_request_sinks_python(src, sig, hit):
+    assert (sig in sigs(src)) is hit
+
+
+@pytest.mark.parametrize(
+    ("src", "sig", "hit"),
+    [
+        ("function f(req, res) { res.redirect(req.query.url) }", "open_redirect", True),
+        ("function f(req, res) { res.redirect('/login') }", "open_redirect", False),
+        ("function f(req, res) { const u = req.body.u; fetch(u) }", "ssrf", True),
+        ("function f(u) { fetch(u) }", "ssrf", False),
+        (
+            "function f(req, res) { const { n } = req.query; res.sendFile(n) }",
+            "file_inclusion",
+            True,
+        ),
+        (
+            "function f(req, res) { res.sendFile(path.join(__dirname, 'a.html')) }",
+            "file_inclusion",
+            False,
+        ),
+        ("function f(req, res) { res.send('<h1>' + req.query.q + '</h1>') }", "xss", True),
+        ("function f(req, res) { res.send('<h1>hi</h1>') }", "xss", False),
+        ("function f(req, res) { res.send(req.query.q) }", "xss", False),  # no markup: not flagged
+        ("function f(req, res) { res.setHeader('X', req.query.v) }", "header_injection", True),
+        ("function f(req, res) { db.users.find(req.body) }", "nosql_injection", True),
+        (
+            "function f(req, res) { db.User.find({where: {id: req.body.id}}) }",
+            "nosql_injection",
+            False,
+        ),
+        (
+            "function f(req) { return items.find(i => i.id === req.params.id) }",
+            "nosql_injection",
+            False,
+        ),
+        ("function f(b) { return libxmljs.parseXml(b, {noent: true}) }", "xxe", True),
+        ("function f(b) { return libxmljs.parseXml(b) }", "xxe", False),
+        (
+            "function f(req, res) { res.send('ok'); res.send('<b>' + req.query.q) }",
+            "xss",
+            True,
+        ),  # a later call site still counts
+    ],
+)
+def test_request_sinks_js(src, sig, hit):
+    assert (sig in sigs(src, "javascript")) is hit
+
+
+def test_request_sink_severity_and_sql_quote():
+    assert node("def f():\n    return redirect(request.args['n'])").risk_score < 0.7
+    sql = 'function f(req) { return db.q("SELECT * FROM t WHERE n LIKE \'%" + req.body.name + "%\'") }'
+    assert "sql_concat" in sigs(sql, "javascript")
+    assert "sql_concat" in sigs(
+        "function f(n) { return db.q(`SELECT * FROM t WHERE n='${n}'`) }", "javascript"
+    )

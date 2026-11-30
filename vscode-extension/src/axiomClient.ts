@@ -1,6 +1,6 @@
 // axiomClient.ts — typed HTTP client for the AXIOM backend: timeouts, encoded paths, typed errors, token refresh.
 import * as vscode from "vscode";
-import { AxiomError } from "./util";
+import { AxiomError, type DeadFunction, type ImpactResult } from "./util";
 
 export interface HealthResponse {
   status: string;
@@ -166,6 +166,16 @@ export class AxiomClient {
 
   getHealthScore(projectId: string): Promise<HealthScore> {
     return this.request(`/api/v1/graph/${enc(projectId)}/health`);
+  }
+
+  /** Dead-code candidates; tolerates `name`/`function_name` and a bare-array body. */
+  async getDeadFunctions(projectId: string): Promise<DeadFunction[]> {
+    const r = await this.request<{ functions?: DeadFunction[] } | DeadFunction[]>(`/api/v1/insights/${enc(projectId)}/deadcode?min_confidence=medium`);
+    return Array.isArray(r) ? r : (r.functions ?? []);
+  }
+
+  getImpact(projectId: string, changedFiles: string[]): Promise<ImpactResult> {
+    return this.request(`/api/v1/insights/${enc(projectId)}/impact`, { method: "POST", body: JSON.stringify({ changed_files: changedFiles }) }, T_ANALYZE);
   }
 
   async createProject(name: string, rootPath: string): Promise<string> {

@@ -127,6 +127,32 @@ def _sink_args(kind: str, call: ast.Call) -> list[ast.expr] | None:
     return None
 
 
+_SQL_WORD = re.compile(r"(?i)^\s*(?:SELECT|INSERT|UPDATE|DELETE)\b")
+
+
+def _sql_builds(tree: ast.AST) -> list[list[ast.expr]]:
+    """SQL strings assembled with f-strings, `+`, `%` or `.format` (python sql_concat)."""
+
+    def has_sql(e: ast.AST) -> bool:
+        return any(
+            isinstance(c, ast.Constant) and isinstance(c.value, str) and _SQL_WORD.match(c.value)
+            for c in ast.walk(e)
+        )
+
+    out: list[list[ast.expr]] = []
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.JoinedStr, ast.BinOp)) and has_sql(n):
+            out.append([n])
+        elif (
+            isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "format"
+            and has_sql(n.func.value)
+        ):
+            out.append([*n.args, *(k.value for k in n.keywords)])
+    return out
+
+
 def _python_taint(text: str, kinds: list[str]) -> dict[str, str]:
     try:
         tree = ast.parse(textwrap.dedent(text))
@@ -136,7 +162,10 @@ def _python_taint(text: str, kinds: list[str]) -> dict[str, str]:
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     out: dict[str, str] = {}
     for kind in kinds:
-        hits = [a for c in calls if (a := _sink_args(kind, c)) is not None]
+        if kind == "sql_concat":
+            hits = _sql_builds(tree)
+        else:
+            hits = [a for c in calls if (a := _sink_args(kind, c)) is not None]
         constant = bool(hits) and all(_is_const(e, const) for a in hits for e in a)
         out[kind] = "constant" if constant else "tainted"
     return out
@@ -177,8 +206,10 @@ def _token_taint(matches: dict[str, tuple[str, re.Match[str]]]) -> dict[str, str
     """Non-Python heuristic: literal-only arguments are constant, any identifier is tainted."""
     out: dict[str, str] = {}
     for kind, (text, m) in matches.items():
-        region = _INTERP_RX.sub(r" \1 ", _region(text, m, kind))
-        region = _STR_RX.sub('""', region)
+        raw = _region(text, m, kind)
+        # Template interpolations are code: keep them before blanking string literals.
+        inner = " ".join(_INTERP_RX.findall(raw))
+        region = _STR_RX.sub('""', raw) + " " + inner
         # identifiers after `.` (method chains, fields) are not data roots; bare ones are
         idents = re.findall(r"(?<![\w$.])[A-Za-z_$][\w$]*", region)
         out[kind] = "tainted" if any(t not in _IGNORE for t in idents) else "constant"

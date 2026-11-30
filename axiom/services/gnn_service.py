@@ -59,7 +59,15 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "sql_format",
         0.85,
         ("python",),
-        rf"""(?i)\.execute(?:many)?\s*\(\s*(?:f["']\s*{_SQL}|["']\s*{_SQL}[^"']*["']\s*(?:%|\+|\.format\s*\())""",
+        # (?P=q) closes on the SAME quote, so "... n='" + name + "'" is still matched.
+        rf"""(?i)\.execute(?:many)?\s*\(\s*(?:f["']\s*{_SQL}|(?P<q>["'])\s*{_SQL}(?:(?!(?P=q)).)*(?P=q)\s*(?:%|\+|\.format\s*\())""",
+    ),
+    (
+        # SQL assembled outside execute() (q = "SELECT ..." + x; cur.execute(q)).
+        "sql_concat",
+        0.80,
+        ("python",),
+        rf"""(?i)(?:\bf["']\s*{_SQL}[^"'\n]*\{{|(?P<q>["'])\s*{_SQL}(?:(?!(?P=q)).)*(?P=q)\s*(?:\+|%\s*[\w(]|\.format\s*\())""",
     ),
     (
         "sql_concat",

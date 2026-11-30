@@ -164,6 +164,8 @@ class AnalysisWorker:
             fresh = await asyncio.get_running_loop().run_in_executor(
                 None, ProjectState.from_dict, loaded
             )
+        if not force and st.persisted >= fresh.version:
+            return  # an analysis saved something newer while we were loading
         st.files, st.hashes, st.graph = fresh.files, fresh.hashes, fresh.graph
         st.version = st.persisted = fresh.version
 

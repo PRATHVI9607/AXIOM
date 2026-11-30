@@ -180,3 +180,42 @@ def test_unknown_values_stay_tainted(body: str) -> None:
 )
 def test_provable_constants(body: str) -> None:
     assert taint.analyze("python", body, ["os_system"], {})["os_system"] == "constant"
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "function f(req) { exec(`ls ${req.query.d}`); }",
+        "function f(req) { child_process.execSync(`rm ${req.params.x}`); }",
+        "function f(req) { return eval(`${req.body}`); }",
+        "function f(req) { return new Function(`return ${req.body}`); }",
+    ],
+)
+def test_js_template_interpolation_is_tainted(src: str) -> None:
+    from tests.unit.test_gnn_predict import fn as mk
+
+    g = get_gnn().build_graph([mk("f", src, file="a.js", lang="javascript")])
+    assert next(iter(g.nodes.values())).risk_score >= 0.8
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        'def f(cur, name):\n    cur.execute("SELECT * FROM t WHERE n=\'" + name + "\'")\n',
+        'def f(cur, name):\n    q = "SELECT * FROM t WHERE n=\'" + name + "\'"\n    cur.execute(q)\n',
+        'def f(cur, uid):\n    q = f"SELECT * FROM t WHERE id={uid}"\n    cur.execute(q)\n',
+    ],
+)
+def test_python_sql_built_by_concat_is_flagged(src: str) -> None:
+    from tests.unit.test_gnn_predict import fn as mk
+
+    g = get_gnn().build_graph([mk("f", src)])
+    assert next(iter(g.nodes.values())).risk_score >= 0.7
+
+
+def test_parameterized_sql_not_flagged() -> None:
+    from tests.unit.test_gnn_predict import fn as mk
+
+    src = 'def f(cur, name):\n    cur.execute("SELECT * FROM t WHERE n = ?", (name,))\n'
+    g = get_gnn().build_graph([mk("f", src)])
+    assert next(iter(g.nodes.values())).risk_score < 0.35

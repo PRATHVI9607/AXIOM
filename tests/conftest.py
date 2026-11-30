@@ -18,6 +18,11 @@ _tmp = tempfile.mkdtemp()
 DB_PATH = Path(_tmp) / "test.db"
 # AXIOM_TEST_DATABASE_URL (postgresql+asyncpg://...) runs the suite on real Postgres instead.
 PG_URL = os.environ.get("AXIOM_TEST_DATABASE_URL")
+# The Postgres run drops and recreates the public schema: never point it at a real database.
+if PG_URL and "test" not in PG_URL.rsplit("/", 1)[-1].split("?")[0]:
+    raise RuntimeError(
+        f"AXIOM_TEST_DATABASE_URL must name a throwaway database containing 'test' (got {PG_URL!r})"
+    )
 os.environ["DATABASE_URL"] = PG_URL or f"sqlite+aiosqlite:///{DB_PATH}"
 os.environ["AXIOM_JWT_DEV_SECRET"] = "test-secret-key-that-is-long-enough-32b"
 os.environ["AXIOM_EBPF_ENABLED"] = "false"

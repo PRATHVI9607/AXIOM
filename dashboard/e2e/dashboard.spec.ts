@@ -9,7 +9,15 @@ test("overview renders health and top risks", async ({ page }) => {
   await expect(page.getByTestId("top-risk").first()).toContainText("process_payment");
   await expect(page.getByTestId("top-risk")).toHaveCount(6);
   await expect(page.getByRole("img", { name: /Health score 62/ })).toBeVisible();
-  await expect(page.getByText(/7d/)).toHaveCount(0); // zero trends are hidden
+  await expect(page.getByRole("img", { name: "Health 0.62, up 0.04 over 7 days" })).toBeVisible();
+  await expect(page.getByText("▲", { exact: false }).first()).toBeVisible();
+});
+
+test("empty history shows the trend placeholder", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.noHistory = true;
+  await page.goto("/");
+  await expect(page.getByText("Trend appears after the next analysis")).toBeVisible();
 });
 
 test("backend down shows error state and retry recovers", async ({ page }) => {

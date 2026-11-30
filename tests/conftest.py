@@ -16,7 +16,9 @@ import pytest
 # Point the app at a throwaway SQLite DB before any axiom import reads settings.
 _tmp = tempfile.mkdtemp()
 DB_PATH = Path(_tmp) / "test.db"
-os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{DB_PATH}"
+# AXIOM_TEST_DATABASE_URL (postgresql+asyncpg://...) runs the suite on real Postgres instead.
+PG_URL = os.environ.get("AXIOM_TEST_DATABASE_URL")
+os.environ["DATABASE_URL"] = PG_URL or f"sqlite+aiosqlite:///{DB_PATH}"
 os.environ["AXIOM_JWT_DEV_SECRET"] = "test-secret-key-that-is-long-enough-32b"
 os.environ["AXIOM_EBPF_ENABLED"] = "false"
 os.environ["AXIOM_ALLOWED_HOSTS"] = "localhost,127.0.0.1,testserver"
@@ -24,6 +26,7 @@ os.environ["AXIOM_ALLOWED_HOSTS"] = "localhost,127.0.0.1,testserver"
 os.environ["AXIOM_AUTH_REQUIRED"] = "true"
 
 _TABLES = [
+    "health_history",
     "graph_snapshots",
     "patches",
     "analysis_jobs",
@@ -37,6 +40,33 @@ _TABLES = [
 @pytest.fixture(scope="session", autouse=True)
 def _create_schema() -> Iterator[None]:
     """Create tables once for the whole test session (sync engine: no loop coupling)."""
+    if PG_URL:
+        from sqlalchemy.ext.asyncio import create_async_engine
+        from sqlalchemy.pool import NullPool
+
+        from axiom.core import database
+
+        # Tests drive the app from several event loops; pooled asyncpg connections are loop-bound.
+        database.engine = create_async_engine(PG_URL, poolclass=NullPool)
+        database.AsyncSessionLocal.configure(bind=database.engine)
+    if PG_URL:  # fresh schema through the real migrations
+        import asyncio
+
+        import asyncpg
+
+        from axiom.cli import run_migrations
+
+        async def _reset() -> None:
+            con = await asyncpg.connect(PG_URL.replace("+asyncpg", ""))
+            try:
+                await con.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+            finally:
+                await con.close()
+
+        asyncio.run(_reset())
+        run_migrations()
+        yield
+        return
     from sqlalchemy import create_engine
 
     from axiom.core.database import Base
@@ -48,8 +78,31 @@ def _create_schema() -> Iterator[None]:
     yield
 
 
+def _pg_sql(query: str, params: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+    """Run raw SQL on Postgres (`?` placeholders -> `$n`); autocommit, fresh loop per call."""
+    import asyncio
+    import itertools
+
+    import asyncpg
+
+    n = itertools.count(1)
+    query = "".join(f"${next(n)}" if c == "?" else c for c in query)
+
+    async def _run() -> list[tuple[Any, ...]]:
+        assert PG_URL
+        con = await asyncpg.connect(PG_URL.replace("+asyncpg", ""))
+        try:
+            return [tuple(r) for r in await con.fetch(query, *params)]
+        finally:
+            await con.close()
+
+    return asyncio.run(_run())
+
+
 def sql(query: str, *params: Any) -> list[tuple[Any, ...]]:
-    """Run raw SQL against the test DB (FKs off so fixtures can insert freely)."""
+    """Run raw SQL against the test DB (SQLite: FKs off so fixtures can insert freely)."""
+    if PG_URL:
+        return _pg_sql(query, params)
     con = sqlite3.connect(DB_PATH)
     try:
         con.execute("PRAGMA foreign_keys=OFF")
@@ -67,8 +120,15 @@ def _isolate() -> Iterator[None]:
     from axiom.core.config import get_settings
 
     get_settings.cache_clear()
-    for t in _TABLES:
-        sql(f"DELETE FROM {t}")
+    if PG_URL:
+        sql(
+            "DO $$ BEGIN EXECUTE (SELECT 'TRUNCATE ' || string_agg(quote_ident(tablename), ',')"
+            " || ' CASCADE' FROM pg_tables WHERE schemaname='public'"
+            " AND tablename <> 'alembic_version'); END $$"
+        )
+    else:
+        for t in _TABLES:
+            sql(f"DELETE FROM {t}")
     auth._login_hits.clear()
     health._ebpf_cache = (0.0, False)
     yield
@@ -208,3 +268,16 @@ def make_project(client: Any, project_dir: Path) -> Callable[[dict[str, str]], s
         return str(r.json()["id"])
 
     return _make
+
+
+# Tests that poke SQLite files directly (sqlite3 module / PRAGMA / x'..' blobs).
+_SQLITE_ONLY = {"test_delete_cascades_on_sqlite", "test_migrations_upgrade_to_head_with_cascades"}
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Skip SQLite-only tests when running against Postgres."""
+    if PG_URL:
+        skip = pytest.mark.skip(reason="SQLite-only (see test_postgres_migrations.py)")
+        for it in items:
+            if it.name in _SQLITE_ONLY:
+                it.add_marker(skip)

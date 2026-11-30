@@ -2,19 +2,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CpuIcon, DatabaseIcon, GraphIcon } from "@phosphor-icons/react";
+import { TrendBlock } from "../components/TrendBlock";
 import { api, describeError, type GraphResponse, type HealthResponse, type HealthScore } from "../api";
 import { EmptyState, ErrorState, Gauge, RiskBadge, Skeleton, StatTile } from "../components/ui";
 import { useApp } from "../context";
-
-function Trend({ label, value }: { label: string; value?: number }) {
-  if (!value) return null; // hidden unless the backend reports a real, non-zero trend
-  return (
-    <span className={value > 0 ? "text-risk-low" : "text-risk-high"}>
-      {label} {value > 0 ? "+" : ""}
-      {(value * 100).toFixed(1)}
-    </span>
-  );
-}
 
 export default function Dashboard() {
   const { projectId, socket } = useApp();
@@ -83,12 +74,7 @@ export default function Dashboard() {
           <section aria-label="Health score" className="rounded-lg border border-line bg-ink-900 p-5">
             <div className="mb-3 text-xs text-slate-500">Health score</div>
             {score && <Gauge value={score.current_score} label="healthy" />}
-            {score && (
-              <div className="mt-2 flex justify-center gap-3 text-xs">
-                <Trend label="7d" value={score.trend_7d} />
-                <Trend label="30d" value={score.trend_30d} />
-              </div>
-            )}
+            {score && <TrendBlock score={score} />}
             <div className="mt-4 grid grid-cols-3 gap-2 text-center">
               <Bucket n={score?.high_risk_count ?? 0} label="high" cls="text-risk-high" />
               <Bucket n={score?.medium_risk_count ?? 0} label="medium" cls="text-risk-med" />

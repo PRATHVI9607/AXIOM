@@ -22,7 +22,7 @@ const EDGES = [
 export interface Mock {
   graphRequests: string[];
   authHeaders: (string | undefined)[];
-  state: { down: boolean; needAuth: boolean };
+  state: { down: boolean; needAuth: boolean; noHistory?: boolean };
   ws: () => WebSocketRoute | null;
 }
 
@@ -47,7 +47,7 @@ export async function mockBackend(page: Page): Promise<Mock> {
       return json(route, { status: "ok", version: "1.2.3", database: true, ebpf_available: false, embed_provider: "local", air_gapped: false });
     if (p === "/api/v1/projects") return json(route, [{ id: PID, name: "demo", root_path: "/src" }]);
     if (p === `/api/v1/graph/${PID}/health`)
-      return json(route, { current_score: 0.62, trend_7d: 0, trend_30d: 0, high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 });
+      return json(route, { current_score: 0.62, trend_7d: 0.04, trend_30d: -0.03, history: mock.state.noHistory ? [] : [0.6, 0.58, 0.61, 0.62].map((score, i) => ({ version: i + 1, score, created_at: "2026-11-0" + (i + 1) + "T00:00:00Z" })), high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 });
     if (p === `/api/v1/graph/${PID}`) {
       mock.graphRequests.push(url.search);
       const q = (url.searchParams.get("q") ?? "").toLowerCase();

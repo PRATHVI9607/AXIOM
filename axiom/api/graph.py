@@ -2,24 +2,45 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project
+from axiom.core.database import get_db
 from axiom.models.api_models import (
     FunctionDetail,
     FunctionRef,
     GraphEdge,
     GraphNode,
     GraphResponse,
+    HealthPoint,
     HealthScoreResponse,
 )
-from axiom.models.db_models import Project
+from axiom.models.db_models import HealthHistory, Project
+from axiom.services import graph_store
 from axiom.services.gnn_service import IntentGraph
 from axiom.workers.analysis_worker import get_worker
 
 router = APIRouter(prefix="/graph", tags=["graph"])
+
+MAX_HISTORY_POINTS = 120
+
+
+def _utc(dt: datetime) -> datetime:
+    """Treat naive DB datetimes (SQLite) as UTC."""
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def downsample(rows: list[HealthHistory], limit: int = MAX_HISTORY_POINTS) -> list[HealthHistory]:
+    """Evenly thin ``rows`` to at most ``limit`` points, always keeping the first and last."""
+    n = len(rows)
+    if n <= limit:
+        return rows
+    return [rows[round(i * (n - 1) / (limit - 1))] for i in range(limit)]
 
 
 async def _graph_or_404(project_id: str) -> IntentGraph:
@@ -78,15 +99,54 @@ async def get_graph(
 
 
 @router.get("/{project_id}/health", response_model=HealthScoreResponse)
-async def graph_health(project: Project = Depends(get_owned_project)) -> HealthScoreResponse:
-    """Codebase health and risk buckets. Trends stay 0.0 — no score history is kept yet."""
+async def graph_health(
+    project: Project = Depends(get_owned_project), db: AsyncSession = Depends(get_db)
+) -> HealthScoreResponse:
+    """Codebase health, risk buckets, 7/30-day score deltas and the last 30 days of history."""
     graph = await _graph_or_404(project.id)
-    scores = [n.risk_score for n in graph.nodes.values()]
+    current = get_worker().gnn.codebase_health(graph)
+    high, medium, low = graph_store.risk_bands(n.risk_score for n in graph.nodes.values())
+    now = datetime.now(UTC)
+    cut30 = now - timedelta(days=30)
+    cut7 = now - timedelta(days=7)
+    rows = list(
+        (
+            await db.execute(
+                select(HealthHistory)
+                .where(HealthHistory.project_id == project.id, HealthHistory.created_at > cut30)
+                .order_by(HealthHistory.created_at, HealthHistory.id)
+            )
+        ).scalars()
+    )
+
+    async def trend(cut: datetime) -> float:
+        """Current minus the latest score at/before ``cut``, else the oldest in-window score."""
+        before = (
+            await db.execute(
+                select(HealthHistory.score)
+                .where(HealthHistory.project_id == project.id, HealthHistory.created_at <= cut)
+                .order_by(HealthHistory.created_at.desc(), HealthHistory.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if before is None:
+            inside = [r for r in rows if _utc(r.created_at) > cut]
+            if not inside:
+                return 0.0
+            before = inside[0].score
+        return round(current - before, 4)
+
     return HealthScoreResponse(
-        current_score=get_worker().gnn.codebase_health(graph),
-        high_risk_count=sum(s >= 0.6 for s in scores),
-        medium_risk_count=sum(0.3 <= s < 0.6 for s in scores),
-        low_risk_count=sum(s < 0.3 for s in scores),
+        current_score=current,
+        trend_7d=await trend(cut7),
+        trend_30d=await trend(cut30),
+        high_risk_count=high,
+        medium_risk_count=medium,
+        low_risk_count=low,
+        history=[
+            HealthPoint(version=r.version, score=r.score, created_at=_utc(r.created_at))
+            for r in downsample(rows)
+        ],
     )
 
 

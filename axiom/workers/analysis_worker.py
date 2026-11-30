@@ -4,6 +4,11 @@ Runs off the request path (Critical Rule #3): parsing, graph building and
 prediction go to thread pools; embedding is bounded-concurrency async I/O.
 Per-project state (functions by file + graph + version) is merged incrementally
 and persisted through ``graph_store``.
+
+Concurrency: the per-project asyncio.Lock serializes one process. On PostgreSQL a session
+advisory lock additionally serializes replicas, in-memory state is refreshed when the
+stored snapshot is newer, and saves are optimistic (version-checked). SQLite is
+single-process only: no cross-process guarantees.
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ from typing import Any
 
 import numpy as np
 
+from axiom.core import database
 from axiom.core.websocket import manager
 from axiom.services import graph_store
 from axiom.services.ast_service import (
@@ -52,6 +58,7 @@ class ProjectState:
     hashes: dict[str, str] = field(default_factory=dict)  # file path -> content sha256
     graph: IntentGraph | None = None
     version: int = 0
+    persisted: int = 0  # last version known to be in the DB (optimistic-save base)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     dropped: bool = False
 
@@ -72,6 +79,7 @@ class ProjectState:
     def from_dict(cls, d: dict[str, Any]) -> ProjectState:
         """Inverse of to_dict."""
         st = cls(version=int(d.get("version", 0)), hashes=dict(d.get("hashes", {})))
+        st.persisted = st.version
         st.files = {
             p: [ParsedFunction.from_dict(f) for f in fns] for p, fns in d.get("files", {}).items()
         }
@@ -132,7 +140,8 @@ class AnalysisWorker:
                 raise graph_store.GraphLoadError(
                     f"stored state for {project_id} unreadable ({exc}); run a full analysis"
                 ) from exc
-            st = ProjectState()
+            stored = await graph_store.db_version(project_id) or 0
+            st = ProjectState(version=stored, persisted=stored)
         existing = self._states.get(project_id)  # raced with another loader
         if existing is not None:
             return existing
@@ -140,11 +149,32 @@ class AnalysisWorker:
         self._evict(project_id)
         return st
 
+    async def _refresh(self, project_id: str, st: ProjectState, *, force: bool = False) -> None:
+        """Reload ``st`` in place if the stored snapshot is newer (or ``force``).
+
+        Costs one ``SELECT version`` when nothing changed. Never loses another replica's work.
+        """
+        stored = await graph_store.db_version(project_id)
+        if not force and (stored is None or stored <= st.persisted):
+            return
+        loaded = await graph_store.load(project_id, strict=True)
+        if loaded is None:
+            fresh = ProjectState()
+        else:
+            fresh = await asyncio.get_running_loop().run_in_executor(
+                None, ProjectState.from_dict, loaded
+            )
+        st.files, st.hashes, st.graph = fresh.files, fresh.hashes, fresh.graph
+        st.version = st.persisted = fresh.version
+
     async def ensure_graph(self, project_id: str) -> IntentGraph | None:
         """Graph from memory, else the DB snapshot, else None (also None if unreadable)."""
         try:
-            return (await self._state(project_id)).graph
-        except graph_store.GraphLoadError as exc:
+            st = await self._state(project_id)
+            if not st.lock.locked():  # a running analysis refreshes itself
+                await self._refresh(project_id, st)
+            return st.graph
+        except (graph_store.GraphLoadError, KeyError, TypeError, ValueError) as exc:
             logger.warning("ensure_graph(%s): %s", project_id, exc)
             return None
 
@@ -244,7 +274,7 @@ class AnalysisWorker:
                 project_id, {"type": "analysis_failed", "job_id": job_id, "error": str(exc)}
             )
             raise
-        async with st.lock:
+        async with st.lock, database.project_lock(project_id):
             start = time.perf_counter()
             logger.info(
                 "Analysis %s started for %s (%d files, full=%s)",
@@ -258,7 +288,22 @@ class AnalysisWorker:
                 {"type": "analysis_started", "job_id": job_id, "files": len(paths), "full": full},
             )
             try:
-                result = await self._run(project_id, st, paths, root, full, job_id, start)
+                try:
+                    await self._refresh(project_id, st)
+                    result = await self._run(project_id, st, paths, root, full, job_id, start)
+                except graph_store.VersionConflict:
+                    logger.warning(
+                        "Analysis %s: concurrent save for %s, retrying", job_id, project_id
+                    )
+                    await self._refresh(project_id, st, force=True)
+                    result = await self._run(project_id, st, paths, root, full, job_id, start)
+            except graph_store.VersionConflict as exc:
+                logger.error("Analysis %s lost a save race twice for %s", job_id, project_id)
+                err = RuntimeError("concurrent update conflict; retry the analysis")
+                await manager.broadcast(
+                    project_id, {"type": "analysis_failed", "job_id": job_id, "error": str(err)}
+                )
+                raise err from exc
             except Exception as exc:
                 logger.exception("Analysis %s failed for %s", job_id, project_id)
                 await manager.broadcast(
@@ -362,9 +407,18 @@ class AnalysisWorker:
             health = self.gnn.codebase_health(graph)
             if not st.dropped:
                 payload = await loop.run_in_executor(None, lambda: graph_store.encode(st.to_dict()))
-                await graph_store.save(
-                    project_id, payload, st.version, len(graph.nodes), len(graph.edges), health
+                saved = await graph_store.save(
+                    project_id,
+                    payload,
+                    st.version,
+                    len(graph.nodes),
+                    len(graph.edges),
+                    health,
+                    bands=graph_store.risk_bands(n.risk_score for n in graph.nodes.values()),
+                    expected_version=st.persisted,
                 )
+                if saved:
+                    st.persisted = st.version
             await manager.broadcast(
                 project_id,
                 {

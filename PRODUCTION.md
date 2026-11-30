@@ -46,6 +46,12 @@ DATABASE_URL=postgresql+asyncpg://axiom:STRONGPASS@postgres:5432/axiom
 Migrations: `axiom migrate` (also run by `axiom serve`; Helm runs it once as a post-install/pre-upgrade Job).
 There is no `create_all` fallback; a failed migration stops startup.
 
+**Multiple replicas:** `replicaCount > 1` (Helm) requires Postgres, never SQLite. The worker uses
+advisory locks, snapshot version checks and optimistic saves there; `/ready` reports
+`mode: multi-replica-safe`. Helm then uses RollingUpdate (maxUnavailable 0, maxSurge 1) and adds a
+PodDisruptionBudget (minAvailable 1). The login rate limit is per pod (effective limit = N x
+configured). CI runs the integration suite against real Postgres 16.
+
 ## 3. Deploy with Docker Compose or Kubernetes
 
 **Compose (single host):**

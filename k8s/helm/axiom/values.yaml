@@ -4,8 +4,10 @@ image:
   tag: "2.0.0"
   pullPolicy: IfNotPresent
 
-# Keep at 1. Graph state is persisted to the DB, but the in-process graph cache and per-project
-# analysis locks are per pod. Use >1 only with sticky sessions (and accept duplicated caches).
+# Default 1. >1 REQUIRES Postgres (postgres.enabled or an external DSN), never SQLite: the worker
+# then uses advisory locks, snapshot version checks and optimistic saves (/ready: multi-replica-safe).
+# The login rate limit stays per pod (effective limit = N x configured). >1 switches the strategy
+# to RollingUpdate (maxUnavailable 0, maxSurge 1) and adds a PodDisruptionBudget (minAvailable 1).
 replicaCount: 1
 
 api:

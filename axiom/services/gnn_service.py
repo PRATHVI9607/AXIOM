@@ -20,6 +20,7 @@ import numpy as np
 
 from axiom.services.ast_service import ParsedFunction
 from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
+from axiom.services.taint import CONSTANT_FACTOR, SINKS, analyze
 
 logger = logging.getLogger(__name__)
 
@@ -709,7 +710,7 @@ class GNNEngine:
         rt_keys = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
         signal_names: list[list[str]] = []
         for i, fn in enumerate(functions):
-            names, sevs = self._signals(fn)
+            names, sevs, taint = self._signals(fn)
             signal_names.append(names)
             sev_lists.append(sevs)
             loc[i] = fn.end_line - fn.start_line + 1
@@ -728,6 +729,7 @@ class GNNEngine:
                     "loc": int(loc[i]),
                     "branches": int(branches[i]),
                     "signals": names,
+                    **({"taint": taint} if taint else {}),
                     **extra,
                 },
             )
@@ -768,26 +770,34 @@ class GNNEngine:
         return graph
 
     @staticmethod
-    def _signals(fn: ParsedFunction) -> tuple[list[str], list[float]]:
-        """Matched signal names and severities (comments/string contents are ignored)."""
+    def _signals(fn: ParsedFunction) -> tuple[list[str], list[float], dict[str, str]]:
+        """Matched signals, severities (constant-argument sinks scaled down) and sink taint."""
         rules = _SIGNALS.get(fn.language)
         text = fn.source_text
         if not rules or not text:
-            return [], []
+            return [], [], {}
         code, nocomment = mask_source(text, fn.language)
         seen: dict[str, float] = {}
+        hits: dict[str, tuple[str, re.Match[str]]] = {}
         for name, sev, pat, needs_str in rules:
             if name in seen:
                 continue
             if not needs_str:
-                if pat.search(code):
+                if m := pat.search(code):
                     seen[name] = sev
+                    hits[name] = (code, m)  # type: ignore[arg-type]
                 continue
             for m in pat.finditer(nocomment):  # must start in code, not inside a literal
                 if code[m.start()] == nocomment[m.start()] != " ":
                     seen[name] = sev
+                    hits[name] = (nocomment, m)  # type: ignore[arg-type]
                     break
-        return list(seen), list(seen.values())
+        sinks = [n for n in seen if n in SINKS]
+        taint = analyze(fn.language, text, sinks, hits) if sinks else {}  # lazy: sinks only
+        for n, verdict in taint.items():
+            if verdict == "constant":
+                seen[n] *= CONSTANT_FACTOR
+        return list(seen), list(seen.values()), taint
 
     @staticmethod
     def _resolve_calls(functions: list[ParsedFunction]) -> dict[tuple[int, int], float]:
@@ -810,6 +820,33 @@ class GNNEngine:
                 if _module_match(segs[functions[j].file_path][0], module)
                 or _module_match(segs[functions[j].file_path][1], module)
             ]
+
+        bases_file: dict[tuple[str, str, str], list[str]] = {}
+        bases_all: dict[tuple[str, str], list[str]] = {}
+        for f in functions:
+            if f.class_bases:
+                bases_file[(f.file_path, f.language, f.class_name)] = f.class_bases
+                bases_all.setdefault((f.language, f.class_name), f.class_bases)
+
+        def inherited(f: ParsedFunction, cands: list[int], start: list[str]) -> list[int]:
+            """Methods named like `cands` in the nearest base class (BFS, depth<=5, cycle-safe)."""
+            seen = {f.class_name}
+            level = list(start)
+            for _ in range(5):
+                nxt: list[str] = []
+                for b in level:
+                    if b in seen:
+                        continue
+                    seen.add(b)
+                    hit = [j for j in cands if functions[j].class_name == b]
+                    local = [j for j in hit if functions[j].file_path == f.file_path]
+                    if hit:
+                        return local or hit
+                    nxt += bases_file.get((f.file_path, f.language, b)) or bases_all.get(
+                        (f.language, b), []
+                    )
+                level = nxt
+            return []
 
         edges: dict[tuple[int, int], float] = {}
 
@@ -837,9 +874,11 @@ class GNNEngine:
                         if f.class_name and functions[j].class_name == f.class_name
                     ]  # fmt: skip
                     local = [j for j in same_cls if functions[j].file_path == f.file_path]
-                    if link(i, local or same_cls):
-                        continue
-                    continue  # bases unknown: never guess across classes
+                    if recv.startswith("super"):
+                        same_cls = local = []
+                    if not link(i, local or same_cls) and f.class_name:
+                        link(i, inherited(f, cands_all, f.class_bases))
+                    continue  # never guess across unrelated classes
                 if recv == "new":
                     link(
                         i,

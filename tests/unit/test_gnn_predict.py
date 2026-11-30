@@ -177,7 +177,7 @@ def test_signals_ignore_comments_and_string_data_but_catch_real_code():
 def test_no_signal_hub_stays_low_and_breakdown_sums():
     hub = fn("make_user", "return 1")
     callers = [fn(f"c{i}", calls=["make_user"], file=f"c{i}.py") for i in range(50)]
-    bad = fn("bad", "eval(x)\nos.system(y)", file="b.py")
+    bad = fn("bad", "def bad(x, y):\n    eval(x)\n    os.system(y)", file="b.py")
     g = get_gnn().build_graph([hub, *callers, bad])
     assert g.nodes[hub.id].features["fan_in"] == 50 and g.nodes[hub.id].risk_score < 0.35
     assert g.nodes[bad.id].risk_score >= 0.7

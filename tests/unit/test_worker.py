@@ -264,3 +264,24 @@ async def test_graph_version_and_lru_and_f32_cache(worker, tmp_path, monkeypatch
     for i in range(3):
         await worker.analyze_paths(f"lru{i}", [a])
     assert len(worker._states) == 2 and "lru2" in worker._states
+
+
+async def test_snapshot_writes_history_row(worker, tmp_path):
+    from sqlalchemy import select
+
+    from axiom.core import database
+    from axiom.models.db_models import HealthHistory
+
+    await make_project("hist1")
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    await worker.analyze_paths("hist1", [a])
+    write(tmp_path / "a.py", "def one():\n    return 2\n")
+    await worker.analyze_paths("hist1", [a])
+    async with database.AsyncSessionLocal() as s:
+        rows = (
+            (await s.execute(select(HealthHistory).where(HealthHistory.project_id == "hist1")))
+            .scalars()
+            .all()
+        )
+    assert sorted(r.version for r in rows) == [1, 2]
+    assert all(r.high + r.medium + r.low == 1 for r in rows)

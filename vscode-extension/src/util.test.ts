@@ -1,6 +1,6 @@
 // util.test.ts — unit tests for pure extension helpers: path matching, debounce, error mapping, backoff, ws url.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AxiomError, backoffDelay, expandMoves, bestMatch, debounceByKey, describeError, riskBand, toRelative, wsUrl } from "./util";
+import { AxiomError, backoffDelay, expandMoves, bestMatch, debounceByKey, describeError, formatStatus, riskBand, toRelative, wsUrl } from "./util";
 
 afterEach(() => vi.useRealTimers());
 
@@ -66,5 +66,13 @@ describe("expandMoves", () => {
   });
   it("unknown directory falls back to workspace", () => {
     expect(expandMoves([{ from: "/r/other" }], known).workspace).toBe(true);
+  });
+});
+
+describe("formatStatus", () => {
+  it("shows score and 7d delta", () => {
+    expect(formatStatus(0.91, 0.04)).toBe("AXIOM 0.91 ▲0.04 (7d)");
+    expect(formatStatus(0.5, -0.1)).toBe("AXIOM 0.50 ▼0.10 (7d)");
+    expect(formatStatus(0.5, 0)).toBe("AXIOM 0.50");
   });
 });

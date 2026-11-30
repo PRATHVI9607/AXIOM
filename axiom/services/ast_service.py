@@ -136,6 +136,7 @@ class ParsedFunction:
     qualified_name: str = ""
     class_name: str = ""  # innermost enclosing class / impl type / receiver ("" for free functions)
     call_refs: list[list[str]] = field(default_factory=list)  # [callee, receiver] per distinct call
+    class_bases: list[str] = field(default_factory=list)  # base classes / traits of class_name
 
     def __post_init__(self) -> None:
         if not self.qualified_name:
@@ -155,6 +156,7 @@ class ParsedFunction:
             "source_text": self.source_text,
             "calls": list(self.calls),
             "call_refs": [list(r) for r in self.call_refs],
+            "class_bases": list(self.class_bases),
             "called_by": list(self.called_by),
             "imports": dict(self.imports),
             "last_modified": self.last_modified.isoformat(),
@@ -186,6 +188,7 @@ class ParsedFunction:
             qualified_name=d.get("qualified_name", ""),
             class_name=d.get("class_name", ""),
             call_refs=[list(r) for r in d.get("call_refs", [])],
+            class_bases=list(d.get("class_bases", [])),
         )
 
 
@@ -214,6 +217,7 @@ class _Unit:
     qname: str
     class_name: str
     calls: dict[tuple[str, str], None] = field(default_factory=dict)  # ordered set
+    bases: tuple[str, ...] = ()
 
 
 class ASTParser:
@@ -291,7 +295,8 @@ class ASTParser:
         # Pass: iterative DFS with enter/leave markers keeping scope + unit stacks.
         units: list[_Unit] = []
         done: list[_Unit] = []
-        scopes: list[tuple[str, str, bool]] = []  # (kind, name, is_class)
+        file_bases: dict[str, tuple[str, ...]] = {}
+        scopes: list[tuple[str, str, bool, tuple[str, ...]]] = []  # kind, name, is_class, bases
         stack: list[tuple[Any, str | None]] = [(tree.root_node, None)]
         while stack:
             node, leave = stack.pop()
@@ -306,23 +311,26 @@ class ASTParser:
                 if info is not None:
                     name, recv = info
                     prefix = [s[1] for s in scopes if s[1]]
-                    cls = next((s[1] for s in reversed(scopes) if s[2]), "")
+                    cs = next((s for s in reversed(scopes) if s[2]), None)
+                    cls, bases = (cs[1], cs[3]) if cs else ("", ())
                     if recv:
+                        bases = ()
                         prefix += recv.split(".")
                         cls = recv.split(".")[-1]
-                    unit = _Unit(node, name, ".".join(prefix + [name]), cls)
+                    unit = _Unit(node, name, ".".join(prefix + [name]), cls, bases=bases)
                     units.append(unit)
                     done.append(unit)
-                    scopes.append(("func", name, False))
+                    scopes.append(("func", name, False, ()))
                     stack.append((None, "unit"))
             elif t in cfg.classes:
                 cname = _class_name(node, language, text)
                 if cname is not None:
-                    scopes.append(("class", cname, True))
+                    file_bases.setdefault(cname, _class_bases(node, text))
+                    scopes.append(("class", cname, True, tuple(file_bases[cname])))
                     stack.append((None, "scope"))
             elif t in cfg.namespaces:
                 nm = field_text(node, "name")
-                scopes.append(("ns", nm, False))
+                scopes.append(("ns", nm, False, ()))
                 stack.append((None, "scope"))
             elif t in cfg.calls:
                 if units:
@@ -360,6 +368,7 @@ class ASTParser:
                     qualified_name=u.qname,
                     class_name=u.class_name,
                     call_refs=refs,
+                    class_bases=_ancestors(u.bases, file_bases),
                 )
             )
         return functions
@@ -582,6 +591,51 @@ def _class_name(node: Any, language: str, text: Any) -> str | None:
         inner = n.child_by_field_name("type")
         n = inner if inner is not None else n
     return re.sub(r"<.*", "", text(n)).replace("::", ".")
+
+
+_BASE_CLAUSES = frozenset(
+    {"class_heritage", "superclass", "super_interfaces", "extends_interfaces", "base_class_clause"}
+)
+_BASE_LEAVES = frozenset(
+    {
+        "identifier", "type_identifier", "attribute", "member_expression",
+        "scoped_type_identifier", "qualified_identifier", "scoped_identifier",
+    }
+)  # fmt: skip
+
+
+def _class_bases(node: Any, text: Any) -> tuple[str, ...]:
+    """Base class / interface / trait names (last path segment) of a class-like node."""
+    roots = [c for c in node.children if c.type in _BASE_CLAUSES or c.type == "trait_bounds"]
+    for f in ("superclasses", "trait"):  # python bases; rust `impl Trait for Type`
+        r = node.child_by_field_name(f)
+        if r is not None:
+            roots.append(r)
+    out: dict[str, None] = {}
+    stack = roots[::-1]
+    while stack:
+        n = stack.pop()
+        t = n.type
+        if t in _BASE_LEAVES or (t == "generic_type" and n.child_by_field_name("type") is None):
+            raw = re.sub(r"<.*", "", text(n))
+            name = re.split(r"::|\.", raw.strip())[-1]
+            if name.isidentifier():
+                out.setdefault(name)
+        elif t == "generic_type":
+            stack.append(n.child_by_field_name("type"))
+        elif t == "subscript":
+            stack.append(n.child_by_field_name("value"))
+        elif t not in ("type_arguments", "template_argument_list", "keyword_argument", "call"):
+            stack.extend(reversed(n.children))
+    return tuple(out)
+
+
+def _ancestors(bases: tuple[str, ...], known: dict[str, tuple[str, ...]]) -> list[str]:
+    """Direct bases followed by their same-file ancestors (keeps method-less mixins on the path)."""
+    out = list(bases)
+    for b in out:  # list grows while iterating: BFS; the `not in` test makes cycles finite
+        out += [a for a in known.get(b, ()) if a not in out]
+    return out
 
 
 def _callee(n: Any, language: str, text: Any) -> tuple[str, str] | None:

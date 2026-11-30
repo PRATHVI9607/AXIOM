@@ -19,7 +19,8 @@ axiom serve                     # validates config, migrates the DB, serves 127.
 ```
 
 Docs at http://127.0.0.1:8000/docs, status at `/health` and `/ready`. Default storage is a local
-SQLite file; auth is off while bound to loopback (single-user local mode).
+SQLite file; auth is off while bound to loopback (single-user local mode). Postgres is CI-tested
+and multi-replica-safe (see PRODUCTION.md).
 
 ## Risk gate in CI (`axiom check`)
 

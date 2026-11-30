@@ -64,7 +64,11 @@ async def ready(response: Response) -> ReadyResponse:
     if not is_ready:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return ReadyResponse(
-        ready=is_ready, database=db_ok, model_loaded=model_loaded, worker=worker_ok
+        ready=is_ready,
+        database=db_ok,
+        model_loaded=model_loaded,
+        worker=worker_ok,
+        mode="multi-replica-safe" if database.is_postgres() else "single-process",
     )
 
 

@@ -6,7 +6,7 @@ import { ensureBackend, stopBackend } from "./backend";
 import { LiveSocket } from "./live";
 import { currentProjectId, withProject } from "./project";
 import { RiskDecorations } from "./providers/RiskDecorations";
-import { debounceByKey, describeError, expandMoves, normalizePath, SOURCE_GLOB, type Move } from "./util";
+import { debounceByKey, describeError, expandMoves, formatStatus, normalizePath, SOURCE_GLOB, type Move } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
 const SUPPORTED = ["python", "javascript", "typescript", "go", "cpp"];
@@ -36,11 +36,17 @@ async function refreshDecorations(context: vscode.ExtensionContext): Promise<voi
   }
 }
 
-async function refreshStatus(): Promise<void> {
+async function refreshStatus(context: vscode.ExtensionContext): Promise<void> {
   try {
     const h = await client.health();
     statusBar.text = `$(pulse) AXIOM: ${h.status}`;
     statusBar.tooltip = `AXIOM v${h.version} | eBPF ${h.ebpf_available ? "on" : "off"}`;
+    try {
+      const s = await client.getHealthScore(currentProjectId(context));
+      statusBar.text = `$(pulse) ${formatStatus(s.current_score, s.trend_7d)}`;
+    } catch {
+      // No project/score yet or unauthorized: keep the plain status text.
+    }
   } catch {
     statusBar.text = "$(warning) AXIOM: offline";
     statusBar.tooltip = "AXIOM backend unreachable. It starts automatically on the next analysis (axiom.autoStartBackend).";
@@ -137,7 +143,7 @@ export function activate(context: vscode.ExtensionContext): void {
   decorations.register(context);
   live = new LiveSocket(
     client,
-    () => void refreshDecorations(context),
+    () => (void refreshDecorations(context), void refreshStatus(context)),
     (error) => void vscode.window.showWarningMessage(`AXIOM analysis failed: ${error}`),
   );
   const saves = debounceByKey((_file: string, run: () => Promise<void>) => void run(), 500);
@@ -196,7 +202,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
 
-  void refreshStatus();
+  void refreshStatus(context);
   void refreshDecorations(context);
   live.start(currentProjectId(context));
 }

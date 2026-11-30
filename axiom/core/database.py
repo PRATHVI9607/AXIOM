@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from sqlalchemy import event, text
@@ -80,3 +81,29 @@ async def ping() -> bool:
     except (OSError, SQLAlchemyError) as exc:
         logger.warning("Database ping failed: %s", exc)
         return False
+
+
+def is_postgres() -> bool:
+    """True when the engine talks to PostgreSQL (multi-replica safe); SQLite = single process."""
+    return engine.dialect.name == "postgresql"
+
+
+@asynccontextmanager
+async def project_lock(project_id: str) -> AsyncGenerator[None, None]:
+    """Cross-process lock for one project: a session advisory lock on a dedicated connection.
+
+    No-op on SQLite, which is single-process by design (callers keep their asyncio.Lock).
+    The lock waits server-side, so the event loop is never blocked; closing the connection
+    releases it even if the process dies.
+    """
+    if not is_postgres():
+        yield
+        return
+    async with engine.connect() as conn:
+        conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        key = {"k": project_id}
+        await conn.execute(text("SELECT pg_advisory_lock(hashtext(:k))"), key)
+        try:
+            yield
+        finally:
+            await conn.execute(text("SELECT pg_advisory_unlock(hashtext(:k))"), key)

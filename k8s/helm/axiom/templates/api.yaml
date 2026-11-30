@@ -6,9 +6,15 @@ metadata:
   labels: {{- include "axiom.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
-  # Recreate: the in-process graph cache/locks are per pod, so never run old+new side by side.
+  # One replica (SQLite-safe): Recreate, never old+new side by side. >1 (Postgres only): rolling.
+  {{- if gt (int .Values.replicaCount) 1 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  {{- else }}
   strategy:
     type: Recreate
+  {{- end }}
   selector:
     matchLabels: { app.kubernetes.io/name: axiom, app.kubernetes.io/component: api }
   template:

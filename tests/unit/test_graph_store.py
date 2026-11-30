@@ -1,5 +1,7 @@
 """Tests for graph snapshot persistence (zlib JSON upsert, tolerant of DB errors)."""
 
+import pytest
+
 from axiom.services import graph_store
 
 
@@ -67,3 +69,34 @@ async def test_db_error_never_raises(monkeypatch):
 
 async def test_missing_project_row_tolerated():
     assert await graph_store.save("no-such-project", {"a": 1}, 1, 0, 0, 1.0) is False
+
+
+async def test_history_row_prune_and_optimistic_conflict():
+    from sqlalchemy import select, text
+
+    from axiom.core import database
+    from axiom.models.db_models import HealthHistory
+
+    pid = "gs-test-4"
+    await make_project(pid)
+    async with database.AsyncSessionLocal() as s:
+        await s.execute(
+            text(
+                "INSERT INTO health_history (project_id, version, score, high, medium, low, created_at)"
+                " VALUES (:p, 0, 0.1, 0, 0, 0, '2000-01-01 00:00:00')"
+            ),
+            {"p": pid},
+        )
+        await s.commit()
+    assert graph_store.risk_bands([0.9, 0.7, 0.5, 0.4, 0.39, 0.0]) == (2, 2, 2)
+    kw = {"bands": (1, 2, 3)}
+    assert await graph_store.save(pid, {"a": 1}, 1, 0, 0, 0.8, expected_version=0, **kw)
+    async with database.AsyncSessionLocal() as s:
+        rows = (await s.execute(select(HealthHistory).where(HealthHistory.project_id == pid))).all()
+    assert len(rows) == 1 and (rows[0][0].version, rows[0][0].high, rows[0][0].low) == (1, 1, 3)
+    with pytest.raises(graph_store.VersionConflict):  # row exists, expected none
+        await graph_store.save(pid, {"a": 2}, 1, 0, 0, 0.8, expected_version=0, **kw)
+    with pytest.raises(graph_store.VersionConflict):  # stale base
+        await graph_store.save(pid, {"a": 2}, 3, 0, 0, 0.8, expected_version=2, **kw)
+    assert await graph_store.save(pid, {"a": 2}, 2, 0, 0, 0.8, expected_version=1, **kw)
+    assert await graph_store.db_version(pid) == 2

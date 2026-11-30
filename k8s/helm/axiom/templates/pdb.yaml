@@ -1,0 +1,12 @@
+# pdb.yaml — keep one API pod up during voluntary disruptions when running >1 replica.
+{{- if gt (int .Values.replicaCount) 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-api
+  labels: {{- include "axiom.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: axiom, app.kubernetes.io/component: api }
+{{- end }}

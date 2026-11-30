@@ -15,7 +15,7 @@ import difflib
 import json
 import logging
 import re
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from string import Formatter
@@ -155,6 +155,13 @@ _HELPER = '''def _axiom_safe_path(base, *parts):
 _HELPER_NAME = "_axiom_safe_path"
 
 
+class _Trig(NamedTuple):
+    """Substrings that must appear in the source for a detector to possibly find anything."""
+
+    cs: tuple[str, ...]  # case-sensitive
+    ci: tuple[str, ...] = ()  # matched against the lower-cased source
+
+
 class _Unsupported(Exception):
     """Raised internally when a finding is real but cannot be rewritten safely."""
 
@@ -175,6 +182,19 @@ class _Finding:
 # ── Source context ────────────────────────────────────────
 
 
+_INDEXED = (
+    ast.Import,
+    ast.ImportFrom,
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+    ast.ExceptHandler,
+    ast.arg,
+)
+_MARKER_FIELDS = frozenset({"ctx", "op", "ops"})
+_FIELDS: dict[type, tuple[str, ...]] = {}
+
+
 class _Ctx:
     """Parsed module plus offset helpers and import/name facts shared by detectors."""
 
@@ -183,12 +203,9 @@ class _Ctx:
         self.tree = tree
         self.lines = code.split("\n")
         self.starts = [0] + [m.end() for m in re.finditer("\n", code)]
-        self.nodes = list(ast.walk(tree))
+        self.nodes: list[ast.AST] = []
+        self.calls: list[ast.Call] = []
         self.parents: dict[ast.AST, ast.AST] = {}
-        for n in self.nodes:
-            for c in ast.iter_child_nodes(n):
-                self.parents[c] = n
-        self.calls = [n for n in self.nodes if isinstance(n, ast.Call)]
         self.alias: dict[str, str] = {}
         self.top_modules: dict[str, str] = {}
         self.other_bound: set[str] = set()
@@ -196,8 +213,37 @@ class _Ctx:
         self.has_helper = any(
             isinstance(n, ast.FunctionDef) and n.name == _HELPER_NAME for n in tree.body
         )
-        for n in self.nodes:
-            self._index(n)
+        # One breadth-first pass (same order as ast.walk) fills nodes, parents, calls and the name tables.
+        todo: deque[ast.AST] = deque([tree])
+        while todo:
+            n = todo.popleft()
+            self.nodes.append(n)
+            t = type(n)
+            if t is ast.Call:
+                self.calls.append(n)  # type: ignore[arg-type]
+            elif t is ast.Name:
+                if type(n.ctx) is ast.Store:  # type: ignore[attr-defined]
+                    self.other_bound.add(n.id)  # type: ignore[attr-defined]
+            elif t in _INDEXED:
+                self._index(n)
+            fields = _FIELDS.get(t)
+            if fields is None:
+                # Skip stateless marker children (Load/Store, operators): detectors read them off their parent.
+                fields = _FIELDS[t] = (
+                    ()
+                    if t is ast.Constant
+                    else tuple(f for f in n._fields if f not in _MARKER_FIELDS)
+                )
+            for name in fields:
+                v = getattr(n, name, None)
+                if isinstance(v, ast.AST):
+                    self.parents[v] = n
+                    todo.append(v)
+                elif isinstance(v, list):
+                    for c in v:
+                        if isinstance(c, ast.AST):
+                            self.parents[c] = n
+                            todo.append(c)
         for n in tree.body:
             if isinstance(n, ast.Import):
                 for a in n.names:
@@ -323,6 +369,7 @@ def _call_edits_finding(
 # ── SQL injection ─────────────────────────────────────────
 
 _EXEC_ATTRS = {"execute", "executemany", "executescript", "mogrify", "raw"}
+_TRIG_SQL = _Trig(("execute", "mogrify", "raw", "SELECT", "INSERT", "UPDATE", "DELETE"))
 _SQL_RE = re.compile(
     r"\bSELECT\b.+\bFROM\b|\bINSERT\s+INTO\b|\bUPDATE\b.+\bSET\b|\bDELETE\s+FROM\b",
     re.DOTALL,
@@ -722,6 +769,9 @@ def _shell_caveat(cmd: ast.expr) -> str:
     return _META_CAVEAT if _shell_meta(cmd) else ""
 
 
+_TRIG_COMMAND = _Trig(("subprocess", "system", "popen", "shell"))
+
+
 def _detect_command(ctx: _Ctx) -> list[_Finding]:
     out: list[_Finding] = []
     for call in ctx.calls:
@@ -829,6 +879,9 @@ _PICKLE_LIKE = {
 }
 
 
+_TRIG_DESER = _Trig(("yaml", "pickle", "Pickle", "dill", "marshal"))
+
+
 def _detect_deser(ctx: _Ctx) -> list[_Finding]:
     out: list[_Finding] = []
     for call in ctx.calls:
@@ -880,6 +933,9 @@ def _detect_deser(ctx: _Ctx) -> list[_Finding]:
     return out
 
 
+_TRIG_EVAL = _Trig(("eval", "exec"))
+
+
 def _detect_eval(ctx: _Ctx) -> list[_Finding]:
     out: list[_Finding] = []
     for call in ctx.calls:
@@ -926,6 +982,9 @@ def _detect_eval(ctx: _Ctx) -> list[_Finding]:
             )
         )
     return out
+
+
+_TRIG_HASH = _Trig(("md5", "sha1"))
 
 
 def _detect_hash(ctx: _Ctx) -> list[_Finding]:
@@ -980,6 +1039,9 @@ def _taint_kind(ctx: _Ctx, arg: ast.expr, params: set[str]) -> str | None:
     if composite and names & params:
         return "param"
     return None
+
+
+_TRIG_PATH = _Trig(("open",))
 
 
 def _detect_path(ctx: _Ctx) -> list[_Finding]:
@@ -1067,6 +1129,22 @@ def _cred_value(node: ast.expr, name: str) -> bool:
     )
 
 
+_TRIG_CREDS = _Trig(
+    (),
+    (
+        "password",
+        "passwd",
+        "secret",
+        "api_key",
+        "apikey",
+        "token",
+        "private_key",
+        "privatekey",
+        "credential",
+    ),
+)  # mirrors _CRED_NAME (case-insensitive)
+
+
 def _detect_creds(ctx: _Ctx) -> list[_Finding]:
     out: list[_Finding] = []
 
@@ -1115,6 +1193,10 @@ def _detect_creds(ctx: _Ctx) -> list[_Finding]:
 # ── Unchecked None / race condition (finding only) ────────
 
 
+# shortcut: ".get" misses the legal but unheard-of `x. get(...)`; widen to "get" if that ever matters.
+_TRIG_NULL = _Trig((".get", "match", "search"))
+
+
 def _detect_null(ctx: _Ctx) -> list[_Finding]:
     out: list[_Finding] = []
     for n in ctx.nodes:
@@ -1160,6 +1242,8 @@ def _detect_null(ctx: _Ctx) -> list[_Finding]:
     return out
 
 
+# every augmented-assignment operator (the detector flags any ast.AugAssign)
+_TRIG_RACE = _Trig(("+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^=", "@="))
 _CONCURRENCY = ("threading", "concurrent", "multiprocessing", "asyncio", "gevent")
 
 
@@ -1206,23 +1290,38 @@ def _detect_race(ctx: _Ctx) -> list[_Finding]:
     return out
 
 
-_DETECTORS: dict[str, Callable[[_Ctx], list[_Finding]]] = {
-    "sql_injection": _detect_sql,
-    "command_injection": _detect_command,
-    "deserialization": _detect_deser,
-    "path_traversal": _detect_path,
-    "hardcoded_credentials": _detect_creds,
-    "unchecked_null": _detect_null,
-    "race_condition": _detect_race,
-    "unsafe_eval": _detect_eval,
-    "weak_hash": _detect_hash,
+_DETECTORS: dict[str, tuple[Callable[[_Ctx], list[_Finding]], _Trig]] = {
+    "sql_injection": (_detect_sql, _TRIG_SQL),
+    "command_injection": (_detect_command, _TRIG_COMMAND),
+    "deserialization": (_detect_deser, _TRIG_DESER),
+    "path_traversal": (_detect_path, _TRIG_PATH),
+    "hardcoded_credentials": (_detect_creds, _TRIG_CREDS),
+    "unchecked_null": (_detect_null, _TRIG_NULL),
+    "race_condition": (_detect_race, _TRIG_RACE),
+    "unsafe_eval": (_detect_eval, _TRIG_EVAL),
+    "weak_hash": (_detect_hash, _TRIG_HASH),
 }
+_PREFILTER = True  # internal switch: tests turn it off to prove the prefilter changes nothing
 
 
-def _detect_all(ctx: _Ctx, only: str | None = None) -> list[_Finding]:
+def _triggered(code: str) -> set[str]:
+    """Detectors whose trigger tokens appear in ``code`` (all of them when the prefilter is off)."""
+    if not _PREFILTER:
+        return set(_DETECTORS)
+    low = code.lower()
+    return {
+        n
+        for n, (_, t) in _DETECTORS.items()
+        if any(x in code for x in t.cs) or any(x in low for x in t.ci)
+    }
+
+
+def _detect_all(
+    ctx: _Ctx, only: str | None = None, names: set[str] | None = None
+) -> list[_Finding]:
     found: list[_Finding] = []
-    for name, fn in _DETECTORS.items():
-        if only and name != only:
+    for name, (fn, _) in _DETECTORS.items():
+        if (only and name != only) or (names is not None and name not in names):
             continue
         try:
             found.extend(fn(ctx))
@@ -1311,9 +1410,9 @@ def _apply(code: str, edits: list[Edit]) -> tuple[str, list[tuple[int, int, str]
 # ── Verification ──────────────────────────────────────────
 
 
-def _top_ranges(ctx: _Ctx) -> list[tuple[int, int]]:
+def _top_ranges(ctx: _Ctx, body: list[ast.stmt] | None = None) -> list[tuple[int, int]]:
     ranges = []
-    for n in ctx.tree.body:
+    for n in ctx.tree.body if body is None else body:
         first = min([n.lineno] + [d.lineno for d in getattr(n, "decorator_list", [])])
         s = ctx.starts[first - 1]
         ranges.append((s, ctx.span(n)[1]))
@@ -1331,8 +1430,8 @@ def _verify(
     """Run the three gate checks; returns {"compiles","pattern_removed","scope_preserved"}."""
     checks = {"compiles": 0, "pattern_removed": 0, "scope_preserved": 0}
     try:
-        compile(patched, "<patched>", "exec")
         ptree = ast.parse(patched)
+        compile(ptree, "<patched>", "exec")  # symtable/codegen errors that parsing alone misses
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return checks
     checks["compiles"] = 1
@@ -1354,26 +1453,36 @@ def _verify(
     # Untouched top-level statements must be AST-identical.
     inserted = [e for e in edits if e.start == e.end]
     edited_ranges = [(e.start, e.end) for e in edits if e.start != e.end]
-    ins_dumps: list[str] = []
     for ins_e in inserted:
         try:
-            ins_dumps.extend(ast.dump(n) for n in ast.parse(ins_e.text).body)
+            ast.parse(ins_e.text)
         except SyntaxError:
             return checks
-    p_dumps = [ast.dump(n) for n in ptree.body]
-    for d in ins_dumps:
-        if d not in p_dumps:
-            return checks
-        p_dumps.remove(d)
+    # Drop the inserted statements from the patched body; only same-kind candidates are dumped.
+    p_nodes = list(ptree.body)
+    for ins_e in inserted:
+        for ins_n in ast.parse(ins_e.text).body:
+            want = ast.dump(ins_n)
+            for i, pn in enumerate(p_nodes):
+                if (
+                    type(pn) is type(ins_n)
+                    and getattr(pn, "name", None) == getattr(ins_n, "name", None)
+                    and ast.dump(pn) == want
+                ):
+                    del p_nodes[i]
+                    break
+            else:
+                return checks
     ranges = _top_ranges(ctx)
-    o_dumps = [ast.dump(n) for n in ctx.tree.body]
-    if len(p_dumps) != len(o_dumps):
+    if len(p_nodes) != len(ranges):
         return checks
-    for (s, e), od, pd in zip(ranges, o_dumps, p_dumps, strict=True):
+    p_ranges = _top_ranges(pctx, p_nodes)
+    for (s, e), (ps, pe), on, pn in zip(ranges, p_ranges, ctx.tree.body, p_nodes, strict=True):
         touched = any(a < e and b > s or s < a < e for a, b in edited_ranges) or any(
             s < ins.start < e for ins in inserted
         )
-        if not touched and od != pd:
+        # Identical text of a top-level statement parses to an identical AST; dump only on a mismatch.
+        if not touched and ctx.code[s:e] != patched[ps:pe] and ast.dump(on) != ast.dump(pn):
             return checks
     checks["scope_preserved"] = 1
     return checks
@@ -1563,12 +1672,15 @@ class PatchGenerator:
         lang = _LANG_ALIASES.get(language.lower(), language.lower())
         if lang != "python":
             return None, _generic_findings(code, lang)
+        names = _triggered(code)
+        if not names:  # no trigger token: no detector (nor the regex fallback) can match
+            return None, []
         try:
             tree = ast.parse(code)
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             return None, _python_fallback(code)
         ctx = _Ctx(code, tree)
-        return ctx, _detect_all(ctx)
+        return ctx, _detect_all(ctx, names=names)
 
     def generate(
         self, code: str, *, file_path: str | None = None, language: str = "python"
@@ -1582,6 +1694,8 @@ class PatchGenerator:
 
     def _generate(self, code: str, file_path: str | None, language: str) -> list[PatchCandidate]:
         ctx, findings = self._findings(code, language)
+        if not findings:
+            return []
         starts = [0] + [m.end() for m in re.finditer("\n", code)]
         counts = Counter(f.pattern for f in findings)
         out: list[PatchCandidate] = []

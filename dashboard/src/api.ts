@@ -77,6 +77,7 @@ export interface HealthScore {
   current_score: number;
   trend_7d?: number;
   trend_30d?: number;
+  history?: { version: number; score: number; created_at: string }[];
   high_risk_count: number;
   medium_risk_count: number;
   low_risk_count: number;

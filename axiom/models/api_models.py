@@ -14,6 +14,7 @@ class ReadyResponse(BaseModel):
     database: bool
     model_loaded: bool
     worker: bool
+    mode: Literal["multi-replica-safe", "single-process"] = "single-process"
 
 
 class HealthResponse(BaseModel):
@@ -188,6 +189,12 @@ class FunctionDetail(BaseModel):
     callees: list[FunctionRef] = Field(default_factory=list)
 
 
+class HealthPoint(BaseModel):
+    version: int
+    score: float
+    created_at: datetime
+
+
 class HealthScoreResponse(BaseModel):
     current_score: float
     trend_7d: float = 0.0
@@ -195,6 +202,7 @@ class HealthScoreResponse(BaseModel):
     high_risk_count: int = 0
     medium_risk_count: int = 0
     low_risk_count: int = 0
+    history: list[HealthPoint] = []
 
 
 # ── Patches ──────────────────────────────────────────────

@@ -25,6 +25,7 @@ export interface GraphResponse {
 }
 export interface HealthScore {
   current_score: number;
+  trend_7d?: number;
   high_risk_count: number;
   medium_risk_count: number;
   low_risk_count: number;

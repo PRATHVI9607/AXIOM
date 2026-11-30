@@ -122,7 +122,11 @@ class FailurePredictor:
         else:
             how = f"depends on {labels[0]} through {hops} calls ({' -> '.join(reversed(labels))})"
         signals = node.features.get("signals") or []
-        extra = f"; risk signals: {', '.join(signals)}" if signals else ""
+        taint = node.features.get("taint") or {}
+        tagged = [
+            f"{s} (user-controlled input)" if taint.get(s) == "tainted" else s for s in signals
+        ]
+        extra = f"; risk signals: {', '.join(tagged)}" if signals else ""
         return f"{node.label} {how}{extra} (node risk {node.risk_score:.2f})"
 
 

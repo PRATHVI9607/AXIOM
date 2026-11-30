@@ -5,6 +5,12 @@ export function riskBand(score: number): RiskBand {
   return score >= 0.6 ? "high" : score >= 0.3 ? "med" : "low";
 }
 
+/** Status-bar text, e.g. "AXIOM 0.91 ▲0.04 (7d)"; the delta is omitted when ~zero. */
+export function formatStatus(score: number, d7?: number): string {
+  const delta = d7 && Math.abs(d7) >= 0.005 ? ` ${d7 > 0 ? "▲" : "▼"}${Math.abs(d7).toFixed(2)} (7d)` : "";
+  return `AXIOM ${score.toFixed(2)}${delta}`;
+}
+
 export function normalizePath(p: string): string {
   return p.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/\/$/, "");
 }

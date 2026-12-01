@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased — 2026-12-01
+
+### Accuracy
+- **XSS fails the gate** (severity 0.65 → 0.75) when request data reaches HTML. It is flagged
+  only when an HTML literal and request data meet in one string-building step (f-string, `%`,
+  `+`, `.format`, `''.join`). HTML escapers count as safe for XSS only (`escape`,
+  `conditional_escape`, `format_html`, `bleach.clean`, `Markup(...).format`, JS `escapeHtml`,
+  `encodeURIComponent`, `parseInt`). `<int:>`/`<float:>`/`<uuid:>` route params and
+  `request.method` are not tainted. Open redirect stays at 0.6 (reported, not gating).
+- **Test fixtures:** credential literals in test/fixture files are no longer reported as
+  hardcoded secrets or patched.
+- **Express inline handlers:** `app.get('/x', (req, res) => ...)` is analysed as its own
+  function, `GET /x`, and dead-code analysis treats it as an entry point.
+- **Module coupling** counts imports as well as calls.
+
+### Performance
+- Django `axiom check --include-tests` on 1 CPU: 21.4 s → 9.1 s. A precise `unchecked_null`
+  prefilter skips the AST context on ~95% of files, with identical output.
+
 ## 2.0.0 — 2026-11-30
 
 ### Breaking changes

@@ -1203,7 +1203,6 @@ def _detect_creds(ctx: _Ctx) -> list[_Finding]:
 
 
 # shortcut: ".get" misses the legal but unheard-of `x. get(...)`; widen to "get" if that ever matters.
-# shortcut: `d . get(k).x` (space after the dot) is not triggered; PEP 8 code never writes it.
 _TRIG_NULL = _Trig((".get", "match", "search"))
 
 

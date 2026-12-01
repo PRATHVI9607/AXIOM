@@ -49,7 +49,7 @@ Exit codes: 0 pass, 1 gate tripped, 2 error. GitHub Action:
 Find code that is unused, tangled or duplicated, and which tests a change affects. All offline, no server or DB needed.
 
 ```bash
-axiom insights .                      # dead code, import cycles, hotspots, unstable modules, duplicates
+axiom insights .                      # dead code, call cycles, hotspots, unstable modules, duplicates
 axiom deadcode . --min-confidence high  # only what is safe to delete
 axiom impact . --base origin/main --format pytest --fail-safe   # tests to run for this change ("ALL" if unsure)
 ```

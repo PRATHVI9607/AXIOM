@@ -3,3 +3,4 @@ tsconfig.json
 .vscode/**
 **/*.map
 node_modules/**
+media/icon.svg

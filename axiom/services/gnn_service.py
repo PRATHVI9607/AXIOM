@@ -47,7 +47,12 @@ _STRING_SIGNALS = frozenset(
 _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
     # Severity bands (CWE-style): critical 0.85, high 0.75-0.80, medium 0.5-0.6, low 0.3-0.4.
     # The default gate (0.7) fails on high and critical findings only.
-    ("eval_call", 0.85, ("python", *_JS), r"(?<![\w.])eval\s*\(|\bmathjs\.eval\s*\("),
+    (
+        "eval_call",
+        0.85,
+        ("python", *_JS),
+        r"(?<![\w.])eval\s*\(|\bmathjs\.eval\s*\(|\bImageMath\.(?:unsafe_)?eval\s*\(",
+    ),
     ("js_deserialize", 0.80, _JS, r"\.unserialize\s*\("),
     ("exec_call", 0.85, ("python",), r"(?<![\w.])exec\s*\("),
     ("os_system", 0.85, ("python",), r"\bos\.(?:system|popen)\s*\("),
@@ -76,7 +81,7 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "sql_concat",
         0.80,
         ("python",),
-        rf"""(?i)(?:\bf["']\s*{_SQL}[^"'\n]*\{{|(?P<q>["'])\s*{_SQL}(?:(?!(?P=q)).)*(?P=q)\s*(?:\+|%\s*[\w(]|\.format\s*\())""",
+        rf"""(?i)(?:\bf(?P<fq>["'])\s*{_SQL}(?:(?!(?P=fq))[^\n])*\{{|(?P<q>["'])\s*{_SQL}(?:(?!(?P=q)).)*(?P=q)\s*(?:\+|%\s*[\w(]|\.format\s*\())""",
     ),
     (
         "sql_concat",
@@ -145,7 +150,12 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         r"(?:\breturn|\+=|\bMarkup\s*\(|\bwrite\s*\()(?s:.){0,300}?<[A-Za-z/!]",
     ),
     ("xss", 0.75, _JS, r"\bres\.(?:send|write|end)\s*\("),
-    ("xxe", 0.75, ("python",), r"\bXMLParser\s*\(|\b(?:etree|lxml\.etree|minidom)\.\w+\s*\("),
+    (
+        "xxe",
+        0.75,
+        ("python",),
+        r"\bXMLParser\s*\(|\b(?:etree|lxml\.etree|minidom)\.\w+\s*\(|\bfeature_external_ges\b",
+    ),
     ("xxe", 0.75, _JS, r"\bparseXml\w*\s*\("),
     (
         "header_injection",
@@ -216,7 +226,7 @@ _REQ: dict[tuple[str, str], tuple[tuple[bool, tuple[str, ...]], ...]] = {
     ("ssti", "python"): ((False, ("render_template_string", ".format")),),
     ("xss", "python"): ((False, ("return", "+=", "Markup", "write")), (False, ("<",))),
     ("xss", "javascript"): ((False, ("res.send", "res.write", "res.end")),),
-    ("xxe", "python"): ((False, ("XMLParser", "etree.", "minidom.")),),
+    ("xxe", "python"): ((False, ("XMLParser", "etree.", "minidom.", "feature_external_ges")),),
     ("xxe", "javascript"): ((False, ("parseXml",)),),
     ("header_injection", "python"): ((False, (".headers", ".send_header", ".add_header")),),
     ("header_injection", "javascript"): ((False, ("res.set", "res.header", "res.append")),),

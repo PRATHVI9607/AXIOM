@@ -14,6 +14,8 @@ from axiom.services.patch_service import get_patch_generator
         ("aws_secret", "AKIAIOSFODNN7EXAMPLE"),
         ("db_password", "hunter22"),
         ("client_secret", "q8Zt3vR1xLp0Wm7N"),
+        ("DB_PASSWORD", "Summer 2024 Rocks"),  # spaces and digits are still a password
+        ("ADMIN_PASSWORD", "admin 123 pass"),
     ],
 )
 def test_real_secrets_flagged(name: str, value: str) -> None:
@@ -31,6 +33,8 @@ def test_real_secrets_flagged(name: str, value: str) -> None:
         ("api_key", "${API_KEY}"),
         ("token_url", "https://example.com/token"),
         ("secret", "secret"),
+        ("passwordError", "Password must be 8 to 18 characters"),
+        ("PASSWORD_MESSAGE", "Wrong password"),
     ],
 )
 def test_non_secrets_ignored(name: str, value: str) -> None:

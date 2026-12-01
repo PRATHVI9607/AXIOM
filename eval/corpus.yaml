@@ -63,3 +63,37 @@ repos:
       - {file: app/app.py, line: 28, class: hardcoded_secret, note: app.secret_key / HMAC key}
       - {file: app/app.py, line: 63, class: hardcoded_secret, note: admin123}
       - {file: app/app.py, line: 97, class: verify_disabled, note: jwt.decode verify=False}
+  PyGoat:
+    url: https://github.com/adeyosemanputra/pygoat
+    commit: 2aa4cc14f251e4a780e94e200aed6b36a5b15c21
+    expected:               # dockerized_labs/*: one Flask app per OWASP lab ("Intentionally vulnerable")
+      - {file: dockerized_labs/command_injection_lab/app.py, line: 29, class: command_injection, note: Popen shell=True with form domain}
+      - {file: dockerized_labs/command_injection_lab/app.py, line: 49, class: code_injection, note: eval of form value}
+      - {file: dockerized_labs/ssrf_lab/app.py, line: 22, class: path_traversal, note: open(join(dir, form value))}
+      - {file: dockerized_labs/ssrf_lab/app.py, line: 37, class: ssrf, note: requests.get(form url)}
+      - {file: dockerized_labs/sql_injection_lab/app.py, line: 57, class: sql_injection, note: f-string login query}
+      - {file: dockerized_labs/insec_des_lab/main.py, line: 40, class: deserialization, note: pickle.loads of form data}
+      - {file: dockerized_labs/software_integrity_lab/app.py, line: 44, class: deserialization, note: pickle.loads of cookie}
+      - {file: dockerized_labs/a9_uckv_lab/app.py, line: 62, class: deserialization, note: yaml.load Loader=yaml.Loader}
+      - {file: dockerized_labs/a9_uckv_lab/app.py, line: 94, class: code_injection, note: ImageMath.eval of form expression}
+      - {file: dockerized_labs/xxe_lab/app.py, line: 61, class: xxe, note: external general entities enabled}
+      - {file: pygoat/settings.py, line: 23, class: hardcoded_secret, note: Django SECRET_KEY}
+      - {file: dockerized_labs/auth_failure_lab/app.py, line: 44, class: hardcoded_secret, note: default admin password}
+      - {file: dockerized_labs/sde/app.py, line: 11, class: hardcoded_secret, note: API key sk-...}
+      - {file: dockerized_labs/xss_lab/app.py, line: 84, class: open_redirect, note: redirect(request.referrer)}
+      - {file: challenge/labs/security_headers_lab/app.py, line: 189, class: open_redirect, note: redirect(request.referrer)}
+      - {file: dockerized_labs/template_injection_lab/app.py, line: 26, class: ssti, note: stored SSTI, user content written into a Jinja template file}
+    # Left out: xss_lab template-level XSS, and placeholder keys ("your-secret-key-here"):
+    # AXIOM skips placeholders on purpose.
+  NodeGoat:
+    url: https://github.com/OWASP/NodeGoat
+    commit: c5cb68a7084e4ae7dcc60e6a98768720a81841e8
+    expected:               # OWASP NodeGoat tutorial (A1-A10) and inline "Fix for" comments
+      - {file: app/routes/contributions.js, line: 32, class: code_injection, note: A1 eval(req.body.preTax)}
+      - {file: app/routes/index.js, line: 72, class: open_redirect, note: A10 res.redirect(req.query.url)}
+      - {file: app/routes/research.js, line: 16, class: ssrf, note: needle.get(req.query.url + symbol)}
+      - {file: app/data/allocations-dao.js, line: 78, class: nosql_injection, note: A1 $where with threshold}
+      - {file: artifacts/db-reset.js, line: 18, class: hardcoded_secret, note: seeded admin password Admin_123}
+      - {file: artifacts/db-reset.js, line: 27, class: hardcoded_secret, note: seeded user password}
+      - {file: artifacts/db-reset.js, line: 35, class: hardcoded_secret, note: seeded user password}
+    # Left out: placeholder cookieSecret / cryptoKey in config/env/all.js (see PyGoat note).

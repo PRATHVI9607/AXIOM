@@ -237,12 +237,12 @@ def sigs(src, lang="python"):
         (
             "def f():\n    return send_from_directory('d', request.args['f'])",
             "file_inclusion",
-            True,
+            False,  # werkzeug safe_join
         ),
         (
             "def f():\n    return send_from_directory(request.args['d'], 'ok.txt')",
             "file_inclusion",
-            False,
+            True,  # a user-chosen directory
         ),
         ("def f():\n    return open(secure_filename(request.args['f']))", "file_inclusion", False),
         (
@@ -281,6 +281,45 @@ def sigs(src, lang="python"):
             True,
         ),  # an HTML escaper / generic `clean` is not a path sanitizer
         ("def f():\n    return f'<p>{request.method}</p>'", "xss", False),
+        ("def f():\n    return f'<p>{request.user.username}</p>'", "xss", True),  # user-chosen
+        ("def f():\n    return f'<p>{request.user.id}</p>'", "xss", False),
+        ("def f():\n    return redirect(reverse(request.args['next']))", "open_redirect", True),
+        ("def f():\n    return requests.get(reverse(request.args['u']))", "ssrf", True),
+        (
+            "def sanitize_input(s):\n    return s.strip()\n\n"
+            "def f():\n    return requests.get(sanitize_input(request.args['u']))",
+            "ssrf",
+            True,
+        ),  # a name is not a sanitizer
+        (
+            "def f():\n    return send_from_directory('.', request.args['f'])",
+            "file_inclusion",
+            True,
+        ),
+        (
+            "def f():\n    return send_from_directory(app.root_path, request.args['f'])",
+            "file_inclusion",
+            True,
+        ),
+        (
+            "def f():\n    q = f\"SELECT * FROM u WHERE n='{request.form['n']}'\"\n"
+            "    return c.execute(q)",
+            "sql_concat",
+            True,
+        ),  # inner quotes of the other kind inside an f-string
+        ("def f():\n    return ImageMath.eval(request.form['e'])", "eval_call", True),
+        (
+            "def f():\n    p = make_parser()\n    p.setFeature(feature_external_ges, True)\n"
+            "    return parseString(request.data, parser=p)",
+            "xxe",
+            True,
+        ),
+        (
+            "def f():\n    return redirect(url_for('index', next=request.args['n']))",
+            "open_redirect",
+            False,
+        ),
+        ("def f():\n    return redirect(request.referrer or '/')", "open_redirect", True),
         ("def f(request):\n    return render(request, 'a.html', {'x': '<b>'})", "xss", False),
         ("@app.route('/u/<int:uid>')\ndef f(uid):\n    return f'<b>{uid}</b>'", "xss", False),
         ("@app.route('/u/<name>')\ndef f(name):\n    return f'<b>{name}</b>'", "xss", True),
@@ -358,6 +397,11 @@ def test_request_sinks_python(src, sig, hit):
             "nosql_injection",
             False,
         ),
+        (
+            "function f(t) { return {$where: `this.stocks > '${t}'`} }",
+            "nosql_injection",
+            True,
+        ),  # $where runs JS: interpolation is injection even without req in sight
         ("function f(b) { return libxmljs.parseXml(b, {noent: true}) }", "xxe", True),
         ("function f(b) { return libxmljs.parseXml(b) }", "xxe", False),
         (

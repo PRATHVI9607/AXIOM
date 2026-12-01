@@ -35,6 +35,13 @@ _SKIP_LAST = frozenset(
         "type",
         "kind",
         "name",
+        "error",
+        "message",
+        "msg",
+        "hint",
+        "label",
+        "placeholder",
+        "prompt",
     }
 )
 _NAME_PARTS = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")

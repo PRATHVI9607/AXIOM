@@ -92,6 +92,16 @@ runs static-only automatically.
 - `.github/workflows/axiom.yml` + `axiom-action/` gate PRs on risk (set repo secrets
   `AXIOM_SERVER_URL`, `AXIOM_API_TOKEN`, `AXIOM_PROJECT_ID`).
 
+### Releases
+Push a tag that matches the version (`git tag v2.1.1 && git push origin v2.1.1`).
+`.github/workflows/release.yml` then:
+- publishes a GitHub Release (wheel, sdist, `.vsix`, notes from `CHANGELOG.md`)
+- pushes `ghcr.io/<owner>/axiom:<tag>` and `:latest`
+
+Two extra publish jobs stay off until you turn them on:
+- **PyPI:** add a trusted publisher on pypi.org (project `loki-axiom`, workflow `release.yml`, environment `pypi`), then set the repository variable `PYPI_PUBLISH=true`.
+- **VS Code Marketplace:** create a publisher, set `"publisher"` in `vscode-extension/package.json` to its ID, and store a Marketplace PAT as the repository secret `VSCE_PAT`.
+
 ## 8. Secrets & ops hygiene
 
 - All secrets via env / secret manager. `.env`, `*.pem` are gitignored — keep it that way.

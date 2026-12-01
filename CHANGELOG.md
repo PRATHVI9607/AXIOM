@@ -4,6 +4,22 @@
 
 First GitHub Release with downloadable builds; it also contains every 2.1.0 change (see CHANGELOG.md).
 
+- **Benchmark:** PyGoat and NodeGoat added to `eval/corpus.yaml`. Across 5 vulnerable apps:
+  recall 0.98, precision 0.85; clean repos still give 0 gate findings. Known misses: stored
+  SSTI via a written template file. Known false positives: sub-gate DOM-XSS hits in browser
+  JS, a sanitised lock-file path, and a Gruntfile shell command.
+- **New detections:** SQL f-strings with inner quotes of the other kind; Pillow
+  `ImageMath.eval`; SAX `setFeature(feature_external_ges, True)` (XXE); Mongo `$where` with
+  template interpolation.
+- **Fewer false alarms:**
+  - Server-set account fields (`request.user.id`, `.is_staff`, ...) are not attacker input.
+  - `redirect(url_for("view"))` / `reverse("view")` with a constant route is not an open redirect.
+  - `send_from_directory` is flagged for a user-chosen directory, or a user-chosen filename
+    under the app root; otherwise werkzeug's `safe_join` protects the filename.
+  - Validation messages (`passwordError = "..."`) are not secrets.
+- **Release workflow:** each `v*` tag publishes a GitHub Release (wheel, sdist, `.vsix`) and
+  pushes `ghcr.io/<owner>/axiom`. PyPI and Marketplace jobs are opt-in (see PRODUCTION.md).
+- **VS Code extension:** new full-colour icon and a more detailed sidebar scepter.
 - Helper sinks: `helper(**{'u': ...})` / `helper(**d)` with a local dict literal feed only the
   keys that carry request data. Parenthesised module-level lambdas are named; `x = 1, lambda ..`
   no longer names the lambda `x`.

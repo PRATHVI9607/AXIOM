@@ -1,16 +1,17 @@
 <svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-  <!-- AXIOM sidebar icon: a scepter — gem spearhead over a staff (Loki-scepter motif).
-       Monochrome; VS Code tints it with the activity-bar foreground color. -->
+  <!-- AXIOM sidebar icon: the extension icon's scepter (horn blades around a faceted gem, collar,
+       wrapped grip, pommel). Monochrome; VS Code tints it with the activity-bar foreground color. -->
   <g fill="currentColor">
-    <!-- gem / spear tip -->
-    <path d="M12 1.5 L15.2 5.5 L12 11 L8.8 5.5 Z" opacity="0.9"/>
-    <!-- inner facet -->
-    <path d="M12 4 L13.4 5.7 L12 9 L10.6 5.7 Z" opacity="0.45"/>
-    <!-- crossguard -->
-    <rect x="7.5" y="10.4" width="9" height="1.7" rx="0.8"/>
-    <!-- staff -->
-    <rect x="11.1" y="12" width="1.8" height="10.5" rx="0.9"/>
-    <!-- pommel -->
-    <circle cx="12" cy="22.6" r="1.2"/>
+    <path id="b" d="M11.3 10.9 C 8.8 10.7 6.6 8.8 6.4 6 C 6.3 4.1 7.1 2.6 8.4 1.4 C 7.9 3.2 7.8 5.1 8.6 6.8 C 9.3 8.1 10.3 9 11.4 9.6 Z"/>
+    <use href="#b" transform="translate(24 0) scale(-1 1)"/>
+    <path d="M12 2.4 L13.9 6 L12 9.5 L10.1 6 Z" opacity="0.55"/>
+    <path d="M12 2.4 L13.9 6 L12 9.5 Z"/>
+    <path d="M9.3 9.8 L14.7 9.8 L13.8 11.3 L10.2 11.3 Z"/>
+    <rect x="11.35" y="11.2" width="1.3" height="9.6" rx="0.65"/>
+    <rect x="10.95" y="14.6" width="2.1" height="4.8" rx="0.5"/>
+    <g opacity="0.45" fill="none" stroke="currentColor" stroke-width="0.45">
+      <path d="M10.95 15.9 L13.05 15.2"/><path d="M10.95 17.2 L13.05 16.5"/><path d="M10.95 18.5 L13.05 17.8"/>
+    </g>
+    <path d="M12 20.4 L13.2 21.7 L12 23.1 L10.8 21.7 Z"/>
   </g>
 </svg>

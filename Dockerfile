@@ -3,7 +3,7 @@ FROM python:3.12-slim AS builder
 ENV PIP_NO_CACHE_DIR=1
 WORKDIR /src
 RUN pip install --upgrade pip build
-COPY pyproject.toml README.md alembic.ini ./
+COPY pyproject.toml README.md LICENSE alembic.ini ./
 COPY axiom ./axiom
 RUN python -m build --wheel -o /wheels
 

@@ -1,0 +1,85 @@
+<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+  <!-- AXIOM extension icon (source for media/icon.png): an original Norse-style scepter, a faceted
+       green gem held by two horn blades over a gold collar, wrapped grip and pommel. -->
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="35%" r="75%">
+      <stop offset="0" stop-color="#16352a"/>
+      <stop offset="0.6" stop-color="#0a1a14"/>
+      <stop offset="1" stop-color="#040907"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#5dffa8" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#22c46f" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#22c46f" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5e430b"/>
+      <stop offset="0.35" stop-color="#f6d77e"/>
+      <stop offset="0.55" stop-color="#d1a136"/>
+      <stop offset="1" stop-color="#6b4b0e"/>
+    </linearGradient>
+    <linearGradient id="horn" x1="0" y1="1" x2="0.4" y2="0">
+      <stop offset="0" stop-color="#7a5710"/>
+      <stop offset="0.45" stop-color="#e9c264"/>
+      <stop offset="0.8" stop-color="#fff0b8"/>
+      <stop offset="1" stop-color="#c8952a"/>
+    </linearGradient>
+    <linearGradient id="gemL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d6ffe9"/>
+      <stop offset="0.5" stop-color="#3fdc8a"/>
+      <stop offset="1" stop-color="#138a4c"/>
+    </linearGradient>
+    <linearGradient id="gemR" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2fbf74"/>
+      <stop offset="1" stop-color="#06402a"/>
+    </linearGradient>
+    <linearGradient id="leather" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1c120b"/>
+      <stop offset="0.4" stop-color="#5a3a22"/>
+      <stop offset="1" stop-color="#1a110a"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="124" height="124" rx="26" fill="url(#bg)"/>
+  <rect x="2.5" y="2.5" width="123" height="123" rx="25.5" fill="none" stroke="#2c5a44" stroke-opacity="0.6"/>
+  <circle cx="64" cy="34" r="30" fill="url(#glow)"/>
+
+  <!-- staff -->
+  <rect x="60.5" y="56" width="7" height="58" rx="3.5" fill="url(#gold)"/>
+  <!-- wrapped leather grip -->
+  <rect x="59.5" y="80" width="9" height="24" rx="2.5" fill="url(#leather)"/>
+  <g stroke="#c9a04a" stroke-width="1.1" stroke-linecap="round" opacity="0.75">
+    <path d="M59.8 83 L68.2 80.6"/><path d="M59.8 87 L68.2 84.6"/><path d="M59.8 91 L68.2 88.6"/>
+    <path d="M59.8 95 L68.2 92.6"/><path d="M59.8 99 L68.2 96.6"/><path d="M59.8 103 L68.2 100.6"/>
+  </g>
+  <rect x="58.5" y="78" width="11" height="3" rx="1.5" fill="url(#gold)"/>
+  <rect x="58.5" y="103" width="11" height="3" rx="1.5" fill="url(#gold)"/>
+  <!-- pommel -->
+  <path d="M64 109 L70 115 L64 122 L58 115 Z" fill="url(#gold)"/>
+  <path d="M64 109 L70 115 L64 115 Z" fill="#fff0b8" opacity="0.55"/>
+
+  <!-- horn blades (left, then mirrored right) -->
+  <g id="blade">
+    <path d="M60 58 C 47 57, 35 47, 34 32 C 33.5 22, 38 14, 45 8
+             C 42 17, 41.5 27, 46 36 C 49.5 43, 55 48, 61 51 Z"
+          fill="url(#horn)" stroke="#4a3206" stroke-width="0.8"/>
+    <path d="M45 8 C 40 16, 38.5 27, 42 36 C 44.5 42, 49 47, 55 51"
+          fill="none" stroke="#fff6d2" stroke-width="1.1" stroke-opacity="0.7" stroke-linecap="round"/>
+  </g>
+  <use href="#blade" transform="translate(128 0) scale(-1 1)"/>
+
+  <!-- collar -->
+  <path d="M50 52 L78 52 L73 60 L55 60 Z" fill="url(#gold)" stroke="#4a3206" stroke-width="0.8"/>
+  <path d="M53 55.5 L75 55.5" stroke="#5e430b" stroke-width="1"/>
+  <circle cx="64" cy="56.5" r="2.2" fill="#2fbf74" stroke="#fff0b8" stroke-width="0.6"/>
+
+  <!-- faceted gem -->
+  <path d="M64 14 L74 32 L64 51 L54 32 Z" fill="#0a4a2f"/>
+  <path d="M64 14 L64 51 L54 32 Z" fill="url(#gemL)"/>
+  <path d="M64 14 L74 32 L64 51 Z" fill="url(#gemR)"/>
+  <path d="M64 14 L59 32 L64 51 L69 32 Z" fill="#7cf5b4" opacity="0.35"/>
+  <path d="M54 32 L74 32" stroke="#b9ffd8" stroke-width="0.6" opacity="0.6"/>
+  <path d="M64 14 L74 32 L64 51 L54 32 Z" fill="none" stroke="#d6ffe9" stroke-width="0.8" stroke-opacity="0.8"/>
+  <!-- sparkle -->
+  <path d="M59 22 L60 25 L63 26 L60 27 L59 30 L58 27 L55 26 L58 25 Z" fill="#ffffff" opacity="0.9"/>
+</svg>

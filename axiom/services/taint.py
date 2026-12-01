@@ -151,6 +151,9 @@ _HTML_SANITIZERS = frozenset({"conditional_escape", "format_html", "format_html_
 _SAFE_ATTRS = frozenset({"request.method"})  # server-validated verb, not attacker text
 # Calls whose output is an encoded token (base64url): no CR/LF, quotes or path separators.
 _SAFE_CALLS = frozenset({"jwt.encode"})
+# Server-set account fields; username, email and profile text are user-chosen.
+_USER_SAFE = frozenset({"id", "pk", "is_authenticated", "is_staff", "is_superuser", "is_active"})
+_APP_ROOT_DIRS = (".", "", "./")
 _ALLOW_CHECKS = frozenset({"url_has_allowed_host_and_scheme", "is_safe_url"})
 _TYPED_PARAM = re.compile(r"<(?:int|float|uuid):(\w+)>")  # Flask/Werkzeug converters
 _JS_HTML_SANITIZER = re.compile(
@@ -176,7 +179,9 @@ def _taints(e: ast.AST, tainted: set[str], html: bool = False) -> bool:
             return False
     if isinstance(e, ast.Name):
         return e.id == "request" or e.id in tainted
-    if isinstance(e, ast.Attribute) and _dotted(e) in _SAFE_ATTRS:
+    if isinstance(e, ast.Attribute) and (
+        _dotted(e) in _SAFE_ATTRS or _dotted(e) in {f"request.user.{a}" for a in _USER_SAFE}
+    ):
         return False
     if isinstance(e, ast.Attribute) and _dotted(e) in _SELF_SOURCES:
         return True
@@ -221,6 +226,28 @@ def _tainted_names(nodes: list[ast.AST], seed: frozenset[str] = frozenset()) -> 
                 tainted |= new
                 changed = changed or bool(new)
     return tainted
+
+
+def _app_root(args: list[ast.expr]) -> bool:
+    """`"."`, `os.getcwd()` or `app.root_path` as a served directory."""
+    if not args:
+        return False
+    a = args[0]
+    if isinstance(a, ast.Constant):
+        return a.value in _APP_ROOT_DIRS
+    return _dotted(a.func if isinstance(a, ast.Call) else a).endswith(("getcwd", "root_path"))
+
+
+def _internal_url(c: ast.Call) -> bool:
+    """`redirect(url_for("view", ...))` / `reverse("view")`: the target is a fixed app route."""
+    a = c.args[0] if c.args else None
+    return (
+        isinstance(a, ast.Call)
+        and isinstance(a.func, ast.Name)
+        and a.func.id in ("url_for", "reverse")
+        and bool(a.args)
+        and isinstance(a.args[0], ast.Constant)
+    )
 
 
 def _is_html(e: ast.AST) -> bool:
@@ -283,7 +310,10 @@ def _request_verdict(
         return any(
             (_dotted(c.func) in ("open", "io.open") and arg(c))
             or (last(c) == "send_file" and arg(c))
-            or (last(c) == "send_from_directory" and arg(c, 1, "filename"))
+            # werkzeug safe_joins the filename: risky when the directory is user-chosen, or is
+            # the app root (the filename then reaches source, .env, the DB)
+            or (last(c) == "send_from_directory" and arg(c, 0, "directory"))
+            or (last(c) == "send_from_directory" and _app_root(c.args[:1]) and arg(c, 1, "path"))
             for c in calls
         )
     if kind == "ssrf":
@@ -293,7 +323,7 @@ def _request_verdict(
         )
     if kind == "open_redirect":
         return any(
-            (last(c) in ("redirect", "HttpResponseRedirect") and arg(c))
+            (last(c) in ("redirect", "HttpResponseRedirect") and arg(c) and not _internal_url(c))
             or (last(c) == "send_header" and _is_header(c, "location") and arg(c, 1))
             for c in calls
         )
@@ -351,7 +381,17 @@ def _request_verdict(
             and arg(c)
             for c in calls
         )
-        return explicit or (parse and not hardened and "defusedxml" not in ast.dump(tree))
+        sax_ges = any(  # parser.setFeature(feature_external_ges, True): entities resolved
+            last(c) == "setFeature"
+            and len(c.args) == 2
+            and _dotted(c.args[0]).endswith("feature_external_ges")
+            and isinstance(c.args[1], ast.Constant)
+            and bool(c.args[1].value)
+            for c in calls
+        )
+        return (
+            explicit or sax_ges or (parse and not hardened and "defusedxml" not in ast.dump(tree))
+        )
     return False
 
 
@@ -597,6 +637,8 @@ def _js_request_verdict(kind: str, text: str, region: str) -> bool:
         if not _HTML_RX.search(region):
             return False
         region = _JS_HTML_SANITIZER.sub("0", region)  # escaped / numeric values are safe
+    if kind == "nosql_injection" and re.match(r"\s*:\s*`[^`]*\$\{", region):  # after `$where`
+        return True  # Mongo runs $where as JavaScript: any interpolation is code injection
     if kind == "nosql_injection" and (re.search(r"(?<!\$)\bwhere\s*:|=>|\bfunction\b", region)):
         return False  # Sequelize `{where: ...}` is parameterized SQL; Array.find takes a callback
     return _js_sees(region, tainted)

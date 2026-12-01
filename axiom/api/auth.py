@@ -4,16 +4,14 @@ from __future__ import annotations
 
 import logging
 import secrets
-import time
-from collections import defaultdict, deque
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project
@@ -40,7 +38,7 @@ from axiom.models.api_models import (
     TokenResponse,
     UserOut,
 )
-from axiom.models.db_models import ApiKey, User
+from axiom.models.db_models import ApiKey, LoginAttempt, User
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -51,25 +49,30 @@ GITHUB_USER = "https://api.github.com/user"
 GITHUB_ORGS = "https://api.github.com/user/orgs"
 _STATE_COOKIE = "axiom_oauth_state"
 
-# shortcut: in-memory per-process limiter; use a shared store (Redis) behind multiple workers.
-_LOGIN_LIMIT, _LOGIN_WINDOW = 10, 60.0
-_login_hits: dict[str, deque[float]] = defaultdict(deque)
+_LOGIN_LIMIT, _LOGIN_WINDOW = 10, timedelta(seconds=60)
 
 
-def _rate_limit_login(request: Request) -> None:
-    """Sliding-window limit on password login attempts per client IP (429 when exceeded)."""
-    ip = request.client.host if request.client else "unknown"
-    now = time.monotonic()
-    hits = _login_hits[ip]
-    while hits and now - hits[0] > _LOGIN_WINDOW:
-        hits.popleft()
-    if len(hits) >= _LOGIN_LIMIT:
+async def _rate_limit_login(request: Request, db: AsyncSession = Depends(get_db)) -> None:
+    """Sliding-window limit on password login attempts per client IP (429 when exceeded).
+
+    Attempts live in the database, so every replica enforces the same limit.
+    """
+    ip = (request.client.host if request.client else "unknown")[:64]
+    now = datetime.now(UTC)
+    cutoff = now - _LOGIN_WINDOW
+    await db.execute(delete(LoginAttempt).where(LoginAttempt.at < cutoff))
+    recent = await db.scalar(
+        select(func.count()).select_from(LoginAttempt).where(LoginAttempt.ip == ip)
+    )
+    if (recent or 0) >= _LOGIN_LIMIT:
+        await db.commit()
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many login attempts",
-            headers={"Retry-After": str(int(_LOGIN_WINDOW))},
+            headers={"Retry-After": str(int(_LOGIN_WINDOW.total_seconds()))},
         )
-    hits.append(now)
+    db.add(LoginAttempt(ip=ip, at=now))
+    await db.commit()
 
 
 def _issue_tokens(user: User) -> TokenResponse:

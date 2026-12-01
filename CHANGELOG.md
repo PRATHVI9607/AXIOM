@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — 2026-12-01
+## 2.1.0 — 2026-12-01
 
 ### Accuracy
 - **XSS fails the gate** (severity 0.65 → 0.75) when request data reaches HTML. It is flagged
@@ -14,6 +14,20 @@
 - **Express inline handlers:** `app.get('/x', (req, res) => ...)` is analysed as its own
   function, `GET /x`, and dead-code analysis treats it as an entry point.
 - **Module coupling** counts imports as well as calls.
+- **Helper sinks (Python, same file):** a function that passes request data to a helper whose
+  parameter reaches a sink now gets that sink, e.g. `FETCH = lambda u: urlopen(u)` then
+  `FETCH(request.args["u"])` is SSRF. Matching is by plain-name call and parameter position.
+  Module-level `NAME = lambda ...` assignments are analysed as functions.
+- **Fewer false alarms:** `jwt.encode(...)` output (base64url) is safe in headers;
+  helpers that validate their input (`is_safe_url`, `x in ALLOWED`) don't pass sinks on;
+  HTTP-client callbacks (`$.get`, `axios.get`, ...) are not routes.
+- Benchmark: recall 0.97 → 1.00 and precision 0.94 → 1.00 on the vulnerable apps, still 0
+  gate findings on click, requests and express.
+
+### Operations
+- **Login rate limiting is shared across replicas.** Attempts are stored in the new
+  `login_attempts` table (migration `0006`), so every API replica enforces the same 10/min
+  per-IP limit. Run `axiom migrate` when upgrading.
 
 ### Performance
 - Django `axiom check --include-tests` on 1 CPU: 21.4 s → 9.1 s. A precise `unchecked_null`

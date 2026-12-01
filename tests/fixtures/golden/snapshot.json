@@ -811,6 +811,18 @@
 1.0
 ],
 [
+"sha256:bea30c831ffbe2c00942a124f44ea1aa",
+"sha256:d4f8a305b7f8f66cac1e355ac86876a9",
+"CALLS",
+1.0
+],
+[
+"sha256:bea30c831ffbe2c00942a124f44ea1aa",
+"sha256:e1ba09c966301e9d25a0baef9ae821b6",
+"CALLS",
+1.0
+],
+[
 "sha256:bfc7854c2d64bb798ff9dcdfa971462d",
 "sha256:d805a48a9a3f88655a14db88b94b5a80",
 "CALLS",
@@ -17751,6 +17763,130 @@
 {
 "call_refs": [
 [
+"urlopen",
+"urllib.request"
+],
+[
+"Request",
+"urllib.request"
+]
+],
+"called_by": [
+"sha256:bea30c831ffbe2c00942a124f44ea1aa"
+],
+"calls": [
+"urlopen",
+"Request"
+],
+"class_bases": [],
+"class_name": "",
+"content_hash": "da358ac6ee0477294b91ad9fab9f937042077bf3adc237b68c7b20d4b3178f0c",
+"decorators": [],
+"end_line": 7,
+"file_path": "equiv/dsvw.py",
+"function_name": "FETCH",
+"id": "sha256:e1ba09c966301e9d25a0baef9ae821b6",
+"imports": {
+"html": "html",
+"http": "http",
+"http.client": "http.client",
+"http.server": "http.server",
+"io": "io",
+"json": "json",
+"lxml": "lxml",
+"lxml.etree": "lxml.etree",
+"os": "os",
+"pickle": "pickle",
+"random": "random",
+"re": "re",
+"socket": "socket",
+"socketserver": "socketserver",
+"sqlite3": "sqlite3",
+"string": "string",
+"subprocess": "subprocess",
+"sys": "sys",
+"time": "time",
+"traceback": "traceback",
+"urllib": "urllib",
+"urllib.parse": "urllib.parse",
+"urllib.request": "urllib.request",
+"xml": "xml",
+"xml.etree.ElementTree": "xml.etree.ElementTree"
+},
+"language": "python",
+"mask": [
+"a9d17279bcced9a8e0d9742190ad9a4f",
+"54b5f679d69fea25ba2c2235d93f5a5d"
+],
+"qualified_name": "FETCH",
+"source_text": "54b5f679d69fea25ba2c2235d93f5a5d",
+"start_line": 7
+},
+{
+"call_refs": [
+[
+"decode",
+"value.encode(\"latin-1\", \"replace\")"
+],
+[
+"encode",
+"value"
+]
+],
+"called_by": [
+"sha256:bea30c831ffbe2c00942a124f44ea1aa"
+],
+"calls": [
+"decode",
+"encode"
+],
+"class_bases": [],
+"class_name": "",
+"content_hash": "bb2500e1bf639751ad19fb7059e95e1d0804cfdeae5aae240b6da659cefb2874",
+"decorators": [],
+"end_line": 7,
+"file_path": "equiv/dsvw.py",
+"function_name": "LATIN1",
+"id": "sha256:d4f8a305b7f8f66cac1e355ac86876a9",
+"imports": {
+"html": "html",
+"http": "http",
+"http.client": "http.client",
+"http.server": "http.server",
+"io": "io",
+"json": "json",
+"lxml": "lxml",
+"lxml.etree": "lxml.etree",
+"os": "os",
+"pickle": "pickle",
+"random": "random",
+"re": "re",
+"socket": "socket",
+"socketserver": "socketserver",
+"sqlite3": "sqlite3",
+"string": "string",
+"subprocess": "subprocess",
+"sys": "sys",
+"time": "time",
+"traceback": "traceback",
+"urllib": "urllib",
+"urllib.parse": "urllib.parse",
+"urllib.request": "urllib.request",
+"xml": "xml",
+"xml.etree.ElementTree": "xml.etree.ElementTree"
+},
+"language": "python",
+"mask": [
+"5ebaac3fb1c4f0f60c36454ab83a7542",
+"876d6343510cbce9c5a69bcab692fc5a"
+],
+"qualified_name": "LATIN1",
+"source_text": "876d6343510cbce9c5a69bcab692fc5a",
+"start_line": 7
+},
+{
+"call_refs": [
+[
 "connect",
 "sqlite3"
 ],
@@ -25375,7 +25511,7 @@
 "fan_out": 6,
 "loc": 87,
 "risk_breakdown": {
-"complexity": 0.147,
+"complexity": 0.1471,
 "runtime": 0.0
 },
 "signals": []
@@ -25384,7 +25520,7 @@
 2913,
 2999
 ],
-"risk": 0.147
+"risk": 0.1471
 },
 "sha256:5a0b45bad33677b7d75009be9220154a": {
 "features": {
@@ -27341,21 +27477,15 @@
 "loc": 24,
 "risk_breakdown": {
 "complexity": 0.0375,
-"header_injection": 0.5,
 "runtime": 0.0
 },
-"signals": [
-"header_injection"
-],
-"taint": {
-"header_injection": "tainted"
-}
+"signals": []
 },
 "lines": [
 171,
 194
 ],
-"risk": 0.5375
+"risk": 0.0375
 },
 "sha256:be75907f41bd8911b15f5e942ead1d35": {
 "features": {
@@ -27385,7 +27515,7 @@
 "features": {
 "branches": 71,
 "fan_in": 1,
-"fan_out": 0,
+"fan_out": 2,
 "loc": 63,
 "risk_breakdown": {
 "complexity": 0.1495,
@@ -27398,6 +27528,7 @@
 "shell_true": 0.1275,
 "sql_concat": 0.0005,
 "sql_format": 0.0038,
+"ssrf": 0.0,
 "ssti": 0.0,
 "xss": 0.0,
 "xxe": 0.0
@@ -27413,7 +27544,8 @@
 "ssti",
 "xss",
 "xxe",
-"header_injection"
+"header_injection",
+"ssrf"
 ],
 "taint": {
 "exec_call": "tainted",
@@ -27424,6 +27556,7 @@
 "shell_true": "tainted",
 "sql_concat": "tainted",
 "sql_format": "tainted",
+"ssrf": "tainted",
 "ssti": "tainted",
 "xss": "tainted",
 "xxe": "tainted"
@@ -27939,6 +28072,24 @@
 ],
 "risk": 0.8575
 },
+"sha256:d4f8a305b7f8f66cac1e355ac86876a9": {
+"features": {
+"branches": 0,
+"fan_in": 1,
+"fan_out": 0,
+"loc": 1,
+"risk_breakdown": {
+"complexity": 0.0,
+"runtime": 0.0
+},
+"signals": []
+},
+"lines": [
+7,
+7
+],
+"risk": 0.0
+},
 "sha256:d6297dfc0ca9fbcb0aa6512f13a42d6d": {
 "features": {
 "branches": 6,
@@ -28136,6 +28287,24 @@
 3753
 ],
 "risk": 0.0375
+},
+"sha256:e1ba09c966301e9d25a0baef9ae821b6": {
+"features": {
+"branches": 0,
+"fan_in": 1,
+"fan_out": 0,
+"loc": 1,
+"risk_breakdown": {
+"complexity": 0.0,
+"runtime": 0.0
+},
+"signals": []
+},
+"lines": [
+7,
+7
+],
+"risk": 0.0
 },
 "sha256:e2b5966203dc4ba3c1712d6ec2f46bf6": {
 "features": {

@@ -82,7 +82,9 @@ _JS = _Cfg(
 )
 _CFGS: dict[str, _Cfg] = {
     "python": _Cfg(
-        frozenset({"function_definition"}), frozenset({"class_definition"}), frozenset({"call"})
+        frozenset({"function_definition", "lambda"}),
+        frozenset({"class_definition"}),
+        frozenset({"call"}),
     ),
     "javascript": _JS,
     "typescript": _JS,
@@ -560,6 +562,9 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
                 )
                 recv = m.group(1) if m else ""
         return text(name_n), recv
+    if t == "lambda":  # python: only `NAME = lambda ...` at module level is a named helper
+        nm = _module_lambda_name(node, text)
+        return (nm, "") if nm else None
     name_n = node.child_by_field_name("name")
     if name_n is not None:
         return text(name_n), ""
@@ -574,7 +579,29 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
     return None
 
 
+def _module_lambda_name(node: Any, text: Any) -> str:
+    """Name of a module-level `FETCH = lambda u: ..` (or tuple-assigned) lambda, else ''."""
+    p, idx = node.parent, -1
+    if p is not None and p.type == "expression_list":
+        idx = next(i for i, c in enumerate(p.named_children) if c.id == node.id)
+        p = p.parent
+    stmt = p.parent if p is not None and p.type == "assignment" else None
+    if stmt is None or stmt.type != "expression_statement" or stmt.parent is None:
+        return ""
+    if stmt.parent.type != "module":
+        return ""
+    left = p.child_by_field_name("left")
+    if left is not None and idx >= 0 and left.type in ("pattern_list", "tuple_pattern"):
+        kids = left.named_children
+        left = kids[idx] if idx < len(kids) else None
+    return str(text(left)) if left is not None and left.type == "identifier" else ""
+
+
 _ROUTE_VERBS = frozenset({"get", "post", "put", "delete", "patch", "all", "options", "head"})
+# HTTP *clients* share the verbs: `$.get(url, (data, status) => ..)` is a callback, not a route.
+_HTTP_CLIENTS = frozenset(
+    {"$", "jQuery", "axios", "request", "superagent", "needle", "got", "http", "https"}
+)
 
 
 def _route_call(node: Any, text: Any) -> tuple[str, str, str] | None:
@@ -591,6 +618,7 @@ def _route_call(node: Any, text: Any) -> tuple[str, str, str] | None:
         or fn.type != "member_expression"
         or prop is None
         or text(prop) not in _ROUTE_VERBS
+        or text(fn.child_by_field_name("object") or prop) in _HTTP_CLIENTS
         or first is None
         or first.type not in ("string", "template_string")
         or first.id == node.id

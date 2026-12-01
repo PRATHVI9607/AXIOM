@@ -31,6 +31,7 @@ os.environ["AXIOM_ALLOWED_HOSTS"] = "localhost,127.0.0.1,testserver"
 os.environ["AXIOM_AUTH_REQUIRED"] = "true"
 
 _TABLES = [
+    "login_attempts",
     "health_history",
     "graph_snapshots",
     "patches",
@@ -121,7 +122,7 @@ def sql(query: str, *params: Any) -> list[tuple[Any, ...]]:
 @pytest.fixture(autouse=True)
 def _isolate() -> Iterator[None]:
     """Fresh settings cache + empty tables + reset module-level state for every test."""
-    from axiom.api import auth, health
+    from axiom.api import health
     from axiom.core.config import get_settings
 
     get_settings.cache_clear()
@@ -134,7 +135,6 @@ def _isolate() -> Iterator[None]:
     else:
         for t in _TABLES:
             sql(f"DELETE FROM {t}")
-    auth._login_hits.clear()
     health._ebpf_cache = (0.0, False)
     yield
     get_settings.cache_clear()

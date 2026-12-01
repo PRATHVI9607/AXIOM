@@ -341,6 +341,11 @@ def test_request_sinks_python(src, sig, hit):
             "xss",
             False,
         ),
+        (
+            "function f(req, res) { res.send('<p>' + req.body.name.length + '</p>') }",
+            "xss",
+            True,
+        ),  # `.length` of request JSON is attacker text: {"name": {"length": "<script>"}}
         ("function f(req, res) { res.setHeader('X', req.query.v) }", "header_injection", True),
         ("function f(req, res) { db.users.find(req.body) }", "nosql_injection", True),
         (
@@ -410,3 +415,58 @@ def test_fstring_fields_are_code_on_every_python() -> None:
         "def f(x):\n    return f\"v={eval(x)!r:>5} {{lit}} {d['k']}\"\n", "python"
     )
     assert "eval(x)" in code and "lit" not in code and "'k'" not in code and "d[' ']" in code
+
+
+def test_wrapper_helpers_pass_params_into_sinks():
+    from axiom.services.taint import wrapper_calls, wrapper_sinks
+
+    fetch = wrapper_sinks("def fetch(u, t=5):\n    return urlopen(u, timeout=t)\n", ["ssrf"])
+    assert fetch == {"fetch": (["u", "t"], {"ssrf": {"u"}})}
+    assert wrapper_sinks("A, F = 1, lambda u: requests.get(u)\n", ["ssrf"])["F"][1] == {
+        "ssrf": {"u"}
+    }
+    assert wrapper_sinks("lambda u: urlopen(u)", ["ssrf"], "FETCH")["FETCH"][1] == {"ssrf": {"u"}}
+    assert wrapper_sinks("def ping():\n    return urlopen('http://x')\n", ["ssrf"]) == {}
+    call = "def view():\n    return fetch({})\n".format
+    assert wrapper_calls(call("request.args['u']"), [], fetch) == {"ssrf"}
+    assert wrapper_calls(call("u=request.args['u']"), [], fetch) == {"ssrf"}
+    assert wrapper_calls(call("'http://x'"), [], fetch) == set()
+    assert wrapper_calls(call("'http://x', request.args['t']"), [], fetch) == set()  # timeout only
+    guarded = (
+        "def safe_redirect(url):\n"
+        "    if not url_has_allowed_host_and_scheme(url, ALLOWED):\n        url = '/'\n"
+        "    return redirect(url)\n"
+    )
+    assert wrapper_sinks(guarded, ["open_redirect"]) == {}  # the helper validates its input
+
+
+def test_helper_sink_reaches_the_request_handler():
+    """Regression (DSVW): FETCH = lambda u: urlopen(u); a handler calls FETCH(request data)."""
+    src = (
+        "import urllib.request\n"
+        "FETCH = lambda url: urllib.request.urlopen(url)\n\n"
+        "def view():\n    return FETCH(request.args['u']).read()\n\n"
+        "def safe():\n    return FETCH('https://example.com').read()\n"
+    )
+    import tempfile
+    from pathlib import Path
+
+    from axiom.services.ast_service import get_parser
+    from axiom.services.gnn_service import get_gnn
+
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "app.py"
+        f.write_text(src)
+        g = get_gnn().build_graph(get_parser().parse_file(str(f)))
+    sig = {n.label: n.features["signals"] for n in g.nodes.values()}
+    assert "ssrf" in sig["view"] and "ssrf" not in sig["safe"] and "ssrf" not in sig["FETCH"]
+
+
+def test_jwt_token_in_header_is_not_injection():
+    """Regression (Vulnerable-Flask-App login): a JWT is base64url, it cannot carry CR/LF."""
+    src = (
+        "def login():\n    u = request.json['username']\n"
+        "    tok = jwt.encode({'user': u}, KEY)\n    resp.headers['Authorization'] = tok\n"
+    )
+    assert "header_injection" not in sigs(src)
+    assert "header_injection" in sigs(src.replace("jwt.encode({'user': u}, KEY)", "u"))

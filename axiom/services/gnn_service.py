@@ -21,7 +21,14 @@ import numpy as np
 
 from axiom.services.ast_service import ParsedFunction
 from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
-from axiom.services.taint import CONSTANT_FACTOR, SINKS, analyze
+from axiom.services.taint import (
+    CONSTANT_FACTOR,
+    SINKS,
+    Helper,
+    analyze,
+    wrapper_calls,
+    wrapper_sinks,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -940,8 +947,12 @@ class GNNEngine:
         rt = np.zeros((n, 4), np.float32)
         rt_keys = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
         signal_names: list[list[str]] = []
+        dropped: list[list[str]] = []
+        taints: list[dict[str, str]] = []
         for i, fn in enumerate(functions):
-            names, sevs, taint = self._signals(fn)
+            names, sevs, taint, gone = self._signals(fn)
+            dropped.append(gone)
+            taints.append(taint)
             if is_test and "hardcoded_secret" in names and is_test(fn.file_path):
                 k = names.index("hardcoded_secret")
                 del names[k], sevs[k]
@@ -968,6 +979,7 @@ class GNNEngine:
                 },
             )
 
+        self._wrapper_sinks(functions, graph, signal_names, sev_lists, taints, dropped)
         edge_w = self._resolve_calls(functions)
         src = np.fromiter((s for s, _ in edge_w), np.int64, len(edge_w))
         dst = np.fromiter((t for _, t in edge_w), np.int64, len(edge_w))
@@ -1004,18 +1016,22 @@ class GNNEngine:
         return graph
 
     @staticmethod
-    def _signals(fn: ParsedFunction) -> tuple[list[str], list[float], dict[str, str]]:
-        """Matched signals, severities (constant-argument sinks scaled down) and sink taint."""
+    def _signals(
+        fn: ParsedFunction,
+    ) -> tuple[list[str], list[float], dict[str, str], list[str]]:
+        """Matched signals, severities (constant-argument sinks scaled down), sink taint, and the
+        request sinks dropped as safe (their data isn't from a request, e.g. a helper's parameter).
+        """
         rules = _SIGNALS.get(fn.language)
         text = fn.source_text
         if not rules or not text:
-            return [], [], {}
+            return [], [], {}, []
         # Masking only blanks characters, so a literal absent from the raw text is absent from both
         # masked views: rules failing the check there can be dropped before masking at all.
         low = text.lower()
         live = [r for r in rules if not r[4] or _passes(r[4], text, low)]
         if not live:
-            return [], [], {}
+            return [], [], {}, []
         code, nocomment = mask_source(text, fn.language)
         seen: dict[str, float] = {}
         hits: dict[str, tuple[str, re.Match[str]]] = {}
@@ -1036,12 +1052,50 @@ class GNNEngine:
         taint = (
             analyze(fn.language, text, sinks, hits, fn.decorators) if sinks else {}
         )  # lazy: sinks only
-        for n in [n for n, v in taint.items() if v == "safe"]:
+        dropped = [n for n, v in taint.items() if v == "safe"]
+        for n in dropped:
             del seen[n], taint[n]  # request-flow sink without attacker-controlled data
         for n, verdict in taint.items():
             if verdict == "constant":
                 seen[n] *= CONSTANT_FACTOR
-        return list(seen), list(seen.values()), taint
+        return list(seen), list(seen.values()), taint, dropped
+
+    @staticmethod
+    def _wrapper_sinks(
+        functions: list[ParsedFunction],
+        graph: IntentGraph,
+        signal_names: list[list[str]],
+        sev_lists: list[list[float]],
+        taints: list[dict[str, str]],
+        dropped: list[list[str]],
+    ) -> None:
+        """One-level interprocedural sinks (Python, same file): a function that hands request data
+        to a helper which passes its parameter into a sink (`FETCH(params["u"])` with
+        `FETCH = lambda u: urlopen(u)`) gets that sink's signal, as tainted."""
+        sev = {r[0]: r[1] for r in _SIGNALS.get("python", [])}
+        by_file: dict[str, list[int]] = {}
+        for i, fn in enumerate(functions):
+            if fn.language == "python":
+                by_file.setdefault(fn.file_path, []).append(i)
+        for idxs in by_file.values():
+            helpers: dict[str, Helper] = {}
+            for i in idxs:
+                fn = functions[i]
+                if dropped[i] and fn.source_text and fn.qualified_name == fn.function_name:
+                    helpers |= wrapper_sinks(fn.source_text, dropped[i], fn.function_name)
+            if not helpers:
+                continue
+            for i in idxs:
+                fn = functions[i]
+                called = {k: v for k, v in helpers.items() if k in fn.calls}
+                if not called or not fn.source_text:
+                    continue
+                for kind in sorted(wrapper_calls(fn.source_text, fn.decorators, called)):
+                    if kind not in signal_names[i]:
+                        signal_names[i].append(kind)
+                        sev_lists[i].append(sev[kind])
+                        taints[i][kind] = "tainted"
+                        graph.nodes[fn.id].features["taint"] = taints[i]
 
     @staticmethod
     def _resolve_calls(functions: list[ParsedFunction]) -> dict[tuple[int, int], float]:
@@ -1050,6 +1104,13 @@ class GNNEngine:
         by_file_name: dict[tuple[str, str], list[int]] = {}
         by_qname: dict[tuple[str, str], list[int]] = {}
         segs: dict[str, tuple[list[str], list[str]]] = {}
+        # Module-level `log = lambda ..` helpers often have short common names: they link only
+        # from their own file or through an explicit import, never by a global name guess.
+        lambdas = {
+            i
+            for i, f in enumerate(functions)
+            if f.language == "python" and (f.source_text or "").startswith("lambda")
+        }
         for i, f in enumerate(functions):
             by_name.setdefault((f.language, f.function_name), []).append(i)
             by_file_name.setdefault((f.file_path, f.function_name), []).append(i)
@@ -1155,6 +1216,8 @@ class GNNEngine:
                     if name in _COMMON_METHODS or len(cands_all) != 1:
                         continue
                     j = cands_all[0]
+                    if j in lambdas:
+                        continue
                     if head in _FRAMEWORK_RECV and not functions[j].class_name:
                         continue  # res.redirect() is not our exported redirect()
                     if j != i and edges.get((i, j), 0.0) < 0.5:
@@ -1187,7 +1250,7 @@ class GNNEngine:
                     if method_lang
                     else [j for j in cands_all if not functions[j].class_name]
                 )
-                link(i, pool)
+                link(i, [j for j in pool if j not in lambdas])
         return edges
 
     # ── scoring ─────────────────────────────────────────

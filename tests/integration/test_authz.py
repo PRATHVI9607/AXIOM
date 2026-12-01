@@ -187,6 +187,27 @@ def test_local_login_rate_limited(client):
     assert codes[:10] == [401] * 10 and codes[10:] == [429, 429]
 
 
+def test_login_limit_is_shared_and_expires(client):
+    """Attempts live in the DB (every replica sees them); attempts older than the window expire."""
+    from datetime import UTC, datetime, timedelta
+
+    from tests.conftest import PG_URL
+
+    old = datetime.now(UTC) - timedelta(minutes=5)
+    for _ in range(10):  # another replica's attempts, long ago
+        sql(
+            "INSERT INTO login_attempts (ip, at) VALUES (?, ?)",
+            "testclient",
+            old if PG_URL else old.strftime("%Y-%m-%d %H:%M:%S.%f"),
+        )
+    body = {"email": "a@b.c", "password": "x"}
+    assert client.post("/api/v1/auth/local", json=body).status_code == 401  # expired: not counted
+    assert sql("SELECT COUNT(*) FROM login_attempts")[0][0] == 1  # old rows pruned
+    for _ in range(9):
+        client.post("/api/v1/auth/local", json=body)
+    assert client.post("/api/v1/auth/local", json=body).status_code == 429
+
+
 def test_oauth_state(client, set_env):
     set_env(GITHUB_CLIENT_ID="cid", AXIOM_AUTH_PROVIDER="github")
     r = client.get("/api/v1/auth/login", follow_redirects=False)

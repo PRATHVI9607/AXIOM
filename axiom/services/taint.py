@@ -149,6 +149,9 @@ _SANITIZERS = frozenset(
 # HTML escapers only make data safe for markup, not for paths/URLs/headers (Django, bleach).
 _HTML_SANITIZERS = frozenset({"conditional_escape", "format_html", "format_html_join"})
 _SAFE_ATTRS = frozenset({"request.method"})  # server-validated verb, not attacker text
+# Calls whose output is an encoded token (base64url): no CR/LF, quotes or path separators.
+_SAFE_CALLS = frozenset({"jwt.encode"})
+_ALLOW_CHECKS = frozenset({"url_has_allowed_host_and_scheme", "is_safe_url"})
 _TYPED_PARAM = re.compile(r"<(?:int|float|uuid):(\w+)>")  # Flask/Werkzeug converters
 _JS_HTML_SANITIZER = re.compile(
     r"(?:\b(?:escape\w*|encodeURI\w*|parseInt|parseFloat|Number|sanitize\w*)|DOMPurify\.sanitize"
@@ -164,7 +167,12 @@ def _taints(e: ast.AST, tainted: set[str], html: bool = False) -> bool:
     if isinstance(e, ast.Call):
         name = _dotted(e.func)
         last = name.rsplit(".", 1)[-1]
-        if last in _SANITIZERS or html and (last in _HTML_SANITIZERS or name == "bleach.clean"):
+        if (
+            last in _SANITIZERS
+            or name in _SAFE_CALLS
+            or html
+            and (last in _HTML_SANITIZERS or name == "bleach.clean")
+        ):
             return False
     if isinstance(e, ast.Name):
         return e.id == "request" or e.id in tainted
@@ -175,9 +183,9 @@ def _taints(e: ast.AST, tainted: set[str], html: bool = False) -> bool:
     return any(_taints(c, tainted, html) for c in ast.iter_child_nodes(e))
 
 
-def _tainted_names(nodes: list[ast.AST]) -> set[str]:
+def _tainted_names(nodes: list[ast.AST], seed: frozenset[str] = frozenset()) -> set[str]:
     """Names (transitively) assigned from request data; route-handler parameters count too."""
-    tainted: set[str] = set()
+    tainted: set[str] = set(seed)
     for f in nodes:
         if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
             _dotted(d.func if isinstance(d, ast.Call) else d).rsplit(".", 1)[-1] in _ROUTE_DECOS
@@ -376,6 +384,102 @@ def _sql_builds(nodes: list[ast.AST]) -> list[list[ast.expr]]:
             and has_sql(n.func.value)
         ):
             out.append([*n.args, *(k.value for k in n.keywords)])
+    return out
+
+
+def _arg_names(f: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> frozenset[str]:
+    a = f.args
+    return frozenset(x.arg for x in (*a.posonlyargs, *a.args, *a.kwonlyargs))
+
+
+Helper = tuple[list[str], dict[str, set[str]]]  # (positional params, sink kind -> params)
+
+
+def wrapper_sinks(text: str, kinds: list[str], name: str = "") -> dict[str, Helper]:
+    """Helpers in ``text`` whose own parameters flow into a request sink.
+
+    Covers `def fetch(u): return urlopen(u)` and `FETCH = lambda u: urlopen(u)` (also inside a
+    tuple assignment). A bare `lambda` text is the parsed module-level helper ``name``. Callers
+    that pass request data in one of those parameters reach the sink themselves.
+    """
+    try:
+        tree = ast.parse(textwrap.dedent(text))
+    except (SyntaxError, ValueError, RecursionError):
+        return {}
+    helpers: list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda]] = []
+    for st in tree.body:  # top level only: the function itself, never nested defs or methods
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            helpers.append((st.name, st))
+        elif isinstance(st, ast.Expr) and isinstance(st.value, ast.Lambda) and name:
+            helpers.append((name, st.value))
+        elif isinstance(st, ast.Assign):
+            for tgt in st.targets:
+                pairs: list[tuple[ast.expr, ast.expr]] = [(tgt, st.value)]
+                if isinstance(tgt, ast.Tuple) and isinstance(st.value, ast.Tuple):
+                    pairs = list(zip(tgt.elts, st.value.elts, strict=False))
+                helpers += [
+                    (t.id, v)
+                    for t, v in pairs
+                    if isinstance(t, ast.Name) and isinstance(v, ast.Lambda)
+                ]
+    out: dict[str, Helper] = {}
+    for hname, f in helpers:
+        nodes = list(ast.walk(f))
+        calls = [c for c in nodes if isinstance(c, ast.Call)]
+        const = _const_names(nodes)
+        reach: dict[str, set[str]] = {}
+        for p in _arg_names(f) - _allow_checked(nodes):
+            t = _tainted_names(nodes, frozenset({p}))
+            for kind in kinds:
+                if _request_verdict(kind, f, const, nodes, calls, t):
+                    reach.setdefault(kind, set()).add(p)
+        if reach:
+            out[hname] = ([a.arg for a in (*f.args.posonlyargs, *f.args.args)], reach)
+    return out
+
+
+def _allow_checked(nodes: list[ast.AST]) -> set[str]:
+    """Parameters a helper validates in a condition (`is_safe_url(u)`, `u in ALLOWED`)."""
+    out: set[str] = set()
+    for n in nodes:
+        if not isinstance(n, (ast.If, ast.IfExp, ast.While, ast.Assert)):
+            continue
+        for x in ast.walk(n.test):
+            call = isinstance(x, ast.Call) and _dotted(x.func).rsplit(".", 1)[-1] in _ALLOW_CHECKS
+            member = isinstance(x, ast.Compare) and any(
+                isinstance(o, (ast.In, ast.NotIn)) for o in x.ops
+            )
+            if call or member:
+                out |= {y.id for y in ast.walk(x) if isinstance(y, ast.Name)}
+    return out
+
+
+def wrapper_calls(text: str, decorators: list[str], helpers: dict[str, Helper]) -> set[str]:
+    """Sink kinds the function in ``text`` reaches by passing request data to ``helpers``."""
+    try:
+        tree = ast.parse(textwrap.dedent("\n".join([*decorators, text])))
+    except (SyntaxError, ValueError, RecursionError):
+        return set()
+    nodes = list(ast.walk(tree))
+    t = _tainted_names(nodes)
+    out: set[str] = set()
+    for c in nodes:
+        # `fetch(x)`, not `obj.get(x)`: no receiver guessing
+        if not (isinstance(c, ast.Call) and isinstance(c.func, ast.Name)):
+            continue
+        if c.func.id not in helpers:
+            continue
+        order, reach = helpers[c.func.id]
+        fed: set[str] = set()
+        for i, a in enumerate(c.args):
+            if isinstance(a, ast.Starred):
+                fed |= set(order[i:]) if _taints(a, t) else set()
+            elif i < len(order) and _taints(a, t):
+                fed.add(order[i])
+        fed |= {k.arg for k in c.keywords if k.arg and _taints(k.value, t)}
+        if any(k.arg is None and _taints(k.value, t) for k in c.keywords):  # **kwargs
+            fed |= {p for ps in reach.values() for p in ps}
+        out |= {kind for kind, ps in reach.items() if ps & fed}
     return out
 
 

@@ -42,6 +42,16 @@ The benchmark is re-runnable: `.venv/bin/python scripts/eval_corpus.py --cache /
 - **Express inline handlers:** `app.get('/x', (req, res) => ...)` is now a function of its own named `GET /x`, with a synthetic `@app.get` decorator, so dead code treats it as an entry point. This needs an HTTP verb, a string path and at least 2 params. Known gap: jQuery `$.get(url, function (data, status) ...)` callbacks are named as routes too; this has no effect on risk or dead code.
 - **Single-core target (met 2026-12-01):** the default Django scan takes 2.7 s on 1 CPU. With `--include-tests` it takes 9.1 s. Half of that is patch verification, which re-parses and re-compiles the whole file for each candidate. The next lever is verifying only the edited top-level statements. Credential literals in test/fixture files (`is_test_path`) are no longer flagged, as either a signal or a patch.
 
+## v2.1.0 (2026-12-01, 10:30 → 12:00 IST)
+
+Tagged `v2.1.0`; CHANGELOG has the full list.
+- **Benchmark:** recall and precision are both 1.00 on the vulnerable apps, with 0 noise on click, requests and express.
+- **New rule, helper sinks (Python, same file):** `FETCH = lambda u: urlopen(u)` followed by `FETCH(request...)` is SSRF. The rule matches plain-name calls and checks which parameter position carries the request data. A helper that validates its input (`is_safe_url`, `x in ALLOWED`) does not pass the sink on.
+- **Module-level lambdas** are now graph functions. They link only from their own file or through an explicit import.
+- **False alarms removed:** `jwt.encode` output in a header is no longer header injection, and `$.get` / `axios.get` callbacks are no longer named as routes.
+- **Login rate limit** is stored in the DB (`login_attempts`, migration `0006`) and shared by all replicas. Run `axiom migrate` on upgrade.
+- **Still open (low):** `helper(**d)`, where `d` holds `request`, marks every parameter as request data. `k = (lambda u: ...)` with parentheses is not named.
+
 ## Day session (2026-12-01, 09:30 → 10:30 IST)
 
 All work is pushed to `main`, and CI is green on all 7 jobs. Commits:

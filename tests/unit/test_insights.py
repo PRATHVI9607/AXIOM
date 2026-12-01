@@ -467,13 +467,14 @@ def test_inline_express_handlers_are_entry_points(tmp_path):
             "app.js": "const app = require('express')();\n"
             "app.get('/users/:id', (req, res) => {\n  res.send('<h1>' + req.params.id + '</h1>');\n});\n"
             "router.post(`/login`, auth, function (req, res) { res.end('ok'); });\n"
-            "cache.get('k', () => 1);\n",
+            "cache.get('k', () => 1);\n"
+            "$.get('/api', function (data, status) { show(data); });\n",
         },
     )
     g, fns = build(tmp_path)
     names = {f.function_name: f for f in fns}
     assert {"GET /users/:id", "POST /login"} <= set(names)
-    assert "GET k" not in names  # a cache lookup callback is not a route
+    assert "GET k" not in names and "GET /api" not in names  # cache / HTTP-client callbacks
     assert names["GET /users/:id"].decorators == ["@app.get"]
     dead = {d["name"] for d in ins.dead_code(g, fns, root=str(tmp_path))}
     assert not dead & {"GET /users/:id", "POST /login"}
@@ -505,3 +506,20 @@ def test_modules_count_import_only_dependencies(tmp_path):
     assert ("app/views.py", "lib/utils.py") not in edges
     assert ("web/main.js", "web/api/users.js") in edges
     assert not {(e["source"], e["target"]) for e in ins.modules(g, root=str(tmp_path))["edges"]}
+
+
+def test_module_lambdas_link_only_locally_or_by_import(tmp_path):
+    """Regression: `log = lambda m: ..` must not gain callers that merely use the name `log`."""
+    write(
+        tmp_path,
+        {
+            "a.py": "import os\nlog = lambda m: os.system(m)\n",
+            "b.py": "def run(log):\n    log('x')\n",
+            "c.py": "from a import log\n\ndef go():\n    log('x')\n",
+        },
+    )
+    g, fns = build(tmp_path)
+    label = {n.id: (n.label, n.file_path.rsplit("/", 1)[-1]) for n in g.nodes.values()}
+    calls = {(label[e.source], label[e.target]) for e in g.edges}
+    assert (("go", "c.py"), ("log", "a.py")) in calls
+    assert (("run", "b.py"), ("log", "a.py")) not in calls

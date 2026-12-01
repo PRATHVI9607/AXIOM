@@ -91,3 +91,34 @@ def test_three_findings_2000_lines_fast() -> None:
     # Each finding re-parses, compiles and re-detects the whole patched file (~40 ms per 2k lines),
     # so the limit guards against regressions rather than promising 60 ms.
     assert _best(code) < 2000  # regression guard only; CI + coverage is slow
+
+
+@pytest.mark.parametrize(
+    ("code", "maybe"),
+    [
+        ("x = d.get('k')\ny = re.match(p, s)\n", False),  # no attribute on the result
+        ("x = d.get('k').strip()\n", True),
+        ("x = re.match(r'(a)', s) .group(1)\n", True),
+        ("x = d.get(f(a), 'b')\n", False),  # nested parens balance
+        ("x = d.get(')')\n", False),  # a paren inside a string is not code
+        ("x = d.get('k'  # why )\n    )\\\n    .y\n", True),  # comment + line continuation
+        ("x = d.get(f'{a}').y\n", True),  # f-string: not scanned, kept
+        ('x = d.get("""k""")\n', True),  # triple quote: not scanned, kept
+        ("x = d.get(a\n", True),  # unbalanced: kept
+        ("from re import match as m\nx = m(p, s).group()\n", True),  # aliased re function
+        ("x = (d.get(k)).strip()\n", True),  # redundant parens: the AST drops them
+        ("x = ((d.get(k))).y\n", True),
+        ("import re\nx = (re.search(p, s)\n).group()\n", True),
+        ("x = d.get(k)\f.y\n", True),
+    ],
+)
+def test_maybe_null_is_a_safe_prefilter(code: str, maybe: bool) -> None:
+    assert patch_service._maybe_null(code) is maybe
+
+
+def test_maybe_null_comment_runs_are_linear() -> None:
+    """Regression: a `#` banner after `search` must not backtrack exponentially."""
+    t = time.perf_counter()
+    for code in ("# search " + "#" * 40, "x = 1  # no match" + " # a" * 40, "#" * 5000 + " get"):
+        patch_service._maybe_null(code)
+    assert time.perf_counter() - t < 0.5

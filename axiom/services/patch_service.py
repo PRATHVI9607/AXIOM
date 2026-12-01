@@ -1203,6 +1203,7 @@ def _detect_creds(ctx: _Ctx) -> list[_Finding]:
 
 
 # shortcut: ".get" misses the legal but unheard-of `x. get(...)`; widen to "get" if that ever matters.
+# shortcut: `d . get(k).x` (space after the dot) is not triggered; PEP 8 code never writes it.
 _TRIG_NULL = _Trig((".get", "match", "search"))
 
 
@@ -1666,7 +1667,49 @@ def _map(off: int, edits: list[Edit], end: bool) -> int:
     return off + shift
 
 
-_CALL_ATTR = re.compile(r"\)(?:[\s\\]++|#[^\n]*+)*+\.")
+# whitespace, line continuations, comments; possessive so runs of `#` can't backtrack
+_GAP_RX = r"(?:[ \t\r\n\f\\]++|#[^\n]*+)*+"
+_AFTER_CALL = re.compile(r"(?:[ \t\r\n\f\\)]++|#[^\n]*+)*+")  # `(d.get(k)).x`: skip `)` too
+_NULL_CALL = re.compile(rf"(?:\.{_GAP_RX}get|match|search){_GAP_RX}\(")
+_NULL_ALIAS = re.compile(r"\b(?:match|search|fullmatch)\s+as\b")  # from re import match as m
+
+
+def _maybe_null(code: str) -> bool:
+    """Could `_detect_null` fire? True when a `.get(`/`match(`/`search(` call is followed by `.`.
+
+    Scans each call's arguments (skipping simple string literals and comments) to its closing
+    paren. Anything it cannot scan cheaply (triple quotes, f-strings, unbalanced) answers True,
+    so this never hides a finding; it only spares the AST for the ~95% of files without one.
+    """
+    if _NULL_ALIAS.search(code):
+        return True
+    n = len(code)
+    for m in _NULL_CALL.finditer(code):
+        i, depth = m.end(), 1
+        while i < n and depth:
+            ch = code[i]
+            if ch in "\"'":
+                pre = code[max(0, i - 2) : i]
+                if code.startswith(ch * 3, i) or "f" in pre.lower() and pre[-1:].isalpha():
+                    return True
+                j = i + 1
+                while j < n and code[j] != ch:
+                    if code[j] == "\n":
+                        return True
+                    j += 2 if code[j] == "\\" else 1
+                i = j + 1
+            elif ch == "#":
+                e = code.find("\n", i)
+                i = n if e < 0 else e
+            else:
+                depth += (ch == "(") - (ch == ")")
+                i += 1
+        gap = _AFTER_CALL.match(code, i)  # matches the empty string, so never None
+        if depth or code.startswith(".", gap.end() if gap else i):
+            return True
+    return False
+
+
 _RACE_WORDS = (*_CONCURRENCY, "async")
 
 
@@ -1696,7 +1739,7 @@ class PatchGenerator:
             return None, [f for f in _python_fallback(code) if f.pattern not in skip]
         # Parsed OK: drop detectors whose structural precondition is textually absent
         # (an Attribute on a Call needs `).`; AugAssign findings need threads or async).
-        if "unchecked_null" in names and not _CALL_ATTR.search(code):
+        if "unchecked_null" in names and _PREFILTER and not _maybe_null(code):
             names.discard("unchecked_null")
         if "race_condition" in names and not any(w in code for w in _RACE_WORDS):
             names.discard("race_condition")

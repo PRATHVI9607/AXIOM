@@ -42,6 +42,15 @@ The benchmark is re-runnable: `.venv/bin/python scripts/eval_corpus.py --cache /
 - **Express inline handlers:** `app.get('/x', (req, res) => ...)` is now a function of its own named `GET /x`, with a synthetic `@app.get` decorator, so dead code treats it as an entry point. This needs an HTTP verb, a string path and at least 2 params. Known gap: jQuery `$.get(url, function (data, status) ...)` callbacks are named as routes too; this has no effect on risk or dead code.
 - **Single-core target (met 2026-12-01):** the default Django scan takes 2.7 s on 1 CPU. With `--include-tests` it takes 9.1 s. Half of that is patch verification, which re-parses and re-compiles the whole file for each candidate. The next lever is verifying only the edited top-level statements. Credential literals in test/fixture files (`is_test_path`) are no longer flagged, as either a signal or a patch.
 
+## v2.1.1 released (2026-12-01, afternoon)
+
+- **GitHub Release:** https://github.com/PRATHVI9607/AXIOM/releases/tag/v2.1.1 has the wheel, sdist and `.vsix`.
+- **Docker image:** public at `ghcr.io/prathvi9607/axiom:2.1.1` and `:latest`, tagged without the "v" to match Helm. To rebuild the image for an existing tag, run `gh workflow run release.yml --ref main -f tag=vX.Y.Z`.
+- **Release process:** bump the version in `pyproject.toml`, `axiom/__init__.py`, both `package.json` files, Helm and `PRODUCTION.md`. Date the changelog section, push, wait for CI, then `git tag -a vX.Y.Z && git push origin vX.Y.Z`. The workflow does the rest.
+- **PyPI and Marketplace jobs** are off. They need a pypi.org trusted publisher plus the repo variable `PYPI_PUBLISH=true`, and a Marketplace publisher ID in `vscode-extension/package.json` plus the `VSCE_PAT` secret. See PRODUCTION.md §Releases.
+- **Benchmark:** 5 vulnerable apps (DSVW, dvna, Vulnerable-Flask-App, PyGoat, NodeGoat), recall 0.98 and precision 0.85, with 0 gate hits on click, requests and express. Remaining errors are listed in CHANGELOG 2.1.1.
+- **Extension icon:** `vscode-extension/media/icon.svg` is the colour source; `icon.png` is rendered from it with `resvg -w 128 -h 128`.
+
 ## v2.1.0 (2026-12-01, 10:30 → 12:00 IST)
 
 Tagged `v2.1.0`; CHANGELOG has the full list.

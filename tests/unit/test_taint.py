@@ -357,3 +357,13 @@ def test_assign_regex_not_quadratic() -> None:
     t = time.perf_counter()
     taint._js_tainted("a" * 200_000)
     assert time.perf_counter() - t < 0.5
+
+
+def test_fstring_fields_are_code_on_every_python() -> None:
+    """3.11 tokenizes f-strings as one STRING; fields must still be scanned as code."""
+    from axiom.services.gnn_service import mask_source
+
+    code, _ = mask_source(
+        "def f(x):\n    return f\"v={eval(x)!r:>5} {{lit}} {d['k']}\"\n", "python"
+    )
+    assert "eval(x)" in code and "lit" not in code and "'k'" not in code and "d[' ']" in code

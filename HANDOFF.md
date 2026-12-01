@@ -22,9 +22,22 @@ The benchmark is re-runnable: `.venv/bin/python scripts/eval_corpus.py --cache /
 - **Health trends and multi-replica safety on Postgres:** CI now runs the integration suite on Postgres 16.
 - **Speed:** single-core 2× faster. Multi-core `--jobs N` and a content cache at `.axiom/cache`, which the GitHub Action also caches.
 
+### Status at 05:30
+- Pushed to `main`: `1cbde16`, `57c7424`, `1d34e00`. Every local gate was green beforehand:
+  - ruff, black, isort and mypy
+  - backend tests at 92% coverage
+  - the Postgres 16 integration suite
+  - dashboard lint, build, 23 vitest and 25 Playwright tests
+  - extension compile and 14 tests
+  - the corpus benchmark: recall 0.97, 0 gate noise on clean repos
+  - `axiom check` on AXIOM itself: "No risky changes found"
+- Two Opus reviews ran tonight; every critical and high finding was fixed before the push. The usefulness review drove several fixes: Django `getattr`-dispatched helpers were wrongly marked "safe to delete", cycles ran through test files, and nested functions were listed as duplicates.
+- Re-recorded the golden snapshot (`tests/fixtures/golden/snapshot.json`). The only change is the removal of 5 bogus `res.redirect` → `module.exports.redirect` edges; risk scores are unchanged.
+
 ### Decisions for you
 - **Cache key:** it includes the file path, because function ids depend on it. Moving a file means it is re-analysed. This is cheap, so I kept it simple.
 - **Lower severities:** open redirect (0.6) and XSS (0.65) stay below the 0.7 gate. They are reported but don't fail PRs. Raising them to 0.7 would make the gate stricter.
+- **Module coupling:** "unstable modules" still counts only call edges. Class and import edges are not included yet.
 - **Express inline handlers:** callbacks like `app.get('/', (req, res) => ...)` are not parsed as separate functions, so sinks inside them are attributed to the enclosing module or function. Proper support needs parser work.
 - **Single-core target:** Django on 1 CPU is ~10 s, not the 6 s target. The rest of the time is AST work for patch detection (~40%) and tree-sitter parsing. The next lever is a small Rust/C extension for those two, or skipping patch detection for files with no risk signal.
 

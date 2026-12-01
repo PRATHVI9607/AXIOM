@@ -266,6 +266,54 @@ _TOKENIZE_ONLY = re.compile(r"""\\\"\"\"|\\\'\'\'|[\r\x0b\x0c\x1c-\x1e\x85\u2028
 _QUOTE_RX = re.compile(r"""[A-Za-z]*(\"\"\"|\'\'\'|["'`])""")
 
 
+def _fstring_literal_spans(s: str, lo: int, hi: int) -> list[tuple[int, int]]:
+    """Spans of ``s[lo:hi]`` (an f-string body) to blank, matching the 3.12 tokenizer.
+
+    Literal text, ``{{``/``}}`` escapes, format specs (``{x:>10}``) and the contents of
+    string literals nested inside fields are blanked; field expressions stay as code.
+    """
+    out: list[tuple[int, int]] = []
+    i, lit = lo, lo
+    while i < hi:
+        c = s[i]
+        if c in "{}" and i + 1 < hi and s[i + 1] == c:  # escaped brace: literal
+            i += 2
+            continue
+        if c != "{":
+            i += 1
+            continue
+        out.append((lit, i))  # literal text before the field
+        i += 1
+        depth, nest = 1, 0  # brace depth, ()/[] nesting inside the field
+        while i < hi and depth:
+            c = s[i]
+            if c in "\"'":  # nested string: blank its contents, keep the quotes
+                j = s.find(c, i + 1, hi)
+                j = hi if j < 0 else j
+                out.append((i + 1, j))
+                i = j + 1
+                continue
+            if c in "([":
+                nest += 1
+            elif c in ")]":
+                nest -= 1
+            elif c == "{":
+                depth += 1
+            elif c == "}":
+                depth -= 1
+            elif c == ":" and depth == 1 and nest == 0:  # format spec until the closing brace
+                j = i + 1
+                while j < hi and s[j] != "}":
+                    j += 1
+                out.append((i + 1, j))
+                i = j
+                continue
+            i += 1
+        lit = i
+    out.append((lit, hi))
+    return [(a, b) for a, b in out if b > a]
+
+
 def _blank(t: str) -> str:
     """Replace every non-newline char with a space."""
     if "\n" not in t:
@@ -451,7 +499,14 @@ def _mask_py(text: str) -> tuple[str, str]:
             blank(nocom, a, b)
         elif t.type == tokenize.STRING:
             q = _QUOTE_RX.match(t.string)
-            blank(code, a + (q.end() if q else 1), b - (len(q.group(1)) if q else 1))
+            lo, hi = a + (q.end() if q else 1), b - (len(q.group(1)) if q else 1)
+            if "f" in t.string[: q.start(1) if q else 0].lower():
+                # Python < 3.12 tokenizes f-strings as one STRING: keep `{...}` fields as code
+                # (3.12+ emits FSTRING_MIDDLE, which is blanked piecewise below).
+                for x, y in _fstring_literal_spans(t.string, lo - a, hi - a):
+                    blank(code, a + x, a + y)
+            else:
+                blank(code, lo, hi)
         else:
             blank(code, a, b)
     return "".join(code), "".join(nocom)

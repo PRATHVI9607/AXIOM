@@ -31,7 +31,12 @@ VS Code extension, `axiom check` CLI + GitHub Action.
   incremental by content hash, persists snapshots, WS events), ebpf_worker (root daemon,
   loopback only).
 - `axiom/migrations/` Alembic (packaged). `axiom/ebpf/*.bpf.c`.
-- `axiom/cli.py` `axiom serve|migrate|check|analyze`.
+- `axiom/cli.py` `axiom serve|migrate|check|analyze|insights|deadcode|impact` (`--jobs N`, `.axiom/cache`).
+- `axiom/services/insights.py` (dead code, cycles + break suggestions, hotspots, clones, test impact),
+  `taint.py` (sink taint), `credentials.py`, `scan_cache.py`; API `axiom/api/insights.py`.
+- Benchmarks: `scripts/eval_corpus.py` (accuracy on pinned real repos, `eval/corpus.yaml`) and
+  `scripts/bench.py` (1-CPU + multi-core timing). Golden output guard: `tests/fixtures/golden/`
+  (re-record with `AXIOM_RECORD_GOLDEN=1` only after explaining the diff).
 - `dashboard/` React+Vite+Tailwind (+Playwright e2e). `vscode-extension/`. `axiom-action/`.
 - `tests/unit`, `tests/integration`, `tests/e2e` (real uvicorn subprocess, marker `e2e`).
 

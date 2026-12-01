@@ -201,6 +201,21 @@ def test_tests_excluded_by_default_and_opt_in(tmp_path: Path, capsys) -> None:
     assert cli.main([*args, "--include-tests"]) == 1
 
 
+def test_test_file_credentials_are_fixtures_not_findings(tmp_path: Path, capsys) -> None:
+    """Regression: a password literal in tests/ is a fixture; the same line in app code is flagged."""
+    cred = 'def login():\n    password = "Zq8#vT2!pLm4xR9w"\n    return password\n'
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_login.py").write_text(cred)
+    (tmp_path / "app.py").write_text(cred)
+    args = ["check", str(tmp_path), "--format", "json", "--include-tests", "--no-cache"]
+    cli.main(args)
+    found = json.loads(capsys.readouterr().out)["findings"]
+    by_file = {f["file"]: f for f in found}
+    assert "hardcoded_secret" in by_file["app.py"]["signals"]
+    assert any(p["pattern"] == "hardcoded_credentials" for p in by_file["app.py"]["patches"])
+    assert "tests/test_login.py" not in by_file
+
+
 def test_exclude_flag_and_axiomignore(tmp_path: Path) -> None:
     (tmp_path / "gen").mkdir()
     (tmp_path / "gen" / "v.py").write_text(VULN)

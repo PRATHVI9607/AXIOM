@@ -260,6 +260,7 @@ def run_check(
     files: list[str] = []
     excluded: list[str] = []
     ignored_count = 0
+    test_of: dict[str, bool] = {}
     resolved_of: dict[str, Path] = (
         {}
     )  # one resolve() per file: realpath is the hot path on big repos
@@ -269,6 +270,7 @@ def run_check(
             logger.warning("skipping %s: resolves outside %s", path, root)
             continue
         rel_path = resolved.relative_to(root).as_posix()
+        test_of[path] = is_test_path(rel_path)
         if is_excluded(rel_path, include_tests, cli_globs):
             excluded.append(path)
         elif any(fnmatch.fnmatch(rel_path, g) for g in ignore_globs):
@@ -276,13 +278,13 @@ def run_check(
         else:
             files.append(path)
     excl_changed = [p for p in excluded if scope is not None and resolved_of[p] in scope]
-    tasks = [(p, scope is None or resolved_of[p] in scope) for p in files]
-    tasks += [(p, False) for p in excl_changed]
+    tasks = [(p, scope is None or resolved_of[p] in scope, test_of[p]) for p in files]
+    tasks += [(p, False, test_of[p]) for p in excl_changed]
     scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None)
     functions = [f for fns, _ in scanned[: len(files)] for f in fns]
     excluded_changed_functions = sum(len(fns) for fns, _ in scanned[len(files) :])
-    patches_by_file = {p: c for (p, want), (_, c) in zip(tasks, scanned, strict=True) if want}
-    graph = get_gnn().build_graph(functions)
+    patches_by_file = {p: c for (p, want, _), (_, c) in zip(tasks, scanned, strict=True) if want}
+    graph = get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
     if parsed is not None:
         parsed.update(functions=functions, graph=graph, scope=scope, top=rel_base)
     predictor = get_predictor()
@@ -687,12 +689,15 @@ def load_project(root: Path, jobs: int = 1, use_cache: bool = False) -> tuple[li
     from axiom.services.gnn_service import get_gnn
     from axiom.services.scan_cache import scan_files
 
-    paths = [
-        p for p in collect_source_files(str(root)) if Path(p).resolve().is_relative_to(root)
-    ]  # a symlink pointing outside the project is skipped
-    scanned = scan_files([(p, False) for p in paths], jobs, _cache_dir(root) if use_cache else None)
+    test_of = {
+        p: is_test_path(r.relative_to(root).as_posix())
+        for p in collect_source_files(str(root))
+        if (r := Path(p).resolve()).is_relative_to(root)
+    }  # a symlink pointing outside the project is skipped
+    tasks = [(p, False, t) for p, t in test_of.items()]
+    scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None)
     functions = [f for fns, _ in scanned for f in fns]
-    return functions, get_gnn().build_graph(functions)
+    return functions, get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
 
 
 def compute_insights(

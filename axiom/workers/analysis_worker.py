@@ -14,6 +14,7 @@ single-process only: no cross-process guarantees.
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import logging
 import os
@@ -27,6 +28,7 @@ from typing import Any
 
 import numpy as np
 
+from axiom.cli import is_test_path
 from axiom.core import database
 from axiom.core.websocket import manager
 from axiom.services import graph_store
@@ -409,7 +411,16 @@ class AnalysisWorker:
         if dirty or st.graph is None:
             runtime = await self.tracer.summarize()
             mapped = self._map_runtime(functions, runtime, Path(root).name if root else None)
-            graph = await loop.run_in_executor(None, self.gnn.build_graph, functions, mapped)
+            prefix = (root or "").rstrip("/") + "/"
+            # Paths outside the root are never tests (a parent `tests` dir must not hide secrets).
+            is_test = (
+                (lambda p: p.startswith(prefix) and is_test_path(p[len(prefix) :]))
+                if root
+                else None
+            )
+            graph = await loop.run_in_executor(
+                None, functools.partial(self.gnn.build_graph, functions, mapped, is_test=is_test)
+            )
             st.files, st.hashes, st.graph = new_files, new_hashes, graph
             st.version += 1
             graph.version = st.version

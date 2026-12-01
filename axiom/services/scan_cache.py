@@ -32,6 +32,9 @@ _RULE_MODULES = (
     "axiom.services.credentials",
 )
 _PATCH_KEYS = ("pattern", "line", "description", "verified", "confidence")
+# Test/fixture files: credential literals there are fixtures, not secrets.
+_TEST_SKIP = frozenset({"hardcoded_credentials"})
+Task = tuple[str, bool, bool]  # (path, want_patches, is_test)
 
 
 @dataclass(frozen=True)
@@ -55,13 +58,13 @@ def rules_hash() -> str:
     return h.hexdigest()[:16]
 
 
-# Task = (path, want_patches). Entry point for workers: module-level, so spawn can import it.
-def scan_one(task: tuple[str, bool]) -> dict[str, Any]:
+# Entry point for workers: module-level, so spawn can import it.
+def scan_one(task: Task) -> dict[str, Any]:
     """Parse one file and (optionally) detect patches. Returns plain dicts; never raises."""
     from axiom.services.ast_service import detect_language, get_parser
     from axiom.services.patch_service import PatchGenerator
 
-    path, want = task
+    path, want, test = task
     out: dict[str, Any] = {"functions": [], "patches": [] if want else None, "warn": []}
     try:
         out["functions"] = [f.to_dict() for f in get_parser().parse_file(path)]
@@ -71,7 +74,10 @@ def scan_one(task: tuple[str, bool]) -> dict[str, Any]:
         try:
             code = Path(path).read_text(encoding="utf-8", errors="replace")
             cands = PatchGenerator().generate(
-                code, file_path=path, language=detect_language(path) or "python"
+                code,
+                file_path=path,
+                language=detect_language(path) or "python",
+                skip=_TEST_SKIP if test else frozenset(),
             )
             out["patches"] = [
                 {k: getattr(c, k, 0) for k in _PATCH_KEYS} | {"verified": bool(c.verified)}
@@ -82,13 +88,13 @@ def scan_one(task: tuple[str, bool]) -> dict[str, Any]:
     return out
 
 
-def _key(path: str) -> str | None:
+def _key(path: str, test: bool) -> str | None:
     try:
         digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     except OSError:
         return None
     # The path is part of the key: function ids are derived from it.
-    raw = f"{digest}\0{path}\0{__version__}\0{rules_hash()}"
+    raw = f"{digest}\0{path}\0{int(test)}\0{__version__}\0{rules_hash()}"
     return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
 
 
@@ -150,7 +156,7 @@ def prune(cache_dir: Path, limit: int = MAX_CACHE_BYTES) -> int:
     return removed
 
 
-def _compute(todo: list[tuple[str, bool]], jobs: int) -> list[dict[str, Any]]:
+def _compute(todo: list[Task], jobs: int) -> list[dict[str, Any]]:
     if jobs != 1 and len(todo) > PARALLEL_MIN_FILES:
         try:
             with ProcessPoolExecutor(max_workers=jobs) as ex:
@@ -162,10 +168,10 @@ def _compute(todo: list[tuple[str, bool]], jobs: int) -> list[dict[str, Any]]:
 
 
 def scan_files(
-    tasks: list[tuple[str, bool]], jobs: int = 1, cache_dir: Path | None = None
+    tasks: list[Task], jobs: int = 1, cache_dir: Path | None = None
 ) -> list[tuple[list[ParsedFunction], list[Candidate]]]:
-    """Scan each (path, want_patches) task; results are in task order, cached by content."""
-    keys = [_key(p) if cache_dir else None for p, _ in tasks]
+    """Scan each (path, want_patches, is_test) task; results in task order, cached by content."""
+    keys = [_key(p, t) if cache_dir else None for p, _, t in tasks]
     hits: dict[int, dict[str, Any]] = {}
     for i, k in enumerate(keys):
         if cache_dir and k and (e := _load(cache_dir, k, tasks[i][1])) is not None:

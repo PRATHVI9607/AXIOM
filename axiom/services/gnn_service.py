@@ -13,6 +13,7 @@ import itertools
 import logging
 import re
 import tokenize
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -923,8 +924,13 @@ class GNNEngine:
         self,
         functions: list[ParsedFunction],
         runtime: dict[str, dict[str, Any]] | None = None,
+        is_test: Callable[[str], bool] | None = None,
     ) -> IntentGraph:
-        """Build nodes + resolved CALLS edges, fill `called_by`, and score risk."""
+        """Build nodes + resolved CALLS edges, fill `called_by`, and score risk.
+
+        ``is_test(file_path)`` marks test/fixture files: their credential literals are fixtures,
+        not secrets, so `hardcoded_secret` is dropped there.
+        """
         runtime = runtime or {}
         n = len(functions)
         graph = IntentGraph()
@@ -936,6 +942,9 @@ class GNNEngine:
         signal_names: list[list[str]] = []
         for i, fn in enumerate(functions):
             names, sevs, taint = self._signals(fn)
+            if is_test and "hardcoded_secret" in names and is_test(fn.file_path):
+                k = names.index("hardcoded_secret")
+                del names[k], sevs[k]
             signal_names.append(names)
             sev_lists.append(sevs)
             loc[i] = fn.end_line - fn.start_line + 1

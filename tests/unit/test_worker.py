@@ -129,7 +129,7 @@ async def test_events_and_failure(worker, tmp_path, monkeypatch):
     assert types[0] == "analysis_started" and "health_update" in types
     assert all(m["job_id"] == "J" for m in sent)
 
-    def boom(*_a):
+    def boom(*_a, **_k):
         raise RuntimeError("kaput")
 
     monkeypatch.setattr(worker.gnn, "build_graph", boom)
@@ -285,3 +285,16 @@ async def test_snapshot_writes_history_row(worker, tmp_path):
         )
     assert sorted(r.version for r in rows) == [1, 2]
     assert all(r.high + r.medium + r.low == 1 for r in rows)
+
+
+async def test_test_file_credentials_not_signalled(worker, tmp_path):
+    """Regression: fixture passwords under tests/ are not secrets; a parent `tests` dir is ignored."""
+    root = tmp_path / "tests" / "proj"  # the project itself lives under a dir named `tests`
+    (root / "tests").mkdir(parents=True)
+    cred = 'def login():\n    password = "Zq8#vT2!pLm4xR9w"\n    return password\n'
+    app = write(root / "app.py", cred)
+    fixture = write(root / "tests" / "test_login.py", cred)
+    g, _ = await worker.analyze_paths("creds", [app, fixture], root=str(root), full=True)
+    sig = {n.file_path: n.features["signals"] for n in g.nodes.values()}
+    assert "hardcoded_secret" in sig[app]
+    assert "hardcoded_secret" not in sig[fixture]

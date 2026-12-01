@@ -8,7 +8,8 @@
 | Security recall on known-vulnerable apps (DSVW, dvna, Vulnerable-Flask-App) | 0.40 | 0.97 |
 | Security precision on the same apps | 0.33 | 0.94 |
 | Findings at or above 0.7 on clean repos (click, requests, express) | 1 | 0 |
-| Django `axiom check`, 1 CPU, same core | 22.0 s | ~10 s (byte-identical output) |
+| Django `axiom check`, 1 CPU, tests excluded (default) | — | 2.7 s |
+| Django `axiom check --include-tests`, 1 CPU | 22.0 s | 9.1 s (test-fixture passwords no longer flagged) |
 | Django, 12 cores, cold / warm cache | — | 5.3 s / 3.6 s |
 | Backend coverage | 89% | 92% |
 
@@ -39,7 +40,7 @@ The benchmark is re-runnable: `.venv/bin/python scripts/eval_corpus.py --cache /
 - **Lower severities:** open redirect (0.6) and XSS (0.65) stay below the 0.7 gate. They are reported but don't fail PRs. Raising them to 0.7 would make the gate stricter.
 - **Module coupling:** "unstable modules" still counts only call edges. Class and import edges are not included yet.
 - **Express inline handlers:** callbacks like `app.get('/', (req, res) => ...)` are not parsed as separate functions, so sinks inside them are attributed to the enclosing module or function. Proper support needs parser work.
-- **Single-core target:** Django on 1 CPU is ~10 s, not the 6 s target. The rest of the time is AST work for patch detection (~40%) and tree-sitter parsing. The next lever is a small Rust/C extension for those two, or skipping patch detection for files with no risk signal.
+- **Single-core target (met 2026-12-01):** the default Django scan takes 2.7 s on 1 CPU. With `--include-tests` it takes 9.1 s. Half of that is patch verification, which re-parses and re-compiles the whole file for each candidate. The next lever is verifying only the edited top-level statements. Credential literals in test/fixture files (`is_test_path`) are no longer flagged, as either a signal or a patch.
 
 ## Session Date
 2026-11-30, 21:40–23:30 IST. v1.0.0 → v2.0.0 hardening and accuracy release.

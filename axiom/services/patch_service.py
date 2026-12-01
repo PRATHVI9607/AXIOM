@@ -1681,17 +1681,19 @@ class PatchGenerator:
             logger.warning("detect_patterns failed: %s", exc)
             return []
 
-    def _findings(self, code: str, language: str) -> tuple[_Ctx | None, list[_Finding]]:
+    def _findings(
+        self, code: str, language: str, skip: frozenset[str] = frozenset()
+    ) -> tuple[_Ctx | None, list[_Finding]]:
         lang = _LANG_ALIASES.get(language.lower(), language.lower())
         if lang != "python":
-            return None, _generic_findings(code, lang)
-        names = _triggered(code)
+            return None, [f for f in _generic_findings(code, lang) if f.pattern not in skip]
+        names = _triggered(code) - skip
         if not names:  # no trigger token: no detector (nor the regex fallback) can match
             return None, []
         try:
             tree = ast.parse(code)
         except (SyntaxError, ValueError, RecursionError, MemoryError):
-            return None, _python_fallback(code)
+            return None, [f for f in _python_fallback(code) if f.pattern not in skip]
         # Parsed OK: drop detectors whose structural precondition is textually absent
         # (an Attribute on a Call needs `).`; AugAssign findings need threads or async).
         if "unchecked_null" in names and not _CALL_ATTR.search(code):
@@ -1704,17 +1706,24 @@ class PatchGenerator:
         return ctx, _detect_all(ctx, names=names)
 
     def generate(
-        self, code: str, *, file_path: str | None = None, language: str = "python"
+        self,
+        code: str,
+        *,
+        file_path: str | None = None,
+        language: str = "python",
+        skip: frozenset[str] = frozenset(),
     ) -> list[PatchCandidate]:
-        """Findings for ``code``; each is independent and diffed against the original file."""
+        """Findings for ``code`` minus the ``skip`` patterns; each is diffed against the original."""
         try:
-            return self._generate(code, file_path, language)
+            return self._generate(code, file_path, language, skip)
         except Exception as exc:  # noqa: BLE001 - public API must not raise on arbitrary input
             logger.warning("Patch generation failed: %s", exc)
             return []
 
-    def _generate(self, code: str, file_path: str | None, language: str) -> list[PatchCandidate]:
-        ctx, findings = self._findings(code, language)
+    def _generate(
+        self, code: str, file_path: str | None, language: str, skip: frozenset[str]
+    ) -> list[PatchCandidate]:
+        ctx, findings = self._findings(code, language, skip)
         if not findings:
             return []
         starts = [0] + [m.end() for m in re.finditer("\n", code)]

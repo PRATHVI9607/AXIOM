@@ -72,7 +72,7 @@ def test_cache_hit_identical_and_skips_parsing(
 def test_content_change_invalidates_one_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cache_env: Path
 ) -> None:
-    tasks = [(str(p), True) for p in sorted(_project(tmp_path, 5).glob("*.py"))]
+    tasks = [(str(p), True, False) for p in sorted(_project(tmp_path, 5).glob("*.py"))]
     sc.scan_files(tasks, 1, cache_env)
     calls: list[str] = []
     real = sc.scan_one
@@ -86,7 +86,7 @@ def test_content_change_invalidates_one_entry(
 def test_rules_hash_change_invalidates_everything(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cache_env: Path
 ) -> None:
-    tasks = [(str(p), True) for p in sorted(_project(tmp_path, 4).glob("*.py"))]
+    tasks = [(str(p), True, False) for p in sorted(_project(tmp_path, 4).glob("*.py"))]
     sc.scan_files(tasks, 1, cache_env)
     calls: list[str] = []
     real = sc.scan_one
@@ -97,7 +97,7 @@ def test_rules_hash_change_invalidates_everything(
 
 
 def test_corrupt_and_wrong_schema_entries_are_ignored(tmp_path: Path, cache_env: Path) -> None:
-    tasks = [(str(p), True) for p in sorted(_project(tmp_path, 3).glob("*.py"))]
+    tasks = [(str(p), True, False) for p in sorted(_project(tmp_path, 3).glob("*.py"))]
     good = sc.scan_files(tasks, 1, cache_env)
     entries = sorted(p for p in cache_env.glob("*/*"))
     assert len(entries) == 3
@@ -124,9 +124,21 @@ def test_pool_failure_falls_back_to_serial(tmp_path: Path, monkeypatch: pytest.M
         raise OSError("no fork for you")
 
     monkeypatch.setattr(sc, "ProcessPoolExecutor", boom)
-    tasks = [(str(p), False) for p in sorted(_project(tmp_path, 70).glob("*.py"))]
+    tasks = [(str(p), False, False) for p in sorted(_project(tmp_path, 70).glob("*.py"))]
     assert len(sc.scan_files(tasks, 4, None)) == 70
 
 
 def test_gitignored() -> None:
     assert ".axiom/" in (Path(__file__).parents[2] / ".gitignore").read_text().split()
+
+
+def test_test_flag_is_part_of_cache_key(tmp_path: Path, cache_env: Path) -> None:
+    """Regression: a cached test-file scan (creds skipped) must never serve the prod-file scan."""
+    f = tmp_path / "app.py"
+    f.write_text('def login():\n    password = "Zq8#vT2!pLm4xR9w"\n    return password\n')
+    pats = [
+        [c.pattern for c in sc.scan_files([(str(f), True, test)], 1, cache_env)[0][1]]
+        for test in (False, True, False, True)
+    ]
+    assert "hardcoded_credentials" in pats[0] and pats[0] == pats[2]
+    assert "hardcoded_credentials" not in pats[1] and pats[1] == pats[3]

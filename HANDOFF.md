@@ -42,6 +42,30 @@ The benchmark is re-runnable: `.venv/bin/python scripts/eval_corpus.py --cache /
 - **Express inline handlers:** `app.get('/x', (req, res) => ...)` is now a function of its own named `GET /x`, with a synthetic `@app.get` decorator, so dead code treats it as an entry point. This needs an HTTP verb, a string path and at least 2 params. Known gap: jQuery `$.get(url, function (data, status) ...)` callbacks are named as routes too; this has no effect on risk or dead code.
 - **Single-core target (met 2026-12-01):** the default Django scan takes 2.7 s on 1 CPU. With `--include-tests` it takes 9.1 s. Half of that is patch verification, which re-parses and re-compiles the whole file for each candidate. The next lever is verifying only the edited top-level statements. Credential literals in test/fixture files (`is_test_path`) are no longer flagged, as either a signal or a patch.
 
+## Day session (2026-12-01, 09:30 → 10:30 IST)
+
+All work is pushed to `main`, and CI is green on all 7 jobs. Commits:
+- `0d1df11`: credential literals in test/fixture files are no longer flagged, as either a signal or a patch. Django `check --include-tests` on 1 CPU went from 21.4 s to 9.1 s. Default output is byte-identical.
+- `7bc4c25`:
+  - Request-tainted XSS now scores 0.75, so it fails the gate. Precision fixes came with it: HTML-only escapers, a same-node HTML build rule, typed route params, and `request.method`.
+  - Inline Express handlers are parsed as `GET /path` functions.
+  - Module coupling includes import edges.
+- `1ab7122`: a precise `unchecked_null` prefilter (`_maybe_null`). Its regexes are possessive, after a review found a ReDoS. Output is identical across 3080 corpus files.
+
+Numbers: eval corpus recall is 0.97, with 0 gate hits on click, requests and express. Django default on 1 CPU was about 2.7 s on an idle machine (3.5 s under load average 2.5). Coverage is 91.35%.
+
+Environment notes:
+- The corpus lives in `/tmp/claude-1000/corpus` and is wiped on reboot. Run `scripts/eval_corpus.py --cache /tmp/claude-1000/corpus` to re-clone it, then `git clone --depth 1 https://github.com/django/django` into the same folder.
+- Local Postgres tests need `docker run --network host -e PGPORT=55433 ...`. Docker port mapping resets connections on this machine.
+
+Next session, first steps:
+1. Recall memory and read this section.
+2. Optional: the remaining 1-CPU cost is tree-sitter parsing plus `_Ctx` for files with real triggers. Profile before touching it.
+3. Optional known gaps:
+   - `${req.body.items.length}` is still treated as tainted for XSS.
+   - jQuery `$.get` callbacks are named as routes (harmless).
+   - `d . get(k).x` is not triggered.
+
 ## Session Date
 2026-11-30, 21:40–23:30 IST. v1.0.0 → v2.0.0 hardening and accuracy release.
 

@@ -462,6 +462,27 @@ def wrapper_calls(text: str, decorators: list[str], helpers: dict[str, Helper]) 
         return set()
     nodes = list(ast.walk(tree))
     t = _tainted_names(nodes)
+    dicts = {  # d = {"u": ...}: lets `helper(**d)` feed only the keys that carry request data
+        x.targets[0].id: x.value
+        for x in nodes
+        if isinstance(x, ast.Assign)
+        and len(x.targets) == 1
+        and isinstance(x.targets[0], ast.Name)
+        and isinstance(x.value, ast.Dict)
+    }
+
+    def kw_fed(v: ast.expr, everything: set[str]) -> set[str]:
+        d = dicts.get(v.id) if isinstance(v, ast.Name) else v
+        if not isinstance(d, ast.Dict) or not all(
+            isinstance(k, ast.Constant) and isinstance(k.value, str) for k in d.keys
+        ):
+            return everything if _taints(v, t) else set()  # unknown mapping: assume any param
+        return {
+            str(k.value)
+            for k, val in zip(d.keys, d.values, strict=True)
+            if isinstance(k, ast.Constant) and _taints(val, t)
+        }
+
     out: set[str] = set()
     for c in nodes:
         # `fetch(x)`, not `obj.get(x)`: no receiver guessing
@@ -477,8 +498,10 @@ def wrapper_calls(text: str, decorators: list[str], helpers: dict[str, Helper]) 
             elif i < len(order) and _taints(a, t):
                 fed.add(order[i])
         fed |= {k.arg for k in c.keywords if k.arg and _taints(k.value, t)}
-        if any(k.arg is None and _taints(k.value, t) for k in c.keywords):  # **kwargs
-            fed |= {p for ps in reach.values() for p in ps}
+        everything = {p for ps in reach.values() for p in ps}
+        for k in c.keywords:
+            if k.arg is None:  # **kwargs
+                fed |= kw_fed(k.value, everything)
         out |= {kind for kind, ps in reach.items() if ps & fed}
     return out
 

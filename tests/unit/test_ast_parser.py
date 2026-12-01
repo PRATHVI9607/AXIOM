@@ -202,9 +202,10 @@ def test_licensed_first_party_js_not_vendored(tmp_path) -> None:
 def test_module_level_lambdas_are_named_helpers(tmp_path):
     p = tmp_path / "m.py"
     p.write_text(
-        "F = lambda u: fetch(u)\nA, G = 1, lambda: go()\n\n"
+        "F = lambda u: fetch(u)\nA, G = 1, lambda: go()\nK = (lambda u: k(u))\n"
+        "B, H = (2, lambda: h())\nx = 1, lambda u: u\n\n"
         "def outer(xs):\n    k = lambda x: helper(x)\n    return sorted(xs, key=k)\n"
     )
     fns = {f.function_name: f for f in get_parser().parse_file(str(p))}
-    assert set(fns) == {"F", "G", "outer"}  # a lambda inside a function stays part of it
+    assert set(fns) == {"F", "G", "K", "H", "outer"}  # a lambda inside a function stays inside
     assert "helper" in fns["outer"].calls and "fetch" in fns["F"].calls

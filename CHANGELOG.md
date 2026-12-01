@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Helper sinks: `helper(**{'u': ...})` / `helper(**d)` with a local dict literal feed only the
+  keys that carry request data. Parenthesised module-level lambdas are named; `x = 1, lambda ..`
+  no longer names the lambda `x`.
+
 ## 2.1.0 — 2026-12-01
 
 ### Accuracy

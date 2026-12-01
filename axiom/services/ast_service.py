@@ -581,9 +581,11 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
 
 def _module_lambda_name(node: Any, text: Any) -> str:
     """Name of a module-level `FETCH = lambda u: ..` (or tuple-assigned) lambda, else ''."""
-    p, idx = node.parent, -1
-    if p is not None and p.type == "expression_list":
-        idx = next(i for i, c in enumerate(p.named_children) if c.id == node.id)
+    p, idx, cur = node.parent, -1, node
+    while p is not None and p.type == "parenthesized_expression":  # k = (lambda u: ..)
+        cur, p = p, p.parent
+    if p is not None and p.type in ("expression_list", "tuple"):  # A, F = 1, lambda u: ..
+        idx = next(i for i, c in enumerate(p.named_children) if c.id == cur.id)
         p = p.parent
     stmt = p.parent if p is not None and p.type == "assignment" else None
     if stmt is None or stmt.type != "expression_statement" or stmt.parent is None:
@@ -591,8 +593,8 @@ def _module_lambda_name(node: Any, text: Any) -> str:
     if stmt.parent.type != "module":
         return ""
     left = p.child_by_field_name("left")
-    if left is not None and idx >= 0 and left.type in ("pattern_list", "tuple_pattern"):
-        kids = left.named_children
+    if left is not None and idx >= 0:  # `x = 1, lambda u: u` binds a tuple to x: no name
+        kids = left.named_children if left.type in ("pattern_list", "tuple_pattern") else []
         left = kids[idx] if idx < len(kids) else None
     return str(text(left)) if left is not None and left.type == "identifier" else ""
 

@@ -50,7 +50,7 @@ Tagged `v2.1.0`; CHANGELOG has the full list.
 - **Module-level lambdas** are now graph functions. They link only from their own file or through an explicit import.
 - **False alarms removed:** `jwt.encode` output in a header is no longer header injection, and `$.get` / `axios.get` callbacks are no longer named as routes.
 - **Login rate limit** is stored in the DB (`login_attempts`, migration `0006`) and shared by all replicas. Run `axiom migrate` on upgrade.
-- **Still open (low):** `helper(**d)`, where `d` holds `request`, marks every parameter as request data. `k = (lambda u: ...)` with parentheses is not named.
+- **Fixed after the tag:** `helper(**d)` now maps dict-literal keys to parameters (it falls back to all parameters only when the keys are unknown). `k = (lambda ..)` and `B, H = (2, lambda ..)` are named, and `x = 1, lambda ..` no longer names the lambda `x`.
 
 ## Day session (2026-12-01, 09:30 → 10:30 IST)
 

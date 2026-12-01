@@ -432,6 +432,12 @@ def test_wrapper_helpers_pass_params_into_sinks():
     assert wrapper_calls(call("u=request.args['u']"), [], fetch) == {"ssrf"}
     assert wrapper_calls(call("'http://x'"), [], fetch) == set()
     assert wrapper_calls(call("'http://x', request.args['t']"), [], fetch) == set()  # timeout only
+    kw = "def view():\n    d = {}\n    return fetch(**d)\n".format
+    assert wrapper_calls(kw("{'u': request.args['u']}"), [], fetch) == {"ssrf"}
+    assert wrapper_calls(kw("{'t': request.args['t'], 'u': 'http://x'}"), [], fetch) == set()
+    assert wrapper_calls(kw("{'u': 'http://x', 'request': request}"), [], fetch) == set()
+    assert wrapper_calls(call("**{'u': request.args['u']}"), [], fetch) == {"ssrf"}
+    assert wrapper_calls(call("**request.args"), [], fetch) == {"ssrf"}  # unknown keys
     guarded = (
         "def safe_redirect(url):\n"
         "    if not url_has_allowed_host_and_scheme(url, ALLOWED):\n        url = '/'\n"

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 2.1.1 — 2026-12-01
+
+First GitHub Release with downloadable builds; it also contains every 2.1.0 change (see CHANGELOG.md).
 
 - Helper sinks: `helper(**{'u': ...})` / `helper(**d)` with a local dict literal feed only the
   keys that carry request data. Parenthesised module-level lambdas are named; `x = 1, lambda ..`

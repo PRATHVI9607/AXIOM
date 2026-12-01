@@ -1,7 +1,7 @@
 # values.yaml — default AXIOM deployment configuration.
 image:
   repository: ghcr.io/prathvi9607/axiom # GHCR requires lowercase
-  tag: "2.1.0"
+  tag: "2.1.1"
   pullPolicy: IfNotPresent
 
 # Default 1. >1 REQUIRES Postgres (postgres.enabled or an external DSN), never SQLite: the worker

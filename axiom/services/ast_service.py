@@ -574,8 +574,37 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
     return None
 
 
+_ROUTE_VERBS = frozenset({"get", "post", "put", "delete", "patch", "all", "options", "head"})
+
+
+def _route_call(node: Any, text: Any) -> tuple[str, str, str] | None:
+    """(callee, VERB, path) for an inline route handler: ``app.get('/x', (req, res) => ..)``."""
+    args = node.parent
+    call = args.parent if args is not None and args.type == "arguments" else None
+    if call is None or call.type != "call_expression":
+        return None
+    fn = call.child_by_field_name("function")
+    prop = fn.child_by_field_name("property") if fn is not None else None
+    first = args.named_children[0] if args.named_children else None
+    if (
+        fn is None
+        or fn.type != "member_expression"
+        or prop is None
+        or text(prop) not in _ROUTE_VERBS
+        or first is None
+        or first.type not in ("string", "template_string")
+        or first.id == node.id
+        or (ps := node.child_by_field_name("parameters")) is None
+        or len(ps.named_children) < 2
+    ):  # a handler takes (req, res): `cache.get('k', () => 1)` is not a route
+        return None
+    return str(text(fn)), str(text(prop)).upper(), str(text(first))[1:-1]
+
+
 def _assigned_name(node: Any, text: Any) -> str:
     """Name a JS/TS anonymous function receives from its binding site, else ''."""
+    if route := _route_call(node, text):
+        return f"{route[1]} {route[2]}"  # inline route handler: `GET /users/:id`
     p = node.parent
     if p is not None and p.type == "arguments":  # const f = useCallback(() => ..)
         call = p.parent
@@ -937,8 +966,16 @@ def looks_generated(path: Path, head: str | None = None) -> bool:
 
 
 def _decorators(node: Any, data: bytes) -> list[str]:
-    """Decorator lines of a Python function (they live on the wrapping decorated_definition)."""
+    """Decorator lines of a Python function (they live on the wrapping decorated_definition).
+
+    An inline JS route handler gets a synthetic ``@app.get`` so it reads as a framework entry point.
+    """
     p = node.parent
+    if p is not None and p.type == "arguments":
+        route = _route_call(
+            node, lambda n: data[n.start_byte : n.end_byte].decode("utf-8", "ignore")
+        )
+        return [f"@{route[0]}"] if route else []
     if p is None or p.type != "decorated_definition":
         return []
     return [

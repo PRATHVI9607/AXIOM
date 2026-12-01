@@ -133,11 +133,11 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
     ("ssti", 0.85, ("python",), r"\brender_template_string\s*\(|\.format\s*\("),
     (
         "xss",
-        0.65,
+        0.75,
         ("python",),
         r"(?:\breturn|\+=|\bMarkup\s*\(|\bwrite\s*\()(?s:.){0,300}?<[A-Za-z/!]",
     ),
-    ("xss", 0.65, _JS, r"\bres\.(?:send|write|end)\s*\("),
+    ("xss", 0.75, _JS, r"\bres\.(?:send|write|end)\s*\("),
     ("xxe", 0.75, ("python",), r"\bXMLParser\s*\(|\b(?:etree|lxml\.etree|minidom)\.\w+\s*\("),
     ("xxe", 0.75, _JS, r"\bparseXml\w*\s*\("),
     (

@@ -857,8 +857,51 @@ def _dir(p: str) -> str:
     return p.rpartition("/")[0] or "."
 
 
-def modules(graph: IntentGraph, *, root: str | None = None) -> dict[str, Any]:
-    """File- and directory-level dependency graph aggregated from call edges."""
+def _import_pairs(functions: list[ParsedFunction], files: _Files) -> set[tuple[str, str]]:
+    """(importer, imported) project-file pairs from each function's resolved `imports`.
+
+    A target resolves by its longest dotted prefix naming a project module, first relative to the
+    importer's directory, then by unique path suffix (so `src/` layouts work). Ambiguous names stop.
+    """
+    rels = {f.file_path: files.rel(f.file_path) for f in functions}
+    index: dict[str, str | None] = {}  # dotted module path suffix -> file, None when ambiguous
+    for rel in set(rels.values()):
+        parts = _mod_parts(rel)
+        for k in range(len(parts)):
+            key = ".".join(parts[k:])
+            index[key] = rel if index.get(key, rel) == rel else None
+    out: set[tuple[str, str]] = set()
+    seen: set[tuple[str, str]] = set()
+    for f in functions:
+        a = rels[f.file_path]
+        here = _mod_parts(a)[:-1]
+        for t in f.imports.values():
+            if (a, t) in seen:
+                continue
+            seen.add((a, t))
+            tp = [x for x in _SEP.split(t) if x]
+            hit: str | None = None
+            for k in range(len(tp), 0, -1):
+                keys = [".".join(here + tp[:k]), ".".join(tp[:k])]
+                found = next((x for x in keys if x in index), None)
+                if found is not None:
+                    hit = index[found]
+                    break
+            if hit and hit != a:
+                out.add((a, hit))
+    return out
+
+
+def modules(
+    graph: IntentGraph,
+    *,
+    root: str | None = None,
+    functions: list[ParsedFunction] | None = None,
+) -> dict[str, Any]:
+    """File- and directory-level dependency graph from call edges plus (given `functions`) imports.
+
+    An import-only dependency weighs 1; a pair that also has calls keeps its call weight.
+    """
     files = _Files(root)
     nodes = graph.nodes
     rel = {i: files.rel(n.file_path) for i, n in nodes.items()}
@@ -879,6 +922,11 @@ def modules(graph: IntentGraph, *, root: str | None = None) -> dict[str, Any]:
                 da, db = _dir(a), _dir(b)
                 if da != db:
                     pw[(da, db)] += float(e.weight or 1.0)
+    for a, b in _import_pairs(functions or [], files):
+        if a in fm and b in fm:
+            fw.setdefault((a, b), 1.0)
+            if _dir(a) != _dir(b):
+                pw.setdefault((_dir(a), _dir(b)), 1.0)
     res = _rollup(fm, fw, "file")
     res["packages"] = _rollup(pm, pw, "file")
     return res
@@ -1137,7 +1185,7 @@ def summary(
     cyc = cycles(graph, level="file")
     cl = clones(functions)
     hs = hotspots(graph, top=1)
-    mods = modules(graph, root=root)
+    mods = modules(graph, root=root, functions=functions)
     live = [m for m in mods["nodes"] if m["ca"] > 0]
     unstable = max(live, key=lambda m: (m["instability"], m["ce"], m["file"]), default=None)
     return {

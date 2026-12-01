@@ -162,7 +162,9 @@ async def get_articulation(
 async def get_modules(project: Project = Depends(get_owned_project)) -> dict[str, Any]:
     """File- and package-level dependency graph with instability."""
     root = project.root_path
-    return await _cached(project, "modules", (), lambda g, f: insights.modules(g, root=root))
+    return await _cached(
+        project, "modules", (), lambda g, f: insights.modules(g, root=root, functions=f)
+    )
 
 
 @router.get("/{project_id}/clones")

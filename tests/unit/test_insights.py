@@ -457,3 +457,51 @@ def test_nested_function_is_not_its_own_clone() -> None:
 
     fns = get_parser().parse_file("n.py", source=src)
     assert not ins.clones(fns, min_lines=3, min_tokens=10)
+
+
+def test_inline_express_handlers_are_entry_points(tmp_path):
+    """Inline `app.get('/x', (req, res) => ..)` handlers are parsed as routes, never dead code."""
+    write(
+        tmp_path,
+        {
+            "app.js": "const app = require('express')();\n"
+            "app.get('/users/:id', (req, res) => {\n  res.send('<h1>' + req.params.id + '</h1>');\n});\n"
+            "router.post(`/login`, auth, function (req, res) { res.end('ok'); });\n"
+            "cache.get('k', () => 1);\n",
+        },
+    )
+    g, fns = build(tmp_path)
+    names = {f.function_name: f for f in fns}
+    assert {"GET /users/:id", "POST /login"} <= set(names)
+    assert "GET k" not in names  # a cache lookup callback is not a route
+    assert names["GET /users/:id"].decorators == ["@app.get"]
+    dead = {d["name"] for d in ins.dead_code(g, fns, root=str(tmp_path))}
+    assert not dead & {"GET /users/:id", "POST /login"}
+    xss = [n for n in g.nodes.values() if n.label == "GET /users/:id"]
+    assert xss and "xss" in xss[0].features["signals"]
+
+
+def test_modules_count_import_only_dependencies(tmp_path):
+    """Coupling includes imports with no resolved call (constants, classes, re-exports)."""
+    write(
+        tmp_path,
+        {
+            "app/views.py": "from app.models import User\nfrom .utils import fmt\n\n"
+            "def show():\n    return fmt\n",
+            "app/models.py": "class User:\n    def name(self):\n        return 'u'\n",
+            "app/utils.py": "def fmt():\n    return 1\n",
+            "lib/utils.py": "def fmt():\n    return 2\n",  # same suffix: must not be picked
+            "web/main.js": "import { get } from './api/users';\nfunction run() { return 1 }\n",
+            "web/api/users.js": "export function get() { return 2 }\n",
+        },
+    )
+    g, fns = build(tmp_path)
+    edges = {
+        (e["source"], e["target"])
+        for e in ins.modules(g, root=str(tmp_path), functions=fns)["edges"]
+    }
+    assert ("app/views.py", "app/models.py") in edges
+    assert ("app/views.py", "app/utils.py") in edges
+    assert ("app/views.py", "lib/utils.py") not in edges
+    assert ("web/main.js", "web/api/users.js") in edges
+    assert not {(e["source"], e["target"]) for e in ins.modules(g, root=str(tmp_path))["edges"]}

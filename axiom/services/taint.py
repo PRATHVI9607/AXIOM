@@ -142,19 +142,37 @@ _REQ_CALLS = ("requests.", "httpx.")
 
 
 _SANITIZERS = frozenset(
-    {"secure_filename", "escape", "quote", "quote_plus", "int", "float", "basename"}
+    {
+        "secure_filename", "escape", "quote", "quote_plus", "int", "float", "basename",
+    }
+)  # fmt: skip
+# HTML escapers only make data safe for markup, not for paths/URLs/headers (Django, bleach).
+_HTML_SANITIZERS = frozenset({"conditional_escape", "format_html", "format_html_join"})
+_SAFE_ATTRS = frozenset({"request.method"})  # server-validated verb, not attacker text
+_TYPED_PARAM = re.compile(r"<(?:int|float|uuid):(\w+)>")  # Flask/Werkzeug converters
+_JS_HTML_SANITIZER = re.compile(
+    r"(?:\b(?:escape\w*|encodeURI\w*|parseInt|parseFloat|Number|sanitize\w*)|DOMPurify\.sanitize"
+    r"|\bhe\.encode)\s*\([^()]*\)"
 )
 
 
-def _taints(e: ast.AST, tainted: set[str]) -> bool:
-    """True when ``e`` reads a request source or a name derived from one (sanitizers cut flow)."""
-    if isinstance(e, ast.Call) and _dotted(e.func).rsplit(".", 1)[-1] in _SANITIZERS:
-        return False
+def _taints(e: ast.AST, tainted: set[str], html: bool = False) -> bool:
+    """True when ``e`` reads a request source or a name derived from one (sanitizers cut flow).
+
+    ``html``: the value lands in markup, so HTML escapers also cut flow.
+    """
+    if isinstance(e, ast.Call):
+        name = _dotted(e.func)
+        last = name.rsplit(".", 1)[-1]
+        if last in _SANITIZERS or html and (last in _HTML_SANITIZERS or name == "bleach.clean"):
+            return False
     if isinstance(e, ast.Name):
         return e.id == "request" or e.id in tainted
+    if isinstance(e, ast.Attribute) and _dotted(e) in _SAFE_ATTRS:
+        return False
     if isinstance(e, ast.Attribute) and _dotted(e) in _SELF_SOURCES:
         return True
-    return any(_taints(c, tainted) for c in ast.iter_child_nodes(e))
+    return any(_taints(c, tainted, html) for c in ast.iter_child_nodes(e))
 
 
 def _tainted_names(nodes: list[ast.AST]) -> set[str]:
@@ -166,7 +184,16 @@ def _tainted_names(nodes: list[ast.AST]) -> set[str]:
             or _dotted(d.func if isinstance(d, ast.Call) else d).startswith("router.")
             for d in f.decorator_list
         ):
-            tainted |= {a.arg for a in (*f.args.posonlyargs, *f.args.args, *f.args.kwonlyargs)}
+            typed = {  # `<int:uid>` is converted before the handler runs: not attacker text
+                m
+                for d in f.decorator_list
+                if isinstance(d, ast.Call)
+                for a in d.args
+                if isinstance(a, ast.Constant) and isinstance(a.value, str)
+                for m in _TYPED_PARAM.findall(a.value)
+            }
+            params = (*f.args.posonlyargs, *f.args.args, *f.args.kwonlyargs)
+            tainted |= {a.arg for a in params} - typed
     pairs: list[tuple[ast.AST, ast.AST]] = []
     for n in nodes:
         if isinstance(n, ast.Assign):
@@ -186,6 +213,45 @@ def _tainted_names(nodes: list[ast.AST]) -> set[str]:
                 tainted |= new
                 changed = changed or bool(new)
     return tainted
+
+
+def _is_html(e: ast.AST) -> bool:
+    return (
+        isinstance(e, ast.Constant) and isinstance(e.value, str) and bool(_HTML_RX.search(e.value))
+    )
+
+
+def _html_built(e: ast.AST, t: set[str]) -> bool:
+    """Is ``e`` one string-building step that mixes an HTML literal with request data?
+
+    `Markup('<b>{}</b>').format(x)` and `Markup(..) % x` escape ``x``: only plain literals count.
+    """
+
+    def tainted(x: ast.AST) -> bool:
+        return _taints(x, t, html=True)
+
+    parts: list[ast.AST] = []
+    if isinstance(e, ast.JoinedStr):
+        return any(_is_html(v) for v in e.values) and any(
+            isinstance(v, ast.FormattedValue) and tainted(v.value) for v in e.values
+        )
+    if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Mod):
+        return _is_html(e.left) and tainted(e.right)
+    if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
+        todo: list[ast.AST] = [e]
+        while todo:  # flatten the `a + b + c` chain
+            n = todo.pop()
+            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+                todo += [n.left, n.right]
+            else:
+                parts.append(n)
+    elif isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute):
+        if e.func.attr == "format":
+            args = [*e.args, *(k.value for k in e.keywords)]
+            return _is_html(e.func.value) and any(tainted(a) for a in args)
+        if e.func.attr == "join" and e.args and isinstance(e.args[0], (ast.List, ast.Tuple)):
+            parts = list(e.args[0].elts)  # ''.join(['<p>', q, '</p>'])
+    return any(_is_html(x) for x in parts) and any(tainted(x) for x in parts)
 
 
 def _request_verdict(
@@ -254,16 +320,7 @@ def _request_verdict(
             n.value for n in nodes if isinstance(n, (ast.Return, ast.AugAssign)) and n.value
         ]
         sinks += [a for c in calls if last(c) in ("Markup", "write") for a in c.args]
-        return any(
-            _taints(e, t)
-            and any(
-                isinstance(x, ast.Constant)
-                and isinstance(x.value, str)
-                and _HTML_RX.search(x.value)
-                for x in ast.walk(e)
-            )
-            for e in sinks
-        )
+        return any(_html_built(x, t) for e in sinks for x in ast.walk(e))
     if kind == "xxe":
         parsers = [c for c in calls if last(c) == "XMLParser"]
         explicit = any(
@@ -409,8 +466,10 @@ def _js_request_verdict(kind: str, text: str, region: str) -> bool:
     tainted = _js_tainted(text)
     if kind == "xxe":
         return bool(re.search(r"\bnoent\s*:\s*true", region))
-    if kind == "xss" and not _HTML_RX.search(region):
-        return False
+    if kind == "xss":
+        if not _HTML_RX.search(region):
+            return False
+        region = _JS_HTML_SANITIZER.sub("0", region)  # escaped / numeric values are safe
     if kind == "nosql_injection" and (re.search(r"(?<!\$)\bwhere\s*:|=>|\bfunction\b", region)):
         return False  # Sequelize `{where: ...}` is parameterized SQL; Array.find takes a callback
     return _js_sees(region, tainted)

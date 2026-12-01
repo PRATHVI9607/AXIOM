@@ -37,9 +37,9 @@ The benchmark is re-runnable: `.venv/bin/python scripts/eval_corpus.py --cache /
 
 ### Decisions for you
 - **Cache key:** it includes the file path, because function ids depend on it. Moving a file means it is re-analysed. This is cheap, so I kept it simple.
-- **Lower severities:** open redirect (0.6) and XSS (0.65) stay below the 0.7 gate. They are reported but don't fail PRs. Raising them to 0.7 would make the gate stricter.
-- **Module coupling:** "unstable modules" still counts only call edges. Class and import edges are not included yet.
-- **Express inline handlers:** callbacks like `app.get('/', (req, res) => ...)` are not parsed as separate functions, so sinks inside them are attributed to the enclosing module or function. Proper support needs parser work.
+- **Severities (decided 2026-12-01):** request-tainted XSS is now 0.75, so it fails PRs. This follows CodeQL's 7.8 rating for reflected XSS. Open redirect stays at 0.6 (medium, CodeQL 6.1), so it is reported but doesn't fail PRs. XSS is flagged only when an HTML literal and request data meet in one string-building step: an f-string, `%`, `+`, `.format` or `''.join([...])`. HTML escapers count as safe for XSS only: `escape`, `conditional_escape`, `format_html`, `bleach.clean`, `Markup(...).format`, and in JS `escapeHtml`, `encodeURIComponent` and `parseInt`. `<int:>`, `<float:>` and `<uuid:>` route params and `request.method` are not treated as tainted. Known gap: `${req.body.items.length}` still counts as tainted.
+- **Module coupling:** now uses call edges plus imports. Each function's imports resolve to project files, relative to the importing file first and then by unique path suffix. An import with no call counts with weight 1.
+- **Express inline handlers:** `app.get('/x', (req, res) => ...)` is now a function of its own named `GET /x`, with a synthetic `@app.get` decorator, so dead code treats it as an entry point. This needs an HTTP verb, a string path and at least 2 params. Known gap: jQuery `$.get(url, function (data, status) ...)` callbacks are named as routes too; this has no effect on risk or dead code.
 - **Single-core target (met 2026-12-01):** the default Django scan takes 2.7 s on 1 CPU. With `--include-tests` it takes 9.1 s. Half of that is patch verification, which re-parses and re-compiles the whole file for each candidate. The next lever is verifying only the edited top-level statements. Credential literals in test/fixture files (`is_test_path`) are no longer flagged, as either a signal or a patch.
 
 ## Session Date

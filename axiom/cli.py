@@ -741,7 +741,7 @@ def compute_insights(
         hs = present_paths(ins.hotspots(graph, top=50), r, "file_path")
         out["hotspots"] = [h for h in hs if keep(h["file_path"])][:_ROWS]
     if "modules" in only:
-        mods = ins.modules(graph, root=r)
+        mods = ins.modules(graph, root=r, functions=functions)
         nodes = [n for n in mods["nodes"] if keep(n["file"])]
         names = {n["file"] for n in nodes}
         out["modules"] = {

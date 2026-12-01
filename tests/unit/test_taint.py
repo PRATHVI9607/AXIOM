@@ -259,6 +259,34 @@ def sigs(src, lang="python"):
         ("def f():\n    return f\"<b>{request.args['q']}</b>\"", "xss", True),
         ("def f():\n    return f\"<b>{escape(request.args['q'])}</b>\"", "xss", False),
         ("def f():\n    return '<b>static</b>'", "xss", False),
+        (
+            "def csrf_input(request):\n    return format_html('<input value=\"{}\">', get_token(request))",
+            "xss",
+            False,
+        ),  # format_html escapes its arguments
+        (
+            "def csrf_input(request):\n    if not request:\n        return ''\n"
+            "    return django.utils.html.format_html('<i v=\"{}\">', request.GET['q'])",
+            "xss",
+            False,
+        ),  # dotted spelling after an early return
+        ("def f():\n    return '<b>%s</b>' % conditional_escape(request.GET['q'])", "xss", False),
+        ("def f():\n    return Markup('<b>{}</b>').format(request.args['q'])", "xss", False),
+        ("def f():\n    return Markup('<b>%s</b>') % request.args['q']", "xss", False),
+        ("def f():\n    return '<b>' + bleach.clean(request.args['q'])", "xss", False),
+        ("def f():\n    return ''.join(['<p>', request.args['q'], '</p>'])", "xss", True),
+        (
+            "def f():\n    p = utils.clean(request.args['p'])\n    return open(p)",
+            "file_inclusion",
+            True,
+        ),  # an HTML escaper / generic `clean` is not a path sanitizer
+        ("def f():\n    return f'<p>{request.method}</p>'", "xss", False),
+        ("def f(request):\n    return render(request, 'a.html', {'x': '<b>'})", "xss", False),
+        ("@app.route('/u/<int:uid>')\ndef f(uid):\n    return f'<b>{uid}</b>'", "xss", False),
+        ("@app.route('/u/<name>')\ndef f(name):\n    return f'<b>{name}</b>'", "xss", True),
+        ("def f():\n    return '<b>%s</b>' % request.args['q']", "xss", True),
+        ("def f():\n    return '<b>{}</b>'.format(request.args['q'])", "xss", True),
+        ("def f():\n    return Markup(f'<b>{request.args[\"q\"]}</b>')", "xss", True),
         ("def f():\n    r.headers['X'] = request.args['v']", "header_injection", True),
         ("def f():\n    r.headers['X'] = 'v'", "header_injection", False),
         (
@@ -298,6 +326,21 @@ def test_request_sinks_python(src, sig, hit):
         ("function f(req, res) { res.send('<h1>' + req.query.q + '</h1>') }", "xss", True),
         ("function f(req, res) { res.send('<h1>hi</h1>') }", "xss", False),
         ("function f(req, res) { res.send(req.query.q) }", "xss", False),  # no markup: not flagged
+        (
+            "function f(req, res) { res.send('<b>' + escapeHtml(req.query.q) + '</b>') }",
+            "xss",
+            False,
+        ),
+        (
+            'function f(req, res) { res.send(`<a href="?q=${encodeURIComponent(req.query.q)}">`) }',
+            "xss",
+            False,
+        ),
+        (
+            "function f(req, res) { res.send(`<p>${parseInt(req.params.id, 10)}</p>`) }",
+            "xss",
+            False,
+        ),
         ("function f(req, res) { res.setHeader('X', req.query.v) }", "header_injection", True),
         ("function f(req, res) { db.users.find(req.body) }", "nosql_injection", True),
         (

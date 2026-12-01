@@ -367,6 +367,12 @@
 1.0
 ],
 [
+"sha256:4b2ce09a1b5e8551a98048e18971519a",
+"sha256:d805a48a9a3f88655a14db88b94b5a80",
+"CALLS",
+0.5
+],
+[
 "sha256:52c9e529ba84b3678864ac14ee46afbe",
 "sha256:c97ec76ecde34fce33f62a986f44db16",
 "CALLS",
@@ -631,12 +637,6 @@
 1.0
 ],
 [
-"sha256:8cbcb7d872e985b2183aa7a61d4dedfe",
-"sha256:d805a48a9a3f88655a14db88b94b5a80",
-"CALLS",
-0.5
-],
-[
 "sha256:8e39fda57e1e766492a2692ac7efbd32",
 "sha256:d805a48a9a3f88655a14db88b94b5a80",
 "CALLS",
@@ -685,6 +685,12 @@
 1.0
 ],
 [
+"sha256:a1e10bf729316f4daa58351a47eb06ff",
+"sha256:d805a48a9a3f88655a14db88b94b5a80",
+"CALLS",
+0.5
+],
+[
 "sha256:a3669b5c91eb28a9599d7575b088aa52",
 "sha256:2b270dee9d1461a5d0d66d97bf32d196",
 "CALLS",
@@ -709,10 +715,22 @@
 1.0
 ],
 [
+"sha256:a8c92e0232c2a06be31622f9e9eb6e36",
+"sha256:d805a48a9a3f88655a14db88b94b5a80",
+"CALLS",
+0.5
+],
+[
 "sha256:aab077add36b0a5824ee5870121e788a",
 "sha256:62a9d4666a37b4c4546ba52680e63ff5",
 "CALLS",
 1.0
+],
+[
+"sha256:aac033be376f4f8d8eb83d24ff9e33d6",
+"sha256:d805a48a9a3f88655a14db88b94b5a80",
+"CALLS",
+0.5
 ],
 [
 "sha256:aad0c6bc3a8e8929818697ada50c9903",
@@ -851,6 +869,12 @@
 "sha256:75e8e856f7510c498d6a132bf09f55da",
 "CALLS",
 1.0
+],
+[
+"sha256:c50e4dcfee52aa4bc0b2a0d334117e37",
+"sha256:d805a48a9a3f88655a14db88b94b5a80",
+"CALLS",
+0.5
 ],
 [
 "sha256:c61e1fb4d5f92cdf93560b33285146fd",
@@ -992,6 +1016,12 @@
 ],
 [
 "sha256:d9f3defeb35a509d8615c852b167cf08",
+"sha256:d805a48a9a3f88655a14db88b94b5a80",
+"CALLS",
+0.5
+],
+[
+"sha256:dddf1bfe5f2afead50b199fb41b99068",
 "sha256:d805a48a9a3f88655a14db88b94b5a80",
 "CALLS",
 0.5
@@ -1356,14 +1386,6 @@
 "router"
 ],
 [
-"redirect",
-"res"
-],
-[
-"render",
-"res"
-],
-[
 "post",
 "router"
 ]
@@ -1371,8 +1393,6 @@
 "called_by": [],
 "calls": [
 "get",
-"redirect",
-"render",
 "post"
 ],
 "class_bases": [],
@@ -1395,6 +1415,244 @@
 "qualified_name": "exports",
 "source_text": "6899875fc001ed548bf6ad8cd8c07c98",
 "start_line": 5
+},
+{
+"call_refs": [
+[
+"redirect",
+"res"
+]
+],
+"called_by": [],
+"calls": [
+"redirect"
+],
+"class_bases": [],
+"class_name": "",
+"content_hash": "15745b8be73f390e284d852044c5d130e7ec7bdd2f98b480352fc0c1a147e6eb",
+"decorators": [
+"@router.get"
+],
+"end_line": 8,
+"file_path": "equiv/app.js",
+"function_name": "GET /",
+"id": "sha256:026d872bc025d3f6ab1bcc3f008e9469",
+"imports": {
+"appHandler": "core.appHandler",
+"authHandler": "core.authHandler"
+},
+"language": "javascript",
+"mask": [
+"2d8a01e57a2ceb0cd079971e8428456d",
+"a6540eb719426bd42c6e83d42308e4bb"
+],
+"qualified_name": "exports.GET /",
+"source_text": "a6540eb719426bd42c6e83d42308e4bb",
+"start_line": 6
+},
+{
+"call_refs": [
+[
+"render",
+"res"
+]
+],
+"called_by": [],
+"calls": [
+"render"
+],
+"class_bases": [],
+"class_name": "",
+"content_hash": "68756f40fe81ea3fe78d068522b7bb986e2dafa52fcc6d099592bc9bdd359dfc",
+"decorators": [
+"@router.get"
+],
+"end_line": 14,
+"file_path": "equiv/app.js",
+"function_name": "GET /usersearch",
+"id": "sha256:c50e4dcfee52aa4bc0b2a0d334117e37",
+"imports": {
+"appHandler": "core.appHandler",
+"authHandler": "core.authHandler"
+},
+"language": "javascript",
+"mask": [
+"57db49f3df1bf71fb8032e7ca5c744d1",
+"4ef8cf7808ee78e9931ddd903ccb1c96"
+],
+"qualified_name": "exports.GET /usersearch",
+"source_text": "4ef8cf7808ee78e9931ddd903ccb1c96",
+"start_line": 10
+},
+{
+"call_refs": [
+[
+"render",
+"res"
+]
+],
+"called_by": [],
+"calls": [
+"render"
+],
+"class_bases": [],
+"class_name": "",
+"content_hash": "3e150ecff43474001a9e136fb1ae190989157f05bae92b4899bfdcf521c8a6dc",
+"decorators": [
+"@router.get"
+],
+"end_line": 20,
+"file_path": "equiv/app.js",
+"function_name": "GET /ping",
+"id": "sha256:a8c92e0232c2a06be31622f9e9eb6e36",
+"imports": {
+"appHandler": "core.appHandler",
+"authHandler": "core.authHandler"
+},
+"language": "javascript",
+"mask": [
+"7e4db8bc781c7d645565a749a7c35514",
+"7961d7b16d9e4b9e9c2da9bb8014118b"
+],
+"qualified_name": "exports.GET /ping",
+"source_text": "7961d7b16d9e4b9e9c2da9bb8014118b",
+"start_line": 16
+},
+{
+"call_refs": [
+[
+"render",
+"res"
+]
+],
+"called_by": [],
+"calls": [
+"render"
+],
+"class_bases": [],
+"class_name": "",
+"content_hash": "bcc4fd5a545b25b8707fdb090b76d2180514869ac502ce79f5b9c3b8410ab114",
+"decorators": [
+"@router.get"
+],
+"end_line": 24,
+"file_path": "equiv/app.js",
+"function_name": "GET /bulkproducts",
+"id": "sha256:dddf1bfe5f2afead50b199fb41b99068",
+"imports": {
+"appHandler": "core.appHandler",
+"authHandler": "core.authHandler"
+},
+"language": "javascript",
+"mask": [
+"e3146571896c766aade5e7da3fd36f66",
+"35888468397ee26188193034359921fc"
+],
+"qualified_name": "exports.GET /bulkproducts",
+"source_text": "35888468397ee26188193034359921fc",
+"start_line": 22
+},
+{
+"call_refs": [
+[
+"render",
+"res"
+]
+],
+"called_by": [],
+"calls": [
+"render"
+],
+"class_bases": [],
+"class_name": "",
+"content_hash": "0150f5354d7c680e7d8c437b3c4efc1475a3735e6ee6d061af26f51bb1f14ae8",
+"decorators": [
+"@router.get"
+],
+"end_line": 34,
+"file_path": "equiv/app.js",
+"function_name": "GET /calc",
+"id": "sha256:4b2ce09a1b5e8551a98048e18971519a",
+"imports": {
+"appHandler": "core.appHandler",
+"authHandler": "core.authHandler"
+},
+"language": "javascript",
+"mask": [
+"d6fe933122da56391484e711c93d598c",
+"6d9e33cd8fdc0df2d7ca36dd5e921f50"
+],
+"qualified_name": "exports.GET /calc",
+"source_text": "6d9e33cd8fdc0df2d7ca36dd5e921f50",
+"start_line": 32
+},
+{
+"call_refs": [
+[
+"render",
+"res"
+]
+],
+"called_by": [],
+"calls": [
+"render"
+],
+"class_bases": [],
+"class_name": "",
+"content_hash": "de33a7ce5e7718534c1f83bc45c341bb2558a63d55a224bd47c8249ef0f5bc43",
+"decorators": [
+"@router.get"
+],
+"end_line": 40,
+"file_path": "equiv/app.js",
+"function_name": "GET /admin",
+"id": "sha256:a1e10bf729316f4daa58351a47eb06ff",
+"imports": {
+"appHandler": "core.appHandler",
+"authHandler": "core.authHandler"
+},
+"language": "javascript",
+"mask": [
+"092ba028312cf497b675d084e887024f",
+"fc4fc1a5144d4d56d8c22c64688bac84"
+],
+"qualified_name": "exports.GET /admin",
+"source_text": "fc4fc1a5144d4d56d8c22c64688bac84",
+"start_line": 36
+},
+{
+"call_refs": [
+[
+"render",
+"res"
+]
+],
+"called_by": [],
+"calls": [
+"render"
+],
+"class_bases": [],
+"class_name": "",
+"content_hash": "eb46a0bf1fccb89a02f205ac5fd35c658276b005741229e257a657984705e4d4",
+"decorators": [
+"@router.get"
+],
+"end_line": 46,
+"file_path": "equiv/app.js",
+"function_name": "GET /admin/users",
+"id": "sha256:aac033be376f4f8d8eb83d24ff9e33d6",
+"imports": {
+"appHandler": "core.appHandler",
+"authHandler": "core.authHandler"
+},
+"language": "javascript",
+"mask": [
+"cfb3c5911aaa4e0a8478727d173ffed0",
+"fc6095f526aa33183a0f7dfcc67dbc99"
+],
+"qualified_name": "exports.GET /admin/users",
+"source_text": "fc6095f526aa33183a0f7dfcc67dbc99",
+"start_line": 44
 },
 {
 "call_refs": [
@@ -21695,13 +21953,18 @@
 "sha256:25e0696637f549bb8fcafb2cbb519714",
 "sha256:3a9704af66e88b70613382df31e89401",
 "sha256:443823d0094d7c837b40e7c9face0798",
+"sha256:4b2ce09a1b5e8551a98048e18971519a",
 "sha256:70552ebd0ff15bdace4b03c6bbce5f9b",
 "sha256:771716a101749cc69f0f5c696c0791b5",
-"sha256:8cbcb7d872e985b2183aa7a61d4dedfe",
 "sha256:8e39fda57e1e766492a2692ac7efbd32",
 "sha256:9952565eb9a4c3e27efa6150333c8af3",
+"sha256:a1e10bf729316f4daa58351a47eb06ff",
+"sha256:a8c92e0232c2a06be31622f9e9eb6e36",
+"sha256:aac033be376f4f8d8eb83d24ff9e33d6",
 "sha256:bfc7854c2d64bb798ff9dcdfa971462d",
+"sha256:c50e4dcfee52aa4bc0b2a0d334117e37",
 "sha256:d9f3defeb35a509d8615c852b167cf08",
+"sha256:dddf1bfe5f2afead50b199fb41b99068",
 "sha256:f0520dfb589507f9f4b23c87fdfebba8",
 "sha256:fc3f227650bb45ea34eb95dbc54e5415"
 ],
@@ -22703,6 +22966,24 @@
 1124
 ],
 "risk": 0.008
+},
+"sha256:026d872bc025d3f6ab1bcc3f008e9469": {
+"features": {
+"branches": 0,
+"fan_in": 0,
+"fan_out": 0,
+"loc": 3,
+"risk_breakdown": {
+"complexity": 0.003,
+"runtime": 0.0
+},
+"signals": []
+},
+"lines": [
+6,
+8
+],
+"risk": 0.003
 },
 "sha256:02bb851f316f1a3209370dd4a4a9fe33": {
 "features": {
@@ -24453,7 +24734,7 @@
 "fan_out": 2,
 "loc": 47,
 "risk_breakdown": {
-"complexity": 0.146,
+"complexity": 0.1461,
 "runtime": 0.0
 },
 "signals": []
@@ -24462,7 +24743,7 @@
 3755,
 3801
 ],
-"risk": 0.146
+"risk": 0.1461
 },
 "sha256:4204f0ce9f1a7253c81ae35d2f2d0a9d": {
 "features": {
@@ -24791,6 +25072,24 @@
 ],
 "risk": 0.009
 },
+"sha256:4b2ce09a1b5e8551a98048e18971519a": {
+"features": {
+"branches": 0,
+"fan_in": 0,
+"fan_out": 1,
+"loc": 3,
+"risk_breakdown": {
+"complexity": 0.003,
+"runtime": 0.0
+},
+"signals": []
+},
+"lines": [
+32,
+34
+],
+"risk": 0.003
+},
 "sha256:4bcf7c42da6bfbe2b62ce63e0607b940": {
 "features": {
 "branches": 2,
@@ -24856,12 +25155,12 @@
 "eval_call": 0.85,
 "js_child_process": 0.0002,
 "js_inner_html": 0.0,
-"nosql_injection": 0.0008,
+"nosql_injection": 0.0006,
 "open_redirect": 0.0045,
 "runtime": 0.0,
 "sql_concat": 0.12,
 "ssrf": 0.0225,
-"xss": 0.002
+"xss": 0.0023
 },
 "signals": [
 "eval_call",
@@ -26035,7 +26334,7 @@
 "features": {
 "branches": 0,
 "fan_in": 0,
-"fan_out": 1,
+"fan_out": 0,
 "loc": 63,
 "risk_breakdown": {
 "complexity": 0.063,
@@ -26429,6 +26728,24 @@
 ],
 "risk": 0.045
 },
+"sha256:a1e10bf729316f4daa58351a47eb06ff": {
+"features": {
+"branches": 0,
+"fan_in": 0,
+"fan_out": 1,
+"loc": 5,
+"risk_breakdown": {
+"complexity": 0.005,
+"runtime": 0.0
+},
+"signals": []
+},
+"lines": [
+36,
+40
+],
+"risk": 0.005
+},
 "sha256:a3669b5c91eb28a9599d7575b088aa52": {
 "features": {
 "branches": 2,
@@ -26573,6 +26890,24 @@
 ],
 "risk": 0.003
 },
+"sha256:a8c92e0232c2a06be31622f9e9eb6e36": {
+"features": {
+"branches": 0,
+"fan_in": 0,
+"fan_out": 1,
+"loc": 5,
+"risk_breakdown": {
+"complexity": 0.005,
+"runtime": 0.0
+},
+"signals": []
+},
+"lines": [
+16,
+20
+],
+"risk": 0.005
+},
 "sha256:a95725089cdf9ebe22c637366e6fd4ca": {
 "features": {
 "branches": 0,
@@ -26626,6 +26961,24 @@
 1437
 ],
 "risk": 0.0225
+},
+"sha256:aac033be376f4f8d8eb83d24ff9e33d6": {
+"features": {
+"branches": 0,
+"fan_in": 0,
+"fan_out": 1,
+"loc": 3,
+"risk_breakdown": {
+"complexity": 0.003,
+"runtime": 0.0
+},
+"signals": []
+},
+"lines": [
+44,
+46
+],
+"risk": 0.003
 },
 "sha256:aad0c6bc3a8e8929818697ada50c9903": {
 "features": {
@@ -27149,7 +27502,7 @@
 "fan_out": 2,
 "loc": 61,
 "risk_breakdown": {
-"complexity": 0.146,
+"complexity": 0.1461,
 "runtime": 0.0
 },
 "signals": []
@@ -27158,7 +27511,7 @@
 2790,
 2850
 ],
-"risk": 0.146
+"risk": 0.1461
 },
 "sha256:c0e51519f259e8f1589fab4f9d845024": {
 "features": {
@@ -27273,6 +27626,24 @@
 3597
 ],
 "risk": 0.06
+},
+"sha256:c50e4dcfee52aa4bc0b2a0d334117e37": {
+"features": {
+"branches": 0,
+"fan_in": 0,
+"fan_out": 1,
+"loc": 5,
+"risk_breakdown": {
+"complexity": 0.005,
+"runtime": 0.0
+},
+"signals": []
+},
+"lines": [
+10,
+14
+],
+"risk": 0.005
 },
 "sha256:c52f67c71b2e9e16ab9c0d5fea4a270e": {
 "features": {
@@ -27679,7 +28050,7 @@
 "sha256:d805a48a9a3f88655a14db88b94b5a80": {
 "features": {
 "branches": 0,
-"fan_in": 13,
+"fan_in": 18,
 "fan_out": 2,
 "loc": 4,
 "risk_breakdown": {
@@ -27729,6 +28100,24 @@
 184
 ],
 "risk": 0.041
+},
+"sha256:dddf1bfe5f2afead50b199fb41b99068": {
+"features": {
+"branches": 0,
+"fan_in": 0,
+"fan_out": 1,
+"loc": 3,
+"risk_breakdown": {
+"complexity": 0.003,
+"runtime": 0.0
+},
+"signals": []
+},
+"lines": [
+22,
+24
+],
+"risk": 0.003
 },
 "sha256:e07744fcec947ce204e52d17a53c6bf5": {
 "features": {
@@ -28103,7 +28492,7 @@
 "fan_out": 2,
 "loc": 80,
 "risk_breakdown": {
-"complexity": 0.1455,
+"complexity": 0.1456,
 "runtime": 0.0
 },
 "signals": []
@@ -28112,7 +28501,7 @@
 2397,
 2476
 ],
-"risk": 0.1455
+"risk": 0.1456
 },
 "sha256:f418243c395bb4586ef76995efeb5882": {
 "features": {

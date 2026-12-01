@@ -1,7 +1,7 @@
 {
   "name": "axiom-dashboard",
-  "version": "2.0.0",
-  "description": "AXIOM web dashboard \u2014 codebase health, intent graph explorer, patches",
+  "version": "2.1.0",
+  "description": "AXIOM web dashboard — codebase health, intent graph explorer, patches",
   "type": "module",
   "scripts": {
     "dev": "vite",

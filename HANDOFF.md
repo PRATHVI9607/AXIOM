@@ -23,7 +23,7 @@ The benchmark is re-runnable: `.venv/bin/python scripts/eval_corpus.py --cache /
 - **Speed:** single-core 2× faster. Multi-core `--jobs N` and a content cache at `.axiom/cache`, which the GitHub Action also caches.
 
 ### Status at 05:30
-- Pushed to `main`: `1cbde16`, `57c7424`, `1d34e00`. Every local gate was green beforehand:
+- Pushed to `main`: `1cbde16`, `57c7424`, `1d34e00` and the Python 3.11 f-string fix. GitHub CI is green on all 7 jobs: lint, py3.11, py3.12, py3.13, Postgres, wheel, frontend. Every local gate was green beforehand:
   - ruff, black, isort and mypy
   - backend tests at 92% coverage
   - the Postgres 16 integration suite

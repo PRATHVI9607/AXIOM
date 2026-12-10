@@ -29,6 +29,8 @@ export interface GraphNode {
   end_line: number;
   /** Matched risk-signal names (graph API `signals`; `features.signals` kept for older backends). */
   signals?: string[];
+  /** In a test/fixture file (only listed with includeTests). */
+  test?: boolean;
   features?: { signals?: string[] };
 }
 export interface GraphEdge {
@@ -433,6 +435,8 @@ export function normalizeClones(raw: unknown): CloneGroup[] {
 export interface GraphQuery {
   q?: string;
   minRisk?: number;
+  /** Also list test/fixture functions (hidden by default, like `axiom check`). */
+  includeTests?: boolean;
 }
 
 const ins = (pid: string, tail = "") => `/insights/${enc(pid)}${tail}`;
@@ -443,10 +447,11 @@ export const api = {
   createProject: (name: string, rootPath: string) =>
     request<ProjectOut>("/projects", { method: "POST", body: JSON.stringify({ name, root_path: rootPath, languages: [] }) }),
   analyzeWorkspace: (pid: string) => request<JobResponse>(`/analyze/workspace?project_id=${enc(pid)}`, { method: "POST" }),
-  graph: (pid: string, { q, minRisk }: GraphQuery = {}) => {
+  graph: (pid: string, { q, minRisk, includeTests }: GraphQuery = {}) => {
     const p = new URLSearchParams({ page: "1", page_size: "2000" });
     if (q) p.set("q", q);
     if (minRisk) p.set("min_risk", String(minRisk));
+    if (includeTests) p.set("include_tests", "true");
     return request<GraphResponse>(`/graph/${enc(pid)}?${p}`);
   },
   healthScore: (pid: string) => request<HealthScore>(`/graph/${enc(pid)}/health`),

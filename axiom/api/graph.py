@@ -22,7 +22,7 @@ from axiom.models.api_models import (
 )
 from axiom.models.db_models import HealthHistory, Project
 from axiom.services import graph_store
-from axiom.services.gnn_service import IntentGraph
+from axiom.services.gnn_service import IntentGraph, prod_nodes
 from axiom.workers.analysis_worker import get_worker
 
 router = APIRouter(prefix="/graph", tags=["graph"])
@@ -57,6 +57,7 @@ async def get_graph(
     min_risk: float = Query(0.0, ge=0.0, le=1.0),
     risk_max: float = Query(1.0, ge=0.0, le=1.0),
     q: str = Query("", max_length=200),
+    include_tests: bool = Query(False, description="Also list test/fixture functions"),
     project: Project = Depends(get_owned_project),
 ) -> GraphResponse:
     """Return one page of the intent graph, riskiest first. Edges only join nodes on the page."""
@@ -64,7 +65,7 @@ async def get_graph(
     needle = q.lower()
     matched = [
         n
-        for n in graph.nodes.values()
+        for n in prod_nodes(graph, include_tests)
         if min_risk <= n.risk_score <= risk_max
         and (not needle or needle in n.label.lower() or needle in n.file_path.lower())
     ]
@@ -83,6 +84,7 @@ async def get_graph(
                 start_line=n.start_line,
                 end_line=n.end_line,
                 signals=[str(x) for x in (n.features or {}).get("signals", [])],
+                test=bool((n.features or {}).get("test")),
             )
             for n in page_nodes
         ],
@@ -106,7 +108,7 @@ async def graph_health(
     """Codebase health, risk buckets, 7/30-day score deltas and the last 30 days of history."""
     graph = await _graph_or_404(project.id)
     current = get_worker().gnn.codebase_health(graph)
-    high, medium, low = graph_store.risk_bands(n.risk_score for n in graph.nodes.values())
+    high, medium, low = graph_store.risk_bands(n.risk_score for n in prod_nodes(graph))
     now = datetime.now(UTC)
     cut30 = now - timedelta(days=30)
     cut7 = now - timedelta(days=7)

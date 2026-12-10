@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Test code no longer crowds the risk list.** The dashboard, the API and the VS Code sidebar
+  hide functions in test/fixture files and leave them out of the health score and risk counts,
+  matching `axiom check`'s default. They are still scanned, so test callers keep code alive in
+  dead-code analysis. Use the Graph page's **Include tests** toggle, or `?include_tests=true`, to
+  see them.
+
 ## 2.1.2 — 2026-12-10
 
 - **VS Code Marketplace:** the extension is published as `LokiPrathvi.axiom-intelligence`

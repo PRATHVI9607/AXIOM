@@ -17,6 +17,7 @@ export default function GraphExplorer() {
   const [q, setQ] = useState("");
   const [dq, setDq] = useState("");
   const [minRisk, setMinRisk] = useState(0);
+  const [includeTests, setIncludeTests] = useState(false);
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +39,7 @@ export default function GraphExplorer() {
     setError(null);
     setNotAnalyzed(false);
     try {
-      setGraph(await api.graph(projectId, { q: dq, minRisk }));
+      setGraph(await api.graph(projectId, { q: dq, minRisk, includeTests }));
     } catch (e) {
       if (isNoGraph(e)) {
         setGraph(null);
@@ -47,7 +48,7 @@ export default function GraphExplorer() {
     } finally {
       setLoading(false);
     }
-  }, [projectId, dq, minRisk]);
+  }, [projectId, dq, minRisk, includeTests]);
 
   useEffect(() => {
     void load();
@@ -118,6 +119,10 @@ export default function GraphExplorer() {
                 <option value={0.7}>High and up (0.7+)</option>
                 <option value={0.85}>Critical (0.85+)</option>
               </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-300">
+              <input type="checkbox" checked={includeTests} onChange={(e) => setIncludeTests(e.target.checked)} className="h-4 w-4 accent-teal-400" />
+              Include tests
             </label>
           </>
         }

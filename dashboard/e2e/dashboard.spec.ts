@@ -44,6 +44,10 @@ test("graph explorer: load, search, select, blast radius, patches", async ({ pag
   await page.getByPlaceholder("Search functions").fill("");
   await expect(page.getByTestId("graph-summary")).toContainText("6 of 6");
 
+  await page.getByLabel("Include tests").check();
+  await expect.poll(() => mock.graphRequests.some((s) => s.includes("include_tests=true"))).toBe(true);
+  await page.getByLabel("Include tests").uncheck();
+
   await page.getByRole("button", { name: /process_payment/ }).first().click();
   const panel = page.getByTestId("function-panel");
   await expect(panel).toContainText("/src/pay.py:10-40");

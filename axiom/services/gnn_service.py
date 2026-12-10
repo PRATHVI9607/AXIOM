@@ -972,7 +972,8 @@ class GNNEngine:
             names, sevs, taint, gone = self._signals(fn)
             dropped.append(gone)
             taints.append(taint)
-            if is_test and "hardcoded_secret" in names and is_test(fn.file_path):
+            in_test = bool(is_test and is_test(fn.file_path))
+            if in_test and "hardcoded_secret" in names:
                 k = names.index("hardcoded_secret")
                 del names[k], sevs[k]
             signal_names.append(names)
@@ -994,6 +995,7 @@ class GNNEngine:
                     "branches": int(branches[i]),
                     "signals": names,
                     **({"taint": taint} if taint else {}),
+                    **({"test": True} if in_test else {}),
                     **extra,
                 },
             )
@@ -1315,11 +1317,20 @@ class GNNEngine:
 
     @staticmethod
     def codebase_health(graph: IntentGraph) -> float:
-        """Overall health = 1 - mean(risk). Higher is healthier."""
-        if not graph.nodes:
+        """Overall health = 1 - mean(risk) over production code (test/fixture nodes are left out
+        unless they are all there is). Higher is healthier."""
+        nodes = prod_nodes(graph)
+        if not nodes:
             return 1.0
-        mean_risk = sum(n.risk_score for n in graph.nodes.values()) / len(graph.nodes)
-        return round(1 - mean_risk, 4)
+        return round(1 - sum(n.risk_score for n in nodes) / len(nodes), 4)
+
+
+def prod_nodes(graph: IntentGraph, include_tests: bool = False) -> list[GraphNode]:
+    """Nodes outside test/fixture files (all nodes with ``include_tests`` or when none are prod)."""
+    nodes = list(graph.nodes.values())
+    if include_tests:
+        return nodes
+    return [n for n in nodes if not (n.features or {}).get("test")] or nodes
 
 
 _engine: GNNEngine | None = None

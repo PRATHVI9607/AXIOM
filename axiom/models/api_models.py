@@ -150,6 +150,7 @@ class GraphNode(BaseModel):
     y: float = 0.0
     # Matched risk-signal names (e.g. "shell_true"), so clients can say *why* without a 2nd call.
     signals: list[str] = Field(default_factory=list)
+    test: bool = False  # in a test/fixture file (hidden unless include_tests=true)
 
 
 class GraphEdge(BaseModel):

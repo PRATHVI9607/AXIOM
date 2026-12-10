@@ -187,3 +187,33 @@ def test_migrations_upgrade_to_head_with_cascades(tmp_path, monkeypatch):
     assert rules[("functions", "function_id")] == "SET NULL"
     command.downgrade(cfg, "0002_graph_snapshots")
     get_settings.cache_clear()
+
+
+def test_test_files_hidden_from_graph_and_health_by_default(
+    client, make_user, make_project, worker
+):
+    """Fixture code must not crowd the risk list or drag the health score (matches `axiom check`)."""
+    from axiom.services.ast_service import ParsedFunction, function_id
+    from axiom.services.gnn_service import get_gnn
+
+    def pf(name: str, file: str, src: str) -> ParsedFunction:
+        return ParsedFunction(
+            id=function_id(file, name, 0), file_path=file, language="python", function_name=name,
+            start_line=1, end_line=3, source_text=src, qualified_name=name,
+        )  # fmt: skip
+
+    fns = [
+        pf("ok", "/p/app.py", "def ok():\n    return 1\n"),
+        pf("t", "/p/tests/test_x.py", "def t(request):\n    os.system(request.args['c'])\n"),
+    ]
+    _, headers = make_user()
+    pid = make_project(headers)
+    worker.graphs[pid] = get_gnn().build_graph(fns, is_test=lambda f: "/tests/" in f)
+    default = client.get(f"/api/v1/graph/{pid}", headers=headers).json()
+    assert [n["label"] for n in default["nodes"]] == ["ok"]
+    full = client.get(f"/api/v1/graph/{pid}?include_tests=true", headers=headers).json()
+    assert {n["label"]: n["test"] for n in full["nodes"]} == {"ok": False, "t": True}
+    health = client.get(f"/api/v1/graph/{pid}/health", headers=headers).json()
+    assert health["high_risk_count"] == 0
+    real = get_gnn().codebase_health(worker.graphs[pid])  # the fake worker stubs the score
+    assert real > 0.9 > get_gnn().codebase_health(get_gnn().build_graph(fns))

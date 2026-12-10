@@ -40,7 +40,7 @@ from axiom.services.ast_service import (
 )
 from axiom.services.ebpf_service import get_tracer
 from axiom.services.embed_service import get_embedder
-from axiom.services.gnn_service import GNNEngine, IntentGraph, get_gnn
+from axiom.services.gnn_service import GNNEngine, IntentGraph, get_gnn, prod_nodes
 from axiom.services.predict_service import get_predictor
 from axiom.services.vector_store import get_vector_store
 
@@ -448,7 +448,7 @@ class AnalysisWorker:
                     len(graph.nodes),
                     len(graph.edges),
                     health,
-                    bands=graph_store.risk_bands(n.risk_score for n in graph.nodes.values()),
+                    bands=graph_store.risk_bands(n.risk_score for n in prod_nodes(graph)),
                     expected_version=st.persisted,
                 )
                 if saved:

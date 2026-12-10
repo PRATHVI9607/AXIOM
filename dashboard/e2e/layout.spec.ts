@@ -52,6 +52,16 @@ test("project switcher lists projects and switches", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Switch project" })).toContainText("billing-api");
 });
 
+test("a second project can be added from the switcher", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Switch project" }).click();
+  await page.getByRole("link", { name: "+ Add project" }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("form", { name: "Add project" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /browse/i })).toBeVisible();
+});
+
 test("skip link moves focus to main content", async ({ page }) => {
   await mockBackend(page);
   await page.goto("/");

@@ -203,6 +203,15 @@ export default function Layout({ children }: { children: ReactNode }) {
                   </button>
                 </li>
               ))}
+              <li role="presentation" className="mt-1 border-t border-line pt-1">
+                <NavLink
+                  to="/settings"
+                  onClick={() => setSwitcher(false)}
+                  className="block rounded-md px-2 py-2 text-sm text-accent transition-colors hover:bg-ink-700"
+                >
+                  + Add project
+                </NavLink>
+              </li>
             </ul>
           )}
         </div>

@@ -156,12 +156,13 @@ class RevokedToken(Base):
 
 
 class LoginAttempt(Base):
-    """Password-login attempts per client IP; shared by every replica for rate limiting."""
+    """Password-login attempts per (client IP, email); shared by every replica for rate limiting."""
 
     __tablename__ = "login_attempts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ip: Mapped[str] = mapped_column(String(64), index=True)
+    email: Mapped[str | None] = mapped_column(String(320), index=True, nullable=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 

@@ -146,6 +146,11 @@
           "type": "string",
           "default": "http://localhost:5173",
           "description": "URL opened by 'AXIOM: Open Dashboard' (the Vite dev server by default; point at your hosted dashboard otherwise)."
+        },
+        "axiom.useWorkspaceVenv": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow auto-start to run an `axiom`/`python` from a workspace `.venv` (this executes code from the opened folder; only enable for folders you trust)."
         }
       }
     }
@@ -164,5 +169,11 @@
     "@vscode/vsce": "^4.1.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "AXIOM starts a local analysis server."
+    }
   }
 }

@@ -4,7 +4,7 @@ AXIOM is a code-intelligence platform. It parses code with tree-sitter into a ca
 risk from calibrated security signals, predicts the blast radius (which callers break upstream),
 and proposes AST-verified patches. It has an optional eBPF runtime tracer, a FastAPI backend,
 a React dashboard, a VS Code extension, the `axiom check` CLI and a GitHub Action.
-Full spec: `PRD.md`. Repo: https://github.com/PRATHVI9607/AXIOM. Owner: Rakshak S.
+Repo: https://github.com/PRATHVI9607/AXIOM. Owner: Rakshak S.
 
 **Layout, contracts, commands and token rules are in `.claude/BRIEF.md`. Read that first,
 once.** Use CodeGraph (`codegraph_explore`) before Grep/Read. Don't re-read files.

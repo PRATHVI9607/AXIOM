@@ -29,6 +29,8 @@ os.environ["AXIOM_EBPF_ENABLED"] = "false"
 os.environ["AXIOM_ALLOWED_HOSTS"] = "localhost,127.0.0.1,testserver"
 # Exercise the real auth path by default; tests flip it via `set_env`.
 os.environ["AXIOM_AUTH_REQUIRED"] = "true"
+# TestClient reports a non-loopback server ("testserver"); BindGuardMiddleware tests opt back in.
+os.environ["AXIOM_ALLOW_INSECURE"] = "true"
 
 _TABLES = [
     "login_attempts",

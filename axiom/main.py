@@ -8,7 +8,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -124,13 +124,13 @@ async def _ws_first_token(websocket: WebSocket) -> str:
     return ""
 
 
-async def _ws_authorize(websocket: WebSocket, project_id: str, token: str) -> bool:
+async def _ws_authorize(websocket: WebSocket, project_id: str) -> bool:
     """Authenticate and check project ownership; closes the socket with 4401/4404 on failure."""
     settings = get_settings()
     async with database.AsyncSessionLocal() as db:
         try:
             if settings.auth_required:
-                token = token or await _ws_first_token(websocket)
+                token = await _ws_first_token(websocket)
                 user = await authenticate_token(token, settings, db) if token else None
                 if user is None:
                     await websocket.close(code=WS_UNAUTHORIZED)
@@ -149,17 +149,15 @@ async def _ws_authorize(websocket: WebSocket, project_id: str, token: str) -> bo
 
 
 @app.websocket("/ws/{project_id}")
-async def websocket_endpoint(
-    websocket: WebSocket, project_id: str, token: str = Query(default="")
-) -> None:
-    """Real-time channel: first-frame (or `?token=`) auth, ownership check, ping/pong."""
+async def websocket_endpoint(websocket: WebSocket, project_id: str) -> None:
+    """Real-time channel: first-frame auth (no URL token: it leaks into logs), ownership, ping."""
     await websocket.accept()
     origin = websocket.headers.get("origin")
     if origin and origin not in get_settings().cors_origins:
         await websocket.close(code=WS_FORBIDDEN)
         return
     try:
-        if not await _ws_authorize(websocket, project_id, token):
+        if not await _ws_authorize(websocket, project_id):
             return
         await manager.connect(project_id, websocket, accept=False)
         await websocket.send_json({"type": "ready"})

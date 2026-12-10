@@ -6,11 +6,40 @@ import secrets
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+# Security-sensitive settings come only from the real process environment: a cloned repo's
+# `.env` in the cwd must not be able to open the API (bind, auth, hosts, roots, JWT keys).
+_ENV_ONLY = frozenset(
+    {
+        "host",
+        "allow_insecure",
+        "allowed_hosts",
+        "allowed_roots",
+        "auth_required",
+        "jwt_private_key",
+        "jwt_public_key",
+        "jwt_private_key_path",
+        "jwt_public_key_path",
+        "axiom_host",
+        "axiom_allow_insecure",
+        "axiom_allowed_hosts",
+        "axiom_allowed_roots",
+        "axiom_auth_required",
+        "axiom_jwt_private_key",
+        "axiom_jwt_public_key",
+        "axiom_jwt_private_key_path",
+        "axiom_jwt_public_key_path",
+    }
+)
 
 
 class Settings(BaseSettings):
@@ -22,6 +51,22 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[Any, ...]:
+        """Default source order, but the dotenv source never supplies security-sensitive keys."""
+
+        def dotenv_safe() -> dict[str, Any]:
+            return {k: v for k, v in dotenv_settings().items() if k.lower() not in _ENV_ONLY}
+
+        return (init_settings, env_settings, dotenv_safe, file_secret_settings)
 
     # ── Database ─────────────────────────────────────────
     database_url: str = Field(
@@ -145,7 +190,15 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         """Origins allowed for CORS and WebSocket handshakes."""
-        return sorted({self.frontend_url, "http://localhost:3000", "http://localhost:5173"})
+        return sorted(
+            {
+                self.frontend_url,
+                "http://localhost:3000",
+                "http://localhost:5173",
+                "http://127.0.0.1:3000",
+                "http://127.0.0.1:5173",
+            }
+        )
 
     @property
     def allowed_root_list(self) -> list[Path]:

@@ -101,6 +101,10 @@ class AnalysisWorker:
         self.predictor = get_predictor()
         self.store = get_vector_store()
         self.tracer = get_tracer()
+        # Each Postgres analysis holds one pooled connection (advisory lock) for its whole run;
+        # keep one connection free so concurrent analyses cannot exhaust the pool.
+        pool_size = int(getattr(database.engine.pool, "size", lambda: 5)())
+        self._slots = asyncio.Semaphore(max(1, pool_size - 1) if database.is_postgres() else 1024)
         self._states: OrderedDict[str, ProjectState] = OrderedDict()
         self._pool = ThreadPoolExecutor(max_workers=PARSE_THREADS, thread_name_prefix="axiom-parse")
         self._vec_cache: dict[str, tuple[np.ndarray, str]] = (
@@ -295,7 +299,7 @@ class AnalysisWorker:
                 project_id, {"type": "analysis_failed", "job_id": job_id, "error": str(exc)}
             )
             raise
-        async with st.lock, database.project_lock(project_id):
+        async with st.lock, self._slots, database.project_lock(project_id):
             start = time.perf_counter()
             logger.info(
                 "Analysis %s started for %s (%d files, full=%s)",
@@ -516,12 +520,16 @@ class AnalysisWorker:
         if not runtime_by_comm:
             return {}
         mapping: dict[str, dict[str, Any]] = {}
+        order = {comm: i for i, comm in enumerate(runtime_by_comm) if comm}
         proj = (project_name or "")[:15]
+        proj_hit = proj if proj in order else None
         for fn in functions:
             stem = Path(fn.file_path).stem[:15]
-            for comm, features in runtime_by_comm.items():
-                if comm and (comm == stem or (proj and comm == proj)):
-                    mapping[fn.id] = features
+            hit = stem if stem in order else None
+            if proj_hit and (hit is None or order[proj_hit] > order[hit]):
+                hit = proj_hit  # later runtime entry wins, as in the original scan
+            if hit is not None:
+                mapping[fn.id] = runtime_by_comm[hit]
         return mapping
 
     # ── file discovery ──────────────────────────────────

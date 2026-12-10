@@ -6,7 +6,8 @@ import FunctionPanel from "../components/FunctionPanel";
 import { BAND_BG, EmptyState, ErrorState, InfoTip, PageHeader, RiskBadge, Skeleton } from "../components/ui";
 import { TIP } from "../lib/glossary";
 import { BANDS, RISK_LABEL } from "../lib/risk";
-import { api, describeError, type FunctionAnalysis, type FunctionDetail, type GraphResponse } from "../api";
+import AddProject from "../components/AddProject";
+import { api, describeError, isNoGraph, type FunctionAnalysis, type FunctionDetail, type GraphResponse } from "../api";
 import { useApp } from "../context";
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
@@ -19,6 +20,7 @@ export default function GraphExplorer() {
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notAnalyzed, setNotAnalyzed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<FunctionDetail | null>(null);
   const [analysis, setAnalysis] = useState<FunctionAnalysis | null>(null);
@@ -34,10 +36,14 @@ export default function GraphExplorer() {
     if (!projectId) return;
     setLoading(true);
     setError(null);
+    setNotAnalyzed(false);
     try {
       setGraph(await api.graph(projectId, { q: dq, minRisk }));
     } catch (e) {
-      setError(describeError(e));
+      if (isNoGraph(e)) {
+        setGraph(null);
+        setNotAnalyzed(true);
+      } else setError(describeError(e));
     } finally {
       setLoading(false);
     }
@@ -118,14 +124,16 @@ export default function GraphExplorer() {
       />
       {error && <ErrorState message={error} onRetry={() => void load()} />}
       {!projectId ? (
-        <EmptyState icon={<ArrowsOutIcon size={40} weight="thin" />} title="Analyze your project" hint={<>Run <code className="font-mono text-slate-200">axiom serve</code> and analyze a workspace. The graph appears here live.</>} />
+        <EmptyState icon={<ArrowsOutIcon size={40} weight="thin" />} title="Add your first project" hint="Give AXIOM a folder on the machine running the server. The graph appears here live. Or use VS Code: AXIOM: Scan workspace." action={<AddProject />} />
+      ) : notAnalyzed ? (
+        <EmptyState icon={<ArrowsOutIcon size={40} weight="thin" />} title="Nothing analyzed yet" hint="Scan this project from VS Code (AXIOM: Scan workspace); the graph appears here live." />
       ) : !graph ? (
         loading ? <Skeleton className="h-[640px]" /> : null
       ) : graph.nodes.length === 0 ? (
         <EmptyState
           icon={<ArrowsOutIcon size={40} weight="thin" />}
           title={dq || minRisk ? "No functions match the filters" : "Nothing analyzed yet"}
-          hint={dq || minRisk ? "Clear the search or lower the risk filter." : "Run an analysis (axiom analyze .); the graph appears here live."}
+          hint={dq || minRisk ? "Clear the search or lower the risk filter." : "Scan the project from VS Code (AXIOM: Scan workspace); the graph appears here live."}
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
@@ -148,7 +156,7 @@ export default function GraphExplorer() {
           </div>
           <aside aria-label="Function details" className="max-h-[680px] overflow-y-auto rounded-xl border border-line bg-ink-900 p-4">
             {selectedId && projectId ? (
-              <FunctionPanel projectId={projectId} detail={detail} analysis={analysis} error={panelError} onSelect={(id) => void select(id)} />
+              <FunctionPanel key={selectedId} projectId={projectId} detail={detail} analysis={analysis} error={panelError} onSelect={(id) => void select(id)} />
             ) : (
               <div>
                 <h2 className="mb-1 text-sm font-medium text-slate-100">Highest risk functions</h2>

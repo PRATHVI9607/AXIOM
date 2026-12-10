@@ -159,7 +159,9 @@ def main() -> None:
         if not args.allow_remote:
             ap.error(f"refusing non-loopback --host {args.host} without --allow-remote")
         logger.warning("Binding %s exposes raw syscall events beyond loopback!", args.host)
-    token = s.ebpf_token or None
+    token = s.ebpf_token
+    if not token:
+        ap.exit(2, "AXIOM_EBPF_TOKEN is required: refusing to start an unauthenticated tracer\n")
     try:
         run_tracer(args.host, args.port, None if args.all_users else uid, args.comm, token)
     except ImportError:

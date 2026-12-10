@@ -1,6 +1,6 @@
 // api.test.ts — unit tests for API error mapping, 401 notification and detail normalization.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, authEvents, describeError, normalizeClones, normalizeCycles, normalizeDeadCode, normalizeDetail, normalizeHotspots, normalizeModules, normalizeSummary, request } from "./api";
+import { ApiError, authEvents, describeError, normalizeClones, normalizeCycles, normalizeDeadCode, normalizeDetail, normalizeHotspots, normalizeModules, normalizeSummary, isNoGraph, request } from "./api";
 import fixture from "./fixtures/insights-real.json";
 import { cycleEdges } from "./lib/insights";
 
@@ -18,6 +18,15 @@ describe("describeError", () => {
     expect(describeError(new ApiError("boom", 500))).toBe("Backend error 500: boom");
     expect(describeError(new ApiError("offline", 0))).toBe("offline");
     expect(describeError(new Error("plain"))).toBe("plain");
+  });
+});
+
+describe("isNoGraph", () => {
+  it("accepts 409 and 404 No graph only", () => {
+    expect(isNoGraph(new ApiError("x", 409))).toBe(true);
+    expect(isNoGraph(new ApiError("No graph", 404))).toBe(true);
+    expect(isNoGraph(new ApiError("Unknown function", 404))).toBe(false);
+    expect(isNoGraph(new Error("No graph"))).toBe(false);
   });
 });
 

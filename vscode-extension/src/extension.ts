@@ -4,14 +4,14 @@ import * as path from "path";
 import { promisify } from "util";
 import * as vscode from "vscode";
 import { AxiomClient, type GraphNode } from "./axiomClient";
-import { ensureBackend, stopBackend } from "./backend";
+import { ensureBackend, initBackend, isBackendUp, serverUrl, stopBackend } from "./backend";
 import { LiveSocket } from "./live";
-import { currentProjectId, withProject } from "./project";
+import { currentProjectId, setProjectId, withProject } from "./project";
 import { RiskDecorations } from "./providers/RiskDecorations";
-import { debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, insightsUrl, normalizePath, parseChangedFiles, pytestCommand, runAllMessage, SOURCE_GLOB, type Move } from "./util";
+import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, insightsUrl, isInside, normalizePath, parseChangedFiles, pytestCommand, runAllMessage, SOURCE_GLOB, type Move } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
-const SUPPORTED = ["python", "javascript", "typescript", "go", "cpp"];
+const SUPPORTED = ["python", "javascript", "javascriptreact", "typescript", "typescriptreact", "go", "cpp", "java", "rust"];
 
 let client: AxiomClient;
 let statusBar: vscode.StatusBarItem;
@@ -22,6 +22,32 @@ let deadDiag: vscode.DiagnosticCollection;
 const execFileP = promisify(execFile);
 
 const cfg = () => vscode.workspace.getConfiguration("axiom");
+
+/** ensureBackend, but tell the user when it fails instead of silently doing nothing. */
+async function backendOrWarn(): Promise<boolean> {
+  if (await ensureBackend()) return true;
+  void vscode.window.showWarningMessage(`AXIOM backend unreachable at ${serverUrl()}`);
+  return false;
+}
+
+/** Open a dashboard page only if the dashboard answers; otherwise explain how to start it. */
+async function openDashboardPage(url: string): Promise<void> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 1500);
+  try {
+    await fetch(url, { signal: ctrl.signal });
+  } catch {
+    void vscode.window.showInformationMessage(`AXIOM: the dashboard is not running at ${url}. Start it from the AXIOM repo with \`cd dashboard && npm run dev\`, or set axiom.dashboardUrl.`);
+    return;
+  } finally {
+    clearTimeout(t);
+  }
+  try {
+    await vscode.env.openExternal(vscode.Uri.parse(url));
+  } catch (e) {
+    fail("AXIOM cannot open the dashboard", e);
+  }
+}
 
 function fail(prefix: string, e: unknown): void {
   void vscode.window.showErrorMessage(`${prefix}: ${describeError(e)}`);
@@ -71,7 +97,7 @@ async function testsForChanges(context: vscode.ExtensionContext): Promise<void> 
       void vscode.window.showInformationMessage("AXIOM: no changes against HEAD.");
       return;
     }
-    if (!(await ensureBackend())) return;
+    if (!(await backendOrWarn())) return;
     const r = await client.getImpact(currentProjectId(context), files);
     if (r.run_all) {
       void vscode.window.showWarningMessage(`AXIOM: ${runAllMessage(r)}`);
@@ -128,7 +154,7 @@ async function openAt(filePath: string, line: number): Promise<void> {
 }
 
 async function analyzeWorkspace(context: vscode.ExtensionContext): Promise<void> {
-  if (!(await ensureBackend())) return;
+  if (!(await backendOrWarn())) return;
   try {
     const { projectId } = await withProject(context, client, (pid) => client.analyzeWorkspace(pid));
     live.start(projectId);
@@ -139,13 +165,18 @@ async function analyzeWorkspace(context: vscode.ExtensionContext): Promise<void>
   }
 }
 
-async function analyzePath(context: vscode.ExtensionContext, filePath: string): Promise<void> {
-  if (!(await ensureBackend())) return;
+/** `auto` (on-save/watcher): never start the backend, and stay silent when there is nothing to analyze. */
+async function analyzePath(context: vscode.ExtensionContext, filePath: string, auto = false): Promise<void> {
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  if (auto) {
+    if (!root || !isInside(filePath, root) || !(await isBackendUp())) return;
+  } else if (!(await backendOrWarn())) return;
   try {
     await withProject(context, client, (pid) => client.analyzeFile(pid, filePath));
     void vscode.window.setStatusBarMessage(`$(check) AXIOM analyzed ${path.basename(filePath)}`, 3000);
     setTimeout(() => void refreshDecorations(context), 2000);
   } catch (e) {
+    if (auto && e instanceof AxiomError && e.status === 400) return;
     fail("AXIOM analysis failed", e);
   }
 }
@@ -155,7 +186,7 @@ function onFilesMoved(context: vscode.ExtensionContext, moves: Move[], schedule:
   const known = decorations.knownFiles().map(resolveFile);
   const { gone, added, workspace } = expandMoves(moves.map((m) => ({ from: m.from, to: m.to })), known);
   if (workspace) void analyzeWorkspace(context);
-  for (const f of [...gone, ...added]) schedule(f, () => analyzePath(context, f));
+  for (const f of [...gone, ...added]) schedule(f, () => analyzePath(context, f, true));
 }
 
 async function showBlastRadius(context: vscode.ExtensionContext): Promise<void> {
@@ -175,7 +206,7 @@ async function showBlastRadius(context: vscode.ExtensionContext): Promise<void> 
     return;
   }
   try {
-    if (!(await ensureBackend())) return;
+    if (!(await backendOrWarn())) return;
     const analysis = await client.analyzeFunction(currentProjectId(context), target.id);
     if (analysis.blast_radius.length === 0) {
       void vscode.window.showInformationMessage(`AXIOM: nothing else breaks if ${target.label} fails.`);
@@ -198,12 +229,13 @@ async function showBlastRadius(context: vscode.ExtensionContext): Promise<void> 
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+  initBackend(context);
   client = new AxiomClient(context);
   decorations = new RiskDecorations(cfg().get<number>("riskThreshold.warning", 0.5), cfg().get<number>("riskThreshold.error", 0.8));
   decorations.register(context);
   live = new LiveSocket(
     client,
-    () => (void refreshDecorations(context), void refreshStatus(context), void refreshDeadCode(context)),
+    () => (void refreshDecorations(context), void refreshStatus(context), void refreshDeadCode(context), void riskView.refresh()),
     (error) => void vscode.window.showWarningMessage(`AXIOM analysis failed: ${error}`),
   );
   const saves = debounceByKey((_file: string, run: () => Promise<void>) => void run(), 500);
@@ -212,7 +244,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const riskView = new RiskViewProvider(context, client, setNodes, (pid) => live.start(pid));
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  statusBar.command = "axiom.openDashboard";
+  statusBar.command = `${RiskViewProvider.viewType}.focus`;
   deadDiag = vscode.languages.createDiagnosticCollection("axiom-dead-code");
 
   context.subscriptions.push(
@@ -251,21 +283,16 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("axiom.setProject", async () => {
       const id = await vscode.window.showInputBox({ prompt: "AXIOM project id", value: currentProjectId(context), ignoreFocusOut: true });
       if (!id) return;
-      await cfg().update("projectId", id, vscode.ConfigurationTarget.Workspace);
+      await setProjectId(context, id);
       live.start(id);
       await refreshDecorations(context);
     }),
-    vscode.commands.registerCommand("axiom.openDashboard", () => {
-      const url = cfg().get<string>("dashboardUrl", "http://localhost:5173");
-      void vscode.env.openExternal(vscode.Uri.parse(url));
-    }),
-    vscode.commands.registerCommand("axiom.showInsights", () => {
-      void vscode.env.openExternal(vscode.Uri.parse(insightsUrl(cfg().get<string>("dashboardUrl", "http://localhost:5173"))));
-    }),
+    vscode.commands.registerCommand("axiom.openDashboard", () => openDashboardPage(cfg().get<string>("dashboardUrl", "http://localhost:5173"))),
+    vscode.commands.registerCommand("axiom.showInsights", () => openDashboardPage(insightsUrl(cfg().get<string>("dashboardUrl", "http://localhost:5173")))),
     vscode.commands.registerCommand("axiom.testsForChanges", () => testsForChanges(context)),
     vscode.workspace.onDidSaveTextDocument((doc) => {
       setTimeout(() => void refreshDeadCode(context), 3000); // after the on-save analysis settles; health_update also refreshes
-      if (cfg().get<boolean>("autoAnalyzeOnSave", true) && SUPPORTED.includes(doc.languageId)) schedule(doc.fileName, () => analyzePath(context, doc.fileName));
+      if (cfg().get<boolean>("autoAnalyzeOnSave", true) && SUPPORTED.includes(doc.languageId)) schedule(doc.fileName, () => analyzePath(context, doc.fileName, true));
     }),
   );
 

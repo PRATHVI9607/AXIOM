@@ -24,6 +24,10 @@ async def test_ebpf_client_static_only_when_daemon_down():
     assert await EbpfTracerClient(s).fetch_events(timeout=0.5) == []
 
 
+def _auth(ws, token: str) -> None:
+    ws.send_json({"type": "auth", "token": token})
+
+
 def _closed_code(ws) -> int:
     with pytest.raises(WebSocketDisconnect) as exc:
         ws.receive_json()
@@ -42,13 +46,15 @@ def _token(headers):
 
 def test_ws_rejects_bad_token(client, owner):
     _, _, pid = owner
-    with client.websocket_connect(f"/ws/{pid}?token=not-a-jwt") as ws:
+    with client.websocket_connect(f"/ws/{pid}") as ws:
+        _auth(ws, "not-a-jwt")
         assert _closed_code(ws) == 4401
 
 
 def test_ws_rejects_refresh_token(client, owner):
     uid, _, pid = owner
-    with client.websocket_connect(f"/ws/{pid}?token={create_refresh_token(f'user:{uid}')}") as ws:
+    with client.websocket_connect(f"/ws/{pid}") as ws:
+        _auth(ws, create_refresh_token(f"user:{uid}"))
         assert _closed_code(ws) == 4401
 
 
@@ -63,10 +69,12 @@ def test_ws_first_frame_auth_ping_pong_and_malformed(client, owner):
         assert ws.receive_json() == {"type": "pong"}
 
 
-def test_ws_query_token_accepted(client, owner):
+def test_ws_query_token_ignored(client, owner):
+    """A `?token=` URL param (leaks into access logs) no longer authenticates."""
     _, headers, pid = owner
     with client.websocket_connect(f"/ws/{pid}?token={_token(headers)}") as ws:
-        assert ws.receive_json() == {"type": "ready"}
+        ws.send_json({"type": "ping"})  # not an auth frame
+        assert _closed_code(ws) == 4401
 
 
 def test_ws_bad_first_frame(client, owner):
@@ -79,7 +87,8 @@ def test_ws_bad_first_frame(client, owner):
 def test_ws_foreign_project_404_code(client, owner, make_user):
     _, _, pid = owner
     _, other = make_user()
-    with client.websocket_connect(f"/ws/{pid}?token={_token(other)}") as ws:
+    with client.websocket_connect(f"/ws/{pid}") as ws:
+        _auth(ws, _token(other))
         assert _closed_code(ws) == 4404
 
 
@@ -112,6 +121,7 @@ def test_expired_access_token_rejected_on_ws(client, owner):
         s.jwt_dev_secret,
         algorithm="HS256",
     )
-    with client.websocket_connect(f"/ws/{pid}?token={tok}") as ws:
+    with client.websocket_connect(f"/ws/{pid}") as ws:
+        _auth(ws, tok)
         assert _closed_code(ws) == 4401
     assert create_access_token("user:x")[1] > 0

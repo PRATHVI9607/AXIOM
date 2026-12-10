@@ -1,13 +1,20 @@
 // backend.ts — detect / auto-start a local AXIOM backend (bound to 127.0.0.1) for the extension.
 import { spawn, type ChildProcess } from "child_process";
 import * as fs from "fs";
-import * as path from "path";
 import * as vscode from "vscode";
+import { findVenvLaunchers } from "./util";
 
 let proc: ChildProcess | undefined;
 let output: vscode.OutputChannel | undefined;
 let starting: Promise<boolean> | undefined;
 const START_TIMEOUT_S = 30;
+let venvNoticeShown = false;
+let storageDir: string | undefined;
+
+/** Remember the extension's private storage dir: the spawned backend keeps its DB and cwd there. */
+export function initBackend(context: vscode.ExtensionContext): void {
+  storageDir = context.globalStorageUri.fsPath;
+}
 
 function log(): vscode.OutputChannel {
   output ??= vscode.window.createOutputChannel("AXIOM Backend");
@@ -51,7 +58,6 @@ interface Cmd {
 function candidates(port: string): Cmd[] {
   const serve = ["serve", "--host", "127.0.0.1", "--port", port];
   const win = process.platform === "win32";
-  const bin = win ? "Scripts" : "bin";
   const exe = (n: string) => (win ? `${n}.exe` : n);
   const list: Cmd[] = [];
 
@@ -63,20 +69,17 @@ function candidates(port: string): Cmd[] {
   const pyPath = cfg().get<string>("pythonPath", "").trim();
   if (pyPath) list.push({ cmd: pyPath, args: ["-m", "axiom.cli", ...serve] });
 
-  for (const folder of vscode.workspace.workspaceFolders ?? []) {
-    let dir = folder.uri.fsPath;
-    for (let up = 0; up < 4; up++) {
-      const venv = path.join(dir, ".venv", bin);
-      if (fs.existsSync(path.join(venv, exe("axiom")))) list.push({ cmd: path.join(venv, exe("axiom")), args: serve, cwd: dir });
-      else if (fs.existsSync(path.join(venv, exe("python")))) list.push({ cmd: path.join(venv, exe("python")), args: ["-m", "axiom.cli", ...serve], cwd: dir });
-      const parent = path.dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
+  // A workspace .venv is code from the opened folder: only run it when the user opted in.
+  const venvs = findVenvLaunchers((vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath), fs.existsSync, win);
+  if (cfg().get<boolean>("useWorkspaceVenv", false)) {
+    for (const v of venvs) list.push({ cmd: v.cmd, args: v.kind === "axiom" ? serve : ["-m", "axiom.cli", ...serve], cwd: v.dir });
+  } else if (venvs.length > 0 && !venvNoticeShown) {
+    venvNoticeShown = true;
+    void vscode.window.showInformationMessage("AXIOM found a .venv in this workspace but will not run it (it is code from the folder). Enable axiom.useWorkspaceVenv to allow it, or set axiom.pythonPath.");
   }
   // `pip install loki-axiom` puts the `axiom` console script on PATH.
   list.push({ cmd: exe("axiom"), args: serve });
-  list.push({ cmd: "python", args: ["-m", "axiom.cli", ...serve] });
+  list.push({ cmd: win ? "python" : "python3", args: ["-m", "axiom.cli", ...serve] });
   return list;
 }
 
@@ -102,13 +105,23 @@ async function start(): Promise<boolean> {
 
   const env = { ...process.env };
   env.AXIOM_EMBED_PROVIDER = env.AXIOM_EMBED_PROVIDER || cfg().get<string>("embedProvider", "local");
+  let storageCwd: string | undefined;
+  if (storageDir) {
+    try {
+      fs.mkdirSync(storageDir, { recursive: true });
+      storageCwd = storageDir;
+      env.DATABASE_URL ||= `sqlite+aiosqlite:///${storageDir.replace(/\\/g, "/")}/axiom.db`;
+    } catch (e) {
+      log().appendLine(`Cannot create storage dir ${storageDir}: ${String(e)}`);
+    }
+  }
 
   return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Starting AXIOM backend..." }, async () => {
     const tried = candidates(port);
     log().appendLine(`Looking for a backend (${tried.length} candidates)...`);
     for (const { cmd, args, cwd } of tried) {
-      log().appendLine(`  spawn: ${cmd} ${args.join(" ")}${cwd ? `  (cwd ${cwd})` : ""}`);
-      const child = spawn(cmd, args, { env, cwd, shell: false });
+      log().appendLine(`  spawn: ${cmd} ${args.join(" ")}${storageCwd ?? cwd ? `  (cwd ${storageCwd ?? cwd})` : ""}`);
+      const child = spawn(cmd, args, { env, cwd: storageCwd ?? cwd, shell: false });
       child.stdout?.on("data", (d) => log().append(String(d)));
       child.stderr?.on("data", (d) => log().append(String(d)));
       const failed = new Promise<boolean>((resolve) => {

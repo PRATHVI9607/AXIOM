@@ -107,6 +107,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: marketplace  # matches the Marketplace trusted-publishing policy
     permissions:
+      contents: read
       id-token: write  # OIDC: no stored token
     steps:
       - uses: actions/checkout@v4

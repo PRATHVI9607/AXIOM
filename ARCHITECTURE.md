@@ -2,7 +2,7 @@
 
 This document explains how AXIOM is built and how it works, based on the code in this repository. It also covers the AI/ML ideas behind each stage.
 
-AXIOM reads a codebase, splits it into functions, embeds each function as a vector, optionally adds live kernel telemetry from eBPF, builds a graph of functions, scores each function's risk with transparent, calibrated security signals, and predicts how a failure in one function could cascade to others ("blast radius"). It can also suggest AST-verified, template-based patches for 7 common vulnerability patterns. There is no trained model anywhere in the pipeline.
+AXIOM reads a codebase, splits it into functions, embeds each function as a vector, optionally adds live kernel telemetry from eBPF, builds a graph of functions, scores each function's risk with transparent, calibrated security signals, and predicts how a failure in one function could cascade to others ("blast radius"). Security sinks are taint-gated: a dangerous call is high risk only when request data reaches it. It can also suggest AST-verified, template-based patches for 7 common vulnerability patterns. There is no trained model anywhere in the pipeline.
 
 ---
 
@@ -308,6 +308,8 @@ The file name is historical. It holds the graph (`IntentGraph`, `build_graph`) a
 
 **Signals.** Per-language regex rules (`_SIGNAL_DEFS`) carry CWE-style severity bands: critical 0.85, high 0.75-0.80, medium 0.5-0.6, low 0.3-0.4. Matching runs on source with comments masked. Rules that look at literals (SQL building, secrets, path traversal, weak hashes) must start in code, not inside a string. Credential rules use `looks_like_secret` ([credentials.py](axiom/services/credentials.py)): placeholders, URLs and identifier-like values are ignored, password names need any real literal, and token/key/secret names need a known secret format or a random-looking value.
 
+**Taint gating** ([taint.py](axiom/services/taint.py)). Request-flow sinks (SSRF, file inclusion, open redirect, SSTI, XSS, XXE, header and NoSQL injection) are kept only if request data reaches them. Request data comes from Flask, Django and Express sources, route-handler parameters, and names assigned from them. Sanitizers cut the flow; HTML escapers count only for XSS. Other sinks (SQL, shell, eval, deserialization) are scaled down to 0.35× when their arguments are provably constant. A same-file helper whose parameter reaches a sink (`FETCH = lambda u: urlopen(u)`) passes that sink to callers that hand it request data, unless the helper validates the input.
+
 **Combination.**
 
 ```
@@ -501,12 +503,12 @@ flowchart LR
 
 These matter when you judge the results.
 
-1. **Risk is regex-based, not taint analysis.** Signals match text patterns on masked source. AXIOM does not track data flow, so it can miss indirect vulnerabilities and flag safe uses. Treat risk as a ranking, not a probability.
+1. **Taint is local.** Sinks are found by patterns on masked source, then gated by data flow inside the function, plus one hop into a same-file helper whose parameter reaches the sink. There is no whole-program or cross-file dataflow, so indirect flows can be missed. Stored injection (data written to a file and rendered later) is a known miss. Treat risk as a calibrated ranking, not a probability. Measured accuracy is in `eval/corpus.yaml` / `scripts/eval_corpus.py`: recall 0.98 and precision 0.85 over 5 vulnerable apps, with 0 gate findings on click, requests and express.
 2. **Call resolution is name-based heuristics.** Receivers, imports and constructors help, but there is no type inference. Same-named functions can be conflated, and dynamic dispatch is invisible.
 3. **Embeddings do not feed scoring.** Vectors live in ChromaDB; risk uses signals, complexity and runtime counts only.
 4. **Runtime mapping is coarse.** eBPF counts are tied to functions by process name (`comm`) and file-name overlap, not by stack. eBPF needs Linux (or WSL) and root; otherwise AXIOM is static-only.
 5. **Patches are templates.** Seven patterns. `verified` means compiles, finding gone, nothing else changed. It does not run your tests.
-6. **Single replica.** Graph snapshots are in the DB, but the in-memory cache and per-project analysis locks are per process. Run one API replica (the Helm chart does).
+6. **Replicas.** Graph snapshots, refresh-token revocation and login rate limiting live in the DB, and analyses take a Postgres advisory lock per project, so several replicas are safe on Postgres. On SQLite run one replica. The in-memory graph cache is per process and reloads from the snapshot.
 7. **Refresh-token deny list lives in the DB.** Rotated refresh tokens are tracked there, so revocation depends on the DB being shared and reachable.
 8. **Embedding privacy.** With `AXIOM_EMBED_PROVIDER=openai`, a source-free descriptor is sent, never raw source. `AXIOM_AIR_GAPPED=true` blocks all non-local providers.
 9. **Security model.** Auth may be off only on loopback; a non-loopback bind needs `AXIOM_AUTH_REQUIRED=true`, RS256 keys and `AXIOM_ALLOWED_ROOTS` (unless `AXIOM_ALLOW_INSECURE=true`). Paths are confined to the project root.

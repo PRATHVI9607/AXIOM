@@ -46,7 +46,7 @@ def downsample(rows: list[HealthHistory], limit: int = MAX_HISTORY_POINTS) -> li
 async def _graph_or_404(project_id: str) -> IntentGraph:
     graph = await get_worker().ensure_graph(project_id)
     if graph is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No graph — run analysis first")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Project has not been analyzed yet")
     return graph
 
 

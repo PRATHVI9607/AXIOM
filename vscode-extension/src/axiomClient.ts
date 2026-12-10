@@ -143,8 +143,13 @@ export class AxiomClient {
     await this.request("/api/v1/analyze/file", { method: "POST", body: JSON.stringify({ project_id: projectId, file_path: filePath, force_reembed: false }) }, T_ANALYZE);
   }
 
-  async analyzeWorkspace(projectId: string): Promise<void> {
-    await this.request(`/api/v1/analyze/workspace?project_id=${enc(projectId)}`, { method: "POST" }, T_ANALYZE);
+  /** Start a full scan; resolves to the job id to poll with `getJob`. */
+  async analyzeWorkspace(projectId: string): Promise<string> {
+    return (await this.request<{ job_id: string }>(`/api/v1/analyze/workspace?project_id=${enc(projectId)}`, { method: "POST" }, T_ANALYZE)).job_id;
+  }
+
+  getJob(jobId: string): Promise<{ status: string; error?: string | null }> {
+    return this.request(`/api/v1/analyze/jobs/${enc(jobId)}`);
   }
 
   analyzeFunction(projectId: string, functionId: string): Promise<FunctionAnalysis> {

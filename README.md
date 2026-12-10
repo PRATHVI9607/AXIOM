@@ -5,8 +5,9 @@ from calibrated security signals (comments and strings ignored) plus capped comp
 fuses live eBPF syscall counts, and predicts the blast radius of a change (who breaks upstream if
 this function fails). It also proposes AST-verified patches for seven vulnerability patterns.
 
-There is no trained model: scores are transparent and explained per function. They are a ranking
-heuristic, not taint analysis (see [ARCHITECTURE.md](ARCHITECTURE.md) section 7).
+There is no trained model: scores are transparent and explained per function. Security sinks are
+taint-gated: a dangerous call counts as high risk only when request data reaches it (within a
+function, plus one helper hop in the same file). See [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Default deployment is free and local:** `axiom check` on your machine or in CI through the GitHub
 Action, plus a local `axiom serve`. Docker Compose and Helm are only for shared servers.
@@ -79,7 +80,7 @@ Django (3k files): about 8 s cold on one core, about 3.5 s with a warm cache.
 | Piece | Where |
 |---|---|
 | Backend (FastAPI, WebSocket, SQLAlchemy async, Alembic) | `axiom/` |
-| Dashboard (React, Vite, Tailwind) | `dashboard/` — `cd dashboard && npm ci && npm run dev` (port 3000) |
+| Dashboard (React, Vite, Tailwind) | `dashboard/` — `cd dashboard && npm ci && npm run dev` (port 5173) |
 | VS Code extension (gutter risk, sidebar, blast radius) | `vscode-extension/` — `npm ci && npm run compile`, F5 to debug |
 | eBPF tracer (separate privileged process, Linux/WSL) | `axiom/ebpf/`, `axiom/workers/ebpf_worker.py` |
 | Docker Compose / Helm | `docker-compose.yml`, `k8s/helm/axiom/` |
@@ -93,6 +94,32 @@ Django (3k files): about 8 s cold on one core, about 3.5 s with a warm cache.
   `AXIOM_AIR_GAPPED=true` blocks every non-local provider.
 - eBPF runs in its own process; without it AXIOM runs static-only.
 
+## Reading results
+
+| Output | Meaning |
+|---|---|
+| Health 0-1 | Codebase-wide score (1 = low risk) |
+| Function risk 0-1 | ≥0.7 high (fails `axiom check`), 0.4-0.7 medium, <0.4 low |
+| Blast radius | Callers (upstream) that can fail if this function fails, with the real call path |
+| Patch `verified` | The patched file compiles, the pattern is gone, and everything else is unchanged. Review the diff anyway. |
+
+## Optional: eBPF runtime tracing (Linux/WSL2)
+
+```bash
+bash scripts/setup_ebpf_wsl.sh                                                   # installs BCC (once)
+sudo AXIOM_EBPF_TOKEN=<token> python3 -m axiom.workers.ebpf_worker --port 8770   # separate, privileged
+```
+
+The API reads counts from `127.0.0.1:8770` with the same `AXIOM_EBPF_TOKEN`. If the tracer is down,
+AXIOM runs static-only.
+
+## Troubleshooting
+
+- `axiom serve` exits 2: read the message. It's usually a non-loopback bind without auth or keys.
+- Migration failed: check `DATABASE_URL` and that the DB is reachable, then run `axiom migrate`.
+- "Nothing analyzed yet": add the project on the dashboard, or run VS Code "AXIOM: Scan workspace".
+- Slow analysis without Ollama: set `AXIOM_EMBED_PROVIDER=local`.
+
 ## Development
 
 ```bash
@@ -101,5 +128,5 @@ make lint && make test          # ruff, black, isort, mypy; pytest with an 80% c
 pytest tests/e2e -m e2e         # real uvicorn subprocess, SQLite
 ```
 
-More: [SETUP.md](SETUP.md) (running it), [PRODUCTION.md](PRODUCTION.md) (deploying),
-[PUBLISHING.md](PUBLISHING.md) (releasing), [ARCHITECTURE.md](ARCHITECTURE.md).
+More: [PRODUCTION.md](PRODUCTION.md) (deploying and releasing), [ARCHITECTURE.md](ARCHITECTURE.md)
+(how it works), [CHANGELOG.md](CHANGELOG.md), [docs/DEMO.md](docs/DEMO.md) (demo script).

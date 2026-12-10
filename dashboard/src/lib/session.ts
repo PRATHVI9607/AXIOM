@@ -8,3 +8,4 @@ export const setToken = (t: string): void => sessionStorage.setItem(TOKEN_KEY, t
 export const clearToken = (): void => sessionStorage.removeItem(TOKEN_KEY);
 export const getProject = (): string | null => localStorage.getItem(PROJECT_KEY);
 export const setProject = (id: string): void => localStorage.setItem(PROJECT_KEY, id);
+export const clearProject = (): void => localStorage.removeItem(PROJECT_KEY);

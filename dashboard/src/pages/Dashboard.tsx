@@ -2,12 +2,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CaretRightIcon, GraphIcon } from "@phosphor-icons/react";
+import AddProject from "../components/AddProject";
 import { TrendBlock } from "../components/TrendBlock";
-import { api, describeError, type GraphResponse, type HealthResponse, type HealthScore, type InsightsSummary } from "../api";
+import { api, describeError, isNoGraph, type GraphResponse, type HealthResponse, type HealthScore, type InsightsSummary } from "../api";
 import { BAND_BG, BAND_TEXT, Card, EmptyState, ErrorState, Gauge, InfoTip, PageHeader, RiskBadge, Skeleton } from "../components/ui";
 import { useApp } from "../context";
 import { TIP, signalText } from "../lib/glossary";
-import { BANDS, RISK_LABEL, RISK_NOTE, RISK_RANGE, riskBand } from "../lib/risk";
+import { RISK_LABEL, RISK_NOTE, RISK_RANGE, riskBand, type RiskBand } from "../lib/risk";
 
 const fmtTime = (iso?: string): string =>
   iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC" : "not yet analyzed";
@@ -21,10 +22,12 @@ export default function Dashboard() {
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notAnalyzed, setNotAnalyzed] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setNotAnalyzed(false);
     try {
       setSys(await api.health());
       if (projectId) {
@@ -42,7 +45,8 @@ export default function Dashboard() {
         setReasons(next);
       }
     } catch (e) {
-      setError(describeError(e));
+      if (isNoGraph(e)) setNotAnalyzed(true);
+      else setError(describeError(e));
     } finally {
       setLoading(false);
     }
@@ -54,7 +58,13 @@ export default function Dashboard() {
 
   const nodes = graph?.nodes ?? [];
   const topRisk = [...nodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 5);
-  const counts = BANDS.map((b) => nodes.filter((n) => riskBand(n.risk_score) === b).length);
+  // The health endpoint counts every function; the graph payload is capped at 2000 nodes.
+  const dist: [RiskBand, string, number][] = [
+    ["high", "0.70 and up", score?.high_risk_count ?? 0],
+    ["med", RISK_RANGE.med, score?.medium_risk_count ?? 0],
+    ["low", RISK_RANGE.low, score?.low_risk_count ?? 0],
+  ];
+  const distTotal = dist.reduce((n, d) => n + d[2], 0);
   const last = score?.history?.[score.history.length - 1]?.created_at;
   const deadTotal = summary ? summary.dead.high + summary.dead.medium + summary.dead.low : null;
   const insightRows = [
@@ -66,19 +76,15 @@ export default function Dashboard() {
   const empty = error ? null : !projectId ? (
     <EmptyState
       icon={<GraphIcon size={40} weight="thin" />}
-      title="Analyze your project"
-      hint={
-        <>
-          Run <code className="font-mono text-slate-200">axiom serve</code>, then create a project with{" "}
-          <code className="font-mono text-slate-200">axiom analyze .</code> (or VS Code: AXIOM: Scan Workspace). Results appear here live.
-        </>
-      }
+      title="Add your first project"
+      hint="Give AXIOM a folder on the machine running the server. It scans the code and this page fills in live. Or use VS Code: AXIOM: Scan workspace."
+      action={<AddProject />}
     />
-  ) : graph && graph.total_nodes === 0 ? (
+  ) : notAnalyzed || (graph && graph.total_nodes === 0) ? (
     <EmptyState
       icon={<GraphIcon size={40} weight="thin" />}
       title="Nothing analyzed yet"
-      hint="This project has no analyzed functions. Run an analysis and this page fills in live."
+      hint="This project has no analyzed functions. Scan it from VS Code (AXIOM: Scan workspace) or add a project from the empty Overview; this page fills in live."
       action={
         <button type="button" onClick={() => void load()} className="rounded-md bg-accent px-3 py-2 text-xs font-medium text-accent-fg">
           Check again
@@ -117,19 +123,19 @@ export default function Dashboard() {
 
           <Card title="Risk distribution" subtitle="How many functions sit in each risk band." info={TIP.distribution} className="col-span-12 md:col-span-6 lg:col-span-4">
             <ul className="space-y-4">
-              {BANDS.map((b, i) => (
+              {dist.map(([b, range, count]) => (
                 <li key={b}>
                   <div className="flex items-center justify-between gap-3 text-sm">
                     <span className="flex items-center gap-2">
                       <span className={`h-2 w-2 rounded-full ${BAND_BG[b]}`} aria-hidden />
                       <span className={`font-medium ${BAND_TEXT[b]}`}>{RISK_LABEL[b]}</span>
-                      <span className="text-xs text-slate-400">{RISK_RANGE[b]}</span>
+                      <span className="text-xs text-slate-400">{range}</span>
                     </span>
-                    <span className="font-mono tabular-nums text-slate-100">{counts[i]}</span>
+                    <span className="font-mono tabular-nums text-slate-100">{count}</span>
                   </div>
                   <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-800" aria-hidden>
                     {/* width is runtime data */}
-                    <div className={`h-full ${BAND_BG[b]}`} style={{ width: `${nodes.length ? (counts[i] / nodes.length) * 100 : 0}%` }} />
+                    <div className={`h-full ${BAND_BG[b]}`} style={{ width: `${distTotal ? (count / distTotal) * 100 : 0}%` }} />
                   </div>
                 </li>
               ))}

@@ -74,10 +74,13 @@ def test_filters(client, pid):
     assert _get(client, pid, "?q=MOD2.PY").json()["total_nodes"] == 10
 
 
-def test_no_graph_404(client, make_user, make_project):
+def test_no_graph_409(client, make_user, make_project):
     _, h = make_user()
     p = make_project(h)
-    assert client.get(f"/api/v1/graph/{p}", headers=h).status_code == 404
+    for path in (f"/api/v1/graph/{p}", f"/api/v1/graph/{p}/health"):
+        r = client.get(path, headers=h)
+        assert r.status_code == 409 and r.json()["detail"] == "Project has not been analyzed yet"
+    assert client.get(f"/api/v1/graph/{p}").status_code == 401
 
 
 def test_function_detail(client, pid):

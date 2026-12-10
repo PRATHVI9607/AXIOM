@@ -187,6 +187,36 @@ def test_local_login_rate_limited(client):
     assert codes[:10] == [401] * 10 and codes[10:] == [429, 429]
 
 
+def test_login_limit_is_per_email_not_per_ip(client):
+    """One locked-out email must not block other users behind the same IP; case is normalized."""
+    for _ in range(10):
+        client.post("/api/v1/auth/local", json={"email": "Victim@B.c", "password": "x"})
+    assert (
+        client.post("/api/v1/auth/local", json={"email": "victim@b.c", "password": "x"}).status_code
+        == 429
+    )
+    assert (
+        client.post("/api/v1/auth/local", json={"email": "other@b.c", "password": "x"}).status_code
+        == 401
+    )
+
+
+def test_login_verifies_password_even_for_unknown_email(client, monkeypatch):
+    """Unknown emails still run one bcrypt check (against a dummy hash) for timing parity."""
+    import axiom.api.auth as auth_mod
+
+    calls: list[str] = []
+    real = auth_mod.verify_password
+
+    def spy(plain: str, hashed: str) -> bool:
+        calls.append(hashed)
+        return real(plain, hashed)
+
+    monkeypatch.setattr(auth_mod, "verify_password", spy)
+    r = client.post("/api/v1/auth/local", json={"email": "nobody@b.c", "password": "x"})
+    assert r.status_code == 401 and calls == [auth_mod._DUMMY_HASH]
+
+
 def test_login_limit_is_shared_and_expires(client):
     """Attempts live in the DB (every replica sees them); attempts older than the window expire."""
     from datetime import UTC, datetime, timedelta
@@ -196,8 +226,9 @@ def test_login_limit_is_shared_and_expires(client):
     old = datetime.now(UTC) - timedelta(minutes=5)
     for _ in range(10):  # another replica's attempts, long ago
         sql(
-            "INSERT INTO login_attempts (ip, at) VALUES (?, ?)",
+            "INSERT INTO login_attempts (ip, email, at) VALUES (?, ?, ?)",
             "testclient",
+            "a@b.c",
             old if PG_URL else old.strftime("%Y-%m-%d %H:%M:%S.%f"),
         )
     body = {"email": "a@b.c", "password": "x"}
@@ -355,16 +386,14 @@ def test_host_header_and_ws_origin(client, make_user, make_project):
     tok = h["Authorization"].split()[1]
     from starlette.websockets import WebSocketDisconnect
 
-    with client.websocket_connect(
-        f"/ws/{pid}?token={tok}", headers={"origin": "http://evil.example"}
-    ) as ws:
+    with client.websocket_connect(f"/ws/{pid}", headers={"origin": "http://evil.example"}) as ws:
         with pytest.raises(WebSocketDisconnect) as exc:
             ws.receive_json()
         assert exc.value.code == 4403
-    with client.websocket_connect(
-        f"/ws/{pid}?token={tok}", headers={"origin": "http://localhost:3000"}
-    ) as ws:
-        assert ws.receive_json()["type"] == "ready"
+    for origin in ("http://localhost:3000", "http://127.0.0.1:5173", "http://127.0.0.1:3000"):
+        with client.websocket_connect(f"/ws/{pid}", headers={"origin": origin}) as ws:
+            ws.send_json({"type": "auth", "token": tok})
+            assert ws.receive_json()["type"] == "ready"
 
 
 def test_analyze_file_accepts_deleted_file(client, world, project_dir, worker):

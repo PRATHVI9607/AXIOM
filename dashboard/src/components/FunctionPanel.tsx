@@ -122,7 +122,7 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
               )}
             </li>
           ))}
-          {analysis && analysis.blast_radius.length === 0 && <li className="text-xs text-slate-400">No downstream functions affected.</li>}
+          {analysis && analysis.blast_radius.length === 0 && <li className="text-xs text-slate-400">Nothing upstream breaks.</li>}
         </ul>
       </section>
 

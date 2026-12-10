@@ -11,6 +11,13 @@ export function currentProjectId(context: vscode.ExtensionContext): string {
   return (folder && context.workspaceState.get<string>(key(folder))) || vscode.workspace.getConfiguration("axiom").get<string>("projectId", "default");
 }
 
+/** Pin the project id for this workspace (wins over the `axiom.projectId` setting). */
+export async function setProjectId(context: vscode.ExtensionContext, id: string): Promise<void> {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  if (folder) await context.workspaceState.update(key(folder), id);
+  else await vscode.workspace.getConfiguration("axiom").update("projectId", id, vscode.ConfigurationTarget.Workspace);
+}
+
 /** Create the project if none is stored; `recreate` forces a fresh one (stale id after a DB reset). */
 export async function ensureProject(context: vscode.ExtensionContext, client: AxiomClient, recreate = false): Promise<string> {
   const folder = vscode.workspace.workspaceFolders?.[0];

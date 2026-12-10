@@ -1,7 +1,8 @@
 // Security.tsx — per-file security findings: scan a file for AST-verified patches, see what each fixes and its diff.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldCheckIcon } from "@phosphor-icons/react";
-import { api, describeError, type GraphResponse, type PatchOut } from "../api";
+import AddProject from "../components/AddProject";
+import { api, describeError, isNoGraph, type GraphResponse, type PatchOut } from "../api";
 import PatchCard from "../components/PatchCard";
 import { Card, EmptyState, ErrorState, Explainer, PageHeader, RiskBadge, Skeleton } from "../components/ui";
 import { useApp } from "../context";
@@ -22,7 +23,8 @@ export default function Security() {
     try {
       setGraph(await api.graph(projectId));
     } catch (e) {
-      setError(describeError(e));
+      if (isNoGraph(e)) setGraph({ nodes: [], edges: [], total_nodes: 0, page: 1 });
+      else setError(describeError(e));
     }
   }, [projectId]);
   useEffect(() => {
@@ -82,13 +84,14 @@ export default function Security() {
         {!projectId ? (
           <EmptyState
             icon={<ShieldCheckIcon size={40} weight="thin" />}
-            title="Analyze your project"
-            hint={<>Run <code className="font-mono text-slate-200">axiom serve</code> and analyze a project. Files with risky code are listed here.</>}
+            title="Add your first project"
+            hint="Give AXIOM a folder on the machine running the server. Files with risky code are listed here. Or use VS Code: AXIOM: Scan workspace."
+            action={<AddProject />}
           />
         ) : !graph && !error ? (
           <Skeleton className="h-40" />
         ) : graph && files.length === 0 ? (
-          <EmptyState icon={<ShieldCheckIcon size={40} weight="thin" />} title="Nothing analyzed yet" hint="Run an analysis, then scan files for fixes from this page." />
+          <EmptyState icon={<ShieldCheckIcon size={40} weight="thin" />} title="Nothing analyzed yet" hint="Scan the project from VS Code (AXIOM: Scan workspace), then scan files for fixes here." />
         ) : (
           <ul className="space-y-6">
             {files.map((f) => {

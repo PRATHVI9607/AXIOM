@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from axiom.core.security import create_access_token  # noqa: E402
 
 API = "http://localhost:8000"
-DASHBOARD = "http://localhost:3000"
+DASHBOARD = "http://localhost:5173"
 ROOT = str(Path(__file__).resolve().parent.parent / "axiom")  # analyze AXIOM itself
 
 

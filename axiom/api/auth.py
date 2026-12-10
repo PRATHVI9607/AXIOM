@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -49,20 +50,27 @@ GITHUB_USER = "https://api.github.com/user"
 GITHUB_ORGS = "https://api.github.com/user/orgs"
 _STATE_COOKIE = "axiom_oauth_state"
 
+# bcrypt cost-12 hash of a throwaway string, verified when the email is unknown (timing parity).
+_DUMMY_HASH = "$2b$12$waF3in1HF01H/8LmO1bItuyWH6ItyicsLLMVxCEkiwCrsJccpmRUS"
 _LOGIN_LIMIT, _LOGIN_WINDOW = 10, timedelta(seconds=60)
 
 
-async def _rate_limit_login(request: Request, db: AsyncSession = Depends(get_db)) -> None:
-    """Sliding-window limit on password login attempts per client IP (429 when exceeded).
+async def _rate_limit_login(request: Request, email: str, db: AsyncSession) -> None:
+    """Sliding-window limit on password login attempts per (client IP, email); 429 when exceeded.
+
+    Keyed by email too so one noisy client behind a shared proxy IP cannot lock out everyone.
 
     Attempts live in the database, so every replica enforces the same limit.
     """
     ip = (request.client.host if request.client else "unknown")[:64]
+    email = email.strip().lower()[:320]
     now = datetime.now(UTC)
     cutoff = now - _LOGIN_WINDOW
     await db.execute(delete(LoginAttempt).where(LoginAttempt.at < cutoff))
     recent = await db.scalar(
-        select(func.count()).select_from(LoginAttempt).where(LoginAttempt.ip == ip)
+        select(func.count())
+        .select_from(LoginAttempt)
+        .where(LoginAttempt.ip == ip, LoginAttempt.email == email)
     )
     if (recent or 0) >= _LOGIN_LIMIT:
         await db.commit()
@@ -71,7 +79,7 @@ async def _rate_limit_login(request: Request, db: AsyncSession = Depends(get_db)
             "Too many login attempts",
             headers={"Retry-After": str(int(_LOGIN_WINDOW.total_seconds()))},
         )
-    db.add(LoginAttempt(ip=ip, at=now))
+    db.add(LoginAttempt(ip=ip, email=email, at=now))
     await db.commit()
 
 
@@ -193,19 +201,22 @@ def _check_signup_allowed(
     raise HTTPException(status.HTTP_403_FORBIDDEN, "GitHub account is not allowed")
 
 
-@router.post("/local", response_model=TokenResponse, dependencies=[Depends(_rate_limit_login)])
+@router.post("/local", response_model=TokenResponse)
 async def local_login(
     body: LocalLoginRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
     """Local password login (air-gapped mode / no OAuth)."""
+    await _rate_limit_login(request, body.email, db)
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
-    if (
-        user is None
-        or not user.password_hash
-        or not verify_password(body.password, user.password_hash)
-    ):
+    # Always run one bcrypt check (off the event loop) so timing does not reveal known emails.
+    stored = user.password_hash if user and user.password_hash else _DUMMY_HASH
+    ok = await asyncio.get_running_loop().run_in_executor(
+        None, verify_password, body.password, stored
+    )
+    if user is None or not user.password_hash or not ok:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     user.last_login = datetime.now(UTC)
     return _issue_tokens(user)

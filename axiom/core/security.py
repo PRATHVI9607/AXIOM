@@ -311,7 +311,8 @@ def is_public_bind(scope: Mapping[str, Any]) -> bool:
 
 class BindGuardMiddleware:
     """Pure-ASGI guard: refuse (503) when the real listening address is non-loopback and
-    auth is off, which `validate_startup` cannot see under `uvicorn --host ...`."""
+    auth is off, no allowed roots are set or RS256 is missing (`validate_startup` cannot see
+    `uvicorn --host ...`)."""
 
     def __init__(self, app: Any) -> None:
         self.app = app
@@ -321,18 +322,28 @@ class BindGuardMiddleware:
         if scope["type"] in {"http", "websocket"}:
             settings = get_settings()
             addr = (scope.get("server") or ("",))[0]
-            if not settings.auth_required and not settings.allow_insecure and is_public_bind(scope):
+            problems: list[str] = []
+            if not settings.allow_insecure and is_public_bind(scope):
+                if not settings.auth_required:
+                    problems.append("auth is disabled (set AXIOM_AUTH_REQUIRED=true)")
+                if not settings.allowed_root_list:
+                    problems.append("AXIOM_ALLOWED_ROOTS is empty")
+                if not settings.use_rs256:
+                    problems.append("RS256 keys are not configured")
+            if problems:
+                reason = "; ".join(problems)
                 if not self._logged:
                     self._logged = True
                     logger.error(
-                        "Listening on %s with auth OFF: refusing all requests. Set "
-                        "AXIOM_AUTH_REQUIRED=true or bind to 127.0.0.1.",
+                        "Listening on %s unsafely (%s): refusing all requests. Fix the "
+                        "settings or bind to 127.0.0.1.",
                         addr,
+                        reason,
                     )
                 if scope["type"] == "websocket":
                     await send({"type": "websocket.close", "code": 1013})
                     return
-                body = b"AXIOM refuses to serve on a non-loopback address with auth disabled."
+                body = f"AXIOM refuses to serve on a non-loopback address: {reason}.".encode()
                 await send(
                     {
                         "type": "http.response.start",

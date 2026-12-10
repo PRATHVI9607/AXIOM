@@ -1,20 +1,40 @@
 # AXIOM Code Intelligence — VS Code Extension
 
-Inline semantic failure-risk scoring and blast-radius prediction, powered by an
-AXIOM backend.
+Inline failure-risk scoring and blast-radius prediction for your code, powered by a local AXIOM backend.
+
+## Requirements
+- Python 3.11+ and the AXIOM backend: `pip install loki-axiom`
+
+## Quick start
+1. Install the backend: `pip install loki-axiom`.
+2. Open a folder in VS Code.
+3. Open the **AXIOM** sidebar and click **Scan workspace**.
+
+The extension starts `axiom serve` on 127.0.0.1 for you (`axiom.autoStartBackend`) and creates the project itself. Nothing else to set up. Its database lives in the extension's private storage, not in your project.
 
 ## Features
-- Risk gutter dots per function (green / amber / red)
-- Hover cards with the risk score
-- High-risk functions in the Problems panel
-- Status-bar backend indicator
-- Analyze current file on save
+- Risk dots per function (green / amber / red) and hover cards
+- Sidebar with workspace health and the highest-risk functions
+- Blast radius: which callers break if a function fails
+- Dead-code hints and tests affected by your changes
+- Re-analyzes files on save (needs a running backend; never starts one)
 
-## Setup
-1. Start the AXIOM backend (`uvicorn axiom.main:app`) and analyze a project.
-2. Command Palette → **AXIOM: Set API Token**, then **AXIOM: Set Project Id**.
-3. Open a source file to see inline risk.
+## Commands
+| Command | What it does |
+|---|---|
+| AXIOM: Scan Workspace | Scan and show results in the sidebar |
+| AXIOM: Analyze Current File | Re-analyze the active file |
+| AXIOM: Analyze Workspace | Re-analyze all files |
+| AXIOM: Show Blast Radius | Callers that break if the function at the cursor fails |
+| AXIOM: Tests For Changes | Tests affected by your git diff |
+| AXIOM: Open Dashboard / Show Insights | Open the web dashboard (see below) |
+| AXIOM: Set API Token | Store a token for an authenticated server |
+| AXIOM: Set Project Id | Pin the project id for this workspace |
 
-Configure the server URL via `axiom.serverUrl` (default `http://localhost:8000`).
+## Settings
+`axiom.serverUrl` (default `http://localhost:8000`), `axiom.autoStartBackend`, `axiom.useWorkspaceVenv` (off: a workspace `.venv` is never run unless enabled), `axiom.backendCommand`, `axiom.pythonPath`, `axiom.embedProvider`, `axiom.projectId`, `axiom.riskThreshold.warning`, `axiom.riskThreshold.error`, `axiom.autoAnalyzeOnSave`, `axiom.dashboardUrl` (default `http://localhost:5173`).
 
-See the repo's `SETUP.md` for the full guide.
+## Dashboard (optional)
+The dashboard is a separate web app. From the AXIOM repo run `cd dashboard && npm run dev`, then open http://localhost:5173. If it is not running, the dashboard commands tell you how to start it.
+
+Repo: https://github.com/PRATHVI9607/AXIOM

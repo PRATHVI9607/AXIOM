@@ -298,3 +298,13 @@ async def test_test_file_credentials_not_signalled(worker, tmp_path):
     sig = {n.file_path: n.features["signals"] for n in g.nodes.values()}
     assert "hardcoded_secret" in sig[app]
     assert "hardcoded_secret" not in sig[fixture]
+
+
+def test_map_runtime_later_entry_wins():
+    from types import SimpleNamespace
+
+    fns = [SimpleNamespace(id="1", file_path="/x/server.py")]
+    both = {"proj": {"n": 1}, "server": {"n": 2}}  # later entry wins, as in the original scan
+    assert AnalysisWorker._map_runtime(fns, both, "proj") == {"1": {"n": 2}}
+    both = {"server": {"n": 2}, "proj": {"n": 1}}
+    assert AnalysisWorker._map_runtime(fns, both, "proj") == {"1": {"n": 1}}

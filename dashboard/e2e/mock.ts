@@ -55,8 +55,9 @@ export const INSIGHTS: Record<string, unknown> = {
 
 export interface Mock {
   graphRequests: string[];
+  posts: string[];
   authHeaders: (string | undefined)[];
-  state: { down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean };
+  state: { down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string };
   ws: () => WebSocketRoute | null;
 }
 
@@ -64,7 +65,7 @@ const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
 export async function mockBackend(page: Page): Promise<Mock> {
-  const mock: Mock = { graphRequests: [], authHeaders: [], state: { down: false, needAuth: false }, ws: () => null };
+  const mock: Mock = { graphRequests: [], posts: [], authHeaders: [], state: { down: false, needAuth: false }, ws: () => null };
   let socket: WebSocketRoute | null = null;
   mock.ws = () => socket;
 
@@ -84,11 +85,21 @@ export async function mockBackend(page: Page): Promise<Mock> {
       const body = INSIGHTS[p.slice(`/api/v1/insights/${PID}`.length)];
       return body === undefined ? json(route, { detail: "unmocked" }, 404) : json(route, body);
     }
+    if (p === "/api/v1/projects" && route.request().method() === "POST") {
+      mock.posts.push(route.request().postData() ?? "");
+      return mock.state.createError ? json(route, { detail: mock.state.createError }, 400) : json(route, { id: PID, name: "new", root_path: "/src" }, 201);
+    }
+    if (p === "/api/v1/analyze/workspace") {
+      mock.posts.push(url.search);
+      return json(route, { job_id: "j1", status: "queued", estimated_seconds: 5 });
+    }
+    if (p === "/api/v1/projects" && mock.state.noProjects) return json(route, []);
     if (p === "/api/v1/projects")
       return json(route, [
         { id: PID, name: "demo", root_path: "/src" },
         { id: "proj-other", name: "billing-api", root_path: "/billing" },
       ]);
+    if (mock.state.noGraph && p.startsWith(`/api/v1/graph/${PID}`)) return json(route, { detail: "No graph" }, 404);
     if (p === `/api/v1/graph/${PID}/health`)
       return json(route, { current_score: 0.62, trend_7d: 0.04, trend_30d: -0.03, history: mock.state.noHistory ? [] : [0.6, 0.58, 0.61, 0.62].map((score, i) => ({ version: i + 1, score, created_at: "2026-11-0" + (i + 1) + "T00:00:00Z" })), high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 });
     if (p === `/api/v1/graph/${PID}`) {

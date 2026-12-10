@@ -13,9 +13,11 @@ export interface SocketState {
   version: number;
   health: { score: number; functions: number; edges: number } | null;
   failure: { id: number; error: string } | null;
+  /** Set when the server rejected the page origin; reconnecting cannot help. */
+  blocked: string | null;
 }
 
-const INITIAL: SocketState = { status: "idle", analyzing: false, progress: null, version: 0, health: null, failure: null };
+const INITIAL: SocketState = { status: "idle", analyzing: false, progress: null, version: 0, health: null, failure: null, blocked: null };
 const PING_MS = 25_000;
 
 export function useProjectSocket(projectId: string | null): SocketState {
@@ -76,6 +78,10 @@ export function useProjectSocket(projectId: string | null): SocketState {
         clearInterval(ping);
         if (disposed) return;
         if (ev.code === 4401) authEvents.dispatchEvent(new Event("unauthorized"));
+        if (ev.code === 4403) {
+          patch({ status: "closed", blocked: "Live updates blocked: open the dashboard at http://localhost:5173" });
+          return;
+        }
         if (ev.code === 4401 || ev.code === 4404) {
           patch({ status: "closed" });
           return;

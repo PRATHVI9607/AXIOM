@@ -2,15 +2,19 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import { AxiomClient, type GraphNode } from "../axiomClient";
-import { ensureBackend } from "../backend";
+import { ensureBackend, serverUrl } from "../backend";
 import { withProject } from "../project";
 import { AxiomError, describeError } from "../util";
+
+const topNodes = (nodes: GraphNode[]): GraphNode[] => [...nodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 40);
 
 type ViewMessage = { type: "scan" } | { type: "setToken" } | { type: "open"; path: string; line: number };
 
 export class RiskViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "axiom.riskView";
   private view?: vscode.WebviewView;
+  private shownProject?: string; // set once results are on screen, so health_update can re-render them
+  private scanning = false;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -35,20 +39,60 @@ export class RiskViewProvider implements vscode.WebviewViewProvider {
     this.view?.show?.(true);
   }
 
+  /** Re-render the shown results (called on the websocket health_update event). */
+  async refresh(): Promise<void> {
+    if (!this.shownProject || this.scanning) return;
+    try {
+      const pid = this.shownProject;
+      const graph = await this.client.getGraph(pid);
+      this.post({ type: "results", health: await this.client.getHealthScore(pid), nodes: topNodes(graph.nodes) });
+      this.onNodes(graph.nodes);
+    } catch {
+      // Keep what is on screen; a real scan surfaces errors.
+    }
+  }
+
+  /** Poll an analysis job until done/failed (bounded). Returns an error message on failure, undefined otherwise. */
+  private async waitForJob(jobId: string): Promise<string | undefined> {
+    for (let i = 0; i < 60; i++) {
+      const job = await this.client.getJob(jobId);
+      if (job.status === "done") return undefined;
+      if (job.status === "failed") return job.error ?? "analysis failed";
+      if (i % 3 === 0) this.post({ type: "status", message: `Analyzing workspace... (${i}s)` });
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    return undefined; // still running: fall through to the graph poll below
+  }
+
   async scan(): Promise<void> {
+    if (this.scanning) return;
+    this.scanning = true;
+    try {
+      await this.doScan();
+    } finally {
+      this.scanning = false;
+    }
+  }
+
+  private async doScan(): Promise<void> {
     if (!vscode.workspace.workspaceFolders?.[0]) {
       this.post({ type: "error", message: "Open a folder first." });
       return;
     }
     this.post({ type: "status", message: "Starting backend..." });
     if (!(await ensureBackend())) {
-      this.post({ type: "error", message: "No AXIOM backend. Run `pip install loki-axiom` or set axiom.serverUrl." });
+      this.post({ type: "error", message: `AXIOM backend unreachable at ${serverUrl()}. Run \`pip install loki-axiom\` or set axiom.serverUrl.` });
       return;
     }
     this.post({ type: "status", message: "Analyzing workspace..." });
     try {
-      const { projectId: pid } = await withProject(this.context, this.client, (p) => this.client.analyzeWorkspace(p));
+      const { result: jobId, projectId: pid } = await withProject(this.context, this.client, (p) => this.client.analyzeWorkspace(p));
       this.onProject(pid);
+      const jobError = await this.waitForJob(jobId);
+      if (jobError) {
+        this.post({ type: "error", message: `Analysis failed: ${jobError}` });
+        return;
+      }
 
       // Poll until the graph is populated; 404/409 mean "analysis not finished yet".
       let graphNodes: GraphNode[] = [];
@@ -70,8 +114,8 @@ export class RiskViewProvider implements vscode.WebviewViewProvider {
         return;
       }
       const health = await this.client.getHealthScore(pid);
-      const top = [...graphNodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 40);
-      this.post({ type: "results", health, nodes: top });
+      this.shownProject = pid;
+      this.post({ type: "results", health, nodes: topNodes(graphNodes) });
       this.onNodes(graphNodes);
     } catch (e) {
       if (e instanceof AxiomError && e.status === 401) this.post({ type: "needToken" });
@@ -150,7 +194,7 @@ export class RiskViewProvider implements vscode.WebviewViewProvider {
   <div id="content"></div>
 <script>
   const vscode = acquireVsCodeApi();
-  const C = (s) => s >= 0.6 ? 'var(--r)' : s >= 0.3 ? 'var(--y)' : 'var(--g)';
+  const C = (s) => s >= 0.7 ? 'var(--r)' : s >= 0.4 ? 'var(--y)' : 'var(--g)';
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const content = document.getElementById('content');
   document.getElementById('scan').onclick = () => vscode.postMessage({ type: 'scan' });

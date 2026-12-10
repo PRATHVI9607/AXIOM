@@ -14,6 +14,11 @@ export interface ProjectOut {
   name: string;
   root_path: string;
 }
+export interface JobResponse {
+  job_id: string;
+  status: string;
+  estimated_seconds: number;
+}
 export interface GraphNode {
   id: string;
   label: string;
@@ -116,11 +121,17 @@ export function describeError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 0) return e.message;
     if (e.status === 401) return "Authentication required.";
+    if (e.status === 404 && /no graph/i.test(e.message)) return "No graph yet — run an analysis first.";
     if (e.status === 404) return "Not found — the project or function may no longer exist.";
     if (e.status === 409) return "No graph yet — run an analysis first.";
     return `Backend error ${e.status}: ${e.message}`;
   }
   return e instanceof Error ? e.message : String(e);
+}
+
+/** True when a graph/health fetch failed only because the project has no analysis yet (409, or legacy 404 "No graph"). */
+export function isNoGraph(e: unknown): boolean {
+  return e instanceof ApiError && (e.status === 409 || (e.status === 404 && /no graph/i.test(e.message)));
 }
 
 /** Fires on every 401 so the shell can prompt for a token. */
@@ -429,6 +440,9 @@ const ins = (pid: string, tail = "") => `/insights/${enc(pid)}${tail}`;
 export const api = {
   health: () => request<HealthResponse>("/health"),
   projects: () => request<ProjectOut[]>("/projects"),
+  createProject: (name: string, rootPath: string) =>
+    request<ProjectOut>("/projects", { method: "POST", body: JSON.stringify({ name, root_path: rootPath, languages: [] }) }),
+  analyzeWorkspace: (pid: string) => request<JobResponse>(`/analyze/workspace?project_id=${enc(pid)}`, { method: "POST" }),
   graph: (pid: string, { q, minRisk }: GraphQuery = {}) => {
     const p = new URLSearchParams({ page: "1", page_size: "2000" });
     if (q) p.set("q", q);

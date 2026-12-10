@@ -16,7 +16,7 @@ import {
 import { api, authEvents, type ProjectOut } from "../api";
 import { AppContext } from "../context";
 import { useProjectSocket } from "../hooks/useProjectSocket";
-import { getProject, setProject, setToken } from "../lib/session";
+import { clearProject, getProject, setProject, setToken } from "../lib/session";
 import { StatusDot } from "./ui";
 
 const NAV = [
@@ -45,6 +45,10 @@ export default function Layout({ children }: { children: ReactNode }) {
   const setProjectId = useCallback((id: string) => {
     setProject(id);
     setPid(id);
+  }, []);
+  const dropProject = useCallback(() => {
+    clearProject();
+    setPid(null);
   }, []);
   const refresh = useCallback(() => setEpoch((n) => n + 1), []);
 
@@ -80,17 +84,22 @@ export default function Layout({ children }: { children: ReactNode }) {
       .then((ps) => {
         if (!alive) return;
         setProjects(ps);
-        if (!projectId && ps[0]) setProjectId(ps[0].id);
+        // Adopt the first project when none is stored or the stored id is gone.
+        if (ps.length && !ps.some((p) => p.id === projectId)) setProjectId(ps[0].id);
+        else if (!ps.length && projectId) dropProject();
       })
       .catch(() => undefined); // surfaced by the pages (offline/401 states)
     return () => {
       alive = false;
     };
-  }, [projectId, setProjectId, epoch]);
+  }, [projectId, setProjectId, dropProject, epoch]);
 
   useEffect(() => {
     if (socket.failure) setToast(`Analysis failed: ${socket.failure.error}`);
   }, [socket.failure]);
+  useEffect(() => {
+    if (socket.blocked) setToast(socket.blocked);
+  }, [socket.blocked]);
 
   useEffect(() => setDrawer(false), [pathname]);
 

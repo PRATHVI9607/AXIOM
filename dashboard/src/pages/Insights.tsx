@@ -4,7 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { CaretDownIcon, CaretRightIcon, ScissorsIcon, XIcon } from "@phosphor-icons/react";
 import {
   api,
-  ApiError,
+  isNoGraph,
   describeError,
   type CloneGroup,
   type Confidence,
@@ -15,6 +15,7 @@ import {
   type Hotspot,
   type InsightsSummary,
 } from "../api";
+import AddProject from "../components/AddProject";
 import DiffView from "../components/DiffView";
 import FunctionPanel from "../components/FunctionPanel";
 import ModuleMatrix from "../components/ModuleMatrix";
@@ -63,12 +64,12 @@ function useInsight<T>(fetcher: (pid: string) => Promise<T>) {
 /** Shared loading / 409 / error / empty handling around a tab body. */
 function Async<T>({ q, empty, children }: { q: ReturnType<typeof useInsight<T>>; empty?: (d: T) => boolean; children: (d: T) => ReactNode }) {
   if (q.err) {
-    if (q.err instanceof ApiError && q.err.status === 409)
+    if (isNoGraph(q.err))
       return (
         <EmptyState
           icon={<ScissorsIcon size={40} weight="thin" />}
           title="Analyze the project first"
-          hint={<>Insights need an analysis graph. Run <code className="font-mono text-slate-200">axiom analyze .</code> (or start <code className="font-mono text-slate-200">axiom serve</code> and scan from VS Code), then check again.</>}
+          hint="Insights need an analysis graph. Scan the project from VS Code (AXIOM: Scan workspace), then check again."
           action={<button type="button" onClick={q.reload} className="rounded-md bg-accent px-3 py-2 text-xs font-medium text-accent-fg">Check again</button>}
         />
       );
@@ -470,8 +471,9 @@ export default function Insights() {
       {!projectId ? (
         <EmptyState
           icon={<ScissorsIcon size={40} weight="thin" />}
-          title="Analyze your project"
-          hint={<>Run <code className="font-mono text-slate-200">axiom serve</code>, create a project and analyze it. Insights appear here.</>}
+          title="Add your first project"
+          hint="Give AXIOM a folder on the machine running the server. Insights appear here. Or use VS Code: AXIOM: Scan workspace."
+          action={<AddProject />}
         />
       ) : (
         <div className="space-y-6">
@@ -497,7 +499,7 @@ export default function Insights() {
           <button type="button" aria-label="Close details" onClick={() => setFid(null)} className="mb-3 grid h-8 w-8 place-items-center rounded-md text-slate-300 transition-colors hover:bg-ink-800">
             <XIcon size={14} weight="bold" />
           </button>
-          <FunctionPanel projectId={projectId} detail={detail} analysis={analysis} error={panelError} onSelect={(id) => void open(id)} />
+          <FunctionPanel key={fid} projectId={projectId} detail={detail} analysis={analysis} error={panelError} onSelect={(id) => void open(id)} />
         </aside>
       )}
     </>

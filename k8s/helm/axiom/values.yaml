@@ -6,7 +6,7 @@ image:
 
 # Default 1. >1 REQUIRES Postgres (postgres.enabled or an external DSN), never SQLite: the worker
 # then uses advisory locks, snapshot version checks and optimistic saves (/ready: multi-replica-safe).
-# The login rate limit stays per pod (effective limit = N x configured). >1 switches the strategy
+# The login rate limit is shared by all pods (counted in the database per IP + email). >1 switches the strategy
 # to RollingUpdate (maxUnavailable 0, maxSurge 1) and adds a PodDisruptionBudget (minAvailable 1).
 replicaCount: 1
 

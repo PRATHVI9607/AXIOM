@@ -2,7 +2,7 @@
 export type RiskBand = "low" | "med" | "high";
 
 export function riskBand(score: number): RiskBand {
-  return score >= 0.6 ? "high" : score >= 0.3 ? "med" : "low";
+  return score >= 0.7 ? "high" : score >= 0.4 ? "med" : "low"; // same bands as the backend and dashboard
 }
 
 /** Status-bar text, e.g. "AXIOM 0.91 ▲0.04 (7d)"; the delta is omitted when ~zero. */
@@ -98,9 +98,34 @@ export function wsUrl(baseUrl: string, projectId: string): string {
   return `${baseUrl.replace(/\/$/, "").replace(/^http/, "ws")}/ws/${encodeURIComponent(projectId)}`;
 }
 
-export const SOURCE_EXTS = ["py", "js", "jsx", "ts", "tsx", "go", "cpp", "cc", "cxx", "h", "hpp"];
+export const SOURCE_EXTS = ["py", "js", "jsx", "ts", "tsx", "go", "cpp", "cc", "cxx", "h", "hpp", "java", "rs"];
 export const SOURCE_GLOB = `**/*.{${SOURCE_EXTS.join(",")}}`;
 const isSource = (p: string): boolean => SOURCE_EXTS.includes(p.split(".").pop() ?? "") && p.includes(".");
+
+/** True when `file` lies under `root` (normalized, separator-bounded). */
+export function isInside(file: string, root: string): boolean {
+  return normalizePath(file).startsWith(`${normalizePath(root)}/`);
+}
+
+/** `.venv` launchers found in each workspace folder and up to 3 parents; `axiom` wins over `python` per venv. */
+export function findVenvLaunchers(folders: string[], exists: (p: string) => boolean, win: boolean): { cmd: string; kind: "axiom" | "python"; dir: string }[] {
+  const out: { cmd: string; kind: "axiom" | "python"; dir: string }[] = [];
+  const sep = win ? "\\" : "/";
+  const bin = win ? "Scripts" : "bin";
+  const exe = (n: string) => (win ? `${n}.exe` : n);
+  for (const folder of folders) {
+    let dir = folder;
+    for (let up = 0; up < 4; up++) {
+      const venv = `${dir}${sep}.venv${sep}${bin}${sep}`;
+      if (exists(venv + exe("axiom"))) out.push({ cmd: venv + exe("axiom"), kind: "axiom", dir });
+      else if (exists(venv + exe("python"))) out.push({ cmd: venv + exe("python"), kind: "python", dir });
+      const parent = dir.replace(/[\\/][^\\/]*$/, "");
+      if (!parent || parent === dir) break;
+      dir = parent;
+    }
+  }
+  return out;
+}
 
 export interface Move {
   from: string;

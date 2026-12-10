@@ -86,6 +86,7 @@ def _rsa_pair() -> tuple[str, str]:
 def _settings(**kw):
     from axiom.core.config import Settings
 
+    kw.setdefault("AXIOM_ALLOW_INSECURE", False)  # conftest sets it for TestClient
     return Settings(_env_file=None, **kw)
 
 
@@ -179,6 +180,7 @@ async def test_bind_guard_blocks_public_listen_without_auth(monkeypatch):
     from axiom.core.config import get_settings
     from axiom.core.security import BindGuardMiddleware
 
+    monkeypatch.delenv("AXIOM_ALLOW_INSECURE")
     monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "false")
     get_settings.cache_clear()
     sent: list[dict] = []
@@ -195,9 +197,45 @@ async def test_bind_guard_blocks_public_listen_without_auth(monkeypatch):
     sent.clear()
     await guard({"type": "http", "server": ("127.0.0.1", 8000)}, None, send)
     assert sent[0]["status"] == 200
+    # Auth on but no allowed roots / RS256: still refused, and the reason is explained.
     monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "true")
+    get_settings.cache_clear()
+    sent.clear()
+    await guard({"type": "http", "server": ("0.0.0.0", 8000)}, None, send)
+    assert sent[0]["status"] == 503
+    assert b"AXIOM_ALLOWED_ROOTS" in sent[1]["body"] and b"RS256" in sent[1]["body"]
+    monkeypatch.setenv("AXIOM_ALLOWED_ROOTS", "/srv")
+    monkeypatch.setenv("AXIOM_JWT_PRIVATE_KEY", "x")
+    monkeypatch.setenv("AXIOM_JWT_PUBLIC_KEY", "y")
+    get_settings.cache_clear()
+    sent.clear()
+    await guard({"type": "http", "server": ("0.0.0.0", 8000)}, None, send)
+    assert sent[0]["status"] == 200
+    monkeypatch.delenv("AXIOM_ALLOWED_ROOTS")
+    monkeypatch.setenv("AXIOM_ALLOW_INSECURE", "true")
     get_settings.cache_clear()
     sent.clear()
     await guard({"type": "http", "server": ("0.0.0.0", 8000)}, None, send)
     assert sent[0]["status"] == 200
     get_settings.cache_clear()
+
+
+def test_dotenv_cannot_set_security_keys(tmp_path, monkeypatch):
+    """A cloned repo's .env must not open the API; ordinary keys and the real env still work."""
+    from axiom.core.config import Settings
+
+    env = tmp_path / ".env"
+    env.write_text(
+        "AXIOM_HOST=0.0.0.0\nAXIOM_ALLOW_INSECURE=true\nAXIOM_ALLOWED_HOSTS=*\n"
+        "AXIOM_ALLOWED_ROOTS=/\nAXIOM_AUTH_REQUIRED=false\nAXIOM_JWT_PRIVATE_KEY_PATH=/x\n"
+        "AXIOM_LOG_LEVEL=DEBUG\n"
+    )
+    for k in ("AXIOM_HOST", "AXIOM_ALLOW_INSECURE", "AXIOM_ALLOWED_HOSTS", "AXIOM_ALLOWED_ROOTS"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "true")
+    s = Settings(_env_file=str(env))
+    assert s.host == "127.0.0.1" and not s.allow_insecure and s.allowed_roots == ""
+    assert s.allowed_hosts != "*" and s.jwt_private_key_path == "" and s.auth_required
+    assert s.log_level == "DEBUG"  # ordinary keys still load from .env
+    monkeypatch.setenv("AXIOM_HOST", "10.0.0.5")
+    assert Settings(_env_file=str(env)).host == "10.0.0.5"  # real env wins

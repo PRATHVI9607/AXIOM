@@ -7,6 +7,44 @@
 - **New icon:** a black-and-white magic-circle sigil with a gothic L, plus a matching
   sidebar icon.
 
+### Security (from a full-project review)
+- **`.env` hardening:** a `.env` file in the working directory can no longer set the bind address,
+  auth switch, allowed hosts/roots or JWT key paths; those come only from the real environment.
+- **Bind guard:** a non-loopback bind without allowed roots or RS256 keys is refused (503).
+- **Login:**
+  - Password checks run off the event loop.
+  - Unknown emails take the same time as wrong passwords.
+  - The login limit is now per IP *and* email (migration `0007`).
+- **WebSocket:** no longer accepts `?token=` (tokens leaked into logs). Clients authenticate with
+  the first frame.
+- **eBPF tracer:** refuses to start without `AXIOM_EBPF_TOKEN`.
+- **VS Code extension:** no longer runs a workspace `.venv` unless you enable
+  `axiom.useWorkspaceVenv`, and is disabled in untrusted workspaces.
+
+### Fixes
+- **Dashboard:**
+  - New **Add project** form for first runs.
+  - "Nothing analyzed yet" instead of "Not found".
+  - A stale stored project is replaced.
+  - Patches no longer leak between functions.
+  - The risk chart uses the full health counts.
+  - A blocked live-update connection explains why.
+- **Extension:**
+  - Correct Marketplace README.
+  - The status bar opens the sidebar.
+  - The backend DB lives in extension storage.
+  - Saves never pop errors or auto-start the server.
+  - Clear "backend unreachable" messages.
+  - Risk colours match the dashboard (0.7/0.4).
+  - The sidebar refreshes after a rescan.
+  - TSX/JSX/Java/Rust are analysed on save.
+- **API:** graph/health for an un-analysed project return 409. `127.0.0.1` dashboard origins are
+  allowed.
+- **Performance:** eBPF runtime mapping is linear. Concurrent analyses are bounded so Postgres
+  never runs out of connections.
+- **Docs:** removed outdated SETUP, PUBLISHING and PRD docs. The README and ARCHITECTURE describe
+  the current taint analysis. New `docs/DEMO.md`.
+
 ## 2.1.1 — 2026-12-01
 
 First GitHub Release with downloadable builds; it also contains every 2.1.0 change (see CHANGELOG.md).

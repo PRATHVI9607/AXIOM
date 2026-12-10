@@ -1,6 +1,6 @@
 // util.test.ts — unit tests for pure extension helpers: path matching, debounce, error mapping, backoff, ws url.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, formatStatus, riskBand, toRelative, wsUrl } from "./util";
+import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, findVenvLaunchers, formatStatus, isInside, riskBand, toRelative, wsUrl } from "./util";
 
 afterEach(() => vi.useRealTimers());
 
@@ -46,8 +46,12 @@ describe("describeError / helpers", () => {
     expect(backoffDelay(2)).toBe(2000);
     expect(backoffDelay(30)).toBe(15_000);
     expect(wsUrl("https://h:8000/", "a b")).toBe("wss://h:8000/ws/a%20b");
-    expect(riskBand(0.6)).toBe("high");
-    expect(riskBand(0.29)).toBe("low");
+    expect(riskBand(0.7)).toBe("high");
+    expect(riskBand(0.69)).toBe("med");
+    expect(riskBand(0.4)).toBe("med");
+    expect(riskBand(0.39)).toBe("low");
+    expect(isInside("/r/a/b.py", "/r")).toBe(true);
+    expect(isInside("/rx/b.py", "/r")).toBe(false);
   });
 });
 
@@ -100,5 +104,11 @@ describe("insights helpers", () => {
     const impact = { tests: [], unmapped: ["sha256:1554"], unmapped_names: ["helper in b.py:4"], run_all: true };
     expect(runAllMessage(impact)).toBe("Run the full suite. 1 changed function(s) have no covering test (helper in b.py:4).");
     expect(runAllMessage({ tests: [], unmapped: ["sha256:1554"], run_all: true })).toContain("sha256:1554");
+  });
+  it("finds workspace .venv launchers in folder and parents, axiom before python", () => {
+    const have = new Set(["/p/app/.venv/bin/python", "/p/.venv/bin/axiom", "/p/.venv/bin/python"]);
+    const found = findVenvLaunchers(["/p/app"], (f) => have.has(f), false);
+    expect(found.map((f) => [f.cmd, f.kind])).toEqual([["/p/app/.venv/bin/python", "python"], ["/p/.venv/bin/axiom", "axiom"]]);
+    expect(findVenvLaunchers(["/p/app"], () => false, false)).toEqual([]);
   });
 });

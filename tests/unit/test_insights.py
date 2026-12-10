@@ -523,3 +523,24 @@ def test_module_lambdas_link_only_locally_or_by_import(tmp_path):
     calls = {(label[e.source], label[e.target]) for e in g.edges}
     assert (("go", "c.py"), ("log", "a.py")) in calls
     assert (("run", "b.py"), ("log", "a.py")) not in calls
+
+
+def test_js_property_and_object_key_callbacks_are_not_dead(tmp_path):
+    """ws.onopen = () => .. and { provideHover: .. } are invoked by the runtime, not by our code."""
+    write(
+        tmp_path,
+        {
+            "sock.js": "function connect(ws) {\n  ws.onopen = () => {\n    ws.send('hi');\n  };\n"
+            "  ws.onmessage = (m) => {\n    console.log(m);\n  };\n}\nexport { connect };\n",
+            "hover.ts": "export function register(vscode: any) {\n"
+            "  vscode.languages.registerHoverProvider('*', { provideHover: (d: any) => {\n"
+            "    return d;\n  } });\n}\n",
+            "unused.js": "function neverCalled() {\n  return 1;\n}\n",
+        },
+    )
+    g, fns = build(tmp_path)
+    dead = {
+        d["name"] for d in ins.dead_code(g, fns, root=str(tmp_path)) if d["confidence"] != "low"
+    }
+    assert not dead & {"onopen", "onmessage", "provideHover"}
+    assert "neverCalled" in dead

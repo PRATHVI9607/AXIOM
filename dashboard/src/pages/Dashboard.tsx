@@ -75,9 +75,15 @@ export default function Dashboard() {
   const risky = (score?.high_risk_count ?? 0) + (score?.medium_risk_count ?? 0) > 0;
   const distTotal = dist.reduce((n, d) => n + d[2], 0);
   const last = score?.history?.[score.history.length - 1]?.created_at;
-  const deadTotal = summary ? summary.dead.high + summary.dead.medium + summary.dead.low : null;
+  // Only confident findings: low-confidence items are names referenced elsewhere (likely in use).
+  const deadTotal = summary ? summary.dead.high + summary.dead.medium : null;
   const insightRows = [
-    { tab: "dead", label: "Dead code", what: "Functions nothing calls", n: deadTotal },
+    {
+      tab: "dead",
+      label: "Dead code",
+      what: summary?.dead.low ? `Functions nothing calls (+${summary.dead.low} unlikely)` : "Functions nothing calls",
+      n: deadTotal,
+    },
     { tab: "cycles", label: "Call cycles", what: "Files that call each other in a loop", n: summary?.cycles ?? null },
     { tab: "duplicates", label: "Duplicates", what: "Near-identical code groups", n: summary?.cloneGroups ?? null },
   ];

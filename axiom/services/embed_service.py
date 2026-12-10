@@ -158,10 +158,6 @@ class Embedder:
         res = await self.embed_batch_with_source([text])
         return res[0]
 
-    async def embed_text(self, text: str) -> list[float]:
-        """Embed a single string via the configured provider, with fallback."""
-        return (await self.embed_with_source(text))[0]
-
     async def embed_batch(self, texts: Sequence[str], batch_size: int = 32) -> list[list[float]]:
         """Embed many strings, preserving order."""
         return [v for v, _ in await self.embed_batch_with_source(texts, batch_size)]

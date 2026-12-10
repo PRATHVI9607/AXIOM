@@ -315,6 +315,10 @@ def dead_code(
         if tails & {"Override", "Test", "Bean", "Get", "Post", "RequestMapping"}:
             continue
         lang = fn.language
+        if lang in _JS and re.search(
+            rf"(?:\.\s*{re.escape(name)}\s*=(?!=)|[{{,]\s*['\"]?{re.escape(name)}['\"]?\s*:)", here
+        ):
+            continue  # ws.onopen = () => .. / { provideHover: .. }: a callback the runtime invokes
         if lang in _JS and re.match(r"\s*export\b", here):
             continue
         if lang == "go" and name == "init":

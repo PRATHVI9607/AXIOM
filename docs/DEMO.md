@@ -16,7 +16,7 @@ ls /tmp/claude-1000/corpus                     # demo repos; if missing:
 .venv/bin/axiom serve                          # terminal 1: API on 127.0.0.1:8000
 cd dashboard && npm run dev                    # terminal 2: dashboard on http://localhost:5173
 ```
-- Close heavy apps. The speed numbers below were measured on an idle machine.
+- Close heavy apps and switch the laptop to performance mode (see Speed below).
 - Open the dashboard at exactly http://localhost:5173 (not 127.0.0.1), add the demo project with
   the **Add project** form, and let it finish analysing before you start.
 - Open these tabs in advance: the GitHub Release page
@@ -62,10 +62,19 @@ from AXIOM's output.
   below the 0.7 gate, so they are shown but don't fail a PR.
 - **Before this release cycle:** recall was 0.40 and precision 0.33 on the first three apps.
 
-**Speed:** Django has 2,943 Python files, of which about 940 are scanned by default (tests
-skipped). On an idle machine, one CPU core takes about 2.7 s. With `--include-tests` on one CPU
-it takes about 9 s. With `--jobs 8` it is multi-core, and a re-run with the content cache only
-re-scans changed files. Under heavy load these times rise 2–3×.
+**Speed** (measured 2026-12-10, laptop in *performance* power mode): Django has 2,943 Python
+files, of which about 940 are scanned by default (tests skipped).
+
+| Run | Time |
+|---|---|
+| 1 CPU core | 3.4 s |
+| 1 core, `--include-tests` | 11.5 s |
+| 8 cores (`--jobs 8`), first run | 1.8 s |
+| 8 cores, re-run (content cache) | 1.6 s |
+| requests / click, 1 core | 0.23 s / 0.36 s |
+
+In *quiet* power mode the CPU is held at 0.9 GHz and every time is about 4× slower. Switch modes
+before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profile`.
 
 **Quality:**
 - 573 backend tests, 91% coverage, lint and mypy clean.

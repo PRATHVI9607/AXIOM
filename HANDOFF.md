@@ -15,8 +15,10 @@ from the `v2.1.2` tag). Older session logs are in git history.
   deliberately vulnerable apps (DSVW, dvna, Vulnerable-Flask-App, PyGoat, NodeGoat), recall is
   0.98 and precision 0.85. There are 0 gate findings on click, requests and express.
 - **Speed:**
-  - Django (about 940 files scanned by default) takes about 2.7 s on 1 idle CPU and about 9 s with
-    `--include-tests`.
+  - Django (about 940 files scanned by default), laptop in performance mode: 3.4 s on 1 CPU,
+    11.5 s with `--include-tests`, 1.8 s with `--jobs 8` (1.6 s on a cached re-run).
+  - In "quiet" power mode the CPU sits at 0.9 GHz and every time is about 4× slower. Check
+    `/sys/firmware/acpi/platform_profile` before benchmarking.
   - `--jobs N` adds multi-core, and `.axiom/cache` skips unchanged files.
 - **Review status:** a full Opus review on 2026-12-10 covered backend/security, the analysis
   engine, and the UI/extension/docs. Every CRITICAL, HIGH and MEDIUM finding is fixed with a

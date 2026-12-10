@@ -1,5 +1,5 @@
 <svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-  <!-- AXIOM icon: an original anime-style magic circle (rune band, hexagram) around a blade-like 'L'
+  <!-- AXIOM icon: an original anime-style magic circle (rune band, hexagram) around a blackletter 'L'
        crest. Source of icon.png: resvg -w 128 -h 128 icon.svg icon.png -->
   <defs>
     <radialGradient id="bg" cx="50%" cy="50%" r="70%">
@@ -31,8 +31,12 @@
       <stop offset="0" stop-color="#3ff0ff" stop-opacity="0"/><stop offset=".5" stop-color="#e8ffff" stop-opacity=".95"/>
       <stop offset="1" stop-color="#3ff0ff" stop-opacity="0"/>
     </linearGradient>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6"/></filter>
-    <filter id="glowBig" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+    <linearGradient id="script" gradientUnits="userSpaceOnUse" x1="200" y1="150" x2="340" y2="360">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".35" stop-color="#b6fff0"/>
+      <stop offset=".7" stop-color="#3ff0d8"/><stop offset="1" stop-color="#22c97f"/>
+    </linearGradient>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="glowBig" filterUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><feGaussianBlur stdDeviation="14"/></filter>
   </defs>
   <rect x="8" y="8" width="496" height="496" rx="108" fill="url(#bg)"/>
   <circle cx="256" cy="256" r="200" fill="url(#core)"/>
@@ -77,21 +81,24 @@
   <circle cx="256" cy="256" r="110" fill="url(#disc)"/>
   <circle cx="256" cy="256" r="110" fill="none" stroke="url(#ring)" stroke-width="3"/>
   <circle cx="256" cy="256" r="110" fill="none" stroke="url(#ringGlow)" stroke-width="7" opacity=".55" filter="url(#glow)"/>
-  <g fill="#22e0d0" stroke="#22e0d0" filter="url(#glowBig)" opacity=".9">
-  <path d="M223 144 L242 176 L242 316 L310 316 L338 334 L310 352 L204 352 L204 176 Z"/>
+  <g fill="#22e0d0" stroke="#22e0d0" stroke-width="4" filter="url(#glowBig)" opacity=".9">
+  <path d="M234 186 L248 146 L292 156 L274 176 L274 316 L318 328 L344 310 L334 346 L300 354 L262 346 L230 356 L238 330 Z"/>
+  <path d="M236 232 L214 248 L236 266 Z"/>
 </g>
-  <g fill="url(#crest)" stroke="#e6fff4">
-  <path d="M223 144 L242 176 L242 316 L310 316 L338 334 L310 352 L204 352 L204 176 Z"/>
+  <path d="M250 150 C 222 140, 194 156, 198 184 C 200 202, 218 208, 226 196 M226 356 C 262 370, 306 366, 348 336" fill="none" stroke="#22e0d0" stroke-width="8" filter="url(#glowBig)" opacity=".8"/>
+  <g fill="url(#script)" stroke="#e8fffb" stroke-width="2" stroke-linejoin="miter">
+  <path d="M234 186 L248 146 L292 156 L274 176 L274 316 L318 328 L344 310 L334 346 L300 354 L262 346 L230 356 L238 330 Z"/>
+  <path d="M236 232 L214 248 L236 266 Z"/>
 </g>
-  <path d="M223 144 L204 176 L204 352 L223 352 Z" fill="url(#crestL)" opacity=".85"/>
-  <path d="M242 316 L310 316 L338 334 L242 334 Z" fill="#ffffff" opacity=".35"/>
-  <path d="M223 152 L223 244" stroke="#ffffff" stroke-width="2" opacity=".8"/>
+  <path d="M234 186 L248 146 L262 149 L252 180 L252 334 L238 330 Z" fill="#ffffff" opacity=".45"/>
+  <path d="M262 346 L300 354 L334 346 L318 336 Z" fill="#06303a" opacity=".35"/>
+  <path d="M250 150 C 222 140, 194 156, 198 184 C 200 202, 218 208, 226 196 M226 356 C 262 370, 306 366, 348 336" fill="none" stroke="url(#script)" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M258 248 L266 262 L258 276 L250 262 Z" fill="#0fb8c9" stroke="#ffffff" stroke-width="1.8"/>
   <rect x="40" y="254" width="432" height="4" rx="2" fill="url(#flare)" filter="url(#glow)"/>
   <rect x="96" y="255" width="320" height="2" rx="1" fill="url(#flare)"/>
-  <path d="M223 248 L233 266 L223 284 L213 266 Z" fill="#0fb8c9" stroke="#ffffff" stroke-width="2"/>
-  <path d="M223 248 L233 266 L223 266 Z" fill="#c8ffe4" opacity=".75"/>
   <g fill="#ffffff">
     <path d="M150 112 L153 121 L162 124 L153 127 L150 136 L147 127 L138 124 L147 121 Z" opacity=".85"/>
+    <path d="M360 314 L363 324 L373 328 L363 332 L360 342 L357 332 L347 328 L357 324 Z" opacity=".95"/>
     <path d="M376 392 L378 398 L384 400 L378 402 L376 408 L374 402 L368 400 L374 398 Z" opacity=".7"/>
     <circle cx="372" cy="138" r="2.5" opacity=".7"/><circle cx="132" cy="380" r="2" opacity=".6"/>
   </g>

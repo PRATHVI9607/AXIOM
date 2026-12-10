@@ -1,10 +1,13 @@
 <svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-  <!-- AXIOM sidebar icon: the extension icon's magic circle around an 'L' crest. Monochrome;
+  <!-- AXIOM sidebar icon: the extension icon's magic circle around a blackletter 'L' crest. Monochrome;
        VS Code tints it with the activity-bar foreground color. -->
   <g fill="none" stroke="currentColor" stroke-linejoin="round">
     <circle cx="12" cy="12" r="10.6" stroke-width="1.3"/>
     <circle cx="12" cy="12" r="8.6" stroke-width=".7" stroke-dasharray="1.2 1.4" opacity=".7"/>
     <path d="M12 4.3 L18.7 15.9 H5.3 Z M12 19.7 L5.3 8.1 H18.7 Z" stroke-width=".7" opacity=".55"/>
   </g>
-  <path fill="currentColor" d="M10.4 5.4 L11.6 7.3 V14.9 H15.3 L16.8 15.9 L15.3 16.9 H9.2 V7.3 Z"/>
+  <g fill="currentColor" transform="scale(.046875)">
+    <path d="M234 186 L248 146 L292 156 L274 176 L274 316 L318 328 L344 310 L334 346 L300 354 L262 346 L230 356 L238 330 Z"/>
+    <path d="M236 232 L214 248 L236 266 Z"/>
+  </g>
 </svg>

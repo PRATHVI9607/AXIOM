@@ -24,6 +24,8 @@ export class Simulation {
   readonly y: Float64Array;
   private readonly vx: Float64Array;
   private readonly vy: Float64Array;
+  /** Pull toward the centre per node: orphans get a stronger pull so they ring the graph, not fly off. */
+  private readonly gravity: Float64Array;
   alpha = 1;
   /** Bumped every tick so callers can invalidate derived structures (hit grid). */
   version = 0;
@@ -39,6 +41,20 @@ export class Simulation {
     this.y = new Float64Array(count);
     this.vx = new Float64Array(count);
     this.vy = new Float64Array(count);
+    // Component sizes (union-find): orphans and small islands get a stronger pull to the centre so
+    // they sit around the main graph instead of drifting off and shrinking the fitted view.
+    const parent = Int32Array.from({ length: count }, (_, i) => i);
+    const find = (i: number): number => {
+      while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+      return i;
+    };
+    for (const [s, t] of links) parent[find(s)] = find(t);
+    const size = new Uint32Array(count);
+    for (let i = 0; i < count; i++) size[find(i)]++;
+    this.gravity = Float64Array.from({ length: count }, (_, i) => {
+      const n = size[find(i)];
+      return n === 1 ? 0.02 : n < 20 ? 0.012 : 0.003;
+    });
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const r = Math.sqrt(Math.random()) * spread;
@@ -55,7 +71,7 @@ export class Simulation {
   tick(): boolean {
     if (!this.active) return false;
     this.alpha *= 0.985;
-    const { x, y, vx, vy, count, alpha } = this;
+    const { x, y, vx, vy, count, alpha, gravity } = this;
     const root = this.build();
     for (let i = 0; i < count; i++) this.repel(root, i, alpha);
     for (const [s, t] of this.links) {
@@ -71,8 +87,8 @@ export class Simulation {
       vy[t] -= dy;
     }
     for (let i = 0; i < count; i++) {
-      vx[i] -= x[i] * 0.002;
-      vy[i] -= y[i] * 0.002;
+      vx[i] -= x[i] * gravity[i];
+      vy[i] -= y[i] * gravity[i];
       x[i] += vx[i] *= 0.82;
       y[i] += vy[i] *= 0.82;
     }

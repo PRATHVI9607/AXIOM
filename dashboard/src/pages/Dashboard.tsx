@@ -1,17 +1,22 @@
-// Dashboard.tsx — Overview: health with trend, risk distribution, top 5 risky functions with reasons, insight counts, last analysis time.
+// Dashboard.tsx — Overview: health with trend, risk distribution, top 5 functions (risk or complexity) with reasons, insight counts, last analysis time.
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CaretRightIcon, GraphIcon } from "@phosphor-icons/react";
 import AddProject from "../components/AddProject";
 import { TrendBlock } from "../components/TrendBlock";
-import { api, describeError, isNoGraph, type GraphResponse, type HealthResponse, type HealthScore, type InsightsSummary } from "../api";
+import { api, describeError, isNoGraph, type GraphNode, type GraphResponse, type HealthResponse, type HealthScore, type InsightsSummary } from "../api";
 import { BAND_BG, BAND_TEXT, Card, EmptyState, ErrorState, Gauge, InfoTip, PageHeader, RiskBadge, Skeleton } from "../components/ui";
 import { useApp } from "../context";
-import { TIP, signalText } from "../lib/glossary";
-import { RISK_LABEL, RISK_NOTE, RISK_RANGE, riskBand, type RiskBand } from "../lib/risk";
+import { functionReason } from "../lib/explain";
+import { TIP } from "../lib/glossary";
+import { RISK_LABEL, RISK_RANGE, type RiskBand } from "../lib/risk";
 
 const fmtTime = (iso?: string): string =>
   iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC" : "not yet analyzed";
+
+const lineSpan = (n: GraphNode): number => Math.max(1, n.end_line - n.start_line + 1);
+/** Top 5 by risk; equal scores (complexity is capped) fall back to size so the list stays meaningful. */
+const rank = (nodes: GraphNode[]): GraphNode[] => [...nodes].sort((a, b) => b.risk_score - a.risk_score || lineSpan(b) - lineSpan(a)).slice(0, 5);
 
 export default function Dashboard() {
   const { projectId, socket } = useApp();
@@ -36,11 +41,13 @@ export default function Dashboard() {
         setGraph(g);
         // Secondary data: a failure (e.g. 409 before the first analysis) only hides that card's numbers.
         api.insightsSummary(projectId).then(setSummary, () => setSummary(null));
-        const top = [...g.nodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 5);
+        const top = rank(g.nodes);
         const details = await Promise.allSettled(top.map((n) => api.functionDetail(projectId, n.id)));
         const next: Record<string, string> = {};
         details.forEach((d, i) => {
-          if (d.status === "fulfilled" && d.value.signals.length) next[top[i].id] = d.value.signals.map(signalText).join("; ");
+          if (d.status !== "fulfilled") return;
+          const m = d.value.metrics;
+          next[top[i].id] = functionReason(d.value.signals, m.loc ?? lineSpan(top[i]), m.branches);
         });
         setReasons(next);
       }
@@ -57,13 +64,15 @@ export default function Dashboard() {
   }, [load, socket.version]);
 
   const nodes = graph?.nodes ?? [];
-  const topRisk = [...nodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 5);
+  const topRisk = rank(nodes);
   // The health endpoint counts every function; the graph payload is capped at 2000 nodes.
   const dist: [RiskBand, string, number][] = [
     ["high", "0.70 and up", score?.high_risk_count ?? 0],
     ["med", RISK_RANGE.med, score?.medium_risk_count ?? 0],
     ["low", RISK_RANGE.low, score?.low_risk_count ?? 0],
   ];
+  // Counts come from the health endpoint (all functions); the graph payload is capped.
+  const risky = (score?.high_risk_count ?? 0) + (score?.medium_risk_count ?? 0) > 0;
   const distTotal = dist.reduce((n, d) => n + d[2], 0);
   const last = score?.history?.[score.history.length - 1]?.created_at;
   const deadTotal = summary ? summary.dead.high + summary.dead.medium + summary.dead.low : null;
@@ -160,8 +169,8 @@ export default function Dashboard() {
           </Card>
 
           <Card
-            title="Top 5 risky functions"
-            subtitle="Fix these first. Each line says why it is risky."
+            title={risky ? "Highest risk" : "Most complex functions"}
+            subtitle={risky ? "Fix these first. Each line says why it is risky." : "Not risks, just the biggest functions. Split them if they get hard to follow."}
             info={TIP.risk}
             className="col-span-12 lg:col-span-8"
             flush
@@ -171,13 +180,21 @@ export default function Dashboard() {
               </Link>
             }
           >
+            {score && !risky && (
+              <div role="status" className="border-t border-line px-5 py-3 text-sm text-risk-low">
+                <span className="font-medium">No security risks found.</span>{" "}
+                <span className="text-slate-300">
+                  {score.high_risk_count} high · {score.medium_risk_count} medium · {score.low_risk_count} low
+                </span>
+              </div>
+            )}
             <ul className="divide-y divide-line border-t border-line">
               {topRisk.map((n) => (
                 <li key={n.id} data-testid="top-risk" className="flex items-center justify-between gap-4 px-5 py-3">
                   <div className="min-w-0">
                     <div className="truncate font-mono text-sm text-slate-100">{n.label}</div>
                     <div className="truncate text-xs text-slate-400">
-                      {reasons[n.id] ?? RISK_NOTE[riskBand(n.risk_score)]}
+                      {reasons[n.id] ?? functionReason(n.signals ?? n.features?.signals ?? [], lineSpan(n))}
                       <span className="text-slate-500"> · {n.file_path.replace(/\\/g, "/").split("/").pop()}:{n.start_line}</span>
                     </div>
                   </div>

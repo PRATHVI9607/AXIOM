@@ -82,6 +82,16 @@ export interface FunctionDetail {
   /** Matched risk names. */
   signals: string[];
   metrics: Record<string, number>;
+  /** Per-signal score contribution plus "complexity" and "runtime"; sums to risk_score. */
+  risk_breakdown: Record<string, number>;
+  /** Sink name -> "tainted" | "constant". */
+  taint: Record<string, string>;
+}
+export interface FsDirs {
+  path: string;
+  parent: string | null;
+  dirs: { name: string; path: string }[];
+  roots: string[];
 }
 export interface HealthScore {
   current_score: number;
@@ -210,6 +220,13 @@ function splitSignals(
   return { signals: list.map(String), metrics: out };
 }
 
+/** Keeps only entries whose value passes `ok`; anything else (missing, wrong shape) becomes {}. */
+function pickMap<T>(raw: unknown, ok: (v: unknown) => v is T): Record<string, T> {
+  const out: Record<string, T> = {};
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) for (const [k, v] of Object.entries(raw)) if (ok(v)) out[k] = v;
+  return out;
+}
+
 /** Tolerant normalizer: the detail endpoint's exact shape may evolve additively. */
 export function normalizeDetail(raw: Record<string, unknown>): FunctionDetail {
   const r = raw as Partial<FunctionDetail> & {
@@ -228,6 +245,8 @@ export function normalizeDetail(raw: Record<string, unknown>): FunctionDetail {
     callers: asRefs(r.callers),
     callees: asRefs(r.callees),
     ...splitSignals(r.signals, r.metrics, r.signal_names),
+    risk_breakdown: pickMap(r.risk_breakdown, (v): v is number => typeof v === "number"),
+    taint: pickMap(r.taint, (v): v is string => typeof v === "string"),
   };
 }
 
@@ -446,6 +465,7 @@ export const api = {
   projects: () => request<ProjectOut[]>("/projects"),
   createProject: (name: string, rootPath: string) =>
     request<ProjectOut>("/projects", { method: "POST", body: JSON.stringify({ name, root_path: rootPath, languages: [] }) }),
+  fsDirs: (path?: string) => request<FsDirs>(`/fs/dirs${path ? `?path=${enc(path)}` : ""}`),
   analyzeWorkspace: (pid: string) => request<JobResponse>(`/analyze/workspace?project_id=${enc(pid)}`, { method: "POST" }),
   graph: (pid: string, { q, minRisk, includeTests }: GraphQuery = {}) => {
     const p = new URLSearchParams({ page: "1", page_size: "2000" });

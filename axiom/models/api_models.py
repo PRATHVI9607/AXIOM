@@ -188,6 +188,8 @@ class FunctionDetail(BaseModel):
     signals: dict[str, Any] = Field(default_factory=dict)
     signal_names: list[str] = Field(default_factory=list)
     metrics: dict[str, float] = Field(default_factory=dict)
+    risk_breakdown: dict[str, float] = Field(default_factory=dict)
+    taint: dict[str, str] = Field(default_factory=dict)
     callers: list[FunctionRef] = Field(default_factory=list)
     callees: list[FunctionRef] = Field(default_factory=list)
 
@@ -236,3 +238,15 @@ class ImpactRequest(BaseModel):
 
     changed_files: list[str] = Field(default_factory=list, max_length=5000)
     changed_function_ids: list[str] = Field(default_factory=list, max_length=20000)
+
+
+class FsDir(BaseModel):
+    name: str
+    path: str
+
+
+class FsDirs(BaseModel):
+    path: str
+    parent: str | None
+    dirs: list[FsDir]
+    roots: list[str]

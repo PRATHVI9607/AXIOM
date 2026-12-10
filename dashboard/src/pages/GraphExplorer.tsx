@@ -3,9 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowsOutIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import ForceGraph, { edgeKey } from "../components/ForceGraph";
 import FunctionPanel from "../components/FunctionPanel";
-import { BAND_BG, EmptyState, ErrorState, InfoTip, PageHeader, RiskBadge, Skeleton } from "../components/ui";
+import { EmptyState, ErrorState, InfoTip, PageHeader, RiskBadge, Skeleton } from "../components/ui";
+import { functionReason } from "../lib/explain";
 import { TIP } from "../lib/glossary";
-import { BANDS, RISK_LABEL } from "../lib/risk";
 import AddProject from "../components/AddProject";
 import { api, describeError, isNoGraph, type FunctionAnalysis, type FunctionDetail, type GraphResponse } from "../api";
 import { useApp } from "../context";
@@ -91,7 +91,9 @@ export default function GraphExplorer() {
     return { hNodes: nodes, hEdges: edges };
   }, [analysis, selectedId]);
 
-  const top = useMemo(() => (graph ? [...graph.nodes].sort((a, b) => b.risk_score - a.risk_score).slice(0, 30) : []), [graph]);
+  const top = useMemo(() => (graph ? [...graph.nodes].sort((a, b) => b.risk_score - a.risk_score || b.end_line - b.start_line - (a.end_line - a.start_line)).slice(0, 30) : []), [graph]);
+
+  const anyRisk = top.some((n) => n.risk_score >= 0.4);
 
   return (
     <>
@@ -148,7 +150,10 @@ export default function GraphExplorer() {
                 {graph.nodes.length} of {graph.total_nodes} functions · {graph.edges.length} edges
                 {graph.truncated ? " · truncated to 2000" : ""}
               </span>
-              <Legend />
+              <span className="inline-flex items-center gap-2">
+                Risk colours
+                <InfoTip label="Risk">{TIP.risk}</InfoTip>
+              </span>
             </div>
             <ForceGraph
               nodes={graph.nodes}
@@ -164,8 +169,10 @@ export default function GraphExplorer() {
               <FunctionPanel key={selectedId} projectId={projectId} detail={detail} analysis={analysis} error={panelError} onSelect={(id) => void select(id)} />
             ) : (
               <div>
-                <h2 className="mb-1 text-sm font-medium text-slate-100">Highest risk functions</h2>
-                <p className="mb-3 text-xs text-slate-400">Select one to trace what breaks if it fails.</p>
+                <h2 className="mb-1 text-sm font-medium text-slate-100">{anyRisk ? "Highest risk functions" : "Most complex functions"}</h2>
+                <p className="mb-3 text-xs text-slate-400">
+                  {anyRisk ? "" : "No security risks found here, just the biggest functions. "}Select one to trace what breaks if it fails.
+                </p>
                 <ul className="space-y-1">
                   {top.map((n) => (
                     <li key={n.id}>
@@ -174,7 +181,12 @@ export default function GraphExplorer() {
                         onClick={() => void select(n.id)}
                         className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left hover:bg-ink-850"
                       >
-                        <span className="truncate font-mono text-xs text-slate-200">{n.label}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate font-mono text-xs text-slate-200">{n.label}</span>
+                          <span className="block truncate text-[11px] text-slate-400">
+                            {functionReason(n.signals ?? n.features?.signals ?? [], Math.max(1, n.end_line - n.start_line + 1))}
+                          </span>
+                        </span>
                         <RiskBadge score={n.risk_score} />
                       </button>
                     </li>
@@ -186,19 +198,5 @@ export default function GraphExplorer() {
         </div>
       )}
     </>
-  );
-}
-
-function Legend() {
-  return (
-    <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      {BANDS.map((b) => (
-        <span key={b} className="inline-flex items-center gap-2">
-          <span className={`h-2 w-2 rounded-full ${BAND_BG[b]}`} aria-hidden />
-          {RISK_LABEL[b]}
-        </span>
-      ))}
-      <InfoTip label="Risk">{TIP.risk}</InfoTip>
-    </span>
   );
 }

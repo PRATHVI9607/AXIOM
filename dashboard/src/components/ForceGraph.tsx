@@ -1,10 +1,10 @@
-// ForceGraph.tsx — canvas intent graph: Barnes-Hut layout, zoom/pan, grid hit-testing, blast-radius highlight.
+// ForceGraph.tsx — canvas intent graph (Obsidian-style: neutral nodes sized by degree, risk colour only where it matters, hover focus, labels).
 // The simulation is built only when nodes/edges change; selection and highlight are read from refs so they never restart it.
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { MinusIcon, PlusIcon, CornersOutIcon } from "@phosphor-icons/react";
 import type { GraphEdge, GraphNode } from "../api";
 import { HitGrid, Simulation } from "../lib/sim";
-import { RISK_HEX, riskBand } from "../lib/risk";
+import { riskBand } from "../lib/risk";
 
 interface Props {
   nodes: GraphNode[];
@@ -21,11 +21,17 @@ interface View {
   ty: number;
 }
 
+const NEUTRAL = "#a5a8c6";
+const NODE_COLOR = { low: NEUTRAL, med: "#fbbf24", high: "#f87171", crit: "#f87171" } as const;
+const ACCENT = "#38bdf8";
+const FOCUS_FADE = 0.85; // non-neighbours drop to 15% opacity at full focus
+
 export const edgeKey = (a: string, b: string): string => `${a}>${b}`;
 
 export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, highlightEdges, onSelect }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const movedRef = useRef(false); // the user panned/zoomed: don't re-frame under them
   const live = useRef({ selectedId, highlightNodes, highlightEdges, onSelect });
   live.current = { selectedId, highlightNodes, highlightEdges, onSelect };
   const view = useRef<View>({ k: 1, tx: 0, ty: 0 });
@@ -44,7 +50,21 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
       deg[s]++;
       deg[t]++;
     }
-    return { index, deg, links };
+    const start = new Int32Array(nodes.length + 1);
+    for (const [a, b] of links) {
+      start[a + 1]++;
+      start[b + 1]++;
+    }
+    for (let i = 0; i < nodes.length; i++) start[i + 1] += start[i];
+    const fill = start.slice(0, nodes.length);
+    const adj = new Int32Array(start[nodes.length]);
+    for (const [a, b] of links) {
+      adj[fill[a]++] = b;
+      adj[fill[b]++] = a;
+    }
+    // Highest degree first, so hubs win label collisions.
+    const byDeg = Array.from(nodes, (_, i) => i).sort((a, b) => deg[b] - deg[a]);
+    return { index, deg, links, start, adj, byDeg };
   }, [nodes, edges]);
 
   // Redraw (cheap) when selection/highlight change; no simulation restart.
@@ -57,6 +77,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     if (!canvas || !wrap || !ctx) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const sim = new Simulation(nodes.length, model.links);
+    movedRef.current = false;
     let grid: HitGrid | null = null;
     let gridVersion = -1;
     let hover = -1;
@@ -66,12 +87,25 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     let dpr = 1;
     let fitted = false;
 
-    const radius = (i: number) => 3 + Math.min(model.deg[i], 8) * 0.6;
+    const radius = (i: number) => 2.5 + Math.sqrt(model.deg[i]) * 1.5;
+    const near = new Uint8Array(nodes.length);
+    let focus = 0; // 0..1 eased strength of the hover neighbourhood focus
+    let focusNode = -1;
 
     const draw = () => {
       raf = 0;
       const v = view.current;
       const { selectedId: sel, highlightNodes: hn, highlightEdges: he } = live.current;
+      const target = hover >= 0 ? 1 : 0;
+      if (hover >= 0 && hover !== focusNode) {
+        focusNode = hover;
+        near.fill(0);
+        near[hover] = 1;
+        for (let j = model.start[hover]; j < model.start[hover + 1]; j++) near[model.adj[j]] = 1;
+      }
+      if (focus !== target) focus = reduced ? target : Math.abs(target - focus) < 0.05 ? target : focus + (target - focus) * 0.25;
+      if (focus === 0 && target === 0) focusNode = -1;
+      const f = focusNode >= 0 ? focus : 0;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       ctx.setTransform(dpr * v.k, 0, 0, dpr * v.k, dpr * v.tx, dpr * v.ty);
@@ -79,54 +113,104 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
       const y0 = -v.ty / v.k - 20;
       const x1 = x0 + w / v.k + 40;
       const y1 = y0 + h / v.k + 40;
-      const dim = hn.size > 0;
-      ctx.lineWidth = 1 / v.k;
-      ctx.strokeStyle = dim ? "rgba(148,163,184,0.08)" : "rgba(148,163,184,0.22)";
-      ctx.beginPath();
-      for (const [s, t] of model.links) {
-        if ((sim.x[s] < x0 && sim.x[t] < x0) || (sim.x[s] > x1 && sim.x[t] > x1)) continue;
-        if ((sim.y[s] < y0 && sim.y[t] < y0) || (sim.y[s] > y1 && sim.y[t] > y1)) continue;
-        ctx.moveTo(sim.x[s], sim.y[s]);
-        ctx.lineTo(sim.x[t], sim.y[t]);
-      }
-      ctx.stroke();
-      if (he.size > 0) {
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 2 / v.k;
+      const blast = hn.size > 0;
+      const offscreen = (s: number, t: number) =>
+        (sim.x[s] < x0 && sim.x[t] < x0) || (sim.x[s] > x1 && sim.x[t] > x1) || (sim.y[s] < y0 && sim.y[t] < y0) || (sim.y[s] > y1 && sim.y[t] > y1);
+      const stroke = (pred: (s: number, t: number) => boolean, color: string, width: number) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width / v.k;
         ctx.beginPath();
         for (const [s, t] of model.links) {
-          if (he.has(edgeKey(nodes[s].id, nodes[t].id))) {
-            ctx.moveTo(sim.x[s], sim.y[s]);
-            ctx.lineTo(sim.x[t], sim.y[t]);
-          }
+          if (!pred(s, t) || offscreen(s, t)) continue;
+          ctx.moveTo(sim.x[s], sim.y[s]);
+          ctx.lineTo(sim.x[t], sim.y[t]);
         }
         ctx.stroke();
-      }
-      ctx.font = `${11 / v.k}px "Geist Mono", monospace`;
+      };
+      const isFocusEdge = (s: number, t: number) => f > 0 && (s === focusNode || t === focusNode);
+      const baseA = (blast ? 0.05 : 0.28) * (1 - FOCUS_FADE * f);
+      stroke((s, t) => !isFocusEdge(s, t), `rgba(165,168,198,${baseA})`, 0.6);
+      if (f > 0) stroke(isFocusEdge, `rgba(226,232,240,${0.17 + 0.6 * f})`, 1);
+      if (he.size > 0) stroke((s, t) => he.has(edgeKey(nodes[s].id, nodes[t].id)), ACCENT, 2);
+
+      const labels: number[] = [];
       for (let i = 0; i < nodes.length; i++) {
         const px = sim.x[i];
         const py = sim.y[i];
         if (px < x0 || px > x1 || py < y0 || py > y1) continue;
         const n = nodes[i];
+        const band = riskBand(n.risk_score);
         const emphasized = n.id === sel || hn.has(n.id);
-        const r = radius(i) + (emphasized ? 1.5 : 0);
-        ctx.globalAlpha = dim && !emphasized ? 0.3 : 1;
-        ctx.fillStyle = RISK_HEX[riskBand(n.risk_score)];
+        let alpha = blast && !emphasized ? 0.25 : 1;
+        if (f > 0 && !near[i]) alpha *= 1 - FOCUS_FADE * f;
+        const r = radius(i) + (emphasized ? 1 : 0);
+        const color = NODE_COLOR[band];
+        const risky = band !== "low";
+        ctx.fillStyle = color;
+        ctx.globalAlpha = alpha * (risky ? 0.1 : 0.07);
+        ctx.beginPath();
+        ctx.arc(px, py, r * (risky ? 2.8 : 1.9), 0, Math.PI * 2);
+        ctx.fill();
+        if (risky) {
+          ctx.globalAlpha = alpha * 0.18;
+          ctx.beginPath();
+          ctx.arc(px, py, r * 1.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = alpha * (risky ? 1 : 0.85);
         ctx.beginPath();
         ctx.arc(px, py, r, 0, Math.PI * 2);
         ctx.fill();
-        if (n.id === sel || i === hover) {
-          ctx.strokeStyle = "#e2e8f0";
+        ctx.globalAlpha = alpha;
+        if (n.id === sel) {
+          ctx.strokeStyle = ACCENT;
           ctx.lineWidth = 2 / v.k;
+          ctx.beginPath();
+          ctx.arc(px, py, r + 3 / v.k + 1, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (hn.has(n.id)) {
+          ctx.strokeStyle = ACCENT;
+          ctx.lineWidth = 1.5 / v.k;
+          ctx.beginPath();
+          ctx.arc(px, py, r + 1.5 / v.k, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (i === hover) {
+          ctx.strokeStyle = "#e2e8f0";
+          ctx.lineWidth = 1.5 / v.k;
+          ctx.beginPath();
+          ctx.arc(px, py, r + 1.5 / v.k, 0, Math.PI * 2);
           ctx.stroke();
         }
-        if (n.id === sel || i === hover || (emphasized && v.k > 0.6) || (v.k > 1.6 && model.deg[i] > 1)) {
-          ctx.globalAlpha = 1;
-          ctx.fillStyle = "#cbd5e1";
-          ctx.fillText(n.label, px + r + 3 / v.k, py + 3 / v.k);
+        if (alpha > 0.5 && (n.id === sel || i === hover || (f > 0.5 && near[i]) || (emphasized && v.k > 0.6))) labels.push(i);
+      }
+      // Hubs next, only when zoomed in; the overlap check below drops the rest.
+      const minDeg = v.k > 2.2 ? 0 : v.k > 1.4 ? 1 : v.k > 0.9 ? 3 : Infinity;
+      if (minDeg < Infinity && f === 0) {
+        const seen = new Set(labels);
+        for (const i of model.byDeg) {
+          if (model.deg[i] < minDeg) break;
+          if (!seen.has(i) && sim.x[i] >= x0 && sim.x[i] <= x1 && sim.y[i] >= y0 && sim.y[i] <= y1 && labels.length < 160) labels.push(i);
         }
       }
       ctx.globalAlpha = 1;
+      ctx.font = `${11 / v.k}px "Geist Sans", system-ui, sans-serif`;
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 3 / v.k;
+      ctx.strokeStyle = "rgba(10,12,16,0.9)";
+      const placed: [number, number, number, number][] = [];
+      const lh = 12 / v.k;
+      for (const i of labels) {
+        const label = nodes[i].label;
+        const tx = sim.x[i] + radius(i) + 4 / v.k;
+        const ty = sim.y[i] + 3.5 / v.k;
+        const tw = ctx.measureText(label).width;
+        if (placed.some(([a, b, c, d]) => tx < c && tx + tw > a && ty - lh < d && ty > b)) continue;
+        placed.push([tx, ty - lh, tx + tw, ty]);
+        ctx.strokeText(label, tx, ty);
+        ctx.fillStyle = i === hover || nodes[i].id === sel ? "#f1f5f9" : "#b6bbd0";
+        ctx.fillText(label, tx, ty);
+      }
+      if (f !== target) schedule(); // keep easing until the focus fade settles
     };
     const schedule = () => {
       if (!raf) raf = requestAnimationFrame(draw);
@@ -134,16 +218,16 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     drawRef.current = schedule;
 
     const fit = () => {
-      let a = Infinity;
-      let b = Infinity;
-      let c = -Infinity;
-      let d = -Infinity;
-      for (let i = 0; i < nodes.length; i++) {
-        a = Math.min(a, sim.x[i]);
-        c = Math.max(c, sim.x[i]);
-        b = Math.min(b, sim.y[i]);
-        d = Math.max(d, sim.y[i]);
-      }
+      if (!nodes.length) return;
+      // Frame the 2nd..98th percentile: a few far-flung nodes must not shrink everything else.
+      const xs = Float64Array.from(sim.x).sort();
+      const ys = Float64Array.from(sim.y).sort();
+      const q = (arr: Float64Array, p: number) => arr[Math.floor(p * (arr.length - 1))];
+      const pad = 30;
+      const a = q(xs, 0.02) - pad;
+      const c = q(xs, 0.98) + pad;
+      const b = q(ys, 0.02) - pad;
+      const d = q(ys, 0.98) + pad;
       if (!isFinite(a)) return;
       const k = Math.min(2, Math.max(0.05, 0.9 * Math.min(w / (c - a || 1), h / (d - b || 1))));
       view.current = { k, tx: w / 2 - ((a + c) / 2) * k, ty: h / 2 - ((b + d) / 2) * k };
@@ -176,10 +260,8 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
       }
       draw();
       if (active) requestAnimationFrame(loop);
-      else if (!fitted) {
-        fit();
-        fitted = true;
-      }
+      else if (!movedRef.current) fit(); // final layout: re-frame unless the user panned/zoomed
+      fitted = true;
     };
     if (reduced) {
       while (sim.tick());
@@ -212,6 +294,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
         const dx = e.clientX - drag.x;
         const dy = e.clientY - drag.y;
         drag = { x: e.clientX, y: e.clientY, moved: drag.moved + Math.abs(dx) + Math.abs(dy) };
+        if (drag.moved >= 4) movedRef.current = true;
         view.current = { ...view.current, tx: view.current.tx + dx, ty: view.current.ty + dy };
         schedule();
         return;
@@ -233,6 +316,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      movedRef.current = true;
       const rect = canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
@@ -258,6 +342,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
   }, [nodes, model]);
 
   const zoom = useCallback((f: number) => {
+    movedRef.current = true;
     const v = view.current;
     const c = canvasRef.current;
     if (!c) return;
@@ -269,7 +354,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
   }, []);
 
   return (
-    <div ref={wrapRef} className="relative h-[640px] overflow-hidden rounded-xl border border-line bg-ink-900">
+    <div ref={wrapRef} className="relative h-[640px] overflow-hidden rounded-xl border border-line bg-ink-900 bg-[radial-gradient(circle,#232937_1px,transparent_1px)] bg-[length:24px_24px]">
       <canvas
         ref={canvasRef}
         data-testid="graph-canvas"
@@ -277,6 +362,20 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
         aria-label={`Intent graph with ${nodes.length} functions. Use the list in the side panel to select a function by keyboard.`}
         className="block h-full w-full cursor-grab touch-none"
       />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(10,12,16,0.75))]" />
+      <ul aria-label="Graph legend" className="absolute bottom-3 left-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-ink-950/80 px-3 py-1.5 text-[11px] text-slate-300">
+        {[
+          ["Low", "bg-[#a5a8c6]"],
+          ["Medium", "bg-risk-med"],
+          ["High", "bg-risk-crit"],
+        ].map(([label, bg]) => (
+          <li key={label} className="inline-flex items-center gap-1.5">
+            <span className={`h-2 w-2 rounded-full ${bg}`} aria-hidden />
+            {label}
+          </li>
+        ))}
+        <li className="text-slate-400">size = connections</li>
+      </ul>
       <div className="absolute right-3 top-3 flex flex-col gap-1">
         {[
           { label: "Zoom in", icon: <PlusIcon size={14} weight="bold" />, act: () => zoom(1.4) },

@@ -57,7 +57,7 @@ export interface Mock {
   graphRequests: string[];
   posts: string[];
   authHeaders: (string | undefined)[];
-  state: { down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string };
+  state: { down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean };
   ws: () => WebSocketRoute | null;
 }
 
@@ -93,6 +93,13 @@ export async function mockBackend(page: Page): Promise<Mock> {
       mock.posts.push(url.search);
       return json(route, { job_id: "j1", status: "queued", estimated_seconds: 5 });
     }
+    if (p === "/api/v1/fs/dirs") {
+      const dir = url.searchParams.get("path") ?? "/home/me";
+      if (!dir.startsWith("/home")) return json(route, { detail: "path is outside the allowed roots" }, 403);
+      const parent = dir === "/home" ? null : dir.slice(0, dir.lastIndexOf("/")) || "/home";
+      const dirs = dir === "/home/me" ? ["code", "docs"] : dir === "/home/me/code" ? ["my-service"] : [];
+      return json(route, { path: dir, parent, dirs: dirs.map((name) => ({ name, path: `${dir}/${name}` })), roots: ["/home"] });
+    }
     if (p === "/api/v1/projects" && mock.state.noProjects) return json(route, []);
     if (p === "/api/v1/projects")
       return json(route, [
@@ -101,11 +108,15 @@ export async function mockBackend(page: Page): Promise<Mock> {
       ]);
     if (mock.state.noGraph && p.startsWith(`/api/v1/graph/${PID}`)) return json(route, { detail: "No graph" }, 404);
     if (p === `/api/v1/graph/${PID}/health`)
-      return json(route, { current_score: 0.62, trend_7d: 0.04, trend_30d: -0.03, history: mock.state.noHistory ? [] : [0.6, 0.58, 0.61, 0.62].map((score, i) => ({ version: i + 1, score, created_at: "2026-11-0" + (i + 1) + "T00:00:00Z" })), high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 });
+      return json(route, { current_score: 0.62, trend_7d: 0.04, trend_30d: -0.03, history: mock.state.noHistory ? [] : [0.6, 0.58, 0.61, 0.62].map((score, i) => ({ version: i + 1, score, created_at: "2026-11-0" + (i + 1) + "T00:00:00Z" })), ...(mock.state.noRisks ? { high_risk_count: 0, medium_risk_count: 0, low_risk_count: 6 } : { high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 }) });
     if (p === `/api/v1/graph/${PID}`) {
       mock.graphRequests.push(url.search);
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
-      const nodes = NODES.filter((n) => n.label.includes(q)).map((n) => ({ ...n, features: { signals: SIGNALS[n.id] ?? [] } }));
+      const nodes = NODES.filter((n) => n.label.includes(q)).map((n) => ({
+        ...n,
+        risk_score: mock.state.noRisks ? 0.15 : n.risk_score,
+        features: { signals: mock.state.noRisks ? [] : (SIGNALS[n.id] ?? []) },
+      }));
       const ids = new Set(nodes.map((n) => n.id));
       return json(route, {
         nodes,
@@ -126,11 +137,13 @@ export async function mockBackend(page: Page): Promise<Mock> {
         file_path: n.file_path,
         start_line: n.start_line,
         end_line: n.end_line,
-        risk_score: n.risk_score,
+        risk_score: mock.state.noRisks ? 0.15 : n.risk_score,
+        risk_breakdown: mock.state.noRisks ? { complexity: 0.15 } : n.id === "f1" ? { shell_injection: 0.7, complexity: 0.15, runtime: 0.06 } : { complexity: n.risk_score },
+        taint: n.id === "f1" ? { "subprocess.run": "tainted", "os.system": "constant" } : {},
         callers: n.id === "f1" ? [{ id: "f6", label: "handler" }] : [],
         callees: n.id === "f1" ? [{ id: "f2", label: "charge_card" }] : [],
-        signals: SIGNALS[n.id] ?? [],
-        metrics: { fan_in: 1 },
+        signals: mock.state.noRisks ? [] : (SIGNALS[n.id] ?? []),
+        metrics: { fan_in: 1, loc: n.end_line - n.start_line + 1, branches: 4 },
       });
     }
     if (p === "/api/v1/analyze/function")

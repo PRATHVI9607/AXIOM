@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from axiom import __version__
-from axiom.api import analysis, auth, graph, health, insights, patches, projects
+from axiom.api import analysis, auth, fs, graph, health, insights, patches, projects
 from axiom.api.deps import get_owned_project
 from axiom.core import database
 from axiom.core.config import get_settings
@@ -103,6 +103,7 @@ app.include_router(analysis.router, prefix=API)  # /api/v1/analyze/*
 app.include_router(graph.router, prefix=API)  # /api/v1/graph/*
 app.include_router(patches.router, prefix=API)  # /api/v1/patches/*
 app.include_router(insights.router, prefix=API)  # /api/v1/insights/*
+app.include_router(fs.router, prefix=API)  # /api/v1/fs/*
 
 
 @app.get("/")

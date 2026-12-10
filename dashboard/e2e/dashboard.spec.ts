@@ -113,3 +113,58 @@ test("401 prompts for a token and retries with it", async ({ page }) => {
   await expect(page.getByTestId("top-risk").first()).toBeVisible();
   expect(mock.authHeaders).toContain("Bearer tok-123");
 });
+
+test("overview with no medium/high shows the honest success state", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.noRisks = true;
+  await page.goto("/");
+  await expect(page.getByText("No security risks found.")).toBeVisible();
+  await expect(page.getByText("0 high · 0 medium · 6 low")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Most complex functions" })).toBeVisible();
+  await expect(page.getByTestId("top-risk").first()).toContainText(/\d+ lines · 4 branches/);
+  await expect(page.getByTestId("top-risk").first()).toContainText("Low");
+});
+
+test("overview with risks keeps 'Highest risk' and shows band + reason", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Highest risk" })).toBeVisible();
+  await expect(page.getByTestId("top-risk").nth(3)).toContainText(/Medium|Low|High/);
+});
+
+test("function panel explains the score: breakdown, fixes, taint, band", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/graph");
+  await page.getByRole("button", { name: /process_payment/ }).first().click();
+  const why = page.getByRole("region", { name: "Why this score" });
+  await expect(why).toContainText("0.91 Critical");
+  const rows = why.getByTestId("breakdown-row");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("Shell command injection");
+  await expect(rows.first()).toContainText("+0.70");
+  await expect(rows.first()).toContainText("Fix:");
+  await expect(why).toContainText("Size/branching: 31 lines, 4 branches");
+  await expect(why).toContainText("subprocess.run: reachable from request data");
+  await expect(why).toContainText("os.system: constant arguments, lower risk");
+});
+
+test("graph list is honest when nothing is risky", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.noRisks = true;
+  await page.goto("/graph");
+  await expect(page.getByRole("heading", { name: "Most complex functions" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Graph legend" })).toContainText("size = connections");
+});
+
+test("graph hover focus draws without errors and a node can be hovered then left", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await mockBackend(page);
+  await page.goto("/graph");
+  const box = await page.getByTestId("graph-canvas").boundingBox();
+  if (!box) throw new Error("no canvas");
+  for (let x = box.x + 100; x < box.x + box.width - 100; x += 40) await page.mouse.move(x, box.y + box.height / 2);
+  await page.mouse.move(box.x + 5, box.y + box.height - 5);
+  await page.waitForTimeout(300);
+  expect(errors).toEqual([]);
+});

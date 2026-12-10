@@ -37,3 +37,41 @@ test("404 'No graph' shows the nothing-analyzed state, not Not found", async ({ 
     await expect(page.getByText(/Not found/)).toHaveCount(0);
   }
 });
+
+test("Browse picker: navigate, select, defaults name; Esc closes; errors inline", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.noProjects = true;
+  await page.goto("/");
+  const form = page.getByRole("form", { name: "Add project" });
+  await form.getByRole("button", { name: "Browse…" }).click();
+  const dlg = page.getByRole("dialog", { name: "Choose a folder" });
+  await expect(dlg.getByLabel("Current folder")).toHaveText("/home/me");
+  await page.keyboard.press("Escape");
+  await expect(dlg).toHaveCount(0);
+  await expect(form.getByRole("button", { name: "Browse…" })).toBeFocused();
+
+  await form.getByRole("button", { name: "Browse…" }).click();
+  await dlg.getByRole("button", { name: "code/" }).click();
+  await dlg.getByRole("button", { name: "my-service/" }).click();
+  await expect(dlg.getByText("No subfolders here.")).toBeVisible();
+  await dlg.getByRole("button", { name: "Up" }).click();
+  await expect(dlg.getByLabel("Current folder")).toHaveText("/home/me/code");
+  await dlg.getByRole("button", { name: "my-service/" }).click();
+  await dlg.getByRole("button", { name: "Select this folder" }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(form.getByLabel("Absolute folder path")).toHaveValue("/home/me/code/my-service");
+  await expect(form.getByLabel("Project name")).toHaveValue("my-service");
+});
+
+test("Browse picker shows a 403 inline and keeps focus trapped", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.noProjects = true;
+  await page.goto("/");
+  await page.getByRole("button", { name: "Browse…" }).click();
+  const dlg = page.getByRole("dialog");
+  for (let i = 0; i < 12; i++) await page.keyboard.press("Tab");
+  await expect(dlg.locator(":focus")).toHaveCount(1); // focus never leaves the dialog
+  await page.route(/\/api\/v1\/fs\/dirs/, (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ detail: "outside allowed roots" }) }));
+  await dlg.getByRole("button", { name: "code/" }).click();
+  await expect(dlg.getByRole("alert")).toContainText("outside allowed roots");
+});

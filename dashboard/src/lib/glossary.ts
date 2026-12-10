@@ -45,3 +45,33 @@ export const SIGNAL_TEXT: Record<string, string> = {
 
 /** Human sentence for a risk signal, falling back to the raw name with spaces. */
 export const signalText = (s: string): string => SIGNAL_TEXT[s] ?? s.replace(/_/g, " ");
+
+/** One entry per risk signal, shared by the overview, graph list and function panel: what it is, why it matters, what to do. */
+export interface SignalInfo {
+  title: string;
+  why: string;
+  fix: string;
+}
+export const SIGNAL_INFO: Record<string, SignalInfo> = {
+  shell_injection: { title: "Shell command injection", why: "Input can end up inside a shell command, so an attacker could run their own commands.", fix: "Pass the command as a list of arguments and avoid shell=True." },
+  command_injection: { title: "Command injection", why: "Input can end up inside a shell command, so an attacker could run their own commands.", fix: "Pass the command as a list of arguments and avoid shell=True." },
+  sql_injection: { title: "SQL injection", why: "Input is pasted into a SQL query, so an attacker could read or change your data.", fix: "Use parameterized queries instead of building the SQL text." },
+  path_traversal: { title: "Path traversal", why: "Input chooses which file is opened, so ../ tricks could reach files outside the intended folder.", fix: "Resolve the path and check it stays inside the allowed folder." },
+  unsafe_eval: { title: "Runs text as code", why: "eval/exec on text lets whoever controls the text run code.", fix: "Use a safe parser (for example ast.literal_eval or json)." },
+  deserialization: { title: "Unsafe deserialization", why: "Loading untrusted data with pickle/yaml.load can run code while it loads.", fix: "Use a safe loader such as json or yaml.safe_load." },
+  hardcoded_credentials: { title: "Secret in source", why: "A password or key in code leaks with the repository.", fix: "Move it to an environment variable or secret store and rotate it." },
+};
+export const COMPLEXITY_INFO: SignalInfo = {
+  title: "Size and branching",
+  why: "Long, branchy functions hide bugs. Alone this can add at most 0.15.",
+  fix: "Split into smaller functions.",
+};
+export const RUNTIME_INFO: SignalInfo = {
+  title: "Runtime activity (eBPF)",
+  why: "Live tracing saw this function doing sensitive work. Adds at most 0.10.",
+  fix: "Check what it touches at runtime; static-only runs show none.",
+};
+export const TAINT_TEXT = {
+  tainted: "reachable from request data",
+  constant: "constant arguments, lower risk",
+} as const;

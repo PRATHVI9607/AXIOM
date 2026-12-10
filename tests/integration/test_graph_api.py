@@ -91,6 +91,7 @@ def test_function_detail(client, pid):
     assert [c["id"] for c in body["callees"]] == ["f4"]
     assert body["signals"] == {"fan_in": 3}
     assert body["signal_names"] == ["eval", "sql"] and body["metrics"] == {"fan_in": 3.0}
+    assert body["risk_breakdown"] == {} and body["taint"] == {}
     assert client.get(f"/api/v1/graph/{pid}/function/nope", headers=pid.headers).status_code == 404
 
 
@@ -217,3 +218,12 @@ def test_test_files_hidden_from_graph_and_health_by_default(
     assert health["high_risk_count"] == 0
     real = get_gnn().codebase_health(worker.graphs[pid])  # the fake worker stubs the score
     assert real > 0.9 > get_gnn().codebase_health(get_gnn().build_graph(fns))
+
+
+def test_function_detail_risk_breakdown_and_taint(client, pid, worker):
+    worker.graphs[pid].nodes["f3"].features.update(
+        risk_breakdown={"sql": 0.4, "complexity": 0.1}, taint={"query": "sql"}
+    )
+    body = client.get(f"/api/v1/graph/{pid}/function/f3", headers=pid.headers).json()
+    assert body["risk_breakdown"] == {"sql": 0.4, "complexity": 0.1}
+    assert body["taint"] == {"query": "sql"}

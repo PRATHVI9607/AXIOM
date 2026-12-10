@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { backoffDelay } from "./backoff";
 import { classifyDiffLine } from "./diff";
 import { parseEvent } from "./events";
+import { basename } from "./path";
+import { breakdownRows, functionReason } from "./explain";
 import { riskBand } from "./risk";
 import { formatDelta, sparklinePoints, trendSummary } from "./trend";
 import { HitGrid, Simulation } from "./sim";
@@ -78,5 +80,25 @@ describe("trend helpers", () => {
   it("summarises for aria", () => {
     expect(trendSummary(0.91, 0.04)).toBe("Health 0.91, up 0.04 over 7 days");
     expect(trendSummary(0.5, 0)).toBe("Health 0.50, unchanged over 7 days");
+  });
+});
+
+describe("explain helpers", () => {
+  it("functionReason prefers signals, else size", () => {
+    expect(functionReason(["sql_injection"], 10, 3)).toBe("Input can reach a SQL query");
+    expect(functionReason([], 12, 4)).toBe("12 lines · 4 branches");
+    expect(functionReason([], 1)).toBe("1 line");
+  });
+  it("breakdownRows sorts, drops zeros, explains complexity with metrics", () => {
+    const rows = breakdownRows({ complexity: 0.15, sql_injection: 0.5, runtime: 0 }, 40, 9);
+    expect(rows.map((r) => r.key)).toEqual(["sql_injection", "complexity"]);
+    expect(rows[0].share).toBeCloseTo(0.5 / 0.65);
+    expect(rows[1].why).toContain("40 lines, 9 branches");
+    expect(breakdownRows({ weird_thing: 0.2 }, 1)[0].title).toBe("weird thing");
+  });
+  it("basename handles slashes", () => {
+    expect(basename("/home/me/code/svc/")).toBe("svc");
+    expect(basename("C:\\work\\app")).toBe("app");
+    expect(basename("/")).toBe("");
   });
 });

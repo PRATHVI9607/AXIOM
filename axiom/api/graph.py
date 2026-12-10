@@ -153,6 +153,18 @@ async def graph_health(
     )
 
 
+def _float_map(raw: Any) -> dict[str, float]:
+    """Numeric entries of a feature dict ({} when absent or not a dict)."""
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): float(v) for k, v in raw.items() if isinstance(v, (int, float))}
+
+
+def _str_map(raw: Any) -> dict[str, str]:
+    """String view of a feature dict ({} when absent or not a dict)."""
+    return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+
+
 @router.get("/{project_id}/function/{function_id:path}", response_model=FunctionDetail)
 async def function_detail(
     function_id: str, project: Project = Depends(get_owned_project)
@@ -195,6 +207,8 @@ async def function_detail(
         signals=signals,
         signal_names=names,
         metrics=metrics,
+        risk_breakdown=_float_map(node.features.get("risk_breakdown")),
+        taint=_str_map(node.features.get("taint")),
         callers=callers,
         callees=callees,
     )

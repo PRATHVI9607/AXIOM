@@ -2,8 +2,10 @@
 import { useState } from "react";
 import { api, describeError, type FnRef, type FunctionAnalysis, type FunctionDetail, type PatchOut } from "../api";
 import PatchCard from "./PatchCard";
-import { TIP } from "../lib/glossary";
-import { ErrorState, InfoTip, RiskBadge } from "./ui";
+import { breakdownRows } from "../lib/explain";
+import { TAINT_TEXT, TIP } from "../lib/glossary";
+import { RISK_LABEL, RISK_NOTE, RISK_RANGE, riskBand } from "../lib/risk";
+import { BAND_BG, BAND_TEXT, ErrorState, InfoTip, RiskBadge } from "./ui";
 
 interface Props {
   projectId: string;
@@ -37,6 +39,53 @@ function RefList({ title, items, onSelect }: { title: string; items: FnRef[]; on
         </ul>
       )}
     </div>
+  );
+}
+
+function WhyScore({ detail }: { detail: FunctionDetail }) {
+  const band = riskBand(detail.risk_score);
+  const lines = detail.metrics.loc ?? Math.max(1, detail.end_line - detail.start_line + 1);
+  const rows = breakdownRows(detail.risk_breakdown, lines, detail.metrics.branches);
+  const taint = Object.entries(detail.taint);
+  return (
+    <section aria-label="Why this score" className="space-y-3">
+      <h3 className="flex items-center gap-2 text-xs text-slate-300">
+        Why this score
+        <InfoTip label="Why this score">{TIP.risk}</InfoTip>
+      </h3>
+      <p className="text-xs text-slate-300">
+        <span className={`font-medium ${BAND_TEXT[band]}`}>
+          {detail.risk_score.toFixed(2)} {RISK_LABEL[band]}
+        </span>{" "}
+        ({RISK_RANGE[band]}). {RISK_NOTE[band]}
+      </p>
+      {rows.length === 0 && <p className="text-xs text-slate-400">No score breakdown available for this function.</p>}
+      <ul className="space-y-2">
+        {rows.map((r) => (
+          <li key={r.key} data-testid="breakdown-row">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-100">{r.title}</span>
+              <span className="font-mono tabular-nums text-slate-300">+{r.value.toFixed(2)}</span>
+            </div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink-800" aria-hidden>
+              {/* width is runtime data */}
+              <div className={`h-full ${BAND_BG[band]}`} style={{ width: `${Math.round(r.share * 100)}%` }} />
+            </div>
+            <p className="mt-1 text-[11px] text-slate-400">{r.why}</p>
+            <p className="text-[11px] text-slate-300">Fix: {r.fix}</p>
+          </li>
+        ))}
+      </ul>
+      {taint.length > 0 && (
+        <ul aria-label="Taint" className="space-y-1 text-[11px] text-slate-300">
+          {taint.map(([sink, v]) => (
+            <li key={sink}>
+              <span className="font-mono text-slate-200">{sink}</span>: {v === "tainted" ? TAINT_TEXT.tainted : v === "constant" ? TAINT_TEXT.constant : v}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -101,6 +150,8 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
           )}
         </>
       )}
+
+      {detail && <WhyScore detail={detail} />}
 
       <section aria-label="Blast radius">
         <h3 className="mb-2 flex items-center gap-2 text-xs text-slate-300">

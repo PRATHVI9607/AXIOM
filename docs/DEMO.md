@@ -8,6 +8,10 @@ breaks if it changes, and a fix that has been checked to compile. It runs on you
 your source never leaves it.
 
 ## Before the demo (30 minutes before)
+On the demo laptop, `axiom-up` / `axiom-down` (in `~/.local/bin`) start and stop the backend and the
+dashboard together. They use port **8100**, because a local k3s app already holds 8000. VS Code's
+`axiom.serverUrl` is set to match.
+
 ```bash
 cd ~/Desktop/AXIOM
 .venv/bin/axiom --version                      # AXIOM 2.1.2

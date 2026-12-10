@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Dashboard:**
+  - A folder picker replaces typing absolute paths. It uses the new `GET /api/v1/fs/dirs`, which
+    lists folders only, inside the allowed roots or your home folder.
+  - An honest overview: "No security risks found" plus "Most complex functions" with plain
+    reasons, instead of a "Highest risk" list of 0.15 scores.
+  - A "Why this score" breakdown per function, with every contribution, why it matters, the fix,
+    and the taint verdict. Function detail exposes `risk_breakdown` and `taint`.
+  - An Obsidian-style graph: neutral nodes sized by connections, colour only for medium/high
+    risk, hover neighbourhood focus, labels when zoomed, and a legend. Orphan nodes and small
+    islands no longer drift away and shrink the view.
 - **Test code no longer crowds the risk list.** The dashboard, the API and the VS Code sidebar
   hide functions in test/fixture files and leave them out of the health score and risk counts,
   matching `axiom check`'s default. They are still scanned, so test callers keep code alive in

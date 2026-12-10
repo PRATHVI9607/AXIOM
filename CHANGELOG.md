@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Graph neural network (optional):** `axiom/ml` (RiskGNN, features, guarded inference) and
+  `scripts/train_gnn.py`. Set `AXIOM_GNN_WEIGHTS` to a checkpoint to add `features["gnn_risk"]`
+  beside the rule-based score. Risk scores never change, and without the setting nothing changes.
 - **Dashboard:**
   - A folder picker replaces typing absolute paths. It uses the new `GET /api/v1/fs/dirs`, which
     lists folders only, inside the allowed roots or your home folder.

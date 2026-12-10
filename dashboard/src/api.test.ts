@@ -1,6 +1,6 @@
 // api.test.ts — unit tests for API error mapping, 401 notification and detail normalization.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, authEvents, describeError, normalizeClones, normalizeCycles, normalizeDeadCode, normalizeDetail, normalizeHotspots, normalizeModules, normalizeSummary, isNoGraph, request } from "./api";
+import { ApiError, authEvents, describeError, normalizeClones, normalizeCycles, normalizeDeadCode, normalizeDetail, normalizeHotspots, normalizeModules, normalizeSimilar, normalizeSummary, isNoGraph, request } from "./api";
 import fixture from "./fixtures/insights-real.json";
 import { cycleEdges } from "./lib/insights";
 
@@ -89,5 +89,18 @@ describe("insights normalizers vs a real `axiom serve` response", () => {
     const [g] = normalizeClones(real["/clones"]);
     expect(g.members.map((m) => m.name)).toEqual(["total_a", "total_b"]);
     expect(g.members[0].source).toContain("def total_a");
+  });
+});
+
+describe("normalizeSimilar / gnn_risk", () => {
+  it("clamps similarity, drops malformed rows, tolerates non-arrays", () => {
+    const r = normalizeSimilar([{ function_id: "a", label: "f", similarity: 1.4, risk_score: 0.5 }, { label: "bad" }, null]);
+    expect(r).toEqual([{ function_id: "a", label: "f", file_path: "", start_line: 0, similarity: 1, risk_score: 0.5 }]);
+    expect(normalizeSimilar({})).toEqual([]);
+  });
+
+  it("keeps gnn_risk only when numeric", () => {
+    expect(normalizeDetail({ id: "a", gnn_risk: 0.3 }).gnn_risk).toBe(0.3);
+    expect(normalizeDetail({ id: "a" }).gnn_risk).toBeNull();
   });
 });

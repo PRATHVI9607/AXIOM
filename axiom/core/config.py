@@ -68,6 +68,15 @@ class Settings(BaseSettings):
 
         return (init_settings, env_settings, dotenv_safe, file_secret_settings)
 
+    # Optional GNN checkpoint; empty = off. Adds features["gnn_risk"] only.
+    gnn_weights: str = Field(default="", alias="AXIOM_GNN_WEIGHTS")
+    # Optional analysis extensions, all off by default so scores stay byte-identical.
+    semantic_edges: bool = Field(default=False, alias="AXIOM_SEMANTIC_EDGES")
+    cross_file_taint: bool = Field(default=False, alias="AXIOM_CROSS_FILE_TAINT")
+    llm_patches: bool = Field(default=False, alias="AXIOM_LLM_PATCHES")
+    llm_patch_model: str = Field(default="qwen2.5-coder:7b", alias="AXIOM_LLM_PATCH_MODEL")
+    property_checks: bool = Field(default=False, alias="AXIOM_PROPERTY_CHECKS")
+
     # ── Database ─────────────────────────────────────────
     database_url: str = Field(
         default="sqlite+aiosqlite:///./.axiom/axiom.db",

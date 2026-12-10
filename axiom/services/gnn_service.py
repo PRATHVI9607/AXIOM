@@ -1034,7 +1034,25 @@ class GNNEngine:
         if len(graph.nodes) == n:  # unique ids: positions line up with `functions`
             graph._idx = _Index(graph.nodes, graph.edges, (src, dst, wts.astype(np.float64)))
             graph._idx_key = graph.version_key[1:]
+        self._attach_gnn(graph)
         return graph
+
+    @staticmethod
+    def _attach_gnn(graph: IntentGraph) -> None:
+        """Experimental: store features["gnn_risk"] when a checkpoint is configured. Scores stay."""
+        from axiom.core.config import get_settings
+
+        path = get_settings().gnn_weights
+        if not path:
+            return
+        try:
+            from axiom.ml.infer import predict
+
+            scores = predict(graph, path)
+            for nid, v in (scores or {}).items():
+                graph.nodes[nid].features["gnn_risk"] = round(v, 4)
+        except Exception as exc:  # a broken model must never break analysis
+            logger.warning("GNN scoring skipped: %s", exc)
 
     @staticmethod
     def _const_sql_hits(

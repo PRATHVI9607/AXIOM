@@ -1,6 +1,6 @@
 // FunctionPanel.tsx — side panel for a selected function: location, callers/callees, signals, blast radius, patches.
-import { useState } from "react";
-import { api, describeError, type FnRef, type FunctionAnalysis, type FunctionDetail, type PatchOut } from "../api";
+import { useEffect, useState } from "react";
+import { api, describeError, type FnRef, type FunctionAnalysis, type FunctionDetail, type PatchOut, type SimilarFn, ApiError } from "../api";
 import PatchCard from "./PatchCard";
 import { breakdownRows } from "../lib/explain";
 import { TAINT_TEXT, TIP } from "../lib/glossary";
@@ -76,6 +76,14 @@ function WhyScore({ detail }: { detail: FunctionDetail }) {
           </li>
         ))}
       </ul>
+      {typeof detail.gnn_risk === "number" && (
+        <div className="flex items-center justify-between gap-2 text-xs" data-testid="gnn-risk">
+          <span className="text-slate-100">Graph model score</span>
+          <span className={`font-mono tabular-nums ${BAND_TEXT[riskBand(detail.gnn_risk)]}`}>
+            {detail.gnn_risk.toFixed(2)} {RISK_LABEL[riskBand(detail.gnn_risk)]}
+          </span>
+        </div>
+      )}
       {taint.length > 0 && (
         <ul aria-label="Taint" className="space-y-1 text-[11px] text-slate-300">
           {taint.map(([sink, v]) => (
@@ -85,6 +93,57 @@ function WhyScore({ detail }: { detail: FunctionDetail }) {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+function SimilarFunctions({ projectId, fid, onSelect }: { projectId: string; fid: string; onSelect: (id: string) => void }) {
+  const [items, setItems] = useState<SimilarFn[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    let stale = false; // ignore late responses for a previous function
+    setItems([]);
+    setErr(null);
+    api
+      .similarFunctions(projectId, fid)
+      .then((r) => !stale && setItems(r))
+      .catch((e: unknown) => {
+        if (stale || (e instanceof ApiError && (e.status === 404 || e.status === 409))) return;
+        setErr(describeError(e));
+      });
+    return () => {
+      stale = true;
+    };
+  }, [projectId, fid]);
+
+  if (items.length === 0 && !err) return null;
+  return (
+    <section aria-label="Similar functions" className="space-y-2">
+      <h3 className="text-xs text-slate-300">Similar functions</h3>
+      {err && <ErrorState message={err} />}
+      <ul className="space-y-1">
+        {items.map((s) => (
+          <li key={s.function_id} data-testid="similar-entry">
+            <button
+              type="button"
+              onClick={() => onSelect(s.function_id)}
+              className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-ink-850 p-2 text-left hover:border-accent"
+            >
+              <span className="min-w-0">
+                <span className="block truncate font-mono text-xs text-slate-200">{s.label}</span>
+                <span className="block break-all font-mono text-[11px] text-slate-400">
+                  {s.file_path}:{s.start_line}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                <span className="font-mono text-xs tabular-nums text-slate-300">{Math.round(s.similarity * 100)}%</span>
+                <RiskBadge score={s.risk_score} />
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -152,6 +211,7 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
       )}
 
       {detail && <WhyScore detail={detail} />}
+      {detail && <SimilarFunctions projectId={projectId} fid={detail.id} onSelect={onSelect} />}
 
       <section aria-label="Blast radius">
         <h3 className="mb-2 flex items-center gap-2 text-xs text-slate-300">

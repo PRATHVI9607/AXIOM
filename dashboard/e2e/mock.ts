@@ -57,7 +57,7 @@ export interface Mock {
   graphRequests: string[];
   posts: string[];
   authHeaders: (string | undefined)[];
-  state: { down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean };
+  state: { down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean; similar?: "none" | "error" };
   ws: () => WebSocketRoute | null;
 }
 
@@ -127,6 +127,12 @@ export async function mockBackend(page: Page): Promise<Mock> {
         truncated: false,
       });
     }
+    const sm = p.match(new RegExp(`^/api/v1/graph/${PID}/function/(f\\d)/similar$`));
+    if (sm) {
+      if (mock.state.similar === "error") return json(route, { detail: "boom" }, 500);
+      if (mock.state.similar === "none" || sm[1] !== "f1") return json(route, []);
+      return json(route, [{ function_id: "f2", label: "charge_card", file_path: "/src/pay.py", start_line: 50, similarity: 0.87, risk_score: 0.9 }]);
+    }
     const fm = p.match(new RegExp(`^/api/v1/graph/${PID}/function/(f\\d)$`));
     if (fm) {
       const n = NODES.find((x) => x.id === fm[1]);
@@ -143,6 +149,7 @@ export async function mockBackend(page: Page): Promise<Mock> {
         callers: n.id === "f1" ? [{ id: "f6", label: "handler" }] : [],
         callees: n.id === "f1" ? [{ id: "f2", label: "charge_card" }] : [],
         signals: mock.state.noRisks ? [] : (SIGNALS[n.id] ?? []),
+        ...(n.id === "f1" ? { gnn_risk: 0.74 } : {}),
         metrics: { fan_in: 1, loc: n.end_line - n.start_line + 1, branches: 4 },
       });
     }

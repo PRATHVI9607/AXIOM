@@ -86,6 +86,17 @@ export interface FunctionDetail {
   risk_breakdown: Record<string, number>;
   /** Sink name -> "tainted" | "constant". */
   taint: Record<string, string>;
+  /** Separate graph-model score; present only when the backend has one. */
+  gnn_risk?: number | null;
+}
+export interface SimilarFn {
+  function_id: string;
+  label: string;
+  file_path: string;
+  start_line: number;
+  /** 0..1 */
+  similarity: number;
+  risk_score: number;
 }
 export interface FsDirs {
   path: string;
@@ -247,7 +258,22 @@ export function normalizeDetail(raw: Record<string, unknown>): FunctionDetail {
     ...splitSignals(r.signals, r.metrics, r.signal_names),
     risk_breakdown: pickMap(r.risk_breakdown, (v): v is number => typeof v === "number"),
     taint: pickMap(r.taint, (v): v is string => typeof v === "string"),
+    gnn_risk: typeof r.gnn_risk === "number" ? r.gnn_risk : null,
   };
+}
+
+export function normalizeSimilar(raw: unknown): SimilarFn[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null && typeof (x as Rec).function_id === "string")
+    .map((x) => ({
+      function_id: String(x.function_id),
+      label: typeof x.label === "string" ? x.label : String(x.function_id),
+      file_path: typeof x.file_path === "string" ? x.file_path : "",
+      start_line: typeof x.start_line === "number" ? x.start_line : 0,
+      similarity: typeof x.similarity === "number" ? Math.min(1, Math.max(0, x.similarity)) : 0,
+      risk_score: typeof x.risk_score === "number" ? x.risk_score : 0,
+    }));
 }
 
 // ---- Insights (normalised tolerantly: the backend shapes may grow additively) ----
@@ -477,6 +503,8 @@ export const api = {
   healthScore: (pid: string) => request<HealthScore>(`/graph/${enc(pid)}/health`),
   functionDetail: async (pid: string, fid: string) =>
     normalizeDetail(await request<Record<string, unknown>>(`/graph/${enc(pid)}/function/${enc(fid)}`)),
+  similarFunctions: async (pid: string, fid: string) =>
+    normalizeSimilar(await request<unknown>(`/graph/${enc(pid)}/function/${enc(fid)}/similar?k=5`)),
   analyzeFunction: (pid: string, fid: string) =>
     request<FunctionAnalysis>("/analyze/function", {
       method: "POST",

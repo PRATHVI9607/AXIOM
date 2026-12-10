@@ -53,6 +53,14 @@ test("graph explorer: load, search, select, blast radius, patches", async ({ pag
   await expect(panel).toContainText("/src/pay.py:10-40");
   await expect(panel.getByTestId("blast-entry")).toContainText("process_payment › handler");
   await expect(panel).toContainText("charge_card"); // callee
+  await expect(panel.getByTestId("gnn-risk")).toContainText("0.74");
+  const sim = panel.getByTestId("similar-entry");
+  await expect(sim).toContainText("charge_card");
+  await expect(sim).toContainText("87%");
+  await sim.click();
+  await expect(panel.getByRole("heading", { name: "charge_card" })).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Similar functions" })).toHaveCount(0); // f2 has none
+  await expect(panel.getByTestId("gnn-risk")).toHaveCount(0);
 
   await panel.getByRole("button", { name: "Generate patches" }).click();
   const patch = page.getByTestId("patch");
@@ -167,4 +175,23 @@ test("graph hover focus draws without errors and a node can be hovered then left
   await page.mouse.move(box.x + 5, box.y + box.height - 5);
   await page.waitForTimeout(300);
   expect(errors).toEqual([]);
+});
+
+test("similar functions: hidden when empty", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.similar = "none";
+  await page.goto("/graph");
+  await page.getByRole("button", { name: /process_payment/ }).first().click();
+  const panel = page.getByTestId("function-panel");
+  await expect(panel).toContainText("Why this score");
+  await expect(panel.getByRole("region", { name: "Similar functions" })).toHaveCount(0);
+});
+
+test("similar functions: inline error on failure", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.similar = "error";
+  await page.goto("/graph");
+  await page.getByRole("button", { name: /process_payment/ }).first().click();
+  const panel = page.getByTestId("function-panel");
+  await expect(panel.getByRole("region", { name: "Similar functions" }).getByRole("alert")).toContainText("Backend error 500");
 });

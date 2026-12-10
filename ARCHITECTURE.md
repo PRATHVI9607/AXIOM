@@ -515,6 +515,17 @@ These matter when you judge the results.
 
 ---
 
+## Graph neural network (optional)
+
+`axiom/ml/` holds a plain-torch `RiskGNN` (2 GraphSAGE-mean layers and 1 GAT layer with a sigmoid
+node head), numpy feature extraction (`features.py`: signals, size, branching, fan-in/out, language,
+test flag) and a guarded `predict()` (`infer.py`). Point `AXIOM_GNN_WEIGHTS` at a checkpoint to enable
+it; each function then gets `features["gnn_risk"]` beside the rule-based score. `risk_score`, signals,
+bands and health are never changed by the model. Without the setting, without torch, with a missing
+file or with a feature-schema mismatch, the model does not run and output is byte-identical.
+`scripts/train_gnn.py --out models/gnn_v1.pt` trains a checkpoint on the benchmark corpus. It needs
+the `ml` extra, splits by repo, and compares against the rule-based score at the 0.7 gate.
+
 ## 8. File map
 
 | Layer | Files |

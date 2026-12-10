@@ -82,18 +82,19 @@
   <circle cx="256" cy="256" r="110" fill="none" stroke="url(#ring)" stroke-width="3"/>
   <circle cx="256" cy="256" r="110" fill="none" stroke="url(#ringGlow)" stroke-width="7" opacity=".55" filter="url(#glow)"/>
   <g fill="#22e0d0" stroke="#22e0d0" stroke-width="4" filter="url(#glowBig)" opacity=".9">
-  <path d="M234 186 L248 146 L292 156 L274 176 L274 316 L318 328 L344 310 L334 346 L300 354 L262 346 L230 356 L238 330 Z"/>
-  <path d="M236 232 L214 248 L236 266 Z"/>
+  <path d="M236 200 L236 162 C 214 156, 196 166, 184 180 C 178 164, 186 148, 200 140 C 222 124, 262 126, 278 148 L270 188 L270 312 L316 318 L346 300 L338 340 L300 352 L258 346 L228 356 L236 330 Z"/>
+  <path d="M236 236 L214 251 L236 266 Z"/>
 </g>
-  <path d="M250 150 C 222 140, 194 156, 198 184 C 200 202, 218 208, 226 196 M226 356 C 262 370, 306 366, 348 336" fill="none" stroke="#22e0d0" stroke-width="8" filter="url(#glowBig)" opacity=".8"/>
+  <path d="M184 180 C 172 198, 180 220, 198 212 M226 356 C 262 370, 306 366, 348 336" fill="none" stroke="#22e0d0" stroke-width="8" filter="url(#glowBig)" opacity=".8"/>
   <g fill="url(#script)" stroke="#e8fffb" stroke-width="2" stroke-linejoin="miter">
-  <path d="M234 186 L248 146 L292 156 L274 176 L274 316 L318 328 L344 310 L334 346 L300 354 L262 346 L230 356 L238 330 Z"/>
-  <path d="M236 232 L214 248 L236 266 Z"/>
+  <path d="M236 200 L236 162 C 214 156, 196 166, 184 180 C 178 164, 186 148, 200 140 C 222 124, 262 126, 278 148 L270 188 L270 312 L316 318 L346 300 L338 340 L300 352 L258 346 L228 356 L236 330 Z"/>
+  <path d="M236 236 L214 251 L236 266 Z"/>
 </g>
-  <path d="M234 186 L248 146 L262 149 L252 180 L252 334 L238 330 Z" fill="#ffffff" opacity=".45"/>
+  <path d="M236 164 L252 160 L252 334 L236 330 Z" fill="#ffffff" opacity=".42"/>
+  <path d="M192 146 C 218 128, 256 130, 272 150" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".8"/>
   <path d="M262 346 L300 354 L334 346 L318 336 Z" fill="#06303a" opacity=".35"/>
-  <path d="M250 150 C 222 140, 194 156, 198 184 C 200 202, 218 208, 226 196 M226 356 C 262 370, 306 366, 348 336" fill="none" stroke="url(#script)" stroke-width="3.5" stroke-linecap="round"/>
-  <path d="M258 248 L266 262 L258 276 L250 262 Z" fill="#0fb8c9" stroke="#ffffff" stroke-width="1.8"/>
+  <path d="M184 180 C 172 198, 180 220, 198 212 M226 356 C 262 370, 306 366, 348 336" fill="none" stroke="url(#script)" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M253 244 L261 258 L253 272 L245 258 Z" fill="#0fb8c9" stroke="#ffffff" stroke-width="1.8"/>
   <rect x="40" y="254" width="432" height="4" rx="2" fill="url(#flare)" filter="url(#glow)"/>
   <rect x="96" y="255" width="320" height="2" rx="1" fill="url(#flare)"/>
   <g fill="#ffffff">

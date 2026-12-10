@@ -62,7 +62,7 @@ docker compose up --build -d      # api + postgres + chromadb, health-checked, A
 **Kubernetes (Helm):**
 ```bash
 helm install axiom k8s/helm/axiom \
-  --set image.repository=ghcr.io/prathvi9607/axiom --set image.tag=2.1.1 \
+  --set image.repository=ghcr.io/prathvi9607/axiom --set image.tag=2.1.2 \
   --set env.AXIOM_AUTH_REQUIRED=true --set ingress.enabled=true --set ingress.host=axiom.yourco.com
 ```
 Put the DB password and JWT keys in a Kubernetes Secret, not `values.yaml`.
@@ -93,14 +93,14 @@ runs static-only automatically.
   `AXIOM_SERVER_URL`, `AXIOM_API_TOKEN`, `AXIOM_PROJECT_ID`).
 
 ### Releases
-Push a tag that matches the version (`git tag v2.1.1 && git push origin v2.1.1`).
+Push a tag that matches the version (`git tag vX.Y.Z && git push origin vX.Y.Z`).
 `.github/workflows/release.yml` then:
 - publishes a GitHub Release (wheel, sdist, `.vsix`, notes from `CHANGELOG.md`)
 - pushes `ghcr.io/<owner>/axiom:<tag>` and `:latest`
 
-Two extra publish jobs stay off until you turn them on:
+Publishing beyond GitHub:
 - **PyPI:** add a trusted publisher on pypi.org (project `loki-axiom`, workflow `release.yml`, environment `pypi`), then set the repository variable `PYPI_PUBLISH=true`.
-- **VS Code Marketplace:** create a publisher, set `"publisher"` in `vscode-extension/package.json` to its ID, and store a Marketplace PAT as the repository secret `VSCE_PAT`.
+- **VS Code Marketplace:** on by default. Publisher `LokiPrathvi` has a trusted-publishing policy (repo `PRATHVI9607/AXIOM`, workflow `release.yml`, environment `marketplace`), so no token is stored.
 
 ## 8. Secrets & ops hygiene
 

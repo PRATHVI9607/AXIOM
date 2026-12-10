@@ -712,7 +712,7 @@ axiom/
 
 **Technology:** TypeScript, VS Code Extension API
 
-**Extension ID:** `axiom.axiom-intelligence`
+**Extension ID:** `LokiPrathvi.axiom-intelligence`
 
 **Activation Events:**
 - `onStartupFinished` (activate on VS Code start)

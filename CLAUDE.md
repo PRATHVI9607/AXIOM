@@ -57,4 +57,4 @@ compile.
 - **Commits:** conventional messages with no Co-Authored-By trailer. Push to `main` only when
   all gates are green.
 
-*CLAUDE.md for AXIOM v2.1.1 — Rakshak S*
+*CLAUDE.md for AXIOM v2.1.2 — Rakshak S*

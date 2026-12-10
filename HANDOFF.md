@@ -47,7 +47,7 @@ The benchmark is re-runnable: `.venv/bin/python scripts/eval_corpus.py --cache /
 - **GitHub Release:** https://github.com/PRATHVI9607/AXIOM/releases/tag/v2.1.1 has the wheel, sdist and `.vsix`.
 - **Docker image:** public at `ghcr.io/prathvi9607/axiom:2.1.1` and `:latest`, tagged without the "v" to match Helm. To rebuild the image for an existing tag, run `gh workflow run release.yml --ref main -f tag=vX.Y.Z`.
 - **Release process:** bump the version in `pyproject.toml`, `axiom/__init__.py`, both `package.json` files, Helm and `PRODUCTION.md`. Date the changelog section, push, wait for CI, then `git tag -a vX.Y.Z && git push origin vX.Y.Z`. The workflow does the rest.
-- **PyPI and Marketplace jobs** are off. They need a pypi.org trusted publisher plus the repo variable `PYPI_PUBLISH=true`, and a Marketplace publisher ID in `vscode-extension/package.json` plus the `VSCE_PAT` secret. See PRODUCTION.md §Releases.
+- **Marketplace:** publisher `LokiPrathvi`, trusted publishing (OIDC, environment `marketplace`); every `v*` tag publishes. **PyPI** is still off: it needs a pypi.org trusted publisher plus the repo variable `PYPI_PUBLISH=true` (PRODUCTION.md §Releases).
 - **Benchmark:** 5 vulnerable apps (DSVW, dvna, Vulnerable-Flask-App, PyGoat, NodeGoat), recall 0.98 and precision 0.85, with 0 gate hits on click, requests and express. Remaining errors are listed in CHANGELOG 2.1.1.
 - **Extension icon:** `vscode-extension/media/icon.svg` is the colour source; `icon.png` is rendered from it with `resvg -w 128 -h 128`.
 

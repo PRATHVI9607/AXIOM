@@ -1,6 +1,6 @@
 # Release: on a v* tag, publish a GitHub Release (wheel, sdist, .vsix), push the Docker image to GHCR,
-# and, once enabled, publish to PyPI (repo variable PYPI_PUBLISH=true) and the VS Code Marketplace
-# (repo secret VSCE_PAT).
+# publish to the VS Code Marketplace via trusted publishing (OIDC), and, once enabled, to PyPI
+# (repo variable PYPI_PUBLISH=true).
 name: release
 
 on:
@@ -105,19 +105,22 @@ jobs:
   marketplace:
     needs: release
     runs-on: ubuntu-latest
-    env:
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+    environment: marketplace  # matches the Marketplace trusted-publishing policy
+    permissions:
+      id-token: write  # OIDC: no stored token
     steps:
       - uses: actions/checkout@v4
-        if: env.VSCE_PAT != ''
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
       - uses: actions/download-artifact@v4
-        if: env.VSCE_PAT != ''
         with:
           name: dist
           path: dist/
-      - name: Publish to the VS Code Marketplace
-        if: env.VSCE_PAT != ''
+      - name: Publish to the VS Code Marketplace (trusted publishing)
         working-directory: vscode-extension
         run: |
           npm ci
-          npx vsce publish --packagePath ../dist/*.vsix
+          npx vsce publish --oidc --packagePath ../dist/*.vsix

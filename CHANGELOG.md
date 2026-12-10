@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.2 — 2026-12-10
+
+- **VS Code Marketplace:** the extension is published as `LokiPrathvi.axiom-intelligence`
+  through trusted publishing (GitHub OIDC), so no token is stored.
+- **New icon:** a black-and-white magic-circle sigil with a gothic L, plus a matching
+  sidebar icon.
+
 ## 2.1.1 — 2026-12-01
 
 First GitHub Release with downloadable builds; it also contains every 2.1.0 change (see CHANGELOG.md).

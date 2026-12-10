@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "loki-axiom"
-version = "2.1.1"
+version = "2.1.2"
 description = "AXIOM — Semantic Runtime Code Intelligence Platform"
 authors = [{ name = "Rakshak S", email = "rakshaksujith@gmail.com" }]
 readme = "README.md"

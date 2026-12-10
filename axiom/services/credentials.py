@@ -8,7 +8,7 @@ from collections import Counter
 
 # `<name> = "<literal>"` where the name looks credential-ish (any language: =, :, :=).
 SECRET_ASSIGN = re.compile(
-    r"""(?i)\b(?P<name>\w*(?:password|passwd|pwd|secret|api_?key|token|private_?key|credential)\w*)["']?"""
+    r"""(?i)\b(?P<name>\w{0,40}(?:password|passwd|pwd|secret|api_?key|token|private_?key|credential)\w{0,40})["']?"""
     r"""\s*(?::=|=|:)\s*[rbu]?(?P<q>["'`])(?P<val>[^"'`\n]{5,})(?P=q)"""
 )
 # Well-known secret formats: Stripe, OpenAI, GitHub, Slack, AWS, Google, JWT, PEM.

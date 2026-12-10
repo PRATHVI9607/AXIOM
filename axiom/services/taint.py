@@ -401,17 +401,40 @@ def _is_header(c: ast.Call, name: str) -> bool:
     )
 
 
-_SQL_WORD = re.compile(r"(?i)^\s*(?:SELECT|INSERT|UPDATE|DELETE)\b")
+_SQL_SHAPE = re.compile(
+    r"(?is)^\s*(?:select\b.{0,2000}?\bfrom\b|update\s+\S+\s+set\b"
+    r"|insert\s+(?:or\s+\w+\s+)?into\s+\S+|delete\s+from\s+\S+)"
+)
 
 
-def _sql_builds(nodes: list[ast.AST]) -> list[list[ast.expr]]:
-    """SQL strings assembled with f-strings, `+`, `%` or `.format` (python sql_concat)."""
+def _sql_text(e: ast.AST) -> str:
+    """The string ``e`` builds, in source order, with `x` standing in for every runtime value."""
+    if isinstance(e, ast.Constant) and isinstance(e.value, str):
+        return e.value
+    if isinstance(e, ast.JoinedStr):
+        return "".join(_sql_text(v) if isinstance(v, ast.Constant) else " x " for v in e.values)
+    if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
+        return _sql_text(e.left) + _sql_text(e.right)
+    if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Mod):
+        return _sql_text(e.left)
+    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == "format":
+        return _sql_text(e.func.value)
+    return " x "
+
+
+def _is_sql(e: ast.AST) -> bool:
+    """Does the string ``e`` builds read as SQL (real shape, not "Update failed: %s")?"""
+    return bool(_SQL_SHAPE.match(_sql_text(e)))
+
+
+def _sql_builds(nodes: list[ast.AST], names: frozenset[str]) -> list[list[ast.expr]]:
+    """SQL strings assembled with f-strings, `+`, `%` or `.format` (python sql_concat).
+
+    ``names`` are module-level constants bound to a SQL literal (`Q = "SELECT ..."`).
+    """
 
     def has_sql(e: ast.AST) -> bool:
-        return any(
-            isinstance(c, ast.Constant) and isinstance(c.value, str) and _SQL_WORD.match(c.value)
-            for c in ast.walk(e)
-        )
+        return _is_sql(e) or any(isinstance(c, ast.Name) and c.id in names for c in ast.walk(e))
 
     out: list[list[ast.expr]] = []
     for n in nodes:
@@ -546,7 +569,9 @@ def wrapper_calls(text: str, decorators: list[str], helpers: dict[str, Helper]) 
     return out
 
 
-def _python_taint(text: str, kinds: list[str], decorators: list[str]) -> dict[str, str]:
+def _python_taint(
+    text: str, kinds: list[str], decorators: list[str], sql_names: frozenset[str] = frozenset()
+) -> dict[str, str]:
     try:
         tree = ast.parse(textwrap.dedent("\n".join([*decorators, text])))
     except (SyntaxError, ValueError, RecursionError):
@@ -562,7 +587,7 @@ def _python_taint(text: str, kinds: list[str], decorators: list[str]) -> dict[st
             out[kind] = "tainted" if verdict else "safe"
             continue
         if kind == "sql_concat":
-            hits = _sql_builds(nodes)
+            hits = _sql_builds(nodes, sql_names)
         else:
             hits = [a for c in calls if (a := _sink_args(kind, c)) is not None]
         constant = bool(hits) and all(_is_const(e, const) for a in hits for e in a)
@@ -644,23 +669,28 @@ def _js_request_verdict(kind: str, text: str, region: str) -> bool:
     return _js_sees(region, tainted)
 
 
+def _has_data(raw: str) -> bool:
+    """Does a sink region contain any identifier once string literals are blanked?"""
+    # Template interpolations are code: keep them before blanking string literals.
+    region = _STR_RX.sub('""', raw) + " " + " ".join(_INTERP_RX.findall(raw))
+    # identifiers after `.` (method chains, fields) are not data roots; bare ones are
+    idents = re.findall(r"(?<![\w$.])[A-Za-z_$][\w$]*", region)
+    return any(t not in _IGNORE for t in idents)
+
+
 def _token_taint(matches: dict[str, tuple[str, re.Match[str]]]) -> dict[str, str]:
     """Non-Python heuristic: literal-only arguments are constant, any identifier is tainted."""
     out: dict[str, str] = {}
     for kind, (text, m) in matches.items():
-        raw = _region(text, m, kind)
+        # every call site counts, not just the first regex hit
+        regions = [_region(text, mm, kind) for mm in m.re.finditer(text)] or [
+            _region(text, m, kind)
+        ]
         if kind in REQUEST_SINKS:
-            # every call site counts, not just the first regex hit
-            regions = [_region(text, mm, kind) for mm in m.re.finditer(text)] or [raw]
             hot = any(_js_request_verdict(kind, text, r) for r in regions)
             out[kind] = "tainted" if hot else "safe"
             continue
-        # Template interpolations are code: keep them before blanking string literals.
-        inner = " ".join(_INTERP_RX.findall(raw))
-        region = _STR_RX.sub('""', raw) + " " + inner
-        # identifiers after `.` (method chains, fields) are not data roots; bare ones are
-        idents = re.findall(r"(?<![\w$.])[A-Za-z_$][\w$]*", region)
-        out[kind] = "tainted" if any(t not in _IGNORE for t in idents) else "constant"
+        out[kind] = "tainted" if any(_has_data(r) for r in regions) else "constant"
     return out
 
 
@@ -670,10 +700,11 @@ def analyze(
     kinds: list[str],
     matches: dict[str, tuple[str, re.Match[str]]],
     decorators: list[str] | None = None,
+    sql_consts: list[str] | None = None,
 ) -> dict[str, str]:
     """Map each matched sink signal to "tainted" or "constant"."""
     if language == "python":
-        return _python_taint(text, kinds, decorators or [])
+        return _python_taint(text, kinds, decorators or [], frozenset(sql_consts or ()))
     return _token_taint({k: matches[k] for k in kinds if k in matches}) | {
         k: "tainted" for k in kinds if k not in matches
     }

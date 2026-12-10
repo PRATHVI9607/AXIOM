@@ -36,7 +36,16 @@ MAX_AMBIGUOUS = 5
 
 _ALL = ("python", "javascript", "typescript", "go", "cpp", "rust", "java")
 _JS = ("javascript", "typescript")
-_SQL = r"(?:select|insert\s+into|update|delete\s+from)\b"
+# real SQL shape, so English messages ("Update failed: %s") are not SQL
+# The shape stays inside one string literal; a keyword that ends the literal counts only when the
+# concatenation after it (`+` or an adjacent literal) supplies the rest ("UPDATE " + t + " SET").
+_SQL = (
+    r"""(?:select\b(?:[^"'`;]{0,2000}?\bfrom\b"""
+    r"""|(?=[^"'`;]{0,2000}["'`]\s*(?:\+|[fFrRbBuU]{0,2}["'`])[^;]{0,300}?\bfrom\b))"""
+    r"""|update\b(?:\s+[^\s"'`]+)?\s+set\b"""
+    r"""|update\b(?=\s*["'`]\s*(?:\+|[fFrRbBuU]{0,2}["'`])[^;]{0,300}?\bset\b)"""
+    r"""|insert\s+(?:or\s+\w+\s+)?into\b|delete\s+from\b)"""
+)
 
 # name -> (severity, languages, regex). Matched on comment/string-masked code, except the
 # _STRING_SIGNALS which inherently involve literals (run on comment-stripped text, code-anchored).
@@ -107,7 +116,7 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "path_traversal",
         0.75,
         _ALL,
-        r"""\b(?:open|join|readFile\w*|ReadFile|Open|Path|File)\s*\([^)\n]*["'][^"'\n]*\.\./""",
+        r"""\b(?:open|join|readFile\w*|ReadFile|Open|Path|File)\s*\([^)\n]{0,300}["'][^"'\n]{0,300}\.\./""",
     ),
     # Request-flow sinks (CWE-22/918/601/1336/79/611/113/943): kept only when the argument
     # derives from a request source (taint.REQUEST_SINKS); otherwise the signal is dropped.
@@ -1026,6 +1035,24 @@ class GNNEngine:
         return graph
 
     @staticmethod
+    def _const_sql_hits(
+        names: list[str],
+        code: str,
+        nocomment: str,
+        seen: dict[str, float],
+        hits: dict[str, tuple[str, re.Match[str]]],
+    ) -> None:
+        """`execute(Q % x)` / `Q.format(x)` where module constant Q holds a SQL literal."""
+        alt = "|".join(map(re.escape, names))
+        for name, rx in (
+            ("sql_format", rf"\.execute(?:many)?\s*\(\s*(?:{alt})\s*(?:%|\.format\s*\()"),
+            ("sql_concat", rf"(?<![\w.])(?:{alt})\s*(?:%\s*[\w(]|\.format\s*\()"),
+        ):
+            if name not in seen and (m := re.search(rx, nocomment)) and code[m.start()] != " ":
+                seen[name] = _SEV[name]
+                hits[name] = (nocomment, m)
+
+    @staticmethod
     def _signals(
         fn: ParsedFunction,
     ) -> tuple[list[str], list[float], dict[str, str], list[str]]:
@@ -1058,9 +1085,11 @@ class GNNEngine:
                     seen[name] = sev
                     hits[name] = (nocomment, m)  # type: ignore[arg-type]
                     break
+        if fn.sql_consts:
+            GNNEngine._const_sql_hits(fn.sql_consts, code, nocomment, seen, hits)
         sinks = [n for n in seen if n in SINKS]
         taint = (
-            analyze(fn.language, text, sinks, hits, fn.decorators) if sinks else {}
+            analyze(fn.language, text, sinks, hits, fn.decorators, fn.sql_consts) if sinks else {}
         )  # lazy: sinks only
         dropped = [n for n, v in taint.items() if v == "safe"]
         for n in dropped:
@@ -1260,6 +1289,11 @@ class GNNEngine:
                     if method_lang
                     else [j for j in cands_all if not functions[j].class_name]
                 )
+                if lang == "python":  # builtins/stdlib names must not match project-wide: only
+                    # modules pulled in by `from mod import *` can supply a bare name
+                    pool = [
+                        j for k, m in imports.items() if k[:1] == "*" for j in in_module(pool, m)
+                    ]
                 link(i, [j for j in pool if j not in lambdas])
         return edges
 

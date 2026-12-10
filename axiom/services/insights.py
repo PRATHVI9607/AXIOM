@@ -14,7 +14,7 @@ from typing import Any
 
 import numpy as np
 
-from axiom.services.ast_service import ParsedFunction
+from axiom.services.ast_service import ParsedFunction, collect_source_files
 from axiom.services.gnn_service import IntentGraph
 
 _CONF_ORDER = {"high": 0, "medium": 1, "low": 2}
@@ -49,6 +49,17 @@ class _Files:
                 val = None
             self._text[path] = val
         return self._text[path]
+
+    def bare_sources(self, known: set[str]) -> dict[str, str]:
+        """Text of every project source file with no parsed function (urls.py, settings, ...)."""
+        if self.root is None:
+            return {}
+        seen = {os.path.abspath(self.resolve(p)) for p in known}
+        out: dict[str, str] = {}
+        for p in collect_source_files(self.root):
+            if os.path.abspath(p) not in seen and (t := self.text(p)) is not None:
+                out[p] = t
+        return out
 
     def lines(self, path: str) -> list[str]:
         t = self.text(path)
@@ -216,10 +227,12 @@ def dead_code(
         by_file[fn.file_path].append(fn)
     corpus: Counter[str] = Counter()
     prefixes: set[str] = set()  # "_get_current_%s" % x -> functions named _get_current_* are live
-    for path, fns in by_file.items():
-        text = files.text(path)
-        if text is None:
-            text = "\n".join(f.source_text or "" for f in fns)
+    texts = [
+        files.text(path) or "\n".join(f.source_text or "" for f in fns)
+        for path, fns in by_file.items()
+    ]
+    texts += files.bare_sources(set(by_file)).values()  # e.g. Django urls.py: no functions
+    for text in texts:
         corpus.update(_WORD.findall(text))
         prefixes.update(p for g in _DYN_PREFIX.findall(text) for p in g if len(p) >= 4)
     # class -> bases / methods, to detect overrides
@@ -424,6 +437,28 @@ def _dotted(t: str) -> str:
     return "." + _SEP.sub(".", t).strip(".") + "."
 
 
+_PY_IMPORT = re.compile(
+    r"^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]*)|import[ \t]+([\w., \t]+))",
+    re.M,
+)
+
+
+def _py_import_targets(text: str) -> set[str]:
+    """Dotted import targets of a python source (for files with no parsed function)."""
+    out: set[str] = set()
+    for frm, names, plain in _PY_IMPORT.findall(text):
+        if frm:
+            frm = frm.lstrip(".")  # relative level is dropped, as in ParsedFunction.imports
+            if frm:
+                out.add(frm)
+            out.update(
+                f"{frm}.{n}" if frm else n for n in _WORD.findall(names.split("#")[0]) if n != "as"
+            )
+        else:
+            out.update(x.strip() for x in plain.split(",") if x.strip())
+    return out
+
+
 def dead_files(
     graph: IntentGraph,
     functions: list[ParsedFunction],
@@ -442,6 +477,9 @@ def dead_files(
         for fn in fns:
             for t in fn.imports.values():
                 targets.setdefault(t, set()).add(path)
+    for path, text in files.bare_sources(set(by_file)).items():
+        for t in _py_import_targets(text):
+            targets.setdefault(t, set()).add(path)
     padded = {(_dotted(t), q) for t, ps in targets.items() for q in ps}
     out: list[dict[str, Any]] = []
     for path, fns in sorted(by_file.items()):

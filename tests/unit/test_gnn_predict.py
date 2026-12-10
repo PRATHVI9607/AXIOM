@@ -93,8 +93,9 @@ def test_import_resolution_and_ambiguity_weight():
     wrong = fn("helper", file="other/stuff.py")
     g = get_gnn().build_graph([caller, right, wrong])
     assert [(e.source, e.target) for e in g.edges] == [(caller.id, right.id)]
-    amb = fn("c2", calls=["dupe"], file="m.py")
-    d1, d2 = fn("dupe", file="x.py"), fn("dupe", file="y.py")
+    # ambiguity weighting is exercised on JS: a bare Python call with no import never links
+    amb = fn("c2", calls=["dupe"], file="m.js", lang="javascript")
+    d1, d2 = fn("dupe", file="x.js", lang="javascript"), fn("dupe", file="y.js", lang="javascript")
     g = get_gnn().build_graph([amb, d1, d2])
     assert sorted(e.weight for e in g.edges) == [0.5, 0.5]
     many = [fn("dupe", file=f"z{i}.py") for i in range(6)]
@@ -176,7 +177,10 @@ def test_signals_ignore_comments_and_string_data_but_catch_real_code():
 
 def test_no_signal_hub_stays_low_and_breakdown_sums():
     hub = fn("make_user", "return 1")
-    callers = [fn(f"c{i}", calls=["make_user"], file=f"c{i}.py") for i in range(50)]
+    callers = [
+        fn(f"c{i}", calls=["make_user"], file=f"c{i}.py", imports={"make_user": "f.make_user"})
+        for i in range(50)
+    ]
     bad = fn("bad", "def bad(x, y):\n    eval(x)\n    os.system(y)", file="b.py")
     g = get_gnn().build_graph([hub, *callers, bad])
     assert g.nodes[hub.id].features["fan_in"] == 50 and g.nodes[hub.id].risk_score < 0.35

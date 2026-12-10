@@ -136,17 +136,21 @@ class Finding:
         }
 
 
-def _git(root: Path, *args: str) -> str:
-    """Run a git command in `root`, raising RuntimeError with its stderr on failure."""
+def _git(root: Path, *args: str, raw: bool = False) -> str:
+    """Run a git command in `root`, raising RuntimeError with its stderr on failure.
+
+    Output is decoded like a filesystem path (os.fsdecode), so non-UTF-8 file names match the
+    paths os.walk returns. `raw` keeps the output unstripped (for NUL-separated -z listings).
+    """
     try:
-        proc = subprocess.run(
-            ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
-        )
+        proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
     except OSError as exc:
         raise RuntimeError(f"git is not available: {exc}") from exc
     if proc.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
-    return proc.stdout.strip()
+        err = proc.stderr.decode("utf-8", "replace").strip()
+        raise RuntimeError(f"git {' '.join(args)} failed: {err}")
+    out = os.fsdecode(proc.stdout)
+    return out if raw else out.strip()
 
 
 def _changed_files(root: Path, base: str) -> tuple[set[Path], Path]:
@@ -155,14 +159,18 @@ def _changed_files(root: Path, base: str) -> tuple[set[Path], Path]:
     try:
         # --end-of-options: a hostile base like "--output=/x" must never be parsed as a flag.
         _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}")
+        # -z + quotePath=false: non-ASCII paths come back verbatim, not as "\303\251" quoted text.
         out = _git(
-            root, "diff", "--name-only", "--diff-filter=ACMR", "--end-of-options", f"{base}...HEAD"
+            root,
+            *("-c", "core.quotePath=false", "diff", "-z", "--name-only", "--diff-filter=ACMR"),
+            *("--end-of-options", f"{base}...HEAD"),
+            raw=True,
         )
     except RuntimeError as exc:
         raise RuntimeError(
             f"{exc}\nIs '{base}' fetched? In CI use `fetch-depth: 0` on actions/checkout."
         ) from exc
-    return {(top / line).resolve() for line in out.splitlines() if line.strip()}, top
+    return {(top / line).resolve() for line in out.split("\0") if line}, top
 
 
 def _signals(features: dict[str, Any]) -> list[str]:
@@ -264,7 +272,8 @@ def run_check(
     resolved_of: dict[str, Path] = (
         {}
     )  # one resolve() per file: realpath is the hot path on big repos
-    for path in collect_source_files(str(root)):
+    vendored: list[str] = []
+    for path in collect_source_files(str(root), keep=scope or (), skipped=vendored):
         resolved = resolved_of[path] = Path(path).resolve()
         if not resolved.is_relative_to(root):  # symlink pointing outside the project
             logger.warning("skipping %s: resolves outside %s", path, root)
@@ -378,6 +387,8 @@ def run_check(
         "root": str(root),
         "base": base,
         "excluded_files": len(excluded),
+        "skipped_vendored": len(vendored),
+        "skipped_vendored_files": vendored[:100],
         "ignored_by_axiomignore": ignored_count,
         "excluded_changed_functions": excluded_changed_functions,
         "files_scanned": len(files),
@@ -510,6 +521,11 @@ def _render_text(
         lines.append(
             f"{summary['excluded_files']} files excluded as tests/examples "
             "(use --include-tests to scan them)"
+        )
+    if summary.get("skipped_vendored"):
+        lines.append(
+            f"{summary['skipped_vendored']} files skipped as minified/vendored "
+            "(see skipped_vendored_files in --format json)"
         )
     lines.append(f"{over} at/above risk {threshold}; {n_patch} patch candidates ({n_ver} verified)")
 

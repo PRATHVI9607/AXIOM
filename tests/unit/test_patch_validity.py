@@ -58,15 +58,15 @@ def test_sql_already_parameterised_not_flagged():
 def test_command_shell_true():
     c = one('import subprocess\nsubprocess.run(f"ls {cmd}", shell=True)\n', "command_injection")
     assert c.verified
-    assert 'subprocess.run(shlex.split(f"ls {cmd}"), shell=False)' in c.patched_file
-    assert "import shlex" in c.patched_file
+    # each interpolated value is ONE argv element: no shell, no re-splitting of user data
+    assert "subprocess.run(['ls', str(cmd)], shell=False)" in c.patched_file
 
 
 def test_os_system():
     c = one('import os\nos.system(f"ls {cmd}")\n', "command_injection")
     assert c.verified
-    assert 'subprocess.run(shlex.split(f"ls {cmd}"), check=False)' in c.patched_file
-    assert "import shlex" in c.patched_file and "import subprocess" in c.patched_file
+    assert "subprocess.run(['ls', str(cmd)], check=False)" in c.patched_file
+    assert "import subprocess" in c.patched_file
 
 
 def test_os_system_value_used_keeps_int():
@@ -115,7 +115,7 @@ def test_secret_adds_import_after_docstring_and_future():
     lines = c.patched_file.splitlines()
     assert lines[0] == '"""Doc."""' and lines[1].startswith("from __future__")
     assert lines[2] == "import os"
-    assert 'API_KEY = os.environ.get("API_KEY", "")' in c.patched_file
+    assert 'API_KEY = os.environ["API_KEY"]' in c.patched_file
 
 
 def test_secret_no_duplicate_import():
@@ -199,7 +199,7 @@ def test_multi_finding_apply_all_compiles():
     compile(out, "x", "exec")
     ast.parse(out)
     assert out != code and "shell=False" in out and "_axiom_safe_path(" in out and "?" in out
-    assert out.count("def _axiom_safe_path") == 1 and out.count("import shlex") == 1
+    assert out.count("def _axiom_safe_path") == 1 and "['ls', str(cmd)]" in out
     assert gen.generate(out) == [] or all(not c.verified for c in gen.generate(out))
 
 

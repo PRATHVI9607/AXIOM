@@ -40,6 +40,19 @@
   - TSX/JSX/Java/Rust are analysed on save.
 - **API:** graph/health for an un-analysed project return 409. `127.0.0.1` dashboard origins are
   allowed.
+- **Analysis engine** (13 review findings, each with a regression test):
+  - For non-Python languages, every call to a sink is checked for taint, not just the first one.
+  - English messages like `"Update failed: %s"` are no longer flagged as SQL.
+  - SQL held in module constants (`execute(Q % request...)`) is tracked.
+  - Non-ASCII file names can no longer slip past `--base` gating.
+  - The minified-bundle skip applies to JS/TS only and is reported (`skipped_vendored_files`).
+  - A Python call to an unimported name no longer links to same-named functions in other files.
+  - Names referenced in files with no functions (Django `urls.py`) keep code alive.
+  - Two regexes no longer slow down badly on long input.
+- **Safer verified patches:**
+  - Shell commands become an argv list, with each value one argument.
+  - `executable=` and `executescript` are never auto-patched.
+  - Secrets move to `os.environ["X"]` and fail closed when unset.
 - **Performance:** eBPF runtime mapping is linear. Concurrent analyses are bounded so Postgres
   never runs out of connections.
 - **Docs:** removed outdated SETUP, PUBLISHING and PRD docs. The README and ARCHITECTURE describe

@@ -35,6 +35,8 @@ def synth() -> list[ParsedFunction]:
     for _ in range(E):
         a, b = rnd.randrange(N), rnd.randrange(N)
         fns[a].call_refs.append([f"fn{b}", ""])
+        # Python bare calls resolve through an import (or the same file), like real code
+        fns[a].imports[f"fn{b}"] = f"pkg{b % 50}.m{b % 400}.fn{b}"
     for f in fns:
         f.calls = [c for c, _ in f.call_refs]
     return fns
@@ -60,6 +62,7 @@ def test_insights_perf_10k_functions_30k_edges():
     assert len(top) == 20
     timed("articulation_points", lambda: ins.articulation_points(g), 3)
     timed("modules", lambda: ins.modules(g), 3)
-    timed("clones", lambda: ins.clones(fns), 6)
-    s = timed("summary", lambda: ins.summary(g, fns), 9)
+    timed("clones", lambda: ins.clones(fns), 8)  # ~6 s under coverage on a loaded machine
+    # 11 s: the fixture now carries 30k imports (import-aware coupling), like real code
+    s = timed("summary", lambda: ins.summary(g, fns), 11)
     print(f"insights summary result: {s['dead']} cycles={s['cycles']} clones={s['clones']}")

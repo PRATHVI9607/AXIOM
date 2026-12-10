@@ -151,12 +151,6 @@
 0.5
 ],
 [
-"sha256:27955e556c06d6f7e104d1fca62d1c1d",
-"sha256:18c4816b241114e1b78217b4f11171b4",
-"CALLS",
-1.0
-],
-[
 "sha256:27a884540a1dd7b8c03c4e681e227957",
 "sha256:188f5cd21c751d477f678a9b7d5512bd",
 "CALLS",
@@ -735,12 +729,6 @@
 [
 "sha256:aad0c6bc3a8e8929818697ada50c9903",
 "sha256:694e92e0355ec9e33cffd7c41b52a8ba",
-"CALLS",
-1.0
-],
-[
-"sha256:ac75afcb4a37991ca102d3424325446a",
-"sha256:137464268ac80e1d460ed89ad9727015",
 "CALLS",
 1.0
 ],
@@ -20519,9 +20507,7 @@
 ""
 ]
 ],
-"called_by": [
-"sha256:ac75afcb4a37991ca102d3424325446a"
-],
+"called_by": [],
 "calls": [
 "eval"
 ],
@@ -22825,9 +22811,7 @@
 ""
 ]
 ],
-"called_by": [
-"sha256:27955e556c06d6f7e104d1fca62d1c1d"
-],
+"called_by": [],
 "calls": [
 "g"
 ],
@@ -23469,7 +23453,7 @@
 "sha256:137464268ac80e1d460ed89ad9727015": {
 "features": {
 "branches": 0,
-"fan_in": 1,
+"fan_in": 0,
 "fan_out": 0,
 "loc": 2,
 "risk_breakdown": {
@@ -23697,7 +23681,7 @@
 "sha256:18c4816b241114e1b78217b4f11171b4": {
 "features": {
 "branches": 0,
-"fan_in": 1,
+"fan_in": 0,
 "fan_out": 1,
 "loc": 3,
 "risk_breakdown": {
@@ -24202,7 +24186,7 @@
 "features": {
 "branches": 0,
 "fan_in": 0,
-"fan_out": 1,
+"fan_out": 0,
 "loc": 3,
 "risk_breakdown": {
 "complexity": 0.003,
@@ -27138,7 +27122,7 @@
 "features": {
 "branches": 0,
 "fan_in": 1,
-"fan_out": 1,
+"fan_out": 0,
 "loc": 5,
 "risk_breakdown": {
 "complexity": 0.005,
@@ -29010,7 +28994,7 @@
 },
 {
 "confidence": 0.6,
-"description": "Shell command assembled from a string. The patch splits it into argv with shlex and disables the shell; commands relying on pipes, globbing or shell variables need rewriting by hand. Command content is not visible here: verify the command has no shell syntax (pipes/redirects/globs) before applying. Adds: import shlex.",
+"description": "Shell command assembled from a string. The patch splits it into an argv list and disables the shell; commands relying on pipes, globbing or shell variables need rewriting by hand. Command content is not visible here: verify the command has no shell syntax (pipes/redirects/globs) before applying. Adds: import shlex.",
 "diff": "7ea121f904d5bb157dcb94fa327f2a12",
 "imports": [
 "shlex"
@@ -29096,14 +29080,14 @@
 "equiv/flask_app.py": [
 {
 "confidence": 0.85,
-"description": "Credential `SECRET_KEY_HMAC` is hard-coded. Patched to read it from the environment variable SECRET_KEY_HMAC; rotate the exposed value.",
-"diff": "72951cf6a96a4987cc19b2b402d1310a",
+"description": "Credential `SECRET_KEY_HMAC` is hard-coded. Patched to read it from the environment variable SECRET_KEY_HMAC (a missing variable raises KeyError, never an empty secret); rotate the exposed value.",
+"diff": "082b966b9e55a6d718168cb907117763",
 "imports": [],
 "line": 26,
 "needs_helper": false,
 "original": "e83112df1ea883bc82053458e6df0a2d",
-"patched": "16ea548b77580f8155b007e732bbc582",
-"patched_file": "aed0bf2f6f0239f3a7ddc3c9fe4f8a2c",
+"patched": "db6487d21009aa25f8ccbf3925e0fcc4",
+"patched_file": "b5d499cfe484acfc65d2dee7ccaea491",
 "pattern": "hardcoded_credentials",
 "test_results": {
 "compiles": 1,
@@ -29114,14 +29098,14 @@
 },
 {
 "confidence": 0.85,
-"description": "Credential `SECRET_KEY_HMAC_2` is hard-coded. Patched to read it from the environment variable SECRET_KEY_HMAC_2; rotate the exposed value.",
-"diff": "87271706a9abc955e235f8993eb7ddf1",
+"description": "Credential `SECRET_KEY_HMAC_2` is hard-coded. Patched to read it from the environment variable SECRET_KEY_HMAC_2 (a missing variable raises KeyError, never an empty secret); rotate the exposed value.",
+"diff": "6a626c829daacd32ce62bbe986804b3c",
 "imports": [],
 "line": 27,
 "needs_helper": false,
 "original": "a34a6d5dc3045ed1c86d7a9b3d826ff8",
-"patched": "11f3a5c5672f9e93bc00a28e3a7dec2c",
-"patched_file": "c2c2c2b7b12feb65b7511abf947c9dbe",
+"patched": "02270057a5405bc991366fa9e7424eea",
+"patched_file": "70f2c592b55d0b61967cfb3ed5f6e184",
 "pattern": "hardcoded_credentials",
 "test_results": {
 "compiles": 1,
@@ -29132,14 +29116,14 @@
 },
 {
 "confidence": 0.85,
-"description": "Credential `secret_key` is hard-coded. Patched to read it from the environment variable SECRET_KEY; rotate the exposed value.",
-"diff": "656f95447971debdd4445595b1654996",
+"description": "Credential `secret_key` is hard-coded. Patched to read it from the environment variable SECRET_KEY (a missing variable raises KeyError, never an empty secret); rotate the exposed value.",
+"diff": "ce6eca74f9e7bbd1d86a61081aa32d98",
 "imports": [],
 "line": 28,
 "needs_helper": false,
 "original": "d26fd3ec9f10e8aeab5e96de57511804",
-"patched": "e8d275ed9e9d76e594edfe957e4bb045",
-"patched_file": "dafdd610f89d4b5859e6aecac43c870e",
+"patched": "36d75697ec162165e1da4a42d8681bbf",
+"patched_file": "8cdaaf62ee3e2fe280506e6d12524ba7",
 "pattern": "hardcoded_credentials",
 "test_results": {
 "compiles": 1,
@@ -29150,14 +29134,14 @@
 },
 {
 "confidence": 0.85,
-"description": "Credential `password` is hard-coded. Patched to read it from the environment variable PASSWORD; rotate the exposed value.",
-"diff": "b51cad08c58859f55488c92101306ff3",
+"description": "Credential `password` is hard-coded. Patched to read it from the environment variable PASSWORD (a missing variable raises KeyError, never an empty secret); rotate the exposed value.",
+"diff": "cac20421f6cebd4c9c077d9ba43d2b3c",
 "imports": [],
 "line": 63,
 "needs_helper": false,
 "original": "dccd3eac3d306739286b600dbd6f91cc",
-"patched": "e6475093cd8e6628901ccb06a19c9c57",
-"patched_file": "7857b0752f904052414058715e7d7a5c",
+"patched": "522ab2490dfa257b2d023a68a20f32d6",
+"patched_file": "879b54ac32d2897b32536c865155f136",
 "pattern": "hardcoded_credentials",
 "test_results": {
 "compiles": 1,
@@ -29351,7 +29335,7 @@
 "equiv/traps.py": [
 {
 "confidence": 0.6,
-"description": "Shell command assembled from a string. The patch splits it into argv with shlex and disables the shell; commands relying on pipes, globbing or shell variables need rewriting by hand. Command content is not visible here: verify the command has no shell syntax (pipes/redirects/globs) before applying. Adds: import shlex.",
+"description": "Shell command assembled from a string. The patch splits it into an argv list and disables the shell; commands relying on pipes, globbing or shell variables need rewriting by hand. Command content is not visible here: verify the command has no shell syntax (pipes/redirects/globs) before applying. Adds: import shlex.",
 "diff": "f93a18569df5a696b278a50f7c1862a7",
 "imports": [
 "shlex"
@@ -29371,14 +29355,14 @@
 },
 {
 "confidence": 0.85,
-"description": "Credential `API_KEY` is hard-coded. Patched to read it from the environment variable API_KEY; rotate the exposed value.",
-"diff": "cb57d253651f9ab1eb7df891895892e4",
+"description": "Credential `API_KEY` is hard-coded. Patched to read it from the environment variable API_KEY (a missing variable raises KeyError, never an empty secret); rotate the exposed value.",
+"diff": "838a75b123c7c5c86bdbe3aefa924da1",
 "imports": [],
 "line": 11,
 "needs_helper": false,
 "original": "9f32e95f818c59fb6d7bf51c7bfc1324",
-"patched": "478d14d476d935a0ccc176d9c7d2aef8",
-"patched_file": "8c87a77096719c4669cb80012362a904",
+"patched": "a65798417dafac7fd3bc703076d387d6",
+"patched_file": "e3f549a852fd597658d3e032dcc8d67e",
 "pattern": "hardcoded_credentials",
 "test_results": {
 "compiles": 1,
@@ -29439,7 +29423,7 @@
 },
 {
 "confidence": 0.6,
-"description": "Shell command assembled from a string. The patch splits it into argv with shlex and disables the shell; commands relying on pipes, globbing or shell variables need rewriting by hand. Command content is not visible here: verify the command has no shell syntax (pipes/redirects/globs) before applying. Adds: import shlex.",
+"description": "Shell command assembled from a string. The patch splits it into an argv list and disables the shell; commands relying on pipes, globbing or shell variables need rewriting by hand. Command content is not visible here: verify the command has no shell syntax (pipes/redirects/globs) before applying. Adds: import shlex.",
 "diff": "0c79f9e7927752d40b7db37cd568a9ae",
 "imports": [
 "shlex"
@@ -29525,14 +29509,14 @@
 },
 {
 "confidence": 0.85,
-"description": "Credential `password` is hard-coded. Patched to read it from the environment variable PASSWORD; rotate the exposed value.",
-"diff": "760f08d499b53b155b53cc3cadb18e41",
+"description": "Credential `password` is hard-coded. Patched to read it from the environment variable PASSWORD (a missing variable raises KeyError, never an empty secret); rotate the exposed value.",
+"diff": "09c70c9d7864ac9b6427dd8462000af5",
 "imports": [],
 "line": 45,
 "needs_helper": false,
 "original": "981fa427ea4ccd911f2565c7471298f7",
-"patched": "9600ba91c102c92d069da651ca4fcb7c",
-"patched_file": "12c76d9d6bc97d90510787017681d99f",
+"patched": "7401c87eae2a154e50b1554619f3b008",
+"patched_file": "3f987aa798cc61c8a70d1eeeb313a9c1",
 "pattern": "hardcoded_credentials",
 "test_results": {
 "compiles": 1,

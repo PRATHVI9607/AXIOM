@@ -14,6 +14,7 @@ import operator
 import os
 import re
 import stat
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -142,6 +143,7 @@ class ParsedFunction:
     call_refs: list[list[str]] = field(default_factory=list)  # [callee, receiver] per distinct call
     class_bases: list[str] = field(default_factory=list)  # base classes / traits of class_name
     decorators: list[str] = field(default_factory=list)  # decorator lines (`@app.route(..)`)
+    sql_consts: list[str] = field(default_factory=list)  # module-level SQL string names it uses
 
     def __post_init__(self) -> None:
         if not self.qualified_name:
@@ -167,6 +169,7 @@ class ParsedFunction:
             "imports": dict(self.imports),
             "last_modified": self.last_modified.isoformat(),
             "content_hash": self.content_hash,
+            **({"sql_consts": list(self.sql_consts)} if self.sql_consts else {}),
         }
 
     @classmethod
@@ -196,6 +199,7 @@ class ParsedFunction:
             call_refs=[list(r) for r in d.get("call_refs", [])],
             class_bases=list(d.get("class_bases", [])),
             decorators=list(d.get("decorators", [])),
+            sql_consts=list(d.get("sql_consts", [])),
         )
 
 
@@ -378,6 +382,7 @@ class ASTParser:
             else:  # "v": variable_declarator (JS/TS require)
                 _collect_require(node, text, imports)
 
+        sql_names = _sql_constants(source) if language == "python" else []
         counts: dict[str, int] = {}
         functions: list[ParsedFunction] = []
         for u in sorted(done, key=lambda x: x.node.start_byte):
@@ -403,6 +408,7 @@ class ASTParser:
                     call_refs=refs,
                     class_bases=_ancestors(u.bases, file_bases),
                     decorators=_decorators(u.node, data),
+                    sql_consts=[n for n in sql_names if n in body],
                 )
             )
         return functions
@@ -831,6 +837,8 @@ def _collect_imports(node: Any, language: str, text: Any, imp: dict[str, str]) -
         else:
             mod_n = node.child_by_field_name("module_name")
             mod = text(mod_n).lstrip(".") if mod_n is not None else ""
+            if mod and any(c.type == "wildcard_import" for c in node.children):
+                imp["*" + mod] = mod  # `from mod import *`: bare names may come from mod
             for c in node.children_by_field_name("name"):
                 if c.type == "aliased_import":
                     nm, al = c.child_by_field_name("name"), c.child_by_field_name("alias")
@@ -976,6 +984,9 @@ IGNORE_DIRS = frozenset(
 )
 
 
+_JS_TS_EXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx")
+
+
 def _read_head(path: Path | str) -> str:
     """First 4096 characters of a file ('' when unreadable)."""
     try:
@@ -986,13 +997,32 @@ def _read_head(path: Path | str) -> str:
 
 
 def looks_generated(path: Path, head: str | None = None) -> bool:
-    """True for *.min.*/bundle names or a >2000-char line in the first 4 KB."""
+    """True for *.min.*/bundle names, or (JS/TS only) a >2000-char line in the first 4 KB."""
     name = path.name.lower()
     if ".min." in name or name.endswith((".bundle.js", ".bundle.ts", "-min.js")):
         return True
+    if path.suffix.lower() not in _JS_TS_EXT:  # long literal lines are normal in .py/.go/...
+        return False
     if head is None:
         head = _read_head(path)
     return any(len(line) > 2000 for line in head.split("\n"))
+
+
+_SQL_CONST = re.compile(
+    r"""^([A-Za-z_]\w*)\s*(?::[^=\n]+)?=\s*[rR]?(?:\"\"\"|\'\'\'|["'])(?=(?P<v>(?s:.){0,240}))""",
+    re.M,
+)
+_SQL_START = re.compile(
+    r"(?is)\s*(?:select\b.{0,2000}?\bfrom\b|update\s+\S+\s+set\b"
+    r"|insert\s+(?:or\s+\w+\s+)?into\s+\S+|delete\s+from\s+\S+)"
+)
+
+
+def _sql_constants(source: str) -> list[str]:
+    """Names of module-level assignments whose string value reads as SQL (`Q = "SELECT ..."`)."""
+    if not re.search(r"(?i)select|update|insert|delete", source):
+        return []
+    return [m[1] for m in _SQL_CONST.finditer(source) if _SQL_START.match(m["v"])]
 
 
 def _decorators(node: Any, data: bytes) -> list[str]:
@@ -1040,8 +1070,16 @@ def looks_vendored(path: Path, rel: str, size: int, head: str | None = None) -> 
     return big and bool(_BANNER_RX.search(head[:2048]))
 
 
-def collect_source_files(root: str, languages: list[str] | None = None) -> list[str]:
+def collect_source_files(
+    root: str,
+    languages: list[str] | None = None,
+    keep: Collection[Path] = (),
+    skipped: list[str] | None = None,
+) -> list[str]:
     """Walk a project root for supported source files, skipping deps/build/generated files.
+
+    ``keep`` holds resolved paths that are never skipped as generated/vendored (the files a
+    `--base` diff changed); ``skipped`` collects the root-relative paths that were.
 
     Ignored directory names are pruned during the walk (never descended into) and only
     apply below ``root``, so a project living under e.g. ``~/build/app`` still works.
@@ -1073,9 +1111,12 @@ def collect_source_files(root: str, languages: list[str] | None = None) -> list[
                 continue
             path = Path(full)
             head = _read_head(full)
-            if looks_generated(path, head) or looks_vendored(
-                path, os.path.relpath(full, root).replace(os.sep, "/"), size, head
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            if (looks_generated(path, head) or looks_vendored(path, rel, size, head)) and not (
+                keep and path.resolve() in keep
             ):
+                if skipped is not None:
+                    skipped.append(rel)
                 continue
             files.append(full)
     files.sort()

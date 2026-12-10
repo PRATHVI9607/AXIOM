@@ -15,6 +15,7 @@ import difflib
 import json
 import logging
 import re
+import shlex
 from collections import Counter, deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -103,7 +104,7 @@ PATTERNS: list[PatternRule] = [
     ),
     PatternRule(
         "path_traversal",
-        re.compile(r"open\([^)]*(\.\.|request\.|input\(|argv)"),
+        re.compile(r"open\([^)]{0,300}(\.\.|request\.|input\(|argv)"),
         0.4,
         "file path from user-controlled input",
     ),
@@ -119,7 +120,7 @@ PATTERNS: list[PatternRule] = [
     ),
     PatternRule(
         "unchecked_null",
-        re.compile(r"\.get\([^)]*\)\.\w+"),
+        re.compile(r"\.get\([^)]{0,300}\)\.\w+"),
         0.3,
         "Optional value dereferenced without a None check",
     ),
@@ -679,6 +680,10 @@ def _detect_sql(ctx: _Ctx) -> list[_Finding]:
                 )
             if problem:
                 raise _Unsupported(problem)
+            if call.func.attr == "executescript":  # type: ignore[attr-defined]
+                raise _Unsupported(
+                    "executescript takes no parameters; split it into execute() calls"
+                )
             if asyncpg:
                 raise _Unsupported("asyncpg uses $n placeholders")
             if len(call.args) != 1 or call.keywords or not ctx.call_arg_is_plain(call, arg):
@@ -730,7 +735,7 @@ _SUBPROC = {
     "subprocess.Popen",
 }
 _SHELL_DESC = (
-    "Shell command assembled from a string. The patch splits it into argv with shlex and disables"
+    "Shell command assembled from a string. The patch splits it into an argv list and disables"
     " the shell; commands relying on pipes, globbing or shell variables need rewriting by hand."
 )
 
@@ -769,6 +774,49 @@ def _shell_caveat(cmd: ast.expr) -> str:
     return _META_CAVEAT if _shell_meta(cmd) else ""
 
 
+_FIELD = re.compile("\ue000(\\d+)\ue001")
+
+
+def _argv_text(ctx: _Ctx, cmd: ast.expr) -> tuple[str, bool]:
+    """Python source of the argv for shell command ``cmd``, and whether it needs `import shlex`.
+
+    An f-string is split on its literal template only, each `{field}` stays ONE argv element
+    (shlex.split after interpolation would split on spaces inside the value). Anything else
+    falls back to `shlex.split(expr)`.
+    """
+    if not isinstance(cmd, ast.JoinedStr):
+        return f"shlex.split({ctx.seg(cmd)})", True
+    tpl = ""
+    fields: list[str] = []
+    for v in cmd.values:
+        if isinstance(v, ast.Constant):
+            tpl += str(v.value)
+        elif isinstance(v, ast.FormattedValue) and v.conversion == -1 and v.format_spec is None:
+            tpl += f"\ue000{len(fields)}\ue001"
+            fields.append(ctx.seg(v.value))
+        else:
+            raise _Unsupported("f-string field with a conversion or format spec")
+    try:
+        words = shlex.split(tpl)
+    except ValueError as exc:
+        raise _Unsupported(f"command template is not shell-splittable ({exc})") from exc
+    if not words:
+        raise _Unsupported("empty command template")
+    if _FIELD.search(words[0]):  # f"{cmd}" / f"{EDITOR} {path}": the value chooses the program
+        raise _Unsupported("the program name comes from a value; build the argv list by hand")
+    items = []
+    for w in words:
+        pieces = _FIELD.split(w)  # literal, index, literal, index, ...
+        items.append(
+            " + ".join(
+                f"str({fields[int(x)]})" if i % 2 else repr(x)
+                for i, x in enumerate(pieces)
+                if i % 2 or x
+            )
+        )
+    return f"[{', '.join(items)}]", False
+
+
 _TRIG_COMMAND = _Trig(("subprocess", "system", "popen", "shell"))
 
 
@@ -799,14 +847,13 @@ def _detect_command(ctx: _Ctx) -> list[_Finding]:
                     raise _Unsupported(
                         "argument list combined with shell=True has shell-specific semantics"
                     )
-                imports = ctx.imports_for("shlex")
+                if any(k.arg == "executable" for k in call.keywords):
+                    raise _Unsupported("executable= would run the program with the command text")
+                argv, needs_shlex = _argv_text(ctx, cmd)
+                imports = ctx.imports_for("shlex") if needs_shlex else ()
                 cs, ce = ctx.span(cmd)
                 ks, ke = ctx.span(shell_kw.value)
-                return (
-                    [Edit(cs, ce, f"shlex.split({ctx.code[cs:ce]})"), Edit(ks, ke, "False")],
-                    imports,
-                    False,
-                )
+                return ([Edit(cs, ce, argv), Edit(ks, ke, "False")], imports, False)
 
             risky = cmd is not None and isinstance(cmd, (ast.JoinedStr, ast.BinOp))
             f = _call_edits_finding(
@@ -823,10 +870,11 @@ def _detect_command(ctx: _Ctx) -> list[_Finding]:
             ) -> tuple[list[Edit], tuple[str, ...], bool]:
                 if len(call.args) != 1 or call.keywords or isinstance(arg, ast.Starred):
                     raise _Unsupported("unusual os.system call shape")
-                imports = ctx.imports_for("shlex", "subprocess")
+                argv, needs_shlex = _argv_text(ctx, arg)
+                imports = ctx.imports_for(*(("shlex",) if needs_shlex else ()), "subprocess")
                 s, e = ctx.span(call)
                 tail = "" if isinstance(ctx.parents.get(call), ast.Expr) else ".returncode"
-                text = f"subprocess.run(shlex.split({ctx.seg(arg)}), check=False){tail}"
+                text = f"subprocess.run({argv}, check=False){tail}"
                 return [Edit(s, e, text)], imports, False
 
             risky = isinstance(arg, (ast.JoinedStr, ast.BinOp))
@@ -1152,7 +1200,7 @@ def _detect_creds(ctx: _Ctx) -> list[_Finding]:
                 raise _Unsupported("chained or unpacked assignment")
             imports = ctx.imports_for("os")
             s, e = ctx.span(value)
-            return [Edit(s, e, f'os.environ.get("{name.upper()}", "")')], imports, False
+            return [Edit(s, e, f'os.environ["{name.upper()}"]')], imports, False
 
         out.append(
             _call_edits_finding(
@@ -1161,7 +1209,7 @@ def _detect_creds(ctx: _Ctx) -> list[_Finding]:
                 "hardcoded_credentials",
                 conf,
                 f"Credential `{name}` is hard-coded. Patched to read it from the environment variable"
-                f" {name.upper()}; rotate the exposed value.",
+                f" {name.upper()} (a missing variable raises KeyError, never an empty secret); rotate the exposed value.",
                 build,
             )
         )
@@ -1519,7 +1567,7 @@ _LANG_RULES: dict[str, list[tuple[str, _Searcher, str]]] = {
         ),
         (
             "command_injection",
-            re.compile(r"\b(?:exec|execSync)\s*\(\s*(?:`[^`\n]*\$\{|[^)\n]*\+)"),
+            re.compile(r"\b(?:exec|execSync)\s*\(\s*(?:`[^`\n]{0,300}\$\{|[^)\n]{0,300}\+)"),
             "Shell command built from input; use execFile with an argv array.",
         ),
         (
@@ -1564,7 +1612,7 @@ _LANG_RULES: dict[str, list[tuple[str, _Searcher, str]]] = {
         ),
         (
             "path_traversal",
-            re.compile(r"new\s+File(?:InputStream)?\s*\([^)\n]*(?:getParameter|\+)"),
+            re.compile(r"new\s+File(?:InputStream)?\s*\([^)\n]{0,300}(?:getParameter|\+)"),
             "File path from input; normalise and confine it.",
         ),
         (
@@ -1589,7 +1637,9 @@ _LANG_RULES: dict[str, list[tuple[str, _Searcher, str]]] = {
         ),
         (
             "path_traversal",
-            re.compile(r"os\.(?:Open|ReadFile)\(\s*[^)\n]*(?:r\.URL|FormValue|\.Query\(\)|\+)"),
+            re.compile(
+                r"os\.(?:Open|ReadFile)\(\s*[^)\n]{0,300}(?:r\.URL|FormValue|\.Query\(\)|\+)"
+            ),
             "File path from request data; clean and confine it.",
         ),
         ("weak_hash", re.compile(r"\b(?:md5|sha1)\.(?:New|Sum)\("), "Weak hash; use sha256."),

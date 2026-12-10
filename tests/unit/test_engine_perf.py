@@ -27,6 +27,7 @@ def synth(n: int = 10_000, calls: int = 30_000) -> list[ParsedFunction]:
     for _ in range(calls):
         a, b = rnd.randrange(n), rnd.randrange(n)
         fns[a].call_refs.append([f"fn{b}", ""])
+        fns[a].imports[f"fn{b}"] = f"pkg{b % 50}.m{b % 400}.fn{b}"  # resolve like real code
     for f in fns:
         f.calls = [c for c, _ in f.call_refs]
     return fns

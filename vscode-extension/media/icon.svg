@@ -1,5 +1,5 @@
 <svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-  <!-- AXIOM icon: an original anime-style magic circle (rune band, hexagram) around a sharp 'A'
+  <!-- AXIOM icon: an original anime-style magic circle (rune band, hexagram) around a blade-like 'L'
        crest. Source of icon.png: resvg -w 128 -h 128 icon.svg icon.png -->
   <defs>
     <radialGradient id="bg" cx="50%" cy="50%" r="70%">
@@ -78,22 +78,18 @@
   <circle cx="256" cy="256" r="110" fill="none" stroke="url(#ring)" stroke-width="3"/>
   <circle cx="256" cy="256" r="110" fill="none" stroke="url(#ringGlow)" stroke-width="7" opacity=".55" filter="url(#glow)"/>
   <g fill="#22e0d0" stroke="#22e0d0" filter="url(#glowBig)" opacity=".9">
-  <path d="M256 150 L322 352 L294 352 L256 222 L218 352 L190 352 Z"/>
-  <path d="M235.5 292 L276.5 292 L280.6 306 L231.4 306 Z"/>
-  <path d="M174 352 L234 352 M278 352 L338 352" stroke-width="7" stroke-linecap="round"/>
+  <path d="M223 144 L242 176 L242 316 L310 316 L338 334 L310 352 L204 352 L204 176 Z"/>
 </g>
   <g fill="url(#crest)" stroke="#e6fff4">
-  <path d="M256 150 L322 352 L294 352 L256 222 L218 352 L190 352 Z"/>
-  <path d="M235.5 292 L276.5 292 L280.6 306 L231.4 306 Z"/>
-  <path d="M174 352 L234 352 M278 352 L338 352" stroke-width="7" stroke-linecap="round"/>
+  <path d="M223 144 L242 176 L242 316 L310 316 L338 334 L310 352 L204 352 L204 176 Z"/>
 </g>
-  <path d="M256 150 L190 352 L218 352 L256 222 Z" fill="url(#crestL)" opacity=".85"/>
-  <path d="M256 156 L260 168 L256 214" fill="none" stroke="#ffffff" stroke-width="2" opacity=".8"/>
+  <path d="M223 144 L204 176 L204 352 L223 352 Z" fill="url(#crestL)" opacity=".85"/>
+  <path d="M242 316 L310 316 L338 334 L242 334 Z" fill="#ffffff" opacity=".35"/>
+  <path d="M223 152 L223 244" stroke="#ffffff" stroke-width="2" opacity=".8"/>
   <rect x="40" y="254" width="432" height="4" rx="2" fill="url(#flare)" filter="url(#glow)"/>
   <rect x="96" y="255" width="320" height="2" rx="1" fill="url(#flare)"/>
-  <path d="M238 299 L256 286 L274 299 L256 312 Z" fill="#0fb8c9" stroke="#ffffff" stroke-width="2"/>
-  <path d="M256 286 L274 299 L256 299 Z" fill="#c8ffe4" opacity=".75"/>
-
+  <path d="M223 248 L233 266 L223 284 L213 266 Z" fill="#0fb8c9" stroke="#ffffff" stroke-width="2"/>
+  <path d="M223 248 L233 266 L223 266 Z" fill="#c8ffe4" opacity=".75"/>
   <g fill="#ffffff">
     <path d="M150 112 L153 121 L162 124 L153 127 L150 136 L147 127 L138 124 L147 121 Z" opacity=".85"/>
     <path d="M376 392 L378 398 L384 400 L378 402 L376 408 L374 402 L368 400 L374 398 Z" opacity=".7"/>

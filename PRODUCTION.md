@@ -62,7 +62,7 @@ docker compose up --build -d      # api + postgres + chromadb, health-checked, A
 **Kubernetes (Helm):**
 ```bash
 helm install axiom k8s/helm/axiom \
-  --set image.repository=ghcr.io/prathvi9607/axiom --set image.tag=2.1.2 \
+  --set image.repository=ghcr.io/prathvi9607/axiom --set image.tag=2.1.3 \
   --set env.AXIOM_AUTH_REQUIRED=true --set ingress.enabled=true --set ingress.host=axiom.yourco.com
 ```
 Put the DB password and JWT keys in a Kubernetes Secret, not `values.yaml`.

@@ -34,6 +34,7 @@ EXT_TO_LANG: dict[str, str] = {
     ".tsx": "typescript",
     ".go": "go",
     ".cpp": "cpp",
+    ".c": "cpp",  # tree-sitter-cpp parses C
     ".cc": "cpp",
     ".cxx": "cpp",
     ".hpp": "cpp",
@@ -612,6 +613,9 @@ _HTTP_CLIENTS = frozenset(
 )
 
 
+_KOA_ROUTER = re.compile(r"(?i)(?:router|app|api|routes?)$")
+
+
 def _route_call(node: Any, text: Any) -> tuple[str, str, str] | None:
     """(callee, VERB, path) for an inline route handler: ``app.get('/x', (req, res) => ..)``."""
     args = node.parent
@@ -630,10 +634,16 @@ def _route_call(node: Any, text: Any) -> tuple[str, str, str] | None:
         or first is None
         or first.type not in ("string", "template_string")
         or first.id == node.id
-        or (ps := node.child_by_field_name("parameters")) is None
-        or len(ps.named_children) < 2
-    ):  # a handler takes (req, res): `cache.get('k', () => 1)` is not a route
+    ):
         return None
+    ps = node.child_by_field_name("parameters")
+    one = node.child_by_field_name("parameter")  # `async ctx => ..` (no parentheses)
+    params = ps.named_children if ps is not None else [one] if one is not None else []
+    names = [text(p.child_by_field_name("pattern") or p) for p in params]  # `ctx: Context`
+    obj = fn.child_by_field_name("object")
+    koa = names == ["ctx"] and obj is not None and _KOA_ROUTER.search(str(text(obj)))
+    if len(params) < 2 and not koa:
+        return None  # a handler takes (req, res): `cache.get('k', () => 1)` is not a route
     return str(text(fn)), str(text(prop)).upper(), str(text(first))[1:-1]
 
 

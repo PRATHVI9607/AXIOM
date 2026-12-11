@@ -15,15 +15,9 @@ from axiom.services.ast_service import ParsedFunction, collect_source_files, fun
 from axiom.services.credentials import SECRET_MATCHER
 from axiom.services.gnn_service import get_gnn
 from axiom.services.patch_service import PatchGenerator
+from tests.conftest import write_files
 
 GEN = PatchGenerator()
-
-
-def _write(root: Path, files: dict[str, str]) -> None:
-    for name, src in files.items():
-        p = root / name
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(src, encoding="utf-8")
 
 
 def _check(root: Path, capsys: pytest.CaptureFixture[str], *flags: str) -> dict:
@@ -53,8 +47,8 @@ def _risk(report: dict) -> dict[str, tuple[float, list[str]]]:
 def test_non_python_sink_checks_every_call_site(tmp_path, capsys, name, first, second) -> None:
     """A constant call placed before the tainted one must not lower the function's risk."""
     const = "exec('date'); " if name.endswith(".js") else 'exec.Command("ls"); '
-    _write(tmp_path / "only", {name: first + second})
-    _write(tmp_path / "both", {name: first + const + second})
+    write_files(tmp_path / "only", {name: first + second})
+    write_files(tmp_path / "both", {name: first + const + second})
     only = _risk(_check(tmp_path / "only", capsys))["run"][0]
     both = _risk(_check(tmp_path / "both", capsys))["run"][0]
     assert both >= only > 0.4
@@ -69,7 +63,7 @@ def test_non_python_sink_checks_every_call_site(tmp_path, capsys, name, first, s
     ],
 )
 def test_english_messages_are_not_sql(tmp_path, capsys, name, src) -> None:
-    _write(tmp_path, {name: src})
+    write_files(tmp_path, {name: src})
     for _, signals in _risk(_check(tmp_path, capsys)).values():
         assert "sql_concat" not in signals and "sql_format" not in signals
 
@@ -83,10 +77,12 @@ def test_non_ascii_changed_file_is_gated(tmp_path, capsys) -> None:
     git("init", "-q")
     git("config", "user.email", "t@t")
     git("config", "user.name", "t")
-    _write(tmp_path, {"plain.py": "def ok():\n    return 1\n"})
+    write_files(tmp_path, {"plain.py": "def ok():\n    return 1\n"})
     git("add", ".")
     git("commit", "-qm", "base")
-    _write(tmp_path, {"vüe.py": "import os\ndef run(request):\n    os.system(request.args['c'])\n"})
+    write_files(
+        tmp_path, {"vüe.py": "import os\ndef run(request):\n    os.system(request.args['c'])\n"}
+    )
     git("add", ".")
     git("commit", "-qm", "change")
     report = _check(tmp_path, capsys, "--base", "HEAD~1")
@@ -95,7 +91,7 @@ def test_non_ascii_changed_file_is_gated(tmp_path, capsys) -> None:
 
 def test_long_line_python_file_is_scanned(tmp_path, capsys) -> None:
     """The minified-bundle heuristic applies to JS only; a long comment never hides a .py file."""
-    _write(
+    write_files(
         tmp_path,
         {
             "a.py": "# "
@@ -108,7 +104,9 @@ def test_long_line_python_file_is_scanned(tmp_path, capsys) -> None:
 
 
 def test_skipped_bundle_is_reported(tmp_path, capsys) -> None:
-    _write(tmp_path, {"app.min.js": "var a=1;" * 400 + "\n", "ok.py": "def f():\n    return 1\n"})
+    write_files(
+        tmp_path, {"app.min.js": "var a=1;" * 400 + "\n", "ok.py": "def f():\n    return 1\n"}
+    )
     report = _check(tmp_path, capsys)
     assert report["skipped_vendored"] == 1 and report["skipped_vendored_files"] == ["app.min.js"]
 
@@ -163,7 +161,7 @@ def test_python_bare_call_needs_an_import_to_cross_files() -> None:
 
 
 def test_reference_in_a_file_without_functions_keeps_code_alive(tmp_path) -> None:
-    _write(
+    write_files(
         tmp_path,
         {
             "dj/urls.py": "from . import views\nurlpatterns = [path('about/', views.about)]\n",
@@ -196,7 +194,7 @@ def test_line_rules_are_linear_on_long_lines(code: str, lang: str) -> None:
 
 
 def test_module_level_sql_constant_is_tracked(tmp_path, capsys) -> None:
-    _write(
+    write_files(
         tmp_path,
         {
             "a.py": 'Q = "SELECT * FROM u WHERE n=%s"\nT = "SELECT * FROM u WHERE n={}"\n'
@@ -245,7 +243,7 @@ def test_module_level_sql_constant_is_tracked(tmp_path, capsys) -> None:
 )
 def test_concatenated_sql_is_still_sql(tmp_path, capsys, name, src) -> None:
     """Regression: the SQL-shape rule must see keywords split across concatenated literals."""
-    _write(tmp_path, {name: src})
+    write_files(tmp_path, {name: src})
     signals = _risk(_check(tmp_path, capsys))["f"][1]
     assert {"sql_concat", "sql_format"} & set(signals), signals
 
@@ -255,13 +253,13 @@ def test_sql_shape_does_not_cross_string_literals(tmp_path, capsys) -> None:
         "function f(el) {\n  if (el.type === 'select') {\n"
         "    return Array.from(el.options).map(o => `${o.value}`)\n  }\n}\n"
     )
-    _write(tmp_path, {"a.js": src})
+    write_files(tmp_path, {"a.js": src})
     for _, signals in _risk(_check(tmp_path, capsys)).values():
         assert "sql_concat" not in signals
 
 
 def test_sql_shape_regex_is_fast_on_repeated_keywords(tmp_path, capsys) -> None:
-    _write(tmp_path, {"a.js": "const s = `select " + "from " * 50000 + "`;\n"})
+    write_files(tmp_path, {"a.js": "const s = `select " + "from " * 50000 + "`;\n"})
     t = time.perf_counter()
     _check(tmp_path, capsys)
     assert time.perf_counter() - t < 3
@@ -286,7 +284,7 @@ def test_non_utf8_changed_file_does_not_crash(tmp_path, capsys) -> None:
     git("init", "-q")
     git("config", "user.email", "t@t")
     git("config", "user.name", "t")
-    _write(tmp_path, {"plain.py": "def ok():\n    return 1\n"})
+    write_files(tmp_path, {"plain.py": "def ok():\n    return 1\n"})
     git("add", ".")
     git("commit", "-qm", "base")
     bad = Path(os.fsdecode(bytes(tmp_path) + b"/caf\xe9.py"))
@@ -302,5 +300,5 @@ def test_sql_split_across_adjacent_literals(tmp_path, capsys) -> None:
         "def f(c, request):\n    t = request.args['t']\n"
         "    c.execute(f'SELECT {t} '\n              f'FROM users WHERE x = 1')\n"
     )
-    _write(tmp_path, {"a.py": src})
+    write_files(tmp_path, {"a.py": src})
     assert _risk(_check(tmp_path, capsys))["f"][0] >= 0.7

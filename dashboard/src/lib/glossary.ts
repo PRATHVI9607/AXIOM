@@ -41,6 +41,9 @@ export const SIGNAL_TEXT: Record<string, string> = {
   unsafe_eval: "Runs text as code",
   deserialization: "Loads untrusted data unsafely",
   hardcoded_credentials: "Secret stored in source",
+  shell_c: "Input can reach a shell (sh -c)",
+  template_write: "Input is saved into a template file",
+  dom_xss: "URL data is written into the page",
 };
 
 /** Human sentence for a risk signal, falling back to the raw name with spaces. */

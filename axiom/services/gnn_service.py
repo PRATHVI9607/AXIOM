@@ -28,6 +28,7 @@ from axiom.services.taint import (
     Helper,
     analyze,
     wrapper_calls,
+    wrapper_helper,
     wrapper_sinks,
 )
 
@@ -52,8 +53,9 @@ _SQL = (
 # _STRING_SIGNALS which inherently involve literals (run on comment-stripped text, code-anchored).
 # Severities are calibrated per-signal probabilities; combined as 1 - prod(1 - sev).
 _STRING_SIGNALS = frozenset(
-    {"sql_format", "sql_concat", "hardcoded_secret", "path_traversal", "weak_hash_js", "xss"}
-)
+    {"sql_format", "sql_concat", "hardcoded_secret", "path_traversal", "weak_hash_js", "xss",
+     "shell_c"}
+)  # fmt: skip
 _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
     # Severity bands (CWE-style): critical 0.85, high 0.75-0.80, medium 0.5-0.6, low 0.3-0.4.
     # The default gate (0.7) fails on high and critical findings only.
@@ -72,6 +74,14 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         ("python",),
         r"\bsubprocess\.(?:run|call|Popen|check_output|check_call)\s*\((?s:.){0,300}?shell\s*=\s*True",
     ),
+    (  # ["sh", "-c", cmd]: a shell parses cmd exactly as with shell=True
+        "shell_c",
+        0.85,
+        ("python",),
+        r"""\b(?:subprocess\.\w+|os\.(?:exec|spawn)\w*)\s*\((?s:.){0,80}?["'](?:/(?:usr/)?bin/)?(?:ba|z|da|k)?sh["']\s*,\s*["']-c["']""",
+    ),
+    # Jinja source written to a file with values pasted in: stored SSTI once it is rendered.
+    ("template_write", 0.85, ("python",), r"\.write(?:_text)?\s*\("),
     ("pickle_load", 0.80, ("python",), r"\b(?:pickle|cPickle|marshal|dill)\.loads?\s*\("),
     (
         "yaml_unsafe_load",
@@ -84,7 +94,10 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         0.85,
         ("python",),
         # (?P=q) closes on the SAME quote, so "... n='" + name + "'" is still matched.
-        rf"""(?i)\.execute(?:many)?\s*\(\s*(?:f["']\s*{_SQL}|(?P<q>["'])\s*{_SQL}(?:(?!(?P=q)).)*(?P=q)\s*(?:%|\+|\.format\s*\())""",
+        rf"""(?i)\.execute(?:many)?\s*\(\s*(?:f["']\s*{_SQL}|(?P<q>["'])\s*{_SQL}(?:(?!(?P=q)).)*(?P=q)\s*(?:%|\+|\.format\s*\())"""
+        # Django raw-SQL fragments built by formatting: .extra(where=[".." % x]), RawSQL(f"..")
+        r"""|(?:\.extra\s*\([^)]{0,300}?\b(?:where|select|tables|order_by)\s*=\s*[\[(]?|\bRawSQL\s*\()"""
+        r"""\s*(?:f["']|(?P<q2>["'])(?:(?!(?P=q2)).){0,300}(?P=q2)\s*(?:%|\+|\.format\s*\())""",
     ),
     (
         # SQL assembled outside execute() (q = "SELECT ..." + x; cur.execute(q)).
@@ -151,15 +164,20 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         ("python",),
         r"\b(?:redirect|HttpResponseRedirect)\s*\(|\.send_header\s*\(",
     ),
-    ("open_redirect", 0.60, _JS, r"\bres\.redirect\s*\("),
-    ("ssti", 0.85, ("python",), r"\brender_template_string\s*\(|\.format\s*\("),
+    ("open_redirect", 0.60, _JS, r"\b(?:res|ctx|reply)\.redirect\s*\("),
+    (
+        "ssti",
+        0.85,
+        ("python",),
+        r"\brender_template_string\s*\(|\.format\s*\(|(?<![\w.])(?:jinja2\.)?Template\s*\(|\.from_string\s*\(",
+    ),
     (
         "xss",
         0.75,
         ("python",),
         r"(?:\breturn|\+=|\bMarkup\s*\(|\bwrite\s*\()(?s:.){0,300}?<[A-Za-z/!]",
     ),
-    ("xss", 0.75, _JS, r"\bres\.(?:send|write|end)\s*\("),
+    ("xss", 0.75, _JS, r"\b(?:res|reply)\.(?:send|write|end)\s*\(|\bctx\.body\s*=(?!=)"),
     (
         "xxe",
         0.75,
@@ -189,6 +207,12 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         _JS,
         r"\.(?:innerHTML|outerHTML)\s*=(?!=)|\bdocument\.write\s*\(|\bdangerouslySetInnerHTML\b",
     ),
+    (  # browser data (location, referrer, window.name) written as HTML: DOM XSS
+        "dom_xss",
+        0.75,
+        _JS,
+        r"\.(?:innerHTML|outerHTML)\s*=(?!=)|\b(?:document\.write(?:ln)?|insertAdjacentHTML)\s*\(",
+    ),
     ("go_exec_command", 0.50, ("go",), r"\bexec\.Command\s*\("),
     ("c_unsafe_string", 0.75, ("cpp",), r"(?<![\w.])(?:strcpy|strcat|sprintf|gets)\s*\("),
     ("c_system", 0.85, ("cpp",), r"(?<![\w.:])system\s*\("),
@@ -213,7 +237,9 @@ _REQ: dict[tuple[str, str], tuple[tuple[bool, tuple[str, ...]], ...]] = {
     ("shell_true", "python"): ((False, ("subprocess.",)), (False, ("shell",))),
     ("pickle_load", "python"): ((False, (".load",)),),
     ("yaml_unsafe_load", "python"): ((False, ("yaml.load",)),),
-    ("sql_format", "python"): ((True, (".execute",)),),
+    ("sql_format", "python"): ((True, (".execute", ".extra", "rawsql")),),
+    ("shell_c", "python"): ((False, ("-c",)), (False, ("subprocess.", "os.exec", "os.spawn"))),
+    ("template_write", "python"): ((False, (".write",)), (False, ("{%",))),
     ("sql_concat", "python"): ((True, ("select", "insert", "update", "delete")),),
     ("sql_concat", "javascript"): ((True, ("select", "insert", "update", "delete")),),
     ("weak_hash", "python"): ((False, ("hashlib.",)),),
@@ -232,10 +258,14 @@ _REQ: dict[tuple[str, str], tuple[tuple[bool, tuple[str, ...]], ...]] = {
         (False, ("fetch", "axios", "needle", "got", "request", "superagent", "http")),
     ),
     ("open_redirect", "python"): ((False, ("redirect", "HttpResponseRedirect", ".send_header")),),
-    ("open_redirect", "javascript"): ((False, ("res.redirect",)),),
-    ("ssti", "python"): ((False, ("render_template_string", ".format")),),
+    ("open_redirect", "javascript"): ((False, ("res.redirect", "ctx.redirect", "reply.redirect")),),
+    ("ssti", "python"): (
+        (False, ("render_template_string", ".format", "Template", "from_string")),
+    ),
     ("xss", "python"): ((False, ("return", "+=", "Markup", "write")), (False, ("<",))),
-    ("xss", "javascript"): ((False, ("res.send", "res.write", "res.end")),),
+    ("xss", "javascript"): (
+        (False, ("res.send", "res.write", "res.end", "reply.send", "reply.write", "ctx.body")),
+    ),
     ("xxe", "python"): ((False, ("XMLParser", "etree.", "minidom.", "feature_external_ges")),),
     ("xxe", "javascript"): ((False, ("parseXml",)),),
     ("header_injection", "python"): ((False, (".headers", ".send_header", ".add_header")),),
@@ -249,6 +279,10 @@ _REQ: dict[tuple[str, str], tuple[tuple[bool, tuple[str, ...]], ...]] = {
     ("js_child_process", "javascript"): ((False, ("exec",)),),
     ("js_inner_html", "javascript"): (
         (False, ("innerHTML", "outerHTML", "document.write", "dangerouslySetInnerHTML")),
+    ),
+    ("dom_xss", "javascript"): (
+        (False, ("innerHTML", "outerHTML", "document.write", "insertAdjacentHTML")),
+        (False, ("location", "document.URL", "documentURI", "referrer", "baseURI", "window.name")),
     ),
     ("go_exec_command", "go"): ((False, ("exec.Command",)),),
     ("c_unsafe_string", "cpp"): ((False, ("strcpy", "strcat", "sprintf", "gets")),),
@@ -1165,6 +1199,8 @@ class GNNEngine:
         for n, verdict in taint.items():
             if verdict == "constant":
                 seen[n] *= CONSTANT_FACTOR
+        if "dom_xss" in seen:  # same sink, now proven to carry browser input
+            seen.pop("js_inner_html", None)
         return list(seen), list(seen.values()), taint, dropped
 
     @staticmethod
@@ -1209,40 +1245,75 @@ class GNNEngine:
                 taints[i][kind] = "tainted"
             graph.nodes[functions[i].id].features["taint"] = taints[i]
 
-        for path, helpers in file_helpers.items():
-            for i in by_file[path]:
-                fn = functions[i]
-                called = {k: v for k, v in helpers.items() if k in fn.calls}
-                if not called or not fn.source_text:
+        segs: dict[str, list[str]] = {}
+
+        def visible(fn: ParsedFunction) -> dict[str, tuple[Helper, str, str]]:
+            """Helpers ``fn`` calls: local name -> (helper, home file, real name). Same file
+            always; with ``cross_file`` also one explicit `from pkg.mod import helper`."""
+            path = fn.file_path
+            vis = {k: (h, path, k) for k, h in file_helpers.get(path, {}).items() if k in fn.calls}
+            if not cross_file:
+                return vis
+            for local, target in sorted(fn.imports.items()):
+                mod, _, real = target.rpartition(".")
+                if not mod or local not in fn.calls or local in vis:
                     continue
-                if kinds := wrapper_calls(fn.source_text, fn.decorators, called):
-                    apply(i, kinds)
+                homes = [
+                    p
+                    for p, h in file_helpers.items()
+                    if p != path
+                    and real in h
+                    and _module_match(segs.setdefault(p, _file_segs(p)[0]), mod)
+                ]
+                if len(homes) == 1:  # ambiguous module: no guess
+                    vis[local] = (file_helpers[homes[0]][real], homes[0], real)
+            return vis
+
+        top = [
+            i
+            for idxs in by_file.values()
+            for i in idxs
+            if functions[i].source_text
+            and functions[i].qualified_name == functions[i].function_name
+        ]
+        for _ in range(3):  # shortcut: helper chains up to 4 calls deep, enough for real code
+            grew = False
+            for i in top:
+                fn = functions[i]
+                callees = {
+                    k: v[0]
+                    for k, v in visible(fn).items()
+                    if v[1:] != (fn.file_path, fn.function_name)
+                }
+                if not callees or not (h := wrapper_helper(fn.source_text, callees)):
+                    continue
+                own = file_helpers.setdefault(fn.file_path, {})
+                order, reach = own.get(fn.function_name, (h[0], {}))
+                merged = {k: reach.get(k, set()) | h[1].get(k, set()) for k in {*reach, *h[1]}}
+                if merged != reach:  # a helper also gains kinds its callees reach
+                    own[fn.function_name] = (order, merged)
+                    helper_id[(fn.file_path, fn.function_name)] = fn.id
+                    grew = True
+            if not grew:
+                break
+
         flows: list[GraphEdge] = []
-        if not (cross_file and file_helpers):
-            return flows
-        segs = {p: _file_segs(p)[0] for p in file_helpers}
-        for path, idxs in by_file.items():
+        for idxs in by_file.values():
             for i in idxs:
                 fn = functions[i]
-                if not fn.source_text:
+                vis = visible(fn) if fn.source_text else {}
+                if not vis:
                     continue
-                for local, target in sorted(fn.imports.items()):
-                    mod, _, real = target.rpartition(".")
-                    if not mod or local not in fn.calls:
-                        continue
-                    homes = [
-                        p
-                        for p, h in file_helpers.items()
-                        if p != path and real in h and _module_match(segs[p], mod)
-                    ]
-                    if len(homes) != 1:  # ambiguous module: no guess
-                        continue
-                    kinds = wrapper_calls(
-                        fn.source_text, fn.decorators, {local: file_helpers[homes[0]][real]}
-                    )
-                    if kinds:
-                        apply(i, kinds)
-                        flows.append(GraphEdge(fn.id, helper_id[(homes[0], real)], DATA_FLOWS_TO))
+                if kinds := wrapper_calls(
+                    fn.source_text, fn.decorators, {k: v[0] for k, v in vis.items()}
+                ):
+                    apply(i, kinds)
+                for local, (hp, home, real) in vis.items():
+                    if home != fn.file_path and (
+                        wrapper_calls(fn.source_text, fn.decorators, {local: hp})
+                        or wrapper_helper(fn.source_text, {local: hp})  # chain: wrapper -> helper
+                    ):
+                        flows.append(GraphEdge(fn.id, helper_id[(home, real)], DATA_FLOWS_TO))
         return flows
 
     @staticmethod

@@ -6,6 +6,7 @@ import hashlib
 import heapq
 import os
 import re
+import textwrap
 import zlib
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable
@@ -1006,6 +1007,29 @@ def _tokens(src: str) -> list[str]:
     ]
 
 
+def _delegates(f: ParsedFunction) -> bool:
+    """A Python function whose whole body is one call (`return await helper(...)`): its shared
+    logic already lives in the helper, so repeated wrappers (e.g. one per route) aren't clones."""
+    if f.language != "python":
+        return False
+    try:
+        tree = ast.parse(textwrap.dedent(f.source_text))
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    fn = tree.body[0] if tree.body else None
+    if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
+    body = fn.body[1:] if ast.get_docstring(fn) is not None else fn.body
+    *setup, last = body or [ast.Pass()]
+    if not isinstance(last, (ast.Return, ast.Expr)) or not all(  # `root = project.root_path`
+        isinstance(st, ast.Assign) and isinstance(st.value, (ast.Name, ast.Attribute, ast.Constant))
+        for st in setup
+    ):
+        return False
+    v = last.value
+    return isinstance(v.value if isinstance(v, ast.Await) else v, ast.Call)
+
+
 def clones(
     functions: list[ParsedFunction], *, min_tokens: int = 40, min_lines: int = 5
 ) -> list[dict[str, Any]]:
@@ -1015,7 +1039,7 @@ def clones(
         if (f.end_line - f.start_line + 1) < min_lines or not f.source_text:
             continue
         tk = _tokens(f.source_text)
-        if len(tk) >= min_tokens:
+        if len(tk) >= min_tokens and not _delegates(f):
             cand.append((f, tk))
     exact: dict[str, list[int]] = defaultdict(list)
     for i, (_, tk) in enumerate(cand):

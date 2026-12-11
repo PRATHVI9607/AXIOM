@@ -6,6 +6,7 @@ import pytest
 from axiom.core.websocket import ConnectionManager, manager
 from axiom.services.embed_service import Embedder
 from axiom.workers.analysis_worker import AnalysisWorker
+from tests.conftest import insert_project
 
 
 @pytest.fixture
@@ -14,16 +15,6 @@ def worker():
     w.embedder = Embedder(w.embedder.settings)
     w.embedder.provider = "local"
     return w
-
-
-async def make_project(pid: str) -> None:
-    """Insert a bare project row so the snapshot FK is satisfied."""
-    from axiom.core import database
-    from axiom.models.db_models import Project
-
-    async with database.AsyncSessionLocal() as s:
-        s.add(Project(id=pid, name=pid, root_path="/tmp", languages=[]))
-        await s.commit()
 
 
 def names(graph):
@@ -94,7 +85,7 @@ async def test_embedding_failure_does_not_fail_analysis(worker, tmp_path, monkey
 async def test_persist_reload_and_merge_after_restart(worker, tmp_path):
     a = write(tmp_path / "a.py", "def one():\n    return 1\n")
     b = write(tmp_path / "b.py", "def two():\n    return 2\n")
-    await make_project("m5")
+    await insert_project("m5")
     await worker.analyze_paths("m5", [a])
     fresh = AnalysisWorker()
     fresh.embedder = worker.embedder
@@ -239,7 +230,7 @@ async def test_dropped_project_skips_persist_and_vectors(worker, tmp_path):
     from axiom.services import graph_store
 
     a = write(tmp_path / "a.py", "def one():\n    return 1\n")
-    await make_project("dp1")
+    await insert_project("dp1")
     await worker.analyze_paths("dp1", [a])
     st = worker._states["dp1"]
     await worker.drop_project("dp1")
@@ -273,7 +264,7 @@ async def test_snapshot_writes_history_row(worker, tmp_path):
     from axiom.core import database
     from axiom.models.db_models import HealthHistory
 
-    await make_project("hist1")
+    await insert_project("hist1")
     a = write(tmp_path / "a.py", "def one():\n    return 1\n")
     await worker.analyze_paths("hist1", [a])
     write(tmp_path / "a.py", "def one():\n    return 2\n")

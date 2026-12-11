@@ -1,7 +1,7 @@
 # AXIOM handoff
 
-**Date:** 2026-12-11. **Version:** 2.1.2 (GitHub Release, Docker image and Marketplace publish run
-from the `v2.1.2` tag). Older session logs are in git history.
+**Date:** 2026-12-11. **Version:** 2.1.3 (GitHub Release, Docker image, PyPI and Marketplace publish run
+from the `v2.1.3` tag). Older session logs are in git history.
 
 ## Current state
 - **Public surfaces:**
@@ -13,7 +13,7 @@ from the `v2.1.2` tag). Older session logs are in git history.
   - **Docker / Helm:** `ghcr.io/prathvi9607/axiom:<version>`
 - **Accuracy** (`scripts/eval_corpus.py`, ground truth in `eval/corpus.yaml`): across 5
   deliberately vulnerable apps (DSVW, dvna, Vulnerable-Flask-App, PyGoat, NodeGoat), recall is
-  0.98 and precision 0.85. There are 0 gate findings on click, requests and express.
+  1.00 and precision 0.85. There are 0 gate findings on click, requests and express.
 - **Speed:**
   - Django (about 940 files scanned by default), laptop in performance mode: 3.4 s on 1 CPU,
     11.5 s with `--include-tests`, 1.8 s with `--jobs 8` (1.6 s on a cached re-run).
@@ -87,15 +87,13 @@ cd vscode-extension && npm run compile && npm test                   # 15 tests
 - The VS Code extension runs a workspace `.venv` only with `axiom.useWorkspaceVenv`.
 
 ## Known limits
-- Taint stays within a function, plus one same-file helper hop. There is no cross-file dataflow,
-  and JS taint knows Express-style `req` only.
+- Taint follows a function plus same-file helper chains up to 4 calls deep (also through
+  explicit imports with `AXIOM_CROSS_FILE_TAINT=true`). JS taint knows Express/Fastify `req` and
+  Koa `ctx`.
 - Known misses:
-  - stored SSTI
-  - jinja2 `Template(user)`
-  - `["sh", "-c", x]`
-  - Django `.extra(where=...)`
-  - DOM XSS, which is reported below the gate
-  - `.c` files
+  - injection stored in a database and used later
+  - DOM XSS split across functions (URL read in one, HTML written in another)
+  - C code the C++ grammar can't parse (`.c`/`.h` are parsed as C++)
 - "Verified" patches compile and change nothing else textually. Behaviour can change
   (`md5` → `sha256`).
 
@@ -106,7 +104,7 @@ cd vscode-extension && npm run compile && npm test                   # 15 tests
 - Timing tests are sensitive to machine load (k3s, VS Code, etc.). The limits carry headroom.
 
 ## Next session: first 3 steps
-1. Check the `v2.1.2` release run and the Marketplace listing.
+1. Check the `v2.1.3` release run and the Marketplace listing.
 2. Optional: enable PyPI trusted publishing.
 3. Optional accuracy work: Koa/Fastify request objects, jinja2 `Template(user)`, cross-file
    taint for one hop.

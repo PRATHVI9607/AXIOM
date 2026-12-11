@@ -1,5 +1,5 @@
 // GraphExplorer.tsx — intent graph with search/min-risk filters, blast-radius highlight and function detail panel.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowsOutIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import ForceGraph, { edgeKey } from "../components/ForceGraph";
 import FunctionPanel from "../components/FunctionPanel";
@@ -7,8 +7,9 @@ import { EmptyState, ErrorState, InfoTip, PageHeader, RiskBadge, Skeleton } from
 import { functionReason } from "../lib/explain";
 import { TIP } from "../lib/glossary";
 import AddProject from "../components/AddProject";
-import { api, describeError, isNoGraph, type FunctionAnalysis, type FunctionDetail, type GraphResponse } from "../api";
+import { api, describeError, isNoGraph, type GraphResponse } from "../api";
 import { useApp } from "../context";
+import { useFunctionPanel } from "../hooks/useFunctionPanel";
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
@@ -22,11 +23,7 @@ export default function GraphExplorer() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notAnalyzed, setNotAnalyzed] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<FunctionDetail | null>(null);
-  const [analysis, setAnalysis] = useState<FunctionAnalysis | null>(null);
-  const [panelError, setPanelError] = useState<string | null>(null);
-  const selectSeq = useRef(0);
+  const { id: selectedId, detail, analysis, error: panelError, open: select } = useFunctionPanel(projectId);
 
   useEffect(() => {
     const t = setTimeout(() => setDq(q.trim()), 250);
@@ -53,26 +50,6 @@ export default function GraphExplorer() {
   useEffect(() => {
     void load();
   }, [load, socket.version]);
-
-  const select = useCallback(
-    async (id: string) => {
-      if (!projectId) return;
-      const seq = ++selectSeq.current;
-      setSelectedId(id);
-      setPanelError(null);
-      setDetail(null);
-      setAnalysis(null);
-      try {
-        const [d, a] = await Promise.all([api.functionDetail(projectId, id), api.analyzeFunction(projectId, id)]);
-        if (seq !== selectSeq.current) return;
-        setDetail(d);
-        setAnalysis(a);
-      } catch (e) {
-        if (seq === selectSeq.current) setPanelError(describeError(e));
-      }
-    },
-    [projectId],
-  );
 
   const { hNodes, hEdges } = useMemo(() => {
     if (!analysis || !selectedId) return { hNodes: EMPTY_SET, hEdges: EMPTY_SET };

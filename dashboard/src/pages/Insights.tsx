@@ -10,8 +10,6 @@ import {
   type Confidence,
   type Cycle,
   type DeadCode,
-  type FunctionAnalysis,
-  type FunctionDetail,
   type Hotspot,
   type InsightsSummary,
 } from "../api";
@@ -22,6 +20,7 @@ import ModuleMatrix from "../components/ModuleMatrix";
 import { EmptyState, ErrorState, Explainer, InfoTip, PageHeader, Skeleton, StatTile, Why, WhyButton, WhyDetails } from "../components/ui";
 import { TIP } from "../lib/glossary";
 import { useApp } from "../context";
+import { useFunctionPanel } from "../hooks/useFunctionPanel";
 import { unifiedDiff } from "../lib/diff";
 import { cycleEdges, scoreParts } from "../lib/insights";
 
@@ -435,32 +434,7 @@ function DuplicatesTab() {
 
 export default function Insights() {
   const { projectId } = useApp();
-    const [fid, setFid] = useState<string | null>(null);
-  const [detail, setDetail] = useState<FunctionDetail | null>(null);
-  const [analysis, setAnalysis] = useState<FunctionAnalysis | null>(null);
-  const [panelError, setPanelError] = useState<string | null>(null);
-  const seq = useRef(0);
-
-  const open = useCallback(
-    async (id: string) => {
-      if (!projectId || !id) return;
-      const n = ++seq.current;
-      setFid(id);
-      setPanelError(null);
-      setDetail(null);
-      setAnalysis(null);
-      try {
-        const [d, a] = await Promise.all([api.functionDetail(projectId, id), api.analyzeFunction(projectId, id)]);
-        if (n !== seq.current) return;
-        setDetail(d);
-        setAnalysis(a);
-      } catch (e) {
-        if (n === seq.current) setPanelError(describeError(e));
-      }
-    },
-    [projectId],
-  );
-
+  const { id: fid, detail, analysis, error: panelError, open, close } = useFunctionPanel(projectId);
   const [params, setParams] = useSearchParams();
   const tab: TabId = TABS.find((t) => t.id === params.get("tab"))?.id ?? "overview";
   const setTab = (id: TabId) => setParams(id === "overview" ? {} : { tab: id }, { replace: true });
@@ -496,7 +470,7 @@ export default function Insights() {
       )}
       {fid && projectId && (
         <aside aria-label="Function details" className="fixed inset-y-0 right-0 z-40 w-[420px] max-w-full overflow-y-auto border-l border-line bg-ink-900 p-4 shadow-lg">
-          <button type="button" aria-label="Close details" onClick={() => setFid(null)} className="mb-3 grid h-8 w-8 place-items-center rounded-md text-slate-300 transition-colors hover:bg-ink-800">
+          <button type="button" aria-label="Close details" onClick={close} className="mb-3 grid h-8 w-8 place-items-center rounded-md text-slate-300 transition-colors hover:bg-ink-800">
             <XIcon size={14} weight="bold" />
           </button>
           <FunctionPanel key={fid} projectId={projectId} detail={detail} analysis={analysis} error={panelError} onSelect={(id) => void open(id)} />

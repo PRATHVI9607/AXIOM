@@ -7,7 +7,7 @@ export default defineConfig({
   timeout: 30_000,
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   webServer: {
-    command: `npx vite --port ${PORT} --strictPort`,
+    command: `npx vite --port ${PORT} --strictPort --bypass-lock`, // a running `npm run dev` holds the lock
     port: PORT,
     reuseExistingServer: !process.env.CI,
     env: { AXIOM_BACKEND: process.env.AXIOM_E2E_BASE_URL ?? "http://localhost:8000" }, // vite proxy target for the real-backend spec

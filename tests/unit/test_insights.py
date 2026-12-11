@@ -10,6 +10,7 @@ from axiom.cli import is_test_path
 from axiom.services import insights as ins
 from axiom.services.ast_service import ParsedFunction, collect_source_files, get_parser
 from axiom.services.gnn_service import GraphEdge, GraphNode, IntentGraph, get_gnn
+from tests.conftest import write_files
 
 FIX = Path(__file__).resolve().parent.parent / "fixtures" / "insights"
 
@@ -19,13 +20,6 @@ def build(root: Path) -> tuple[IntentGraph, list[ParsedFunction]]:
     for f in collect_source_files(str(root)):
         fns += get_parser().parse_file(f)
     return get_gnn().build_graph(fns), fns
-
-
-def write(root: Path, files: dict[str, str]) -> None:
-    for rel, text in files.items():
-        p = root / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text)
 
 
 def conf_of(dead: list[dict], name: str) -> str | None:
@@ -61,7 +55,7 @@ def test_unused_private_helper_is_high_and_public_is_medium():
 
 
 def test_go_java_exports_are_low_and_tests_skipped(tmp_path):
-    write(
+    write_files(
         tmp_path,
         {
             "m.go": "package m\n\nfunc Exported() int {\n\treturn 1\n}\n\nfunc hidden() int {\n\treturn 2\n}\n",
@@ -76,7 +70,7 @@ def test_go_java_exports_are_low_and_tests_skipped(tmp_path):
 
 
 def test_dead_files(tmp_path):
-    write(
+    write_files(
         tmp_path,
         {
             "pkg/__init__.py": "",
@@ -307,6 +301,20 @@ def test_clones_respect_min_size():
     assert ins.clones([fn, fn2]) == []
 
 
+def test_clones_skip_single_call_wrappers():
+    """Route wrappers whose whole body calls one shared helper are not extractable clones."""
+    src = (
+        "async def {n}(top: int = Query(20, ge=1, le=500), project: Project = Depends(owned)):\n"
+        '    """Doc."""\n    root = project.root_path\n'
+        "    return await _cached(project, '{n}', (top,), lambda g, f: show(g, top, root))\n"
+    )
+    fns = [ParsedFunction(n, f"{n}.py", "python", n, 1, 6, src.format(n=n)) for n in ("hot", "art")]
+    assert ins.clones(fns, min_lines=3, min_tokens=10) == []
+    body = src.replace("    return await", "    x = top * 2\n    return await")
+    fns = [ParsedFunction(n, f"{n}.py", "python", n, 1, 7, body.format(n=n)) for n in ("a", "b")]
+    assert len(ins.clones(fns, min_lines=3, min_tokens=10)) == 1  # real logic still counts
+
+
 def test_clones_other_language_tokens():
     body = (
         "function f(a) {\n"
@@ -323,7 +331,7 @@ def test_clones_other_language_tokens():
 
 # ── test impact ────────────────────────────────────────────
 def impact_project(tmp_path: Path):
-    write(
+    write_files(
         tmp_path,
         {
             "src/core.py": "def calc():\n    return 1\n\n\ndef lonely():\n    return 2\n",
@@ -413,7 +421,7 @@ def test_summary_shape_on_fixture():
 
 
 def test_dynamic_prefix_and_external_base_are_low(tmp_path: Path) -> None:
-    write(
+    write_files(
         tmp_path,
         {
             "m.py": (
@@ -461,7 +469,7 @@ def test_nested_function_is_not_its_own_clone() -> None:
 
 def test_inline_express_handlers_are_entry_points(tmp_path):
     """Inline `app.get('/x', (req, res) => ..)` handlers are parsed as routes, never dead code."""
-    write(
+    write_files(
         tmp_path,
         {
             "app.js": "const app = require('express')();\n"
@@ -484,7 +492,7 @@ def test_inline_express_handlers_are_entry_points(tmp_path):
 
 def test_modules_count_import_only_dependencies(tmp_path):
     """Coupling includes imports with no resolved call (constants, classes, re-exports)."""
-    write(
+    write_files(
         tmp_path,
         {
             "app/views.py": "from app.models import User\nfrom .utils import fmt\n\n"
@@ -510,7 +518,7 @@ def test_modules_count_import_only_dependencies(tmp_path):
 
 def test_module_lambdas_link_only_locally_or_by_import(tmp_path):
     """Regression: `log = lambda m: ..` must not gain callers that merely use the name `log`."""
-    write(
+    write_files(
         tmp_path,
         {
             "a.py": "import os\nlog = lambda m: os.system(m)\n",
@@ -527,7 +535,7 @@ def test_module_lambdas_link_only_locally_or_by_import(tmp_path):
 
 def test_js_property_and_object_key_callbacks_are_not_dead(tmp_path):
     """ws.onopen = () => .. and { provideHover: .. } are invoked by the runtime, not by our code."""
-    write(
+    write_files(
         tmp_path,
         {
             "sock.js": "function connect(ws) {\n  ws.onopen = () => {\n    ws.send('hi');\n  };\n"

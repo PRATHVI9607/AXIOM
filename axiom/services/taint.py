@@ -12,15 +12,19 @@ import textwrap
 REQUEST_SINKS = frozenset(
     {
         "file_inclusion", "ssrf", "open_redirect", "ssti", "xss", "xxe",
-        "header_injection", "nosql_injection",
+        "header_injection", "nosql_injection", "dom_xss",
     }
 )  # fmt: skip
 SINKS = REQUEST_SINKS | {
     "eval_call", "exec_call", "os_system", "shell_true", "sql_format", "sql_concat",
     "pickle_load", "yaml_unsafe_load", "path_traversal", "js_dynamic_code",
     "js_child_process", "c_system", "java_exec", "go_exec_command", "rust_command",
-    "js_deserialize",
+    "js_deserialize", "shell_c", "template_write",
 }  # fmt: skip
+# Sinks whose regex is only a pre-filter: no qualifying call in the AST means no finding.
+_AST_CONFIRMED = frozenset({"shell_c", "template_write"})
+_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
+_JINJA_RX = re.compile(r"\{%-?\s*(?:extends|block|include|if|for|set|macro|import)\b")
 CONSTANT_FACTOR = 0.35  # constant-only sinks become a below-gate "hygiene" finding
 
 _PATH_FNS = frozenset({"open", "join", "Path", "File", "readFile"})
@@ -128,8 +132,25 @@ def _sink_args(kind: str, call: ast.Call) -> list[ast.expr] | None:
         return first
     if kind == "yaml_unsafe_load" and name == "yaml.load":
         return first
-    if kind == "sql_format" and last in ("execute", "executemany"):
+    if kind == "sql_format" and last in ("execute", "executemany", "RawSQL"):
         return first  # bound parameters (2nd arg) are safe by design
+    if kind == "sql_format" and last == "extra":  # Django QuerySet.extra(where=[...])
+        return [
+            k.value for k in call.keywords if k.arg in ("where", "select", "tables", "order_by")
+        ]
+    if kind == "shell_c" and name.startswith(("subprocess.", "os.exec", "os.spawn")):
+        argv = next((a for a in call.args if isinstance(a, (ast.List, ast.Tuple))), None)
+        if argv is None or len(argv.elts) < 3:
+            return None  # later elements are $0, $1, ... (data, never parsed by the shell)
+        prog, flag = argv.elts[0], argv.elts[1]
+        if (
+            isinstance(prog, ast.Constant)
+            and str(prog.value).rsplit("/", 1)[-1] in _SHELLS
+            and isinstance(flag, ast.Constant)
+            and flag.value == "-c"
+        ):
+            return argv.elts[2:3]
+        return None
     if kind == "path_traversal" and last in _PATH_FNS:
         return rest
     return None
@@ -328,8 +349,16 @@ def _request_verdict(
             for c in calls
         )
     if kind == "ssti":
+        renders = any(last(c) in ("render", "render_async", "stream") for c in calls)
         return any(
             (last(c) == "render_template_string" and c.args and not _is_const(c.args[0], const))
+            # jinja2/mako Template(src).render(): string.Template has no render
+            or (
+                last(c) in ("Template", "from_string")
+                and _dotted(c.func) != "string.Template"
+                and renders
+                and arg(c, 0, "source")
+            )
             or (
                 isinstance(c.func, ast.Attribute)
                 and c.func.attr == "format"
@@ -524,7 +553,30 @@ def wrapper_calls(text: str, decorators: list[str], helpers: dict[str, Helper]) 
     except (SyntaxError, ValueError, RecursionError):
         return set()
     nodes = list(ast.walk(tree))
-    t = _tainted_names(nodes)
+    return _fed_kinds(nodes, _tainted_names(nodes), helpers)
+
+
+def wrapper_helper(text: str, helpers: dict[str, Helper]) -> Helper | None:
+    """``text`` as a helper one level up: its parameters that reach a sink through ``helpers``
+    (`def a(u): return b(u)` with `b` a helper). None when no parameter does."""
+    try:
+        tree = ast.parse(textwrap.dedent(text))
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    f = tree.body[0] if tree.body else None
+    if not isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return None
+    nodes = list(ast.walk(f))
+    base = _fed_kinds(nodes, _tainted_names(nodes), helpers)  # request data alone
+    reach: dict[str, set[str]] = {}
+    for p in _arg_names(f) - _allow_checked(nodes):
+        for kind in _fed_kinds(nodes, _tainted_names(nodes, frozenset({p})), helpers) - base:
+            reach.setdefault(kind, set()).add(p)
+    return ([a.arg for a in (*f.args.posonlyargs, *f.args.args)], reach) if reach else None
+
+
+def _fed_kinds(nodes: list[ast.AST], t: set[str], helpers: dict[str, Helper]) -> set[str]:
+    """Sink kinds reached by passing names in ``t`` (or request data) to ``helpers``."""
     dicts = {  # d = {"u": ...}: lets `helper(**d)` feed only the keys that carry request data
         x.targets[0].id: x.value
         for x in nodes
@@ -569,6 +621,30 @@ def wrapper_calls(text: str, decorators: list[str], helpers: dict[str, Helper]) 
     return out
 
 
+def _template_writes(nodes: list[ast.AST], calls: list[ast.Call]) -> list[list[ast.expr]]:
+    """`f.write(t)` where ``t`` (or the value it was assigned) is Jinja source built from
+    values: stored template injection once the file is rendered."""
+    assigned = {
+        n.targets[0].id: n.value
+        for n in nodes
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+    }
+    out: list[list[ast.expr]] = []
+    for c in calls:
+        if not (isinstance(c.func, ast.Attribute) and c.func.attr in ("write", "write_text")):
+            continue
+        if not c.args:
+            continue
+        e = c.args[0]
+        e = assigned.get(e.id, e) if isinstance(e, ast.Name) else e
+        if any(
+            isinstance(x, ast.Constant) and isinstance(x.value, str) and _JINJA_RX.search(x.value)
+            for x in ast.walk(e)
+        ):
+            out.append([e])
+    return out
+
+
 def _python_taint(
     text: str, kinds: list[str], decorators: list[str], sql_names: frozenset[str] = frozenset()
 ) -> dict[str, str]:
@@ -588,9 +664,14 @@ def _python_taint(
             continue
         if kind == "sql_concat":
             hits = _sql_builds(nodes, sql_names)
+        elif kind == "template_write":
+            hits = _template_writes(nodes, calls)
         else:
             hits = [a for c in calls if (a := _sink_args(kind, c)) is not None]
         constant = bool(hits) and all(_is_const(e, const) for a in hits for e in a)
+        if kind in _AST_CONFIRMED and (not hits or constant and kind == "template_write"):
+            out[kind] = "safe"  # pre-filter hit only, or a fixed template: nothing to report
+            continue
         out[kind] = "constant" if constant else "tainted"
     return out
 
@@ -606,6 +687,13 @@ def _region(text: str, m: re.Match[str], kind: str) -> str:
     """Source text of the sink's arguments (balanced parens, or rest of statement)."""
     if kind == "sql_concat":
         return text[m.start() : text.find("\n", m.end()) if "\n" in text[m.end() :] else None]
+    if text[m.end() - 1 : m.end()] == "=":  # `el.innerHTML = value`: the rest of the statement
+        out: list[str] = []  # a blank rest or a trailing operator continues on the next line
+        for line in text[m.end() :][:400].split("\n"):
+            out.append(line.split(";", 1)[0])
+            if ";" in line or (line.strip() and not re.search(r"[=+?:(,|&]\s*$", line)):
+                break
+        return "\n".join(out)
     if kind == "js_child_process":  # regex already consumed `(` and the first arg char
         start, depth = m.end() - 1, 1
     else:
@@ -628,6 +716,13 @@ def _region(text: str, m: re.Match[str], kind: str) -> str:
 
 _JS_SRC = re.compile(
     r"\breq(?:uest)?\.(?:query|body|params|cookies|signedCookies|headers|files|url|originalUrl)\b"
+    # Koa: ctx.query / ctx.params / ctx.request.body / ctx.cookies.get(...)
+    r"|\bctx\.(?:query|querystring|params|headers|cookies|url|href|request\.(?:body|query|files))\b"
+)
+# Browser-side attacker input (DOM XSS): the URL, referrer and window.name
+_DOM_SRC = re.compile(
+    r"\blocation\.(?:search|hash|href|pathname)\b|\bdocument\.(?:URL|documentURI|referrer|baseURI)\b"
+    r"|\bwindow\.name\b"
 )
 _ASSIGN_RX = re.compile(
     r"(?:\b(?:var|let|const)\s+)?(\{[^}=]*\}|(?<![\w$])[\w$]+)\s*=(?![=>])\s*([^;\n]*)"
@@ -635,26 +730,30 @@ _ASSIGN_RX = re.compile(
 _IDENT_RX = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*")
 
 
-def _js_sees(raw: str, tainted: set[str] | frozenset[str]) -> bool:
-    """Does ``raw`` (string literals ignored) read a request source or a derived name?"""
+def _js_sees(raw: str, tainted: set[str] | frozenset[str], src: re.Pattern[str] = _JS_SRC) -> bool:
+    """Does ``raw`` (string literals ignored) read a source (``src``) or a derived name?"""
     code = _STR_RX.sub('""', raw) + " " + " ".join(_INTERP_RX.findall(raw))
-    return bool(_JS_SRC.search(code)) or any(i in tainted for i in _IDENT_RX.findall(code))
+    return bool(src.search(code)) or any(i in tainted for i in _IDENT_RX.findall(code))
 
 
 @functools.lru_cache(maxsize=8)
-def _js_tainted(text: str) -> frozenset[str]:
-    """Names assigned (transitively) from request data; computed once per function text."""
+def _js_tainted(text: str, src: re.Pattern[str] = _JS_SRC) -> frozenset[str]:
+    """Names assigned (transitively) from ``src`` data; computed once per function text."""
     tainted: set[str] = set()
     assigns = [(re.findall(r"[\w$]+", a), r) for a, r in _ASSIGN_RX.findall(text)]
     for _ in range(4):  # shortcut: bounded propagation depth, enough for handler-sized code
         for names, rhs in assigns:
-            if _js_sees(rhs, tainted):
+            if _js_sees(rhs, tainted, src):
                 tainted.update(names)
     return frozenset(tainted)
 
 
 def _js_request_verdict(kind: str, text: str, region: str) -> bool:
     """JS/TS request-flow sink: tainted when the call arguments derive from `req.*`."""
+    if kind == "dom_xss":
+        # `cond ? a : b`: a source only in the condition picks a branch, it isn't written
+        region = re.split(r"\?(?![.?])", _JS_HTML_SANITIZER.sub("0", region), maxsplit=1)[-1]
+        return _js_sees(region, _js_tainted(text, _DOM_SRC), _DOM_SRC)
     tainted = _js_tainted(text)
     if kind == "xxe":
         return bool(re.search(r"\bnoent\s*:\s*true", region))

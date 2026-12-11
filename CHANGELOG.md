@@ -1,7 +1,17 @@
 # Changelog
 
-## Unreleased
+## 2.1.3 — 2026-12-11
 
+- **Detection:** stored template injection (`template_write`: Jinja source with pasted values
+  written to a file), jinja2/mako `Template(x).render()` and `from_string`, `["sh", "-c", x]`
+  (`shell_c`), Django `.extra(where=...)` and `RawSQL`, DOM XSS (`dom_xss`: `location`,
+  `document.referrer` or `window.name` reaching `innerHTML`/`document.write`, at the gate), Koa
+  `ctx` sources and inline `ctx =>` route handlers, and Fastify `reply`.
+- **Scope change:** `.c` files are now scanned (C++ grammar), so repositories with C sources
+  can get new `c_unsafe_string` / `c_system` findings (`strcpy`, `sprintf`, `system`).
+  Eval-corpus recall 0.98 -> 1.00 with precision 0.85 and 0 clean-repo noise.
+- **Multi-hop helpers:** a helper that hands its parameter to another helper reaching a sink is
+  itself a helper (same file, up to 4 calls deep; across files with `AXIOM_CROSS_FILE_TAINT`).
 - **Typed graph edges:** `SEMANTICALLY_SIMILAR`, `TOUCHES_SAME_FILE`, `SHARES_SYSCALL_PATTERN` and
   `DATA_FLOWS_TO` join `CALLS`. Every call-graph analysis reads only `CALLS` edges, and snapshots
   keep each edge's type. `GET /graph/{id}` takes `edge_types` (default `CALLS`).

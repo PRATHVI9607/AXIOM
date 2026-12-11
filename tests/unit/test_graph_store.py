@@ -3,21 +3,12 @@
 import pytest
 
 from axiom.services import graph_store
-
-
-async def make_project(pid: str) -> None:
-    """Insert a bare project row so the snapshot FK is satisfied."""
-    from axiom.core import database
-    from axiom.models.db_models import Project
-
-    async with database.AsyncSessionLocal() as s:
-        s.add(Project(id=pid, name=pid, root_path="/tmp", languages=[]))
-        await s.commit()
+from tests.conftest import insert_project
 
 
 async def test_save_load_upsert_delete():
     pid = "gs-test-1"
-    await make_project(pid)
+    await insert_project(pid)
     assert await graph_store.load(pid) is None
     state = {"files": {"a.py": [{"id": "x"}]}, "graph": None, "n": "é" * 1000}
     assert await graph_store.save(pid, state, 1, 2, 3, 0.9)
@@ -30,7 +21,7 @@ async def test_save_load_upsert_delete():
 
 
 async def test_unserializable_state_is_tolerated():
-    await make_project("gs-test-2")
+    await insert_project("gs-test-2")
     assert await graph_store.save("gs-test-2", {"bad": object()}, 1, 0, 0, 1.0) is False
 
 
@@ -38,7 +29,7 @@ async def test_corrupt_payload_returns_none():
     from axiom.core import database
     from axiom.models.db_models import GraphSnapshot
 
-    await make_project("gs-test-3")
+    await insert_project("gs-test-3")
     async with database.AsyncSessionLocal() as s:
         s.add(
             GraphSnapshot(
@@ -78,7 +69,7 @@ async def test_history_row_prune_and_optimistic_conflict():
     from axiom.models.db_models import HealthHistory
 
     pid = "gs-test-4"
-    await make_project(pid)
+    await insert_project(pid)
     async with database.AsyncSessionLocal() as s:
         await s.execute(
             text(

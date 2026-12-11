@@ -286,6 +286,24 @@ def make_project(client: Any, project_dir: Path) -> Callable[[dict[str, str]], s
     return _make
 
 
+def write_files(root: Path, files: dict[str, str]) -> None:
+    """Write ``{relative path: text}`` under ``root``, creating folders."""
+    for rel, text in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+
+
+async def insert_project(pid: str) -> None:
+    """Insert a bare project row so snapshot/history foreign keys are satisfied."""
+    from axiom.core import database
+    from axiom.models.db_models import Project
+
+    async with database.AsyncSessionLocal() as s:
+        s.add(Project(id=pid, name=pid, root_path="/tmp", languages=[]))
+        await s.commit()
+
+
 # Tests that poke SQLite files directly (sqlite3 module / PRAGMA / x'..' blobs).
 _SQLITE_ONLY = {"test_delete_cascades_on_sqlite", "test_migrations_upgrade_to_head_with_cascades"}
 

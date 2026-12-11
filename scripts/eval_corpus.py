@@ -22,7 +22,7 @@ WINDOW = 15  # a finding covers its function span +- this many lines
 CLASS_OF = {
     "sql_format": "sql_injection", "sql_concat": "sql_injection", "sql_injection": "sql_injection",
     "nosql_injection": "nosql_injection",
-    "os_system": "command_injection", "shell_true": "command_injection",
+    "os_system": "command_injection", "shell_true": "command_injection", "shell_c": "command_injection",
     "js_child_process": "command_injection", "c_system": "command_injection",
     "java_exec": "command_injection", "go_exec_command": "command_injection",
     "rust_command": "command_injection", "command_injection": "command_injection",
@@ -32,8 +32,8 @@ CLASS_OF = {
     "js_deserialize": "deserialization", "java_deserialize": "deserialization",
     "deserialization": "deserialization",
     "path_traversal": "path_traversal", "file_inclusion": "path_traversal",
-    "ssrf": "ssrf", "open_redirect": "open_redirect", "ssti": "ssti",
-    "xss": "xss", "js_inner_html": "xss", "xxe": "xxe", "header_injection": "header_injection",
+    "ssrf": "ssrf", "open_redirect": "open_redirect", "ssti": "ssti", "template_write": "ssti",
+    "xss": "xss", "js_inner_html": "xss", "dom_xss": "xss", "xxe": "xxe", "header_injection": "header_injection",
     "hardcoded_secret": "hardcoded_secret", "hardcoded_credentials": "hardcoded_secret",
     "tls_verify_off": "verify_disabled",
 }  # fmt: skip

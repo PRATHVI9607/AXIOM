@@ -1,4 +1,4 @@
-# AXIOM demo guide (v2.1.2)
+# AXIOM demo guide (v2.1.3)
 
 A 10-minute live demo, plus the numbers, honest limits and likely questions.
 
@@ -14,11 +14,11 @@ dashboard together. They use port **8100**, because a local k3s app already hold
 
 ```bash
 cd ~/Desktop/AXIOM
-.venv/bin/axiom --version                      # AXIOM 2.1.2
+.venv/bin/axiom version                        # AXIOM 2.1.3
 ls /tmp/claude-1000/corpus                     # demo repos; if missing:
 .venv/bin/python scripts/eval_corpus.py --cache /tmp/claude-1000/corpus   # re-clones them (~2 min)
-.venv/bin/axiom serve                          # terminal 1: API on 127.0.0.1:8000
-cd dashboard && npm run dev                    # terminal 2: dashboard on http://localhost:5173
+axiom-up                                       # API on 127.0.0.1:8100 + dashboard on http://localhost:5173
+axiom-down                                     # stop both after the demo
 ```
 - Close heavy apps and switch the laptop to performance mode (see Speed below).
 - Open the dashboard at exactly http://localhost:5173 (not 127.0.0.1), add the demo project with
@@ -41,7 +41,7 @@ cd dashboard && npm run dev                    # terminal 2: dashboard on http:/
 | 7:30 | Insights → Dead code, Call cycles (with "cut here"), Hotspots, Duplicates | "Beyond security: what's safe to delete, which cycles to break and where, and which functions are risky because everything depends on them." |
 | 8:30 | VS Code with the extension installed | Inline risk markers, the sidebar risk view and blast radius on the current function. |
 | 9:15 | `axiom check . --base origin/main` / the GitHub Action | "In CI it scans only what the PR changed and fails only on high or critical findings." |
-| 9:45 | Close | "Measured, not claimed: 98% of the known vulnerabilities found across five vulnerable apps, and zero false alarms on clean popular repos." |
+| 9:45 | Close | "Measured, not claimed: every documented vulnerability found across five vulnerable apps, and zero false alarms on clean popular repos." |
 
 If the dashboard breaks mid-demo, switch to the CLI. `axiom check`, `axiom insights` and
 `axiom deadcode` tell the whole story without a server.
@@ -56,12 +56,12 @@ from AXIOM's output.
 | DSVW | vulnerable (Python) | 1 finding covering 15 vulns | 1.00 | 1.00 |
 | dvna | vulnerable (Node) | 8 | 1.00 | 1.00 |
 | Vulnerable-Flask-App | vulnerable (Flask) | 8 | 1.00 | 1.00 |
-| PyGoat | vulnerable (Django/Flask labs) | 22 | 0.68 | 0.94 |
+| PyGoat | vulnerable (Django/Flask labs) | 23 | 0.70 | 1.00 |
 | NodeGoat | vulnerable (Express) | 13 | 0.92 | 1.00 |
-| **All 5 vulnerable apps** | | 52 | **0.85** | **0.98** |
+| **All 5 vulnerable apps** | | 53 | **0.85** | **1.00** |
 | click, requests, express | clean, popular | 0 at the gate | | 0 false alarms |
 
-- **Recall 0.98:** of the vulnerabilities the apps' own docs list, AXIOM finds 98%.
+- **Recall 1.00:** AXIOM finds every vulnerability the apps' own docs list.
 - **Precision 0.85:** 85% of what it flags is real. Most of the remaining false positives score
   below the 0.7 gate, so they are shown but don't fail a PR.
 - **Before this release cycle:** recall was 0.40 and precision 0.33 on the first three apps.
@@ -96,15 +96,16 @@ before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profil
 - **Everywhere:** CLI, GitHub Action (SARIF), dashboard, VS Code extension and Docker/Helm.
 
 ## Honest limits (say these before someone asks)
-- **Analysis depth:** taint tracking stays inside one function, plus one helper hop within the same
-  Python file. There is no whole-program dataflow across files. JS taint knows Express-style
-  `req`/`request` and misses framework objects like Koa's `ctx`.
+- **Analysis depth:** taint tracking follows a function plus chains of helpers in the same
+  Python file (up to 4 calls deep), and across files through explicit imports with
+  `AXIOM_CROSS_FILE_TAINT=true`. It is not whole-program dataflow: values stored in objects or
+  databases are not followed. JS taint knows Express/Fastify `req` and Koa `ctx`.
 - **"Verified" patch:** it compiles, the pattern is gone, and untouched code is byte-identical. It
   does not prove behaviour is unchanged: `eval` becomes `literal_eval`, `md5` becomes `sha256`
   (stored digests change), and `yaml.load` becomes `safe_load`. Verified patches are Python only.
-- **Known misses:** stored template injection (user text written to a file and rendered later),
-  jinja2 `Template(user)`, `["sh", "-c", x]`, Django `.extra(where=...)`, DOM XSS in browser JS
-  (shown below the gate), and plain `.c` files (`.h` is parsed as C++).
+- **Known misses:** injection stored in a database and used later, DOM XSS where the URL value
+  is read in a different function from the one writing the HTML, and C code that the C++ grammar
+  can't parse (`.c` and `.h` files are parsed as C++).
 - **Graph-based features** (blast radius, dead code) use name-based call resolution without type
   inference. Treat them as strong estimates, not proofs.
 - **"Risk" is a calibrated score from weighted signals,** not a trained model's probability.
@@ -119,5 +120,5 @@ before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profil
 - **"What languages?"** Python, JavaScript/TypeScript (incl. JSX/TSX), Go, Java, C++ and Rust for
   parsing and the graph. Security rules are deepest for Python and JS/TS.
 - **"Can I install it?"** Yes: the GitHub Release has the wheel and the `.vsix`, the Docker image
-  is `ghcr.io/prathvi9607/axiom:2.1.2`, and the extension is on the Marketplace as
+  is `ghcr.io/prathvi9607/axiom:2.1.3`, and the extension is on the Marketplace as
   `LokiPrathvi.axiom-intelligence`.

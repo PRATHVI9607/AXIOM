@@ -1,6 +1,6 @@
 # AXIOM handoff
 
-**Date:** 2026-12-10. **Version:** 2.1.2 (GitHub Release, Docker image and Marketplace publish run
+**Date:** 2026-12-11. **Version:** 2.1.2 (GitHub Release, Docker image and Marketplace publish run
 from the `v2.1.2` tag). Older session logs are in git history.
 
 ## Current state
@@ -23,6 +23,26 @@ from the `v2.1.2` tag). Older session logs are in git history.
 - **Review status:** a full Opus review on 2026-12-10 covered backend/security, the analysis
   engine, and the UI/extension/docs. Every CRITICAL, HIGH and MEDIUM finding is fixed with a
   regression test. See CHANGELOG 2.1.2.
+
+## Optional AI/ML features (2026-12-11)
+All are off by default, so default output is byte-identical (golden test, eval corpus unchanged).
+
+| Switch | What it adds |
+|---|---|
+| `AXIOM_EMBED_PROVIDER=ollama` (default) | Neural embeddings via local Ollama `nomic-embed-text` (`/api/embed` batches). Similar functions panel + `GET /graph/{pid}/function/{fid}/similar`. |
+| `AXIOM_SEMANTIC_EDGES=true` | `SEMANTICALLY_SIMILAR` edges (cosine ≥ 0.9) |
+| eBPF tracer running (root, loopback, token) | `TOUCHES_SAME_FILE` / `SHARES_SYSCALL_PATTERN` edges from per-process open paths + syscall histograms |
+| `AXIOM_CROSS_FILE_TAINT=true` | One-hop imported helper sinks + `DATA_FLOWS_TO` edges |
+| `AXIOM_LLM_PATCHES=true` | `qwen2.5-coder:7b` via loopback Ollama for findings the templates can't patch; verified only with a passing property check |
+| `AXIOM_PROPERTY_CHECKS=true` | Differential hypothesis run of original vs patched pure functions in a restricted subprocess. Executes analysed repo code; single-user local only (skipped when auth is required) |
+| `AXIOM_GNN_WEIGHTS=path` | `features["gnn_risk"]` from `axiom/ml` RiskGNN; train with `scripts/train_gnn.py` |
+
+Verified live on this laptop:
+- eBPF tracer as root produced both runtime edge types.
+- nomic embeddings gave sensible similar functions (757 semantic edges on the AXIOM repo).
+- qwen2.5-coder produced patches.
+- Cross-file data flow left the eval corpus and Django unchanged.
+- First GNN run (7 s, CPU): val AUC 0.59, precision 0.08 at recall 1.00, against the rule score's 0.94/0.43. Needs more labelled data before its weights are useful; no checkpoint is configured.
 
 ## How to run
 ```bash

@@ -1,5 +1,6 @@
 """Analysis worker: incremental merge, hashing skip, discovery, persistence, events."""
 
+import numpy as np
 import pytest
 
 from axiom.core.websocket import ConnectionManager, manager
@@ -308,3 +309,88 @@ def test_map_runtime_later_entry_wins():
     assert AnalysisWorker._map_runtime(fns, both, "proj") == {"1": {"n": 2}}
     both = {"server": {"n": 2}, "proj": {"n": 1}}
     assert AnalysisWorker._map_runtime(fns, both, "proj") == {"1": {"n": 1}}
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_semantic_edges_flag(worker, tmp_path, monkeypatch, on):
+    from axiom.core.config import get_settings
+
+    monkeypatch.setenv("AXIOM_SEMANTIC_EDGES", "1" if on else "0")
+    get_settings.cache_clear()
+    try:
+        body = "def {n}(x):\n    return x + 1\n\n"
+        p = write(tmp_path / "s.py", body.format(n="alpha") + body.format(n="alpha2"))
+        monkeypatch.setattr(worker.embedder, "embed_with_source", _same_vec)
+        g, _ = await worker.analyze_paths("sem1", [p])
+    finally:
+        get_settings.cache_clear()
+    kinds = [e.type for e in g.edges]
+    assert ("SEMANTICALLY_SIMILAR" in kinds) is on
+    assert g.call_edges() == []
+
+
+async def _same_vec(text):
+    return [1.0, 0.0, 0.5], "local"
+
+
+async def test_new_runtime_data_rebuilds_graph_without_file_changes(worker, tmp_path, monkeypatch):
+    """Regression: a rescan after new eBPF data must re-fuse runtime features, even with no edits."""
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    data: dict = {}
+
+    async def summarize():
+        return dict(data)
+
+    monkeypatch.setattr(worker.tracer, "summarize", summarize)
+    await worker.analyze_paths("rt", [a])
+    v = worker._states["rt"].version
+    await worker.analyze_paths("rt", [a])
+    assert worker._states["rt"].version == v  # same (empty) runtime: no rebuild
+    data["a"] = {"syscall_count": 3, "file_access_count": 1}
+    await worker.analyze_paths("rt", [a])
+    assert worker._states["rt"].version == v + 1  # new runtime data: rebuilt
+
+
+async def test_runtime_growth_within_bucket_does_not_rebuild(worker, tmp_path, monkeypatch):
+    """Steady-state tracing (counts creeping up inside a power-of-two bucket) is not new data."""
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    data: dict = {"a": {"syscall_count": 100, "file_access_count": 5, "net_connect_count": 1}}
+
+    async def summarize():
+        return {k: dict(v) for k, v in data.items()}
+
+    monkeypatch.setattr(worker.tracer, "summarize", summarize)
+    await worker.analyze_paths("rt2", [a])
+    v = worker._states["rt2"].version
+    data["a"].update(syscall_count=9999, file_access_count=6)  # same bucket (4..7), raw count noise
+    await worker.analyze_paths("rt2", [a])
+    assert worker._states["rt2"].version == v
+    data["a"]["file_access_count"] = 40  # new bucket: genuinely new data
+    await worker.analyze_paths("rt2", [a])
+    assert worker._states["rt2"].version == v + 1
+
+
+async def test_semantic_edges_skip_fallback_and_reload_from_store(worker, tmp_path, monkeypatch):
+    from axiom.core.config import get_settings
+
+    monkeypatch.setenv("AXIOM_SEMANTIC_EDGES", "1")
+    get_settings.cache_clear()
+    try:
+        body = "def {n}(x):\n    return x + 1\n\n"
+        p = write(tmp_path / "s.py", body.format(n="alpha") + body.format(n="alpha2"))
+
+        async def real_vec(text):
+            return [1.0, 0.0, 0.5], "ollama"
+
+        monkeypatch.setattr(worker.embedder, "embed_with_source", real_vec)
+        g, fns = await worker.analyze_paths("sem2", [p])
+        assert any(e.type == "SEMANTICALLY_SIMILAR" for e in g.edges)
+        worker._vec_cache.clear()  # restart: cache lost, vectors still in the store
+        edges = worker._semantic_edges(fns, g, "sem2")
+        assert edges
+        # fallback-tagged vectors never form edges
+        for fn in fns:
+            worker._vec_cache[fn.content_hash] = (np.array([1.0, 0.0, 0.5], np.float32), "fallback")
+        assert worker._semantic_edges(fns, g, "sem2") == []
+    finally:
+        get_settings.cache_clear()

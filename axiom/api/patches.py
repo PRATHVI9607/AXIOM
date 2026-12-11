@@ -33,6 +33,7 @@ def _to_out(patch: Patch) -> PatchOut:
         description=patch.description,
         file_path=patch.file_path,
         status=patch.status,
+        source=patch.source,
         created_at=patch.created_at,
     )
 
@@ -81,6 +82,7 @@ async def generate_patches(
             line=getattr(c, "line", None),
             diff=getattr(c, "diff", None),
             description=getattr(c, "description", None),
+            source=getattr(c, "source", "template"),
         )
         db.add(patch)
         await db.flush()

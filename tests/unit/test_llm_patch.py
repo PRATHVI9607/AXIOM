@@ -1,0 +1,374 @@
+# Tests for opt-in LLM patches and property checks (fake HTTP, no real Ollama).
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from axiom.core.config import get_settings
+from axiom.services import llm_patch, patch_service, property_check
+from axiom.services.patch_service import PatchGenerator
+
+CODE = "import subprocess\n\n\ndef run(c):\n    subprocess.run(c + ' x', shell=True, check=False)\n    return 1\n\n\ndef other():\n    return 2\n"
+CODE_OS = (
+    "import os\n\n\ndef run(c):\n    os.system(c)\n    return 1\n\n\ndef other():\n    return 2\n"
+)
+
+
+@pytest.fixture
+def env(monkeypatch):
+    def setup(**kw):
+        for k, v in kw.items():
+            monkeypatch.setenv(k, v)
+        get_settings.cache_clear()
+
+    yield setup
+    monkeypatch.undo()
+    get_settings.cache_clear()
+
+
+class _FakeClient:
+    """Stands in for httpx.Client; records constructor kwargs and POST urls."""
+
+    inits: list[dict] = []
+    calls: list[str] = []
+    reply: str | Exception = ""
+
+    def __init__(self, **kw):
+        type(self).inits.append(kw)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def post(self, url, **kw):
+        type(self).calls.append(url)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return httpx.Response(
+            200, json={"response": self.reply}, request=httpx.Request("POST", url)
+        )
+
+
+def fake(monkeypatch, reply: str | Exception):
+    _FakeClient.inits, _FakeClient.calls, _FakeClient.reply = [], [], reply
+    monkeypatch.setattr(llm_patch.httpx, "Client", _FakeClient)
+    return _FakeClient.calls
+
+
+def gen(code=CODE_OS):
+    return PatchGenerator().generate(code, file_path="a.py")
+
+
+GOOD = "def run(c):\n    return 1\n"
+LLM = {"AXIOM_LLM_PATCHES": "1"}
+
+
+def _unsupported_code():
+    # unknown DB driver: template SQL fix is never verified
+    return 'def run(cur, x):\n    cur.execute(f"SELECT * FROM t WHERE id={x}")\n\n\ndef other():\n    return 2\n'
+
+
+def llm_cands(code):
+    return [c for c in gen(code) if c.source == "llm"]
+
+
+SQL_FIX = 'def run(cur, x):\n    cur.execute("SELECT * FROM t WHERE id=%s", (x,))\n'
+
+
+def test_llm_verified_only_with_property_pass(env, monkeypatch):
+    env(**LLM, AXIOM_PROPERTY_CHECKS="1")
+    fake(monkeypatch, SQL_FIX)
+    monkeypatch.setattr(property_check, "check", lambda *a: "passed")
+    out = llm_cands(_unsupported_code())
+    assert out and out[0].verified and out[0].test_results["compiles"] == 1
+
+
+@pytest.mark.parametrize("result", ["skipped", "failed"])
+def test_llm_without_property_pass_is_not_verified(env, monkeypatch, result):
+    env(**LLM, AXIOM_PROPERTY_CHECKS="1")
+    fake(monkeypatch, SQL_FIX)
+    monkeypatch.setattr(property_check, "check", lambda *a: result)
+    out = llm_cands(_unsupported_code())
+    if result == "failed":
+        assert out == []
+    else:
+        assert out and not out[0].verified and "needs review" in out[0].description
+
+
+def test_llm_unverified_when_property_checks_off(env, monkeypatch):
+    env(**LLM)
+    fake(monkeypatch, SQL_FIX)
+    out = llm_cands(_unsupported_code())
+    assert out and not out[0].verified and out[0].source == "llm"
+
+
+def test_llm_rejects_new_finding_in_other_pattern(env, monkeypatch):
+    """Regression: a reply fixing SQL but adding os.system must not pass the gate."""
+    env(**LLM, AXIOM_PROPERTY_CHECKS="1")
+    fake(
+        monkeypatch,
+        SQL_FIX.replace(
+            "def run(cur, x):\n", "def run(cur, x):\n    import os\n    os.system(x)\n"
+        ),
+    )
+    monkeypatch.setattr(property_check, "check", lambda *a: "passed")
+    assert llm_cands(_unsupported_code()) == []
+
+
+def test_llm_one_call_per_function_and_budget(env, monkeypatch):
+    env(**LLM)
+    calls = fake(monkeypatch, SQL_FIX)
+    two = (
+        'def run(cur, x):\n    cur.execute(f"SELECT * FROM t WHERE id={x}")\n'
+        '    cur.execute(f"SELECT * FROM u WHERE id={x}")\n'
+    )
+    gen(two)
+    assert len(calls) == 1
+    calls.clear()
+    monkeypatch.setattr(patch_service, "LLM_FILE_BUDGET_S", 0.0)
+    gen(two)
+    assert calls == []
+
+
+def test_llm_client_ignores_proxy_env(env, monkeypatch):
+    env(**LLM)
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    fake(monkeypatch, SQL_FIX)
+    llm_cands(_unsupported_code())
+    assert _FakeClient.inits and _FakeClient.inits[0]["trust_env"] is False
+
+
+def test_llm_real_client_goes_direct_despite_proxy(env, monkeypatch):
+    env(**LLM)
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:9")
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.host)
+        return httpx.Response(200, json={"response": SQL_FIX})
+
+    real = httpx.Client
+    monkeypatch.setattr(
+        llm_patch.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+    )
+    assert llm_patch.suggest("sql_injection", "r", "def run(): pass") == SQL_FIX.strip("\n")
+    assert seen == ["localhost"] or seen == ["127.0.0.1"]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "def run(cur, x:\n    return",  # does not compile
+        'def run(cur, x):\n    cur.execute(f"SELECT * FROM t WHERE id={x}")\n',  # pattern remains
+        "def run(cur, x):\n    pass\n\n\ndef other():\n    return 3\n",  # touches another function
+        "def renamed(cur, x):\n    pass\n",
+        "class run:\n    pass\n",  # same name, not a function
+        "def run(cur, x, extra=1):\n    pass\n",  # signature changed
+        "@staticmethod\ndef run(cur, x):\n    pass\n",  # decorators changed
+        httpx.ConnectError("down"),
+    ],
+)
+def test_llm_rejected(env, monkeypatch, reply):
+    env(**LLM)
+    fake(monkeypatch, reply)
+    assert llm_cands(_unsupported_code()) == []
+
+
+def test_llm_not_called_when_off_remote_or_airgapped(env, monkeypatch):
+    calls = fake(
+        monkeypatch, 'def run(cur, x):\n    cur.execute("SELECT * FROM t WHERE id=%s", (x,))\n'
+    )
+    for kw in (
+        {},
+        {**LLM, "AXIOM_OLLAMA_URL": "http://example.com:11434"},
+        {**LLM, "AXIOM_AIR_GAPPED": "1"},
+    ):
+        env(**kw)
+        assert llm_cands(_unsupported_code()) == []
+    assert calls == []
+
+
+def test_default_candidates_are_template(env):
+    env()
+    assert all(c.source == "template" for c in gen())
+
+
+SAFE_A = "def f(x: int) -> int:\n    return x + 1\n"
+
+
+def test_property_equivalent_passes():
+    assert (
+        property_check.check(SAFE_A, "def f(x: int) -> int:\n    return 1 + x\n", "f") == "passed"
+    )
+
+
+def test_property_behaviour_change_fails():
+    assert (
+        property_check.check(SAFE_A, "def f(x: int) -> int:\n    return x + 2\n", "f") == "failed"
+    )
+
+
+def test_property_impure_or_unsupported_skipped():
+    impure = "def f(x: int):\n    return open(x)\n"
+    assert property_check.check(impure, impure, "f") == "skipped"
+    odd = "def f(x: dict):\n    return x\n"
+    assert property_check.check(odd, odd, "f") == "skipped"
+
+
+def test_property_timeout_skipped(monkeypatch):
+    monkeypatch.setattr(property_check, "TIMEOUT_S", 0.01)
+    assert property_check.check(SAFE_A, SAFE_A, "f") == "skipped"
+
+
+def test_property_check_unverifies_changed_patch(env, monkeypatch):
+    env(AXIOM_PROPERTY_CHECKS="1")
+    monkeypatch.setattr(property_check, "check", lambda *a: "failed")
+    code = (
+        'import subprocess\n\n\ndef g(x: str):\n    return subprocess.run(f"ls {x}", shell=True)\n'
+    )
+    out = PatchGenerator().generate(code)
+    assert out and not out[0].verified and out[0].test_results["property_check"] == "failed"
+
+
+def test_property_check_skips_intended_behaviour_changes(env):
+    """Regression: md5 -> sha256 changes the digest on purpose; it must stay verified."""
+    env(AXIOM_PROPERTY_CHECKS="1")
+    code = "import hashlib\n\n\ndef g(b: str):\n    return hashlib.md5(b.encode()).hexdigest()\n"
+    out = PatchGenerator().generate(code)
+    assert out and out[0].verified and out[0].test_results["property_check"] == "skipped"
+
+
+@pytest.fixture(autouse=True)
+def _single_user(monkeypatch):
+    """Property checks are a single-user feature: tests run as one (the suite sets auth on)."""
+    monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "false")
+    get_settings.cache_clear()
+    yield
+    monkeypatch.undo()
+    get_settings.cache_clear()
+
+
+def test_property_skipped_on_auth_required_server(monkeypatch):
+    monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "true")
+    get_settings.cache_clear()
+    assert (
+        property_check.check(SAFE_A, "def f(x: int) -> int:\n    return x + 2\n", "f") == "skipped"
+    )
+
+
+def _pure(src: str, name: str = "f") -> bool:
+    import ast
+
+    return property_check.module_source(ast.parse(src), name) is not None
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "import shlex\n\n\ndef f(x: str):\n    return shlex.os.system(x)\n",
+        "import json\n\n\ndef f(x: str):\n    return json.codecs.open(x)\n",
+        "import json as j\n\n\ndef f(x: str):\n    return j.decoder.sys.exit(x)\n",
+        "import json\n\n\ndef f(x: str):\n    m = json\n    return m.codecs\n",
+        "from json import codecs\n\n\ndef f(x: str):\n    return codecs.open(x)\n",
+        "import os\n\n\ndef f(x: str):\n    return os.getcwd()\n",
+    ],
+)
+def test_purity_rejects_module_attribute_escapes(src):
+    assert not _pure(src)
+
+
+def test_purity_accepts_allowlisted_calls():
+    ok = (
+        "import json\nimport math\nimport hashlib\n\n\n"
+        "def f(x: str):\n    return json.dumps([math.sqrt(2), hashlib.sha256(x.encode()).hexdigest()])\n"
+    )
+    assert _pure(ok)
+
+
+def _sandbox(code: str):
+    import sys
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        return property_check._spawn([sys.executable, "-I", "-S", "-B", "-c", code], "", d)
+
+
+def test_sandbox_child_sees_no_environment(monkeypatch):
+    monkeypatch.setenv("AXIOM_SENTINEL_SECRET", "s3cret")
+    r = _sandbox("import os; print(sorted(os.environ))")
+    assert "s3cret" not in r.stdout and "AXIOM_SENTINEL_SECRET" not in r.stdout
+
+
+@pytest.mark.skipif(
+    __import__("os").name != "posix" or __import__("os").geteuid() == 0,
+    reason="RLIMIT_NPROC is not enforced for root",
+)
+def test_sandbox_blocks_fork_and_writes():
+    r = _sandbox(
+        "import os\n"
+        "try:\n    os.fork(); print('forked')\nexcept OSError:\n    print('nofork')\n"
+        "try:\n    with open('x','w') as f:\n        f.write('y')\n    print('wrote')\nexcept OSError:\n    print('nowrite')\n"
+    )
+    assert r.stdout.split() == ["nofork", "nowrite"]
+
+
+def test_property_missing_hypothesis_logs_once(monkeypatch):
+    import logging
+
+    class Grab(logging.Handler):
+        msgs: list[str] = []
+
+        def emit(self, record):
+            self.msgs.append(record.getMessage())
+
+    h = Grab()
+    h.msgs = []
+    monkeypatch.setattr(property_check.logger, "disabled", False)
+    monkeypatch.setattr(property_check.logger, "level", logging.WARNING)
+    property_check.logger.addHandler(h)
+    monkeypatch.setattr(property_check.importlib.util, "find_spec", lambda n: None)
+    monkeypatch.setattr(property_check, "_warned_missing", False)
+    try:
+        assert property_check.check(SAFE_A, SAFE_A, "f") == "skipped"
+        assert property_check.check(SAFE_A, SAFE_A, "f") == "skipped"
+    finally:
+        property_check.logger.removeHandler(h)
+    assert sum("hypothesis not installed" in m for m in h.msgs) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '    p = __loader__.load_module("posix")\n    return p.getpid()\n',
+        "    return __spec__\n",
+        '    return __build_class__(lambda: None, "C")\n',
+        '    return __builtins__["open"]\n',
+    ],
+)
+def test_property_check_rejects_dunder_builtins(body):
+    """Regression: dunder builtins reach the import machinery (posix.execv bypasses the sandbox)."""
+    code = f"def f(x: int):\n{body}"
+    assert property_check.check(code, code.replace("x: int", "x: int  "), "f") == "skipped"
+
+
+def test_property_check_result_needs_the_job_token(monkeypatch, tmp_path):
+    """A payload that prints a bare 'passed' must not be trusted."""
+
+    def fake_spawn(args, stdin, cwd):
+        import subprocess
+
+        return subprocess.CompletedProcess(args, 0, stdout="passed\n", stderr="")
+
+    monkeypatch.setattr(property_check, "_spawn", fake_spawn)
+    code = "def f(x: int):\n    return x + 1\n"
+    assert property_check.check(code, code, "f") == "skipped"
+
+
+def test_property_check_multiple_counterexamples_fail():
+    """Regression: hypothesis raises an ExceptionGroup for several distinct failures."""
+    orig = "def f(x: int):\n    if x > 0:\n        return 1\n    return 0\n"
+    patched = "def f(x: int):\n    if x > 0:\n        return 6\n    raise ValueError(x)\n"
+    assert property_check.check(orig, patched, "f") == "failed"

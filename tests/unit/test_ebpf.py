@@ -127,3 +127,25 @@ def test_tracer_refuses_to_start_without_token(monkeypatch):
         ebpf_worker.main()
     assert exc.value.code != 0
     get_settings.cache_clear()
+
+
+async def test_summarize_reports_paths_and_histograms():
+    ring = RingBuffer()
+    for p in ("/a", "/b", "/a"):
+        ring.push({"event_type": "file_open", "comm": "app", "arg": p})
+    srv = start_server("127.0.0.1", 0, ring, histograms=lambda: {"app": {"file": 3, "net": 1}})
+    try:
+        s = await _client(srv.getsockname()[1]).summarize()
+    finally:
+        srv.close()
+    assert s["app"]["open_paths"] == ["/a", "/b"]
+    assert s["app"]["syscall_hist"] == {"file": 3, "net": 1}
+
+
+async def test_summarize_without_histograms_is_unchanged():
+    srv = start_server("127.0.0.1", 0, _ring())
+    try:
+        s = await _client(srv.getsockname()[1]).summarize()
+    finally:
+        srv.close()
+    assert "syscall_hist" not in s["app"]

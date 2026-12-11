@@ -180,6 +180,24 @@ class VectorStore:
             hit = self._mem.get(name, {}).get(key)
         return [float(x) for x in hit[0]] if hit else None
 
+    def similar(self, project_id: str, function_id: str, top_k: int = 5) -> list[dict[str, Any]]:
+        """Nearest neighbours of a stored function (itself included), [] if it has no vector."""
+        with self._lock:
+            names = list(self._mem)
+        if self._chroma_ok:
+            try:
+                names += [n for n in self._known_collections() if n not in names]
+            except Exception as exc:  # noqa: BLE001
+                self._chroma_failed(exc)
+        for name in names:
+            provider, _, dim = name[len(COLLECTION_PREFIX) + 1 :].rpartition("_")
+            if not dim.isdigit():
+                continue
+            vec = self.get(project_id, function_id, int(dim), provider)
+            if vec is not None:
+                return self.query_similar(project_id, vec, top_k, provider)
+        return []
+
     def delete_functions(self, project_id: str, function_ids: list[str]) -> None:
         """Remove specific functions' vectors from every collection."""
         keys = [f"{project_id}:{f}" for f in function_ids]
@@ -209,6 +227,44 @@ class VectorStore:
                     self._collection(name).delete(where={"project_id": project_id})
             except Exception as exc:  # noqa: BLE001
                 self._chroma_failed(exc)
+
+    def get_many(
+        self, project_id: str, function_ids: list[str]
+    ) -> dict[str, tuple[np.ndarray, str]]:
+        """Stored non-fallback vectors as {function_id: (vector, provider)}, any provider/size."""
+        with self._lock:
+            names = list(self._mem)
+        if self._chroma_ok:
+            try:
+                names += [n for n in self._known_collections() if n not in names]
+            except Exception as exc:  # noqa: BLE001
+                self._chroma_failed(exc)
+        out: dict[str, tuple[np.ndarray, str]] = {}
+        keys = [f"{project_id}:{i}" for i in function_ids]
+        for name in names:
+            provider, _, dim = name[len(COLLECTION_PREFIX) + 1 :].rpartition("_")
+            if not dim.isdigit() or provider == "fallback":
+                continue
+            found: dict[str, Any] = {}
+            try:
+                col = self._collection(name)
+                if col is not None:
+                    res = col.get(ids=keys, include=["embeddings"])
+                    embs = res.get("embeddings")
+                    found = {
+                        k: e for k, e in zip(res["ids"], [] if embs is None else embs, strict=False)
+                    }
+            except Exception as exc:  # noqa: BLE001
+                self._chroma_failed(exc)
+            if not found:
+                with self._lock:
+                    mem = self._mem.get(name, {})
+                    found = {k: mem[k][0] for k in keys if k in mem}
+            for k, e in found.items():
+                out.setdefault(
+                    k[len(project_id) + 1 :], (np.asarray(e, dtype=np.float32), provider)
+                )
+        return out
 
     def _known_collections(self) -> list[str]:
         client = self._client

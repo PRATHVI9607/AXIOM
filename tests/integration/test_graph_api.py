@@ -227,3 +227,70 @@ def test_function_detail_risk_breakdown_and_taint(client, pid, worker):
     body = client.get(f"/api/v1/graph/{pid}/function/f3", headers=pid.headers).json()
     assert body["risk_breakdown"] == {"sql": 0.4, "complexity": 0.1}
     assert body["taint"] == {"query": "sql"}
+
+
+class _FakeStore:
+    def __init__(self, hits=None, fail=False):
+        self.hits, self.fail = hits or [], fail
+
+    def similar(self, project_id, function_id, top_k):
+        if self.fail:
+            raise RuntimeError("down")
+        return self.hits
+
+
+def _sim(client, pid, fn="f3", qs=""):
+    return client.get(f"/api/v1/graph/{pid}/function/{fn}/similar{qs}", headers=pid.headers)
+
+
+def test_similar_happy_path_filters_self_and_stale(client, pid, worker):
+    worker.store = _FakeStore(
+        [
+            {"function_id": "f3", "distance": 0.0, "metadata": {}},
+            {"function_id": "gone", "distance": 0.01, "metadata": {}},
+            {"function_id": "f7", "distance": 0.05, "metadata": {}},
+            {"function_id": "f9", "distance": 0.2, "metadata": {}},
+        ]
+    )
+    r = _sim(client, pid, qs="?k=1")
+    assert r.status_code == 200
+    body = r.json()
+    assert [b["function_id"] for b in body] == ["f7"]
+    assert body[0]["similarity"] == 0.95 and body[0]["label"] == "func_7"
+    assert {"file_path", "start_line", "risk_score"} <= set(body[0])
+
+
+def test_similar_empty_when_store_unavailable(client, pid, worker):
+    worker.store = _FakeStore(fail=True)
+    assert _sim(client, pid).json() == []
+    worker.store = _FakeStore()
+    assert _sim(client, pid).json() == []
+
+
+def test_similar_errors(client, pid, worker, make_user, make_project):
+    worker.store = _FakeStore()
+    assert _sim(client, pid, qs="?k=0").status_code == 422
+    assert _sim(client, pid, qs="?k=21").status_code == 422
+    assert _sim(client, pid, fn="nope").status_code == 404
+    assert client.get(f"/api/v1/graph/{pid}/function/f3/similar").status_code == 401
+    _, other = make_user()
+    r = client.get(f"/api/v1/graph/{pid}/function/f3/similar", headers=other)
+    assert r.status_code == 404
+    mine = make_project(pid.headers)
+    assert (
+        client.get(f"/api/v1/graph/{mine}/function/f3/similar", headers=pid.headers).status_code
+        == 409
+    )
+
+
+def test_edge_types_filter_and_gnn_risk(client, pid, worker):
+    assert {e["type"] for e in _get(client, pid, "?page_size=2000").json()["edges"]} == {"CALLS"}
+    both = _get(client, pid, "?page_size=2000&edge_types=calls,similar").json()["edges"]
+    assert {e["type"] for e in both} == {"CALLS", "SIMILAR"}
+    worker.graphs[pid].nodes["f3"].features["gnn_risk"] = 0.42
+    d = client.get(f"/api/v1/graph/{pid}/function/f3", headers=pid.headers).json()
+    assert d["gnn_risk"] == 0.42
+    assert (
+        client.get(f"/api/v1/graph/{pid}/function/f4", headers=pid.headers).json()["gnn_risk"]
+        is None
+    )

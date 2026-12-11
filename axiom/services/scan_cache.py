@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from axiom import __version__
+from axiom.core.config import get_settings
 from axiom.services.ast_service import ParsedFunction
 
 logger = logging.getLogger(__name__)
@@ -94,7 +95,12 @@ def _key(path: str, test: bool) -> str | None:
     except OSError:
         return None
     # The path is part of the key: function ids are derived from it.
+    st = get_settings()
+    model = st.llm_patch_model if st.llm_patches else ""
+    opts = f"{int(st.llm_patches)}{int(st.property_checks)}{model}"
     raw = f"{digest}\0{path}\0{int(test)}\0{__version__}\0{rules_hash()}"
+    if opts != "00":  # default key stays unchanged; AI options get their own entries
+        raw += f"\0{opts}"
     return hashlib.sha256(raw.encode("utf-8", "replace")).hexdigest()
 
 

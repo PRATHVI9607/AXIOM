@@ -20,6 +20,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from axiom.core.config import Settings, get_settings
+from axiom.services.gnn_service import (
+    SHARES_SYSCALL_PATTERN,
+    TOUCHES_SAME_FILE,
+    GraphEdge,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,8 +72,12 @@ class EbpfTracerClient:
         timeout: float = 2.0,  # noqa: ASYNC109 - bounds connect and read separately
     ) -> list[RuntimeEvent]:
         """Pull the tracer's current ring buffer. Returns [] if daemon is down."""
+        return [self._to_event(e) for e in (await self._fetch(timeout)).get("events", [])]
+
+    async def _fetch(self, timeout: float) -> dict[str, Any]:  # noqa: ASYNC109
+        """The daemon's reply (``events`` plus optional ``histograms``), {} if it is down."""
         if not self.enabled:
-            return []
+            return {}
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(*self._addr, limit=MAX_REPLY_BYTES),
@@ -88,12 +97,12 @@ class EbpfTracerClient:
                     pass
             payload = json.loads(data.decode())
             self._last_ok = True
-            return [self._to_event(e) for e in payload.get("events", [])]
+            return payload if isinstance(payload, dict) else {}
         except (TimeoutError, OSError, ValueError) as exc:  # ValueError: bad JSON / over-long line
             if self._last_ok:  # only log the transition to down, avoid spam
                 logger.warning("eBPF tracer unreachable, static-only mode: %s", exc)
             self._last_ok = False
-            return []
+            return {}
 
     async def is_available(self) -> bool:
         """True if the tracer daemon answered a real request within the last 5 s (cached)."""
@@ -123,7 +132,9 @@ class EbpfTracerClient:
         Keyed by process `comm`; the analysis worker maps these onto function IDs
         once PID→function resolution (DWARF, Phase 1C) is wired in.
         """
-        events = await self.fetch_events()
+        payload = await self._fetch(2.0)
+        events = [self._to_event(e) for e in payload.get("events", [])]
+        hists = payload.get("histograms")
         summary: dict[str, dict[str, Any]] = {}
         for e in events:
             bucket = summary.setdefault(
@@ -135,6 +146,7 @@ class EbpfTracerClient:
                     "spawn_count": 0,
                     "priv_esc_count": 0,
                     "top_paths": [],
+                    "open_paths": [],
                 },
             )
             bucket["syscall_count"] += 1
@@ -142,13 +154,68 @@ class EbpfTracerClient:
                 bucket["file_access_count"] += 1
                 if e.arg and e.arg not in bucket["top_paths"] and len(bucket["top_paths"]) < 5:
                     bucket["top_paths"].append(e.arg)
+                if e.arg and e.arg not in bucket["open_paths"] and len(bucket["open_paths"]) < 64:
+                    bucket["open_paths"].append(e.arg)
             elif e.event_type == "net_connect":
                 bucket["net_connect_count"] += 1
             elif e.event_type == "process_spawn":
                 bucket["spawn_count"] += 1
             elif e.event_type == "privilege":
                 bucket["priv_esc_count"] += 1
+        if isinstance(hists, dict):  # daemons that report a syscall-category histogram
+            for comm, h in hists.items():
+                if comm in summary and isinstance(h, dict):
+                    summary[comm]["syscall_hist"] = {
+                        str(k): int(v) for k, v in h.items() if isinstance(v, (int, float))
+                    }
         return summary
+
+
+def _cos(a: dict[str, int], b: dict[str, int]) -> float:
+    dot = sum(v * b.get(k, 0) for k, v in a.items())
+    na = sum(v * v for v in a.values()) ** 0.5
+    nb = sum(v * v for v in b.values()) ** 0.5
+    return dot / (na * nb) if na and nb else 0.0
+
+
+def runtime_edges(
+    mapped: dict[str, dict[str, Any]], threshold: float = 0.8, max_edges: int = 2000
+) -> list[GraphEdge]:
+    """Relation edges between functions mapped to *different* processes.
+
+    TOUCHES_SAME_FILE joins functions whose processes opened a common path;
+    SHARES_SYSCALL_PATTERN joins those whose syscall-category histograms have cosine
+    similarity >= ``threshold``. Needs ``open_paths`` / ``syscall_hist`` in the runtime data,
+    so it yields nothing without a tracer reporting them. At most ``max_edges`` per type.
+    """
+    procs: dict[int, tuple[dict[str, Any], list[str]]] = {}
+    for fid, rt in mapped.items():
+        procs.setdefault(id(rt), (rt, []))[1].append(fid)
+    items = [(rt, sorted(fids)) for rt, fids in procs.values()]
+
+    def share_path(a: dict[str, Any], b: dict[str, Any]) -> bool:
+        return bool(set(a.get("open_paths") or ()) & set(b.get("open_paths") or ()))
+
+    def similar_hist(a: dict[str, Any], b: dict[str, Any]) -> bool:
+        return _cos(a.get("syscall_hist") or {}, b.get("syscall_hist") or {}) >= threshold
+
+    out: list[GraphEdge] = []
+    for kind, related in (
+        (TOUCHES_SAME_FILE, share_path),
+        (SHARES_SYSCALL_PATTERN, similar_hist),
+    ):
+        n = 0
+        for i, (a, fa) in enumerate(items):
+            for b, fb in items[i + 1 :]:
+                if n >= max_edges or not related(a, b):
+                    continue
+                for u in fa:
+                    for v in fb:
+                        if n < max_edges:
+                            lo, hi = sorted((u, v))
+                            out.append(GraphEdge(lo, hi, kind))
+                            n += 1
+    return out
 
 
 _client: EbpfTracerClient | None = None

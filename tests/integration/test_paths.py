@@ -89,3 +89,24 @@ def test_generate_stores_location_and_diff(client, auth_headers, pid, monkeypatc
     listed = client.get(f"/api/v1/patches/{pid}?page=1&page_size=10", headers=auth_headers).json()
     assert {p["patch_id"] for p in listed} >= {p["patch_id"] for p in found}
     assert found[0]["line"] and found[0]["diff"]
+
+
+def test_patch_source_round_trips(client, auth_headers, pid, monkeypatch):
+    """Template vs LLM provenance is stored and returned by generate and list."""
+    from axiom.api import patches
+    from axiom.services.patch_service import PatchCandidate
+
+    class Fake:
+        def generate(self, code, **kw):
+            return [
+                PatchCandidate("sql_injection", "a", "b", 0.9, source="llm"),
+                PatchCandidate("path_traversal", "a", "b", 0.9),
+            ]
+
+    monkeypatch.setattr(patches, "get_patch_generator", lambda: Fake())
+    r = client.post(
+        f"/api/v1/patches/{pid}/generate", json={"file_path": "app.py"}, headers=auth_headers
+    )
+    assert [p["source"] for p in r.json()] == ["llm", "template"]
+    listed = client.get(f"/api/v1/patches/{pid}", headers=auth_headers).json()
+    assert {p["source"] for p in listed} == {"llm", "template"}

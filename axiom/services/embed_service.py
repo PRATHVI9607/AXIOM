@@ -10,7 +10,6 @@ modules and size counts. Docstrings and bodies are never included. With
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 import math
@@ -87,6 +86,8 @@ class Embedder:
         self._client: httpx.AsyncClient | None = None
         # Circuit breaker: after a provider failure, use the fallback until this time.
         self._degraded_until = 0.0
+        self._warm = False  # True after the first successful Ollama request (model loaded)
+        self._legacy_ollama = False  # Ollama < 0.3.4 has no /api/embed
 
     # ── routing ─────────────────────────────────────────
     @property
@@ -101,7 +102,7 @@ class Embedder:
     def _client_(self) -> httpx.AsyncClient:
         if self._client is None:
             self._client = httpx.AsyncClient(
-                timeout=httpx.Timeout(10.0, connect=2.0),
+                timeout=httpx.Timeout(20.0, connect=2.0),
                 # Source goes to loopback Ollama: never via HTTP(S)_PROXY.
                 trust_env=not self.sends_source,
             )
@@ -186,22 +187,44 @@ class Embedder:
             except (httpx.HTTPError, RuntimeError, KeyError, ValueError, IndexError) as exc:
                 self._degraded_until = time.monotonic() + BREAKER_COOLDOWN_S
                 logger.warning(
-                    "Embedding provider '%s' failed; using fallback: %s", self.provider, exc
+                    "Embedding provider '%s' failed; using fallback: %r", self.provider, exc
                 )
                 out.extend((hash_embedding(t), FALLBACK_TAG) for t in chunk)
         return out
 
     # ── providers ───────────────────────────────────────
     async def _embed_ollama(self, texts: list[str]) -> list[list[float]]:
+        """One /api/embed request per batch (Ollama >= 0.3): far fewer round trips than one call
+        per text, and the first call can wait for the model to load."""
         client = self._client_()
-        url = f"{self.settings.ollama_url.rstrip('/')}/api/embeddings"
-
-        async def one(t: str) -> list[float]:
-            resp = await client.post(url, json={"model": self.settings.ollama_model, "prompt": t})
-            resp.raise_for_status()
-            return list(resp.json()["embedding"])
-
-        return list(await asyncio.gather(*(one(t) for t in texts)))
+        base = self.settings.ollama_url.rstrip("/")
+        model = self.settings.ollama_model
+        # A cold Ollama loads the model before answering the first request: wait up to 120 s once.
+        timeout = httpx.Timeout(20.0 if self._warm else 120.0, connect=2.0)
+        if not self._legacy_ollama:
+            resp = await client.post(
+                f"{base}/api/embed", json={"model": model, "input": texts}, timeout=timeout
+            )
+            if resp.status_code != 404:
+                resp.raise_for_status()
+                vecs = [list(v) for v in resp.json()["embeddings"]]
+                if len(vecs) != len(texts):
+                    raise ValueError(
+                        f"Ollama returned {len(vecs)} embeddings for {len(texts)} inputs"
+                    )
+                self._warm = True
+                return vecs
+            self._legacy_ollama = True  # Ollama < 0.3.4: one call per text
+        vecs = []
+        for t in texts:
+            r = await client.post(
+                f"{base}/api/embeddings", json={"model": model, "prompt": t}, timeout=timeout
+            )
+            r.raise_for_status()
+            vecs.append(list(r.json()["embedding"]))
+            timeout = httpx.Timeout(20.0, connect=2.0)
+        self._warm = True
+        return vecs
 
     async def _embed_openai(self, texts: list[str]) -> list[list[float]]:
         if not self.settings.openai_api_key:

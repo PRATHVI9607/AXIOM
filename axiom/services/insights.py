@@ -83,7 +83,7 @@ def _arrays(graph: IntentGraph) -> tuple[list[str], np.ndarray, np.ndarray, np.n
     pos = {k: i for i, k in enumerate(ids)}
     n = len(ids)
     s, t, w = [], [], []
-    for e in graph.edges:
+    for e in graph.call_edges():
         a, b = pos.get(e.source), pos.get(e.target)
         if a is not None and b is not None and a != b:
             s.append(a)
@@ -220,7 +220,7 @@ def dead_code(
     that makes such functions medium instead of excluded; upgrade: record decorators).
     """
     files = _files or _Files(root)
-    called = {e.target for e in graph.edges if e.source != e.target}
+    called = {e.target for e in graph.call_edges() if e.source != e.target}
     # token corpus: every word in every file (or, if unreadable, the function texts)
     by_file: dict[str, list[ParsedFunction]] = defaultdict(list)
     for fn in functions:
@@ -956,7 +956,7 @@ def modules(
             m[k]["risk"] += n.risk_score or 0.0
     fw: dict[tuple[str, str], float] = defaultdict(float)
     pw: dict[tuple[str, str], float] = defaultdict(float)
-    for e in graph.edges:
+    for e in graph.call_edges():
         if e.source in nodes and e.target in nodes:
             a, b = rel[e.source], rel[e.target]
             if a != b:
@@ -1171,7 +1171,7 @@ def test_impact(
     """Tests that (transitively) call any changed function; unmapped changes force run_all."""
     by_id = {f.id: f for f in functions}
     callers: dict[str, list[str]] = defaultdict(list)
-    for e in graph.edges:
+    for e in graph.call_edges():
         callers[e.target].append(e.source)
     hit: dict[str, ParsedFunction] = {}
     unmapped: list[str] = []

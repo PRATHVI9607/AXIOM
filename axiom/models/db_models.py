@@ -129,6 +129,7 @@ class Patch(Base):
     diff: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String, default="pending")  # pending|accepted|rejected
+    source: Mapped[str] = mapped_column(String, default="template", server_default="template")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

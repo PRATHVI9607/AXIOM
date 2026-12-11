@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -19,12 +21,14 @@ from axiom.models.api_models import (
     GraphResponse,
     HealthPoint,
     HealthScoreResponse,
+    SimilarFunction,
 )
 from axiom.models.db_models import HealthHistory, Project
 from axiom.services import graph_store
 from axiom.services.gnn_service import IntentGraph, prod_nodes
 from axiom.workers.analysis_worker import get_worker
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/graph", tags=["graph"])
 
 MAX_HISTORY_POINTS = 120
@@ -58,6 +62,7 @@ async def get_graph(
     risk_max: float = Query(1.0, ge=0.0, le=1.0),
     q: str = Query("", max_length=200),
     include_tests: bool = Query(False, description="Also list test/fixture functions"),
+    edge_types: str = Query("CALLS", max_length=200, description="Comma-separated edge types"),
     project: Project = Depends(get_owned_project),
 ) -> GraphResponse:
     """Return one page of the intent graph, riskiest first. Edges only join nodes on the page."""
@@ -73,6 +78,7 @@ async def get_graph(
     start = (page - 1) * page_size
     page_nodes = matched[start : start + page_size]
     ids = {n.id for n in page_nodes}
+    wanted = {t.strip().upper() for t in edge_types.split(",") if t.strip()}
     return GraphResponse(
         nodes=[
             GraphNode(
@@ -91,7 +97,7 @@ async def get_graph(
         edges=[
             GraphEdge(source=e.source, target=e.target, type=e.type, weight=e.weight)
             for e in graph.edges
-            if e.source in ids and e.target in ids
+            if e.type.upper() in wanted and e.source in ids and e.target in ids
         ],
         total_nodes=len(matched),
         page=page,
@@ -165,6 +171,45 @@ def _str_map(raw: Any) -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
 
 
+@router.get(
+    "/{project_id}/function/{function_id:path}/similar", response_model=list[SimilarFunction]
+)
+async def similar_functions(
+    function_id: str,
+    k: int = Query(5, ge=1, le=20),
+    project: Project = Depends(get_owned_project),
+) -> list[SimilarFunction]:
+    """Functions closest in embedding space to this one (same project, itself excluded).
+    Empty when the vector store has no embedding for it."""
+    graph = await _graph_or_404(project.id)
+    if function_id not in graph.nodes:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown function")
+    store = get_worker().store
+    try:
+        hits = await asyncio.get_running_loop().run_in_executor(
+            None, store.similar, project.id, function_id, 2 * k + 1
+        )
+    except Exception as exc:  # noqa: BLE001 - an unavailable store is an empty answer
+        logger.warning("Similar-function lookup failed: %s", exc)
+        return []
+    out: list[SimilarFunction] = []
+    for h in hits:
+        node = graph.nodes.get(h["function_id"])
+        if node is None or node.id == function_id:
+            continue
+        out.append(
+            SimilarFunction(
+                function_id=node.id,
+                label=node.label,
+                file_path=node.file_path,
+                start_line=node.start_line,
+                similarity=round(1.0 - float(h["distance"]), 4),
+                risk_score=node.risk_score,
+            )
+        )
+    return out[:k]
+
+
 @router.get("/{project_id}/function/{function_id:path}", response_model=FunctionDetail)
 async def function_detail(
     function_id: str, project: Project = Depends(get_owned_project)
@@ -183,7 +228,7 @@ async def function_detail(
             id=other.id, label=other.label, file_path=other.file_path, risk_score=other.risk_score
         )
 
-    calls = [e for e in graph.edges if e.type.upper() == "CALLS"]
+    calls = graph.call_edges()
     callers = [r for e in calls if e.target == function_id and (r := ref(e.source))]
     callees = [r for e in calls if e.source == function_id and (r := ref(e.target))]
     # `signals` keeps its dict shape (dashboard compat); names/metrics are additive.
@@ -209,6 +254,9 @@ async def function_detail(
         metrics=metrics,
         risk_breakdown=_float_map(node.features.get("risk_breakdown")),
         taint=_str_map(node.features.get("taint")),
+        gnn_risk=(
+            float(g) if isinstance(g := node.features.get("gnn_risk"), (int, float)) else None
+        ),
         callers=callers,
         callees=callees,
     )

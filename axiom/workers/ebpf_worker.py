@@ -19,6 +19,7 @@ import os
 import socket
 import threading
 from collections import deque
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ logger = logging.getLogger(__name__)
 BPF_SOURCE = Path(__file__).resolve().parent.parent / "ebpf" / "syscall_tracer.bpf.c"
 
 ETYPE_NAMES = {1: "file_open", 2: "net_connect", 3: "process_spawn", 4: "privilege"}
+HIST_NAMES = {0: "other", 1: "file", 2: "net", 3: "process", 4: "privilege"}
 
 
 class RingBuffer:
@@ -78,8 +80,27 @@ def _token_ok(conn: socket.socket, token: str) -> bool:
     return hmac.compare_digest(buf.split(b"\n", 1)[0], token.encode())
 
 
-def start_server(host: str, port: int, ring: RingBuffer, token: str | None = None) -> socket.socket:
-    """Bind and serve ring snapshots in a daemon thread; returns the listening socket."""
+def read_histograms(bpf: Any) -> dict[str, dict[str, int]]:
+    """Per-process syscall-category counts from the ``sys_hist`` map: {comm: {category: n}}."""
+    out: dict[str, dict[str, int]] = {}
+    for key, leaf in bpf["sys_hist"].items():
+        comm = key.comm.decode("utf-8", "replace")
+        cat = HIST_NAMES.get(int(key.cat), "other")
+        out.setdefault(comm, {})[cat] = out.get(comm, {}).get(cat, 0) + int(leaf.value)
+    return out
+
+
+def start_server(
+    host: str,
+    port: int,
+    ring: RingBuffer,
+    token: str | None = None,
+    histograms: Callable[[], dict[str, dict[str, int]]] | None = None,
+) -> socket.socket:
+    """Bind and serve ring snapshots in a daemon thread; returns the listening socket.
+
+    The reply is ``{"events": [...]}`` plus, when ``histograms`` is given, a
+    ``"histograms"`` key; clients that only read ``events`` are unaffected."""
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind((host, port))
@@ -96,8 +117,11 @@ def start_server(host: str, port: int, ring: RingBuffer, token: str | None = Non
                 try:
                     if token and not _token_ok(conn, token):
                         continue
-                    conn.sendall(json.dumps({"events": ring.snapshot()}).encode() + b"\n")
-                except OSError as exc:
+                    reply: dict[str, Any] = {"events": ring.snapshot()}
+                    if histograms is not None:
+                        reply["histograms"] = histograms()
+                    conn.sendall(json.dumps(reply).encode() + b"\n")
+                except (OSError, ValueError) as exc:
                     logger.warning("Client send failed: %s", exc)
 
     threading.Thread(target=serve, daemon=True).start()
@@ -126,7 +150,7 @@ def run_tracer(
         )
 
     bpf["events"].open_perf_buffer(handle_event, page_cnt=64)
-    start_server(host, port, ring, token)
+    start_server(host, port, ring, token, lambda: read_histograms(bpf))
     logger.info("Tracer running on %s:%d (uid=%s comms=%s).", host, port, uid, comms or "any")
     try:
         while True:

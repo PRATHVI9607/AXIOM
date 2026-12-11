@@ -1,5 +1,6 @@
 """Unit tests for the embedding engine: fallback, privacy routing, batching (PRD §7.2)."""
 
+import json
 import math
 from types import SimpleNamespace
 
@@ -133,14 +134,19 @@ async def test_openai_missing_key_falls_back():
     assert tag == "fallback"
 
 
-async def test_ollama_concurrent_requests():
+async def test_ollama_batches_through_api_embed():
+    seen: list[tuple[str, list[str]]] = []
+
     def handler(req: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"embedding": [1.0, 2.0]})
+        body = json.loads(req.content)
+        seen.append((req.url.path, body["input"]))
+        return httpx.Response(200, json={"embeddings": [[1.0, 2.0]] * len(body["input"])})
 
     e = Embedder(_settings())
     e._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     out = await e.embed_batch_with_source(["a", "b", "c"])
     assert out == [([1.0, 2.0], "ollama")] * 3
+    assert seen == [("/api/embed", ["a", "b", "c"])]  # one request for the whole batch
     assert await e.embed_batch([]) == []
     await e.aclose()
 
@@ -199,3 +205,36 @@ def test_chroma_metadata_never_has_source(store):
 def test_loopback_ollama_client_ignores_proxy_env():
     assert Embedder(_settings())._client_().trust_env is False
     assert Embedder(_settings(embed_provider="openai"))._client_().trust_env is True
+
+
+async def test_ollama_404_falls_back_to_legacy_endpoint():
+    paths: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        paths.append(req.url.path)
+        if req.url.path == "/api/embed":
+            return httpx.Response(404)
+        return httpx.Response(200, json={"embedding": [3.0, 4.0]})
+
+    e = Embedder(_settings())
+    e._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    out = await e.embed_batch_with_source(["a", "b"])
+    assert out == [([3.0, 4.0], "ollama")] * 2
+    await e.embed_batch_with_source(["c"])
+    assert paths == ["/api/embed", "/api/embeddings", "/api/embeddings", "/api/embeddings"]
+    await e.aclose()
+
+
+async def test_cold_timeout_only_for_first_request():
+    timeouts: list[float | None] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        timeouts.append(req.extensions["timeout"]["read"])
+        return httpx.Response(200, json={"embeddings": [[1.0]]})
+
+    e = Embedder(_settings())
+    e._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    await e.embed_batch_with_source(["a"])
+    await e.embed_batch_with_source(["b"])
+    assert timeouts == [120.0, 20.0]
+    await e.aclose()

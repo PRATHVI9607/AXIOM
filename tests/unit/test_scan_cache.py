@@ -142,3 +142,27 @@ def test_test_flag_is_part_of_cache_key(tmp_path: Path, cache_env: Path) -> None
     ]
     assert "hardcoded_credentials" in pats[0] and pats[0] == pats[2]
     assert "hardcoded_credentials" not in pats[1] and pats[1] == pats[3]
+
+
+def test_ai_options_are_part_of_cache_key(
+    tmp_path: Path, cache_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: toggling LLM patches / property checks / model must not serve stale entries."""
+    from axiom.core.config import get_settings
+
+    f = tmp_path / "a.py"
+    f.write_text("def f():\n    return 1\n")
+    keys = set()
+    for env in (
+        {},
+        {"AXIOM_LLM_PATCHES": "1"},
+        {"AXIOM_PROPERTY_CHECKS": "1"},
+        {"AXIOM_LLM_PATCHES": "1", "AXIOM_LLM_PATCH_MODEL": "other"},
+    ):
+        for k in ("AXIOM_LLM_PATCHES", "AXIOM_PROPERTY_CHECKS", "AXIOM_LLM_PATCH_MODEL"):
+            monkeypatch.delenv(k, raising=False)
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        get_settings.cache_clear()
+        keys.add(sc._key(str(f), False))
+    assert len(keys) == 4

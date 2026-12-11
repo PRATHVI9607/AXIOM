@@ -190,8 +190,18 @@ class FunctionDetail(BaseModel):
     metrics: dict[str, float] = Field(default_factory=dict)
     risk_breakdown: dict[str, float] = Field(default_factory=dict)
     taint: dict[str, str] = Field(default_factory=dict)
+    gnn_risk: float | None = None  # optional model score; None unless AXIOM_GNN_WEIGHTS is set
     callers: list[FunctionRef] = Field(default_factory=list)
     callees: list[FunctionRef] = Field(default_factory=list)
+
+
+class SimilarFunction(BaseModel):
+    function_id: str
+    label: str
+    file_path: str
+    start_line: int
+    similarity: float
+    risk_score: float
 
 
 class HealthPoint(BaseModel):
@@ -225,6 +235,7 @@ class PatchOut(BaseModel):
     description: str | None = None
     file_path: str | None = None
     status: str = "pending"
+    source: str = "template"  # "template" or "llm" (a local model wrote it)
     created_at: datetime | None = None
 
 

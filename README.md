@@ -123,7 +123,7 @@ AXIOM runs static-only.
 ## Development
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev,patch-checks]"
 make lint && make test          # ruff, black, isort, mypy; pytest with an 80% coverage gate
 pytest tests/e2e -m e2e         # real uvicorn subprocess, SQLite
 ```

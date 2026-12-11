@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import hashlib
+import json
 import logging
 import os
 import time
@@ -30,6 +31,7 @@ import numpy as np
 
 from axiom.cli import is_test_path
 from axiom.core import database
+from axiom.core.config import get_settings
 from axiom.core.websocket import manager
 from axiom.services import graph_store
 from axiom.services.ast_service import (
@@ -38,9 +40,16 @@ from axiom.services.ast_service import (
     collect_source_files,
     get_parser,
 )
-from axiom.services.ebpf_service import get_tracer
-from axiom.services.embed_service import get_embedder
-from axiom.services.gnn_service import GNNEngine, IntentGraph, get_gnn, prod_nodes
+from axiom.services.ebpf_service import get_tracer, runtime_edges
+from axiom.services.embed_service import FALLBACK_TAG, get_embedder
+from axiom.services.gnn_service import (
+    GNNEngine,
+    GraphEdge,
+    IntentGraph,
+    get_gnn,
+    prod_nodes,
+    semantic_edges,
+)
 from axiom.services.predict_service import get_predictor
 from axiom.services.vector_store import get_vector_store
 
@@ -63,6 +72,7 @@ class ProjectState:
     persisted: int = 0  # last version known to be in the DB (optimistic-save base)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     dropped: bool = False
+    runtime_sig: str = ""  # hash of the last fused runtime summary (in-memory only)
 
     def functions(self) -> list[ParsedFunction]:
         """All functions across files."""
@@ -89,6 +99,32 @@ class ProjectState:
             st.graph = IntentGraph.from_dict(d["graph"])
             st.graph.version = st.version
         return st
+
+
+_RT_COUNTS = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
+
+
+def _bucket(n: Any) -> int:
+    """Coarse power-of-two bucket, so steady-state counter growth does not look like new data."""
+    return 0 if not n or n <= 0 else 1 << int(n).bit_length()
+
+
+def _runtime_sig(mapped: dict[str, dict[str, Any]]) -> str:
+    """Hash of the mapped runtime features the graph uses, coarsely bucketed."""
+    feats = []
+    for rt in {id(v): v for v in mapped.values()}.values():
+        hist = rt.get("syscall_hist") or {}
+        total = sum(hist.values()) or 1
+        feats.append(
+            json.dumps(
+                {
+                    "c": [_bucket(rt.get(k)) for k in _RT_COUNTS],
+                    "h": {k: round(v / total, 1) for k, v in sorted(hist.items())},
+                    "p": sorted(rt.get("open_paths") or ()),
+                }
+            )
+        )
+    return hashlib.sha256("\n".join(sorted(feats)).encode()).hexdigest()
 
 
 class AnalysisWorker:
@@ -412,9 +448,12 @@ class AnalysisWorker:
 
         # 3) Rebuild the graph from the union, fusing runtime features.
         functions = [fn for fns in new_files.values() for fn in fns]
-        if dirty or st.graph is None:
-            runtime = await self.tracer.summarize()
-            mapped = self._map_runtime(functions, runtime, Path(root).name if root else None)
+        runtime = await self.tracer.summarize()
+        mapped = self._map_runtime(functions, runtime, Path(root).name if root else None)
+        runtime_sig = _runtime_sig(mapped)
+        # New runtime data (eBPF) also rebuilds the graph, not only changed files.
+        if dirty or st.graph is None or (mapped and runtime_sig != st.runtime_sig):
+            st.runtime_sig = runtime_sig
             prefix = (root or "").rstrip("/") + "/"
             # Paths outside the root are never tests (a parent `tests` dir must not hide secrets).
             is_test = (
@@ -425,6 +464,11 @@ class AnalysisWorker:
             graph = await loop.run_in_executor(
                 None, functools.partial(self.gnn.build_graph, functions, mapped, is_test=is_test)
             )
+            if get_settings().semantic_edges:
+                graph.edges += await loop.run_in_executor(
+                    None, self._semantic_edges, functions, graph, project_id
+                )
+            graph.edges += runtime_edges(mapped)
             st.files, st.hashes, st.graph = new_files, new_hashes, graph
             st.version += 1
             graph.version = st.version
@@ -503,6 +547,31 @@ class AnalysisWorker:
             project_id, {"type": "blast_radius", "target": function_id, "results": blast}
         )
         return result
+
+    def _semantic_edges(
+        self, functions: list[ParsedFunction], graph: IntentGraph, project_id: str = ""
+    ) -> list[GraphEdge]:
+        """SEMANTICALLY_SIMILAR edges, one group per (provider tag, vector size).
+
+        Hash-fallback vectors are skipped (they only reflect shared identifiers). Cache misses
+        are filled from the vector store, so a restart does not drop the edges.
+        """
+        todo = [fn for fn in functions if fn.id in graph.nodes]
+        miss = [fn for fn in todo if fn.content_hash not in self._vec_cache]
+        if miss:
+            stored = self.store.get_many(project_id, [fn.id for fn in miss])
+            for fn in miss:
+                if fn.id in stored and len(self._vec_cache) < VEC_CACHE_MAX:
+                    self._vec_cache[fn.content_hash] = stored[fn.id]
+        groups: dict[tuple[str, int], tuple[list[str], list[np.ndarray]]] = {}
+        for fn in todo:
+            hit = self._vec_cache.get(fn.content_hash)
+            if hit is None or hit[1] == FALLBACK_TAG:
+                continue
+            ids, vecs = groups.setdefault((hit[1], len(hit[0])), ([], []))
+            ids.append(fn.id)
+            vecs.append(hit[0])
+        return [e for ids, vecs in groups.values() for e in semantic_edges(ids, np.stack(vecs))]
 
     @staticmethod
     def _map_runtime(

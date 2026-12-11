@@ -105,3 +105,41 @@ TRACEPOINT_PROBE(syscalls, sys_enter_setuid) {
     events.perf_submit(args, &data, sizeof(data));
     return 0;
 }
+
+// Per-process syscall-category histogram, served beside the events so the API can relate
+// functions with similar runtime behaviour. Categories: 0 other, 1 file, 2 net, 3 process,
+// 4 privilege. Numbers are the x86_64 table; other architectures count everything as 0.
+struct hist_key_t {
+    char comm[TASK_COMM_LEN];
+    u32 cat;
+};
+BPF_HASH(sys_hist, struct hist_key_t, u64, 4096);
+
+static __always_inline u32 syscall_category(long nr) {
+#ifdef __x86_64__
+    switch (nr) {
+    case 0: case 1: case 2: case 3: case 4: case 5: case 6: case 8: case 17: case 18:
+    case 19: case 20: case 21: case 76: case 77: case 78: case 79: case 82: case 83:
+    case 84: case 85: case 86: case 87: case 88: case 89: case 90: case 257: case 262:
+        return 1;
+    case 41: case 42: case 43: case 44: case 45: case 46: case 47: case 48: case 49:
+    case 50: case 51: case 52: case 53: case 54: case 55: case 288:
+        return 2;
+    case 56: case 57: case 58: case 59: case 60: case 61: case 231: case 322:
+        return 3;
+    case 105: case 106: case 113: case 114: case 117: case 119: case 122: case 123: case 125:
+        return 4;
+    }
+#endif
+    return 0;
+}
+
+TRACEPOINT_PROBE(raw_syscalls, sys_enter) {
+    if (!in_scope())
+        return 0;
+    struct hist_key_t key = {};
+    bpf_get_current_comm(&key.comm, sizeof(key.comm));
+    key.cat = syscall_category(args->id);
+    sys_hist.increment(key);
+    return 0;
+}

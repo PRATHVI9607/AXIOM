@@ -39,7 +39,9 @@ def node_features(
         x[i, lang_at.get(node.language, lang_at["other"])] = 1.0
         x[i, F - 1] = 1.0 if f.get("test") else 0.0
     pairs = [
-        (pos[e.source], pos[e.target]) for e in graph.edges if e.source in pos and e.target in pos
+        (pos[e.source], pos[e.target])
+        for e in graph.call_edges()
+        if e.source in pos and e.target in pos
     ]
     ei = np.array(pairs, np.int64).reshape(-1, 2).T.copy()
     return ids, x, ei

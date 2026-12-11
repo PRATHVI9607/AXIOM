@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- **Typed graph edges:** `SEMANTICALLY_SIMILAR`, `TOUCHES_SAME_FILE`, `SHARES_SYSCALL_PATTERN` and
+  `DATA_FLOWS_TO` join `CALLS`. Every call-graph analysis reads only `CALLS` edges, and snapshots
+  keep each edge's type. `GET /graph/{id}` takes `edge_types` (default `CALLS`).
+- **Similar functions:** `GET /api/v1/graph/{id}/function/{fn}/similar?k=5`; function detail adds
+  `gnn_risk`.
+- **Optional, off by default:** `AXIOM_SEMANTIC_EDGES=1` adds similarity edges (cosine >= 0.9);
+  `AXIOM_CROSS_FILE_TAINT=1` follows `from pkg.mod import helper` into the helper's file for
+  request-to-sink flows. The tracer reports opened paths and a syscall-category histogram for
+  the runtime relation edges.
+- **Patches (opt-in, off by default):** `AXIOM_LLM_PATCHES=1` lets a local Ollama model propose a
+  function rewrite when no template patch verifies (same name and signature, no new finding of any
+  pattern, `source: "llm"` stored and returned, loopback only and never via proxy variables, one
+  call at a time within a 300 s file budget). An LLM patch is `verified` only when the property
+  check passed; otherwise it is an unverified suggestion. `AXIOM_PROPERTY_CHECKS=1` (extra
+  `patch-checks`) compares verified patches of pure functions with the original on generated
+  inputs and un-verifies behaviour changes. It runs repository code in a limited subprocess with an
+  empty environment, rejects module-attribute escapes such as `shlex.os.system`, and is skipped on
+  an auth-required server.
+- **Embeddings:** the 120 s timeout applies to the first Ollama request only (20 s afterwards), and
+  Ollama older than 0.3.4 works through `/api/embeddings`.
+- **Runtime rebuilds:** coarse bucketing of mapped runtime features stops steady-state tracing from
+  rebuilding the graph on every call. Semantic edges skip hash-fallback vectors, group by provider
+  and size, and reload vectors from the store after a restart.
 - **Graph neural network (optional):** `axiom/ml` (RiskGNN, features, guarded inference) and
   `scripts/train_gnn.py`. Set `AXIOM_GNN_WEIGHTS` to a checkpoint to add `features["gnn_risk"]`
   beside the rule-based score. Risk scores never change, and without the setting nothing changes.

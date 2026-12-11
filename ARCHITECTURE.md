@@ -298,6 +298,7 @@ flowchart LR
 
 - The eBPF program hooks 4 kinds of syscalls and emits `{pid, tid, uid, ts_ns, etype, comm, arg}` records.
 - The daemon runs as root in its **own process**. The API never loads BCC and never needs root.
+- The daemon's reply carries `events` and a `histograms` map (`{comm: {category: count}}`, from the `sys_hist` BPF map); clients that read only `events` are unaffected.
 - **Graceful degradation:** if the daemon is down, `fetch_events` returns `[]`. All runtime features become 0 and AXIOM runs in static-only mode.
 
 ### Stage 4 — Intent graph and risk scoring ([gnn_service.py](axiom/services/gnn_service.py))
@@ -305,6 +306,18 @@ flowchart LR
 The file name is historical. It holds the graph (`IntentGraph`, `build_graph`) and the scorer. **There are no learned weights and no model.** Every score is explained by `risk_breakdown`.
 
 **Graph construction.** Nodes are functions. A weighted `CALLS` edge goes from caller to callee when the call resolves by name (receiver-aware; ambiguous names are capped). The build is O(V+E).
+
+**Edge types.** `GraphEdge.type` is one of `CALLS` (default), `SEMANTICALLY_SIMILAR`, `TOUCHES_SAME_FILE`, `SHARES_SYSCALL_PATTERN` and `DATA_FLOWS_TO`. Blast radius, dead code, cycles, hotspots, articulation points, modules, impact, fan-in/out, the graph index and the GNN features read only `CALLS` edges (`IntentGraph.call_edges()`); the other types are relations for exploration and never change a risk score. Snapshots store the type per edge; older snapshots without it load as `CALLS`. `GET /api/v1/graph/{id}?edge_types=CALLS,SEMANTICALLY_SIMILAR` chooses which types the edge list returns (default `CALLS`).
+
+| Setting | Effect |
+|---|---|
+| `AXIOM_SEMANTIC_EDGES=1` | After embedding, links functions whose embeddings have cosine similarity >= 0.9 (top 3 per function, each pair stored once) as `SEMANTICALLY_SIMILAR`. Computed in an executor. |
+| `AXIOM_CROSS_FILE_TAINT=1` | Extends the same-file helper-sink rule to a helper in another Python file reached through `from pkg.mod import helper` (one hop). The caller gets the sink signal as `tainted` unless the helper validates its input, and a `DATA_FLOWS_TO` edge caller -> helper is added. |
+| `AXIOM_GNN_WEIGHTS=path` | Adds `features["gnn_risk"]` (see the GNN section). |
+
+With the tracer running, `TOUCHES_SAME_FILE` joins functions mapped to different processes that opened the same path, and `SHARES_SYSCALL_PATTERN` joins those whose syscall-category histograms (file, net, process, privilege, other) have cosine similarity >= 0.8. They need the tracer's `open_paths` and `syscall_hist` fields; without eBPF no such edge exists.
+
+**Similar functions.** `GET /api/v1/graph/{project_id}/function/{function_id}/similar?k=5` (1-20) returns `[{function_id, label, file_path, start_line, similarity, risk_score}]`, the nearest stored embeddings in the same project, excluding the function itself and ids missing from the current graph. It returns `[]` when no embedding is stored, 409 when the project is not analyzed and 404 for an unknown function.
 
 **Signals.** Per-language regex rules (`_SIGNAL_DEFS`) carry CWE-style severity bands: critical 0.85, high 0.75-0.80, medium 0.5-0.6, low 0.3-0.4. Matching runs on source with comments masked. Rules that look at literals (SQL building, secrets, path traversal, weak hashes) must start in code, not inside a string. Credential rules use `looks_like_secret` ([credentials.py](axiom/services/credentials.py)): placeholders, URLs and identifier-like values are ignored, password names need any real literal, and token/key/secret names need a known secret format or a random-looking value.
 
@@ -366,6 +379,10 @@ flowchart LR
 | `race_condition` | `self.x +=` | wrap in a lock | 0.55 |
 
 **Verification:** a patch is `verified=True` only when the patched file still compiles, the finding is gone and nothing else changed. SQL fixes are verified only when the database driver is known. Tests are not run: review every diff.
+
+**Optional LLM patches** (`AXIOM_LLM_PATCHES=1`, model `AXIOM_LLM_PATCH_MODEL`, default `qwen2.5-coder:7b`): for a Python finding whose template patch is unsupported or unverified, a local Ollama model (`/api/generate`, temperature 0) is asked for a corrected version of the enclosing top-level function ([llm_patch.py](axiom/services/llm_patch.py)). Raw source is sent only when the Ollama URL is loopback and `AXIOM_AIR_GAPPED` is off, over an httpx client with `trust_env=False` (proxy variables are never honoured); otherwise the model is never called. Calls are serialized (one at a time), at most one per function, and stop after a 300 s budget per `generate()`. The reply must be exactly one function with the same kind, name, parameters, defaults, decorators and return annotation. Only that function's span is replaced, and the result must compile, remove the finding, keep everything else AST-identical, and add no finding of any pattern. An LLM candidate is `verified` only when the property check below returns `passed`; otherwise it is returned as an unverified suggestion marked "needs review". `Patch.source` (`template` or `llm`, migration 0008) is stored and exposed as `PatchOut.source`.
+
+**Optional property check** (`AXIOM_PROPERTY_CHECKS=1`, needs the `patch-checks` extra for `hypothesis`; a missing install is logged once and the check is skipped): a verified patch of a pure top-level function with `int`/`str`/`bool`/`float`/`list[str]` parameters is compared with the original on 50 generated inputs (results and exception types) ([property_check.py](axiom/services/property_check.py)). It executes analysed repository code, so it is a single-user local feature and is skipped when `AXIOM_AUTH_REQUIRED` is true. Purity is checked on the AST: a module member may be used only if its full dotted name is on an allowlist (`math.*`, `json.dumps`, `hashlib` digests and similar), so `shlex.os.system` or `json.codecs.open` are rejected; `open`, `eval`, globals and dunder access are rejected too. The child runs `python -I -S -B` with an empty environment, a temp working directory, its own session, a 5 s wall limit and POSIX limits on memory (512 MB), processes (none), file size (zero), open files (32) and CPU. Network is not blocked. The outcome is stored as `test_results["property_check"]` (`passed`, `failed` or `skipped`); `failed` clears `verified`.
 
 ---
 

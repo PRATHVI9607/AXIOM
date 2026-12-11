@@ -19,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from axiom.core.config import get_settings
 from axiom.services.ast_service import ParsedFunction
 from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
 from axiom.services.taint import (
@@ -773,6 +774,15 @@ class GraphNode:
     features: dict[str, Any] = field(default_factory=dict)
 
 
+CALLS = "CALLS"
+# Relation types beyond calls; the call-graph analyses ignore them (see IntentGraph.call_edges).
+SEMANTICALLY_SIMILAR = "SEMANTICALLY_SIMILAR"
+TOUCHES_SAME_FILE = "TOUCHES_SAME_FILE"
+SHARES_SYSCALL_PATTERN = "SHARES_SYSCALL_PATTERN"
+DATA_FLOWS_TO = "DATA_FLOWS_TO"
+EDGE_TYPES = (CALLS, SEMANTICALLY_SIMILAR, TOUCHES_SAME_FILE, SHARES_SYSCALL_PATTERN, DATA_FLOWS_TO)
+
+
 @dataclass
 class GraphEdge:
     source: str
@@ -801,7 +811,7 @@ class _Index:
             keep = [
                 (pos[e.source], pos[e.target], e.weight)
                 for e in edges
-                if e.source in pos and e.target in pos
+                if e.type == CALLS and e.source in pos and e.target in pos
             ]
             src = np.fromiter((k[0] for k in keep), np.int64, len(keep))
             dst = np.fromiter((k[1] for k in keep), np.int64, len(keep))
@@ -847,8 +857,12 @@ class IntentGraph:
         """Changes whenever the graph is mutated (size change or touch())."""
         return (self.uid, len(self.nodes), len(self.edges), self._rev)
 
+    def call_edges(self) -> list[GraphEdge]:
+        """Only the CALLS edges: what blast radius, dead code, cycles and hotspots run on."""
+        return [e for e in self.edges if e.type == CALLS]
+
     def index(self) -> _Index:
-        """Lazily built adjacency index."""
+        """Lazily built adjacency index (CALLS edges only)."""
         key = self.version_key[1:]
         if self._idx is None or self._idx_key != key:
             self._idx = _Index(self.nodes, self.edges)
@@ -917,10 +931,37 @@ class IntentGraph:
         for e in d.get("edges", []):
             g.edges.append(
                 GraphEdge(
-                    e["source"], e["target"], e.get("type", "CALLS"), float(e.get("weight", 1.0))
+                    e["source"], e["target"], e.get("type", CALLS), float(e.get("weight", 1.0))
                 )
             )
         return g
+
+
+def semantic_edges(
+    ids: list[str], vecs: np.ndarray, threshold: float = 0.9, top_k: int = 3
+) -> list[GraphEdge]:
+    """SEMANTICALLY_SIMILAR edges: each node keeps its ``top_k`` neighbours with cosine
+    similarity >= ``threshold``; a pair is stored once (smaller id first). Row-blocked, so
+    memory stays bounded for large graphs."""
+    n = len(ids)
+    if n < 2:
+        return []
+    x = np.asarray(vecs, dtype=np.float32)
+    norm = np.linalg.norm(x, axis=1, keepdims=True)
+    x = x / np.where(norm == 0, 1.0, norm)
+    pairs: dict[tuple[str, str], float] = {}
+    step = 512
+    for a in range(0, n, step):
+        sim = x[a : a + step] @ x.T
+        sim[np.arange(sim.shape[0]), np.arange(a, a + sim.shape[0])] = -1.0  # no self-links
+        k = min(top_k, n - 1)
+        top = np.argpartition(-sim, k - 1, axis=1)[:, :k]
+        for r in range(sim.shape[0]):
+            for j in top[r]:
+                if sim[r, j] >= threshold:
+                    u, v = sorted((ids[a + r], ids[int(j)]))
+                    pairs[(u, v)] = round(float(sim[r, j]), 4)
+    return [GraphEdge(u, v, SEMANTICALLY_SIMILAR, w) for (u, v), w in sorted(pairs.items())]
 
 
 def _module_match(file_segs: list[str], module: str) -> bool:
@@ -1000,13 +1041,22 @@ class GNNEngine:
                 },
             )
 
-        self._wrapper_sinks(functions, graph, signal_names, sev_lists, taints, dropped)
+        flows = self._wrapper_sinks(
+            functions,
+            graph,
+            signal_names,
+            sev_lists,
+            taints,
+            dropped,
+            get_settings().cross_file_taint,
+        )
         edge_w = self._resolve_calls(functions)
         src = np.fromiter((s for s, _ in edge_w), np.int64, len(edge_w))
         dst = np.fromiter((t for _, t in edge_w), np.int64, len(edge_w))
         wts = np.fromiter(edge_w.values(), np.float32, len(edge_w))
         ids = [f.id for f in functions]
-        graph.edges = [GraphEdge(ids[s], ids[t], "CALLS", float(w)) for (s, t), w in edge_w.items()]
+        graph.edges = [GraphEdge(ids[s], ids[t], CALLS, float(w)) for (s, t), w in edge_w.items()]
+        graph.edges += flows
         callers: list[list[str]] = [[] for _ in range(n)]
         for s, t in edge_w:
             callers[t].append(ids[s])
@@ -1040,8 +1090,6 @@ class GNNEngine:
     @staticmethod
     def _attach_gnn(graph: IntentGraph) -> None:
         """Experimental: store features["gnn_risk"] when a checkpoint is configured. Scores stay."""
-        from axiom.core.config import get_settings
-
         path = get_settings().gnn_weights
         if not path:
             return
@@ -1127,34 +1175,75 @@ class GNNEngine:
         sev_lists: list[list[float]],
         taints: list[dict[str, str]],
         dropped: list[list[str]],
-    ) -> None:
-        """One-level interprocedural sinks (Python, same file): a function that hands request data
+        cross_file: bool = False,
+    ) -> list[GraphEdge]:
+        """One-level interprocedural sinks (Python): a function that hands request data
         to a helper which passes its parameter into a sink (`FETCH(params["u"])` with
-        `FETCH = lambda u: urlopen(u)`) gets that sink's signal, as tainted."""
+        `FETCH = lambda u: urlopen(u)`) gets that sink's signal, as tainted.
+
+        Helpers are looked up in the caller's file; with ``cross_file`` also in the file an
+        explicit `from pkg.mod import helper` names (one hop). Cross-file flows are returned
+        as DATA_FLOWS_TO edges caller -> helper."""
         sev = {r[0]: r[1] for r in _SIGNALS.get("python", [])}
         by_file: dict[str, list[int]] = {}
         for i, fn in enumerate(functions):
             if fn.language == "python":
                 by_file.setdefault(fn.file_path, []).append(i)
-        for idxs in by_file.values():
+        file_helpers: dict[str, dict[str, Helper]] = {}
+        helper_id: dict[tuple[str, str], str] = {}
+        for path, idxs in by_file.items():
             helpers: dict[str, Helper] = {}
             for i in idxs:
                 fn = functions[i]
                 if dropped[i] and fn.source_text and fn.qualified_name == fn.function_name:
                     helpers |= wrapper_sinks(fn.source_text, dropped[i], fn.function_name)
-            if not helpers:
-                continue
-            for i in idxs:
+                    helper_id[(path, fn.function_name)] = fn.id
+            if helpers:
+                file_helpers[path] = helpers
+
+        def apply(i: int, kinds: set[str]) -> None:
+            for kind in sorted(kinds):
+                if kind not in signal_names[i]:
+                    signal_names[i].append(kind)
+                    sev_lists[i].append(sev[kind])
+                taints[i][kind] = "tainted"
+            graph.nodes[functions[i].id].features["taint"] = taints[i]
+
+        for path, helpers in file_helpers.items():
+            for i in by_file[path]:
                 fn = functions[i]
                 called = {k: v for k, v in helpers.items() if k in fn.calls}
                 if not called or not fn.source_text:
                     continue
-                for kind in sorted(wrapper_calls(fn.source_text, fn.decorators, called)):
-                    if kind not in signal_names[i]:
-                        signal_names[i].append(kind)
-                        sev_lists[i].append(sev[kind])
-                        taints[i][kind] = "tainted"
-                        graph.nodes[fn.id].features["taint"] = taints[i]
+                if kinds := wrapper_calls(fn.source_text, fn.decorators, called):
+                    apply(i, kinds)
+        flows: list[GraphEdge] = []
+        if not (cross_file and file_helpers):
+            return flows
+        segs = {p: _file_segs(p)[0] for p in file_helpers}
+        for path, idxs in by_file.items():
+            for i in idxs:
+                fn = functions[i]
+                if not fn.source_text:
+                    continue
+                for local, target in sorted(fn.imports.items()):
+                    mod, _, real = target.rpartition(".")
+                    if not mod or local not in fn.calls:
+                        continue
+                    homes = [
+                        p
+                        for p, h in file_helpers.items()
+                        if p != path and real in h and _module_match(segs[p], mod)
+                    ]
+                    if len(homes) != 1:  # ambiguous module: no guess
+                        continue
+                    kinds = wrapper_calls(
+                        fn.source_text, fn.decorators, {local: file_helpers[homes[0]][real]}
+                    )
+                    if kinds:
+                        apply(i, kinds)
+                        flows.append(GraphEdge(fn.id, helper_id[(homes[0], real)], DATA_FLOWS_TO))
+        return flows
 
     @staticmethod
     def _resolve_calls(functions: list[ParsedFunction]) -> dict[tuple[int, int], float]:

@@ -68,6 +68,10 @@ ml = [
     "torch>=2.3",
     "sentence-transformers>=3.0",
 ]
+# Opt-in differential property checks of patches (AXIOM_PROPERTY_CHECKS).
+patch-checks = [
+    "hypothesis>=6.150,<7",
+]
 # eBPF — Linux only. Never installable on Windows/macOS.
 ebpf = [
     "bcc; platform_system == 'Linux'",
@@ -76,7 +80,6 @@ dev = [
     "pytest>=9.0,<10",
     "pytest-asyncio>=1.5,<2",
     "pytest-cov>=7.0,<8",
-    "hypothesis>=6.150,<7",
     "black>=26.1,<27",
     "isort>=9.0,<10",
     "mypy>=2.0,<3",

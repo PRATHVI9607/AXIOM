@@ -16,15 +16,23 @@ import json
 import logging
 import re
 import shlex
+import time
 from collections import Counter, deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from string import Formatter
 from typing import NamedTuple, Protocol
 
+from axiom.core.config import get_settings
+from axiom.services import llm_patch, property_check
 from axiom.services.credentials import SECRET_MATCHER, looks_like_secret
 
 logger = logging.getLogger(__name__)
+
+# Patterns whose fix must not change results on benign input (property checks compare these only).
+_BEHAVIOUR_PRESERVING = frozenset(
+    {"sql_injection", "command_injection", "path_traversal", "race_condition", "unchecked_null"}
+)
 
 
 class Edit(NamedTuple):
@@ -44,7 +52,7 @@ class PatchCandidate:
     patched: str  # same region after the patch ("" when not auto-patchable)
     confidence: float
     verified: bool = False
-    test_results: dict[str, int] | None = None
+    test_results: dict[str, int | str] | None = None
     line: int = 0
     diff: str = ""  # unified diff of the whole file ("" when not auto-patchable)
     description: str = ""
@@ -53,6 +61,7 @@ class PatchCandidate:
     edits: list[Edit] = field(default_factory=list, repr=False)
     imports: tuple[str, ...] = ()
     needs_helper: bool = False
+    source: str = "template"  # "llm" when a local model wrote the patch (still gated)
 
 
 @dataclass
@@ -1467,6 +1476,14 @@ def _apply(code: str, edits: list[Edit]) -> tuple[str, list[tuple[int, int, str]
 # ── Verification ──────────────────────────────────────────
 
 
+def _top_function(ctx: _Ctx, line: int) -> ast.FunctionDef | None:
+    """Top-level (sync) function whose span contains ``line``."""
+    for n in ctx.tree.body:
+        if isinstance(n, ast.FunctionDef) and n.lineno <= line <= (n.end_lineno or n.lineno):
+            return n
+    return None
+
+
 def _top_ranges(ctx: _Ctx, body: list[ast.stmt] | None = None) -> list[tuple[int, int]]:
     ranges = []
     for n in ctx.tree.body if body is None else body:
@@ -1760,6 +1777,41 @@ def _maybe_null(code: str) -> bool:
 
 
 _RACE_WORDS = (*_CONCURRENCY, "async")
+LLM_FILE_BUDGET_S = 300.0  # per generate(): after this no more LLM calls are made
+_GATE_KEYS = ("compiles", "pattern_removed", "scope_preserved")
+
+
+@dataclass
+class _LlmState:
+    """Per-generate() LLM budget: a deadline and the functions already asked about."""
+
+    deadline: float
+    tried: set[int] = field(default_factory=set)
+
+
+def _same_signature(fn: ast.AST, new: ast.AST) -> bool:
+    """True when ``new`` is the same kind of def as ``fn`` with identical name and signature."""
+    if not isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef) or type(new) is not type(fn):
+        return False
+    assert isinstance(new, ast.FunctionDef | ast.AsyncFunctionDef)
+    dump = ast.dump
+    return (
+        new.name == fn.name
+        and dump(new.args) == dump(fn.args)
+        and [dump(d) for d in new.decorator_list] == [dump(d) for d in fn.decorator_list]
+        and (dump(new.returns) if new.returns else "") == (dump(fn.returns) if fn.returns else "")
+    )
+
+
+def _new_findings(ctx: _Ctx, patched: str) -> bool:
+    """True when the patched file has more findings of any pattern than the original."""
+    try:
+        after = _Ctx(patched, ast.parse(patched))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return True
+    old = Counter(x.pattern for x in _detect_all(ctx))
+    new = Counter(x.pattern for x in _detect_all(after))
+    return any(n > old[p] for p, n in new.items())
 
 
 class PatchGenerator:
@@ -1820,6 +1872,7 @@ class PatchGenerator:
             return []
         starts = [0] + [m.end() for m in re.finditer("\n", code)]
         counts = Counter(f.pattern for f in findings)
+        llm = _LlmState(time.monotonic() + LLM_FILE_BUDGET_S)
         out: list[PatchCandidate] = []
         for f in findings:
             a, b = _snippet(code, starts, f.line, f.end_line)
@@ -1834,6 +1887,10 @@ class PatchGenerator:
             )
             if ctx is not None and f.edits:
                 self._attach_patch(ctx, f, cand, counts[f.pattern], (a, b))
+            if ctx is not None and not cand.verified:
+                alt = self._llm_candidate(ctx, f, cand, counts[f.pattern], (a, b), llm)
+                if alt is not None:
+                    cand = alt
             out.append(cand)
         return out
 
@@ -1847,13 +1904,14 @@ class PatchGenerator:
             return
         patched, spans = applied
         checks = _verify(ctx, f, edits, patched, spans, before)
-        cand.test_results = checks
+        cand.test_results = dict(checks)
         if not checks["compiles"]:
             return
         cand.verified = all(checks.values()) and not f.caveat
         if f.caveat:
             cand.description += f" {f.caveat}"
         cand.patched_file = patched
+        self._property_check(ctx, f, cand, patched)
         cand.edits = f.edits
         cand.imports = f.imports
         cand.needs_helper = f.helper
@@ -1865,6 +1923,72 @@ class PatchGenerator:
         cand.diff = "".join(difflib.unified_diff(old, new, f"a/{name}", f"b/{name}"))
         if f.imports:
             cand.description += f" Adds: {', '.join('import ' + m for m in f.imports)}."
+
+    @staticmethod
+    def _property_check(ctx: _Ctx, f: _Finding, cand: PatchCandidate, patched: str) -> None:
+        """Opt-in differential check of a verified patch; a behaviour change un-verifies it."""
+        if not cand.verified or not get_settings().property_checks or cand.test_results is None:
+            return
+        fn = _top_function(ctx, f.line)
+        # Hash, eval, deserializer and secret fixes change behaviour on purpose: nothing to compare.
+        same = f.pattern in _BEHAVIOUR_PRESERVING
+        result = property_check.check(ctx.code, patched, fn.name) if fn and same else "skipped"
+        cand.test_results["property_check"] = result
+        if result == "failed":
+            cand.verified = False
+            cand.description += " Property check: patched function behaves differently."
+
+    def _llm_candidate(
+        self,
+        ctx: _Ctx,
+        f: _Finding,
+        base: PatchCandidate,
+        before: int,
+        region: tuple[int, int],
+        llm: _LlmState,
+    ) -> PatchCandidate | None:
+        """Local-LLM rewrite of the enclosing function.
+
+        Rejected unless it is one function with the original name and signature, compiles, drops
+        the finding and adds no finding of any pattern. It is ``verified`` only when the opt-in
+        property check also passed; otherwise it stays an unverified suggestion.
+        """
+        fn = _top_function(ctx, f.line)
+        if fn is None or not llm_patch.enabled():
+            return None
+        remaining = llm.deadline - time.monotonic()
+        if id(fn) in llm.tried or remaining <= 0:  # one call per function, bounded per file
+            return None
+        llm.tried.add(id(fn))
+        s, e = _top_ranges(ctx, [fn])[0]
+        new = llm_patch.suggest(f.pattern, f.description, ctx.code[s:e], timeout=remaining)
+        if new is None:
+            return None
+        try:
+            body = ast.parse(new).body
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            return None
+        if len(body) != 1 or not _same_signature(fn, body[0]):
+            return None
+        cand = PatchCandidate(**{**base.__dict__, "source": "llm"})
+        fin = _Finding(
+            f.pattern,
+            f.line,
+            f.end_line,
+            f.confidence,
+            f.description,
+            [Edit(s, e, new.rstrip("\n"))],
+        )
+        self._attach_patch(ctx, fin, cand, before, region)
+        checks = cand.test_results or {}
+        if not cand.patched_file or not all(checks.get(k) for k in _GATE_KEYS):
+            return None
+        if checks.get("property_check") == "failed" or _new_findings(ctx, cand.patched_file):
+            return None
+        cand.verified = checks.get("property_check") == "passed"
+        if not cand.verified:
+            cand.description += " LLM suggestion: needs review (not verified)."
+        return cand
 
     def apply_all(self, code: str, candidates: list[PatchCandidate]) -> str:
         """Apply every verified, non-overlapping candidate to ``code``; the result always compiles."""

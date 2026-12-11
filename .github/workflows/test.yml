@@ -22,7 +22,7 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,patch-checks]"
       - run: ruff check axiom tests scripts
       - run: black --check axiom tests scripts
       - run: isort --check-only axiom tests scripts
@@ -41,7 +41,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,patch-checks]"
       - name: Test
         env:
           AXIOM_EBPF_ENABLED: "false"
@@ -70,7 +70,7 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,patch-checks]"
       - name: Integration suite on real Postgres
         env:
           AXIOM_EBPF_ENABLED: "false"
@@ -85,7 +85,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev,patch-checks]"
       - run: pytest tests/unit/test_wheel_contents.py -m slow
 
   frontend:

@@ -546,6 +546,20 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
             d = nxt
         if d is None:
             return None
+        ps = d.child_by_field_name("parameters")
+        if ps is not None and any(c.type == "ERROR" for c in ps.children):
+            # `MACRO(a, 1);` with no return type swallows the next function's header into its
+            # "parameters": the real function is the declarator inside the last one.
+            # shortcut: the unit still starts at the macro line; parse C with tree-sitter-c to fix.
+            stack = ps.named_children[-1:]
+            inner = None
+            while stack and inner is None:
+                n = stack.pop()
+                inner = n if n.type == "function_declarator" else None
+                stack.extend(n.named_children)
+            if inner is None:
+                return None
+            d = inner
         nm = d.child_by_field_name("declarator")
         if nm is None:
             return None

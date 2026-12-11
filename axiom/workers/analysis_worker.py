@@ -51,6 +51,7 @@ from axiom.services.gnn_service import (
     semantic_edges,
 )
 from axiom.services.predict_service import get_predictor
+from axiom.services.scan_cache import rules_hash
 from axiom.services.vector_store import get_vector_store
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,8 @@ class AnalysisWorker:
 
     def __init__(self) -> None:
         self.parser = get_parser()
+        # Parser/rule upgrades re-parse unchanged files instead of reusing stale functions.
+        self._rules = rules_hash().encode()
         self.embedder = get_embedder()
         self.gnn: GNNEngine = get_gnn()
         self.predictor = get_predictor()
@@ -263,7 +266,7 @@ class AnalysisWorker:
         except OSError as exc:
             logger.warning("Cannot read %s: %s", path, exc)
             return None
-        digest = hashlib.sha256(raw).hexdigest()
+        digest = hashlib.sha256(self._rules + raw).hexdigest()
         return path, digest, self.parser.parse_file(path, raw.decode("utf-8", errors="replace"))
 
     async def _embed_functions(

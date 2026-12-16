@@ -1,0 +1,59 @@
+yielding 98.11% coverage and 84.62% AMP. Each control  innerHTML operations, a class of cases outside the manifest’s
+project produces zero qualifying alerts at 0.5 and zero gate   stated DOM-XSS coverage. Another concerns file inclusion.
+findings at 0.7. These finite observations support a low alert    The NodeGoat  alert  is in a build-tool  file invoking child
+                                                                 processes. These  require  contextual  adjudication. Treating
+
+                                                TABLE II
+     MEASURED DEVELOPMENT-CORPUS RESULTS AT THRESHOLD 0.5 AND MATCHING MARGIN 15 LINES. “MATCHED” COUNTS ALERTS; “HITS” COUNTS
+                                       ANNOTATIONS. CONTROLS HAVE NO SUPPLIED POSITIVE LABELS.
+                               Project                   Files   Funcs   Labels   Hits   Alerts   Matched
+
+                                 click                  17    586       0     0       0         0
+                               requests                20    268       0     0       0         0
+                              express                 7     97       0     0       0         0
+                 DSVW                 1      5      15    15       1         1
+                          dvna                  12     40       8     8       8         8
+                            Vulnerable-Flask-App     2     19       7     7       8         8
+                         PyGoat                118    378      16    15     22        15
+                         NodeGoat              23     66       7     7      13        12
+                                                           every unmatched  alert as a confirmed vulnerability would
+                                                                        inflate detection claims; treating every one as a proven false
+                                                                   positive would overstate annotation completeness.
+                                                               Figure 3 shows  the  function-score  distributions. Most
+                                                               functions are assigned low scores, with a smaller high-score tail
+                                                                    in the vulnerable applications. This is descriptive evidence
+                                                           about  selected  inputs,  not  probability  calibration.  The
+                                                           histogram excludes module-level findings because they are not
+                                                               functions and use a different scoring rule.
+
+                                                             B. RQ2: Threshold and Component Effects
+
+                                                              Table  III and Fig. 4 show that the reporting and gating
+                                                                thresholds represent different trade-offs. Raising the threshold
+                                                      from 0.5 to 0.7 reduces annotation hits from 52 to 47 and
+                                                                          TABLE IIIFig. 3. Measured function scores by corpus role, using a logarithmic count
+axis. Control functions are presumptive negatives; module-level findings are    THRESHOLD SENSITIVITY ON VULNERABLE APPLICATIONS; THE FINAL COLUMN
+excluded.                                                                    COUNTS QUALIFYING CONTROL ALERTS.
+                                                                                Threshold   Hits/53    Alerts   Matched   Control alerts
+
+                                                                                       0.3            52      52        44             0
+burden on  the  selected  controls,  not  a  universal  zero-
+                                                                                       0.5            52      52        44             0
+falsepositive claim.                                                                                       0.6            51      51        43             0
+ DSVW is especially informative about metric semantics: one            0.7            47      40        38             0
+qualifying function  alert covers 15 annotations. The high            0.8            33      23        21             0
+coverage therefore does not mean 15 independently localized            0.9            18       4         3             0
+vulnerable statements. Vulnerable-Flask-App produces eight
+matching alerts for seven annotations, illustrating the reverse
+many-to-one relationship. The matching design is useful for
+regression tracking but unsuitable for interpreting the counts as
+a conventional true-positive confusion matrix.
+  The only missed label is PyGoat’s stored server-side template
+injection. Source inspection shows request-controlled content
+being written into a template  file and rendered  later. The
+detector lacks a persistent-data-flow model connecting these
+phases. This failure is consistent with the local/onehop analysis
+boundary rather than simply a low threshold: decreasing the
+threshold to 0.3 does not recover it.
+  Seven unmatched  alerts  occur  in PyGoat and one  in
+NodeGoat. Six PyGoat  alerts are associated with browser

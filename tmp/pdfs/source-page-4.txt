@@ -1,0 +1,31 @@
+               IV. PROPOSED METHODOLOGY
+
+A. Pipeline and Representation
+
+  Figure 2 depicts the implemented static path and optional   qualified  names,  imports,  receiver  types,  and  limited
+facilities. Let V be the extracted functions, E the resolved   inheritance. Ambiguous candidates are bounded rather than
+callerto-callee edges, and G = (V,E) the call graph. A node   expanded  without  limit.  These  are  approximation  rules;
+stores  its source span, language, security signals, structural  dynamic dispatch and reflection can leave edges unresolved or
+features, and score. Resolution considers language, local file,   incorrectly connected.
+
+
+
+
+
+Fig. 2. Source-grounded architecture. Solid connections show the evaluated offline pipeline. Embedding services and live eBPF telemetry are optional and
+are not evaluated here. Embeddings do not feed the implemented static risk score.
+
+
+B. Security Signals and Taint Filtering
+  Each language has security rules with hand-set severities.   supported   languages   use   narrower   syntactic   checks.
+Literal prefilters avoid expensive matching when necessary   Recognized  sanitizer and  request-source forms  are  finite,
+tokens  are  absent. Masking suppresses many occurrences   framework-dependent lists rather than complete specifications.
+inside   comments   and    strings,    although    special    One  additional  pass  handles  selected  Python  helper
+literal-dependent rules require a different text view. A function   functions  within  the same  file.  If  a  helper  forwards  a
+retains at most one instance of a named signal for aggregation;   parameter to a sink, a caller passing request-derived input may
+repeated matches are not independent evidence.                  receive   the   corresponding   signal.   This   pass   also
+  Selected  sinks  undergo  lightweight   taint  checks. A  accommodates selected module-level lambdas. It is limited to
+constantonly  sink  receives  a  severity  multiplier  of  0.35.   the supported wrapper patterns and one interprocedural level.
+Requestflow sinks, including SSRF and open redirects, are   Missing source recognition can suppress genuine request-flow
+filtered when recognized request-derived input does not reach   alerts; permissive treatment of unknown ordinary arguments
+the  relevant argument. Python uses AST  structure;  other   can instead retain warnings on safe code.

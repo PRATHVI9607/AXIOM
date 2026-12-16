@@ -1,0 +1,66 @@
+[2]   V. B. Livshits and M. S. Lam, “Finding security vulnerabilities in java    [20] Express contributors, “Express: Web framework for node.js,” Source
+      applications with static analysis,” in USENIX Security Symposium, 2005.          repository, accessed: Dec. 10, 2026. [Online]. Available: https:
+      [Online].    Available:    https://www.usenix.org/legacy/events/sec05/         //github.com/expressjs/express
+      tech/full_papers/livshits/livshits.pdf                                       [21]  Tree-sitter    contributors,    “Tree-sitter:    Introduction,”    Official
+[3]   Z. Li, D. Zou, S. Xu, X. Ou, H. Jin, S. Wang, Z. Deng, and Y. Zhong,         documentation, accessed: Dec. 10, 2026. [Online]. Available:
+     “VulDeePecker: A  deep  learning-based  system  for  vulnerability           https://tree-sitter.github.io/tree-sitter/
+      detection,” in Network and Distributed System Security Symposium,    [22] OASIS, “Static analysis results interchange format (SARIF) version 2.1.0
+     2018.                                                                         plus errata 01,” OASIS Standard, 2023. [Online]. Available:
+[4]   Y. Zhou, S. Liu,  J. Siow, X. Du, and Y. Liu, “Devign: Effective          https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
+      vulnerability   identification  by  learning  comprehensive  program
+     semantics via graph neural networks,” in Advances in Neural Information
+     Processing   Systems,    vol.   32,   2019.    [Online].   Available:
+      https://papers.nips.cc/paper/
+     2019/hash/49265d2447bc3bbfe9e76306ce40a31f-Abstract.html
+[5]  M. Fu and C. Tantithamthavorn, “LineVul: A transformer-based linelevel
+      vulnerability prediction,” in IEEE/ACM International Conference on
+     Mining Software Repositories, 2022.
+[6]   E. W. Dijkstra, “A note on two problems in connexion with graphs,”
+     Numerische Mathematik, vol. 1, pp. 269–271, 1959.
+[7]   Z. Feng, D. Guo, D. Tang, N. Duan, X. Feng, M. Gong, L. Shou, B. Qin,
+      T. Liu, D. Jiang, and M. Zhou, “CodeBERT: A pre-trained model for
+     programming and natural languages,” in Findings of the Association for
+     Computational Linguistics: EMNLP, 2020, pp. 1536–1547. [Online].
+      Available: https://aclanthology.org/2020.findings-emnlp.139/
+[8]   P. Chakraborty, K. K. Arumugam, M. Alfadel, M. Nagappan, and S.
+     McIntosh,  “Revisiting  the  performance  of  deep  learning-based
+      vulnerability detection on  realistic datasets,” IEEE Transactions on
+     Software Engineering, vol. 50, no. 8, pp. 2163–2177, 2024.
+[9]   S. Das, S. T. Fabiha, S. Shafiq, and N. Medvidovic, “Are we learning the
+      right  features?  a  framework  for  evaluating  DL-based  software
+      vulnerability   detection   solutions,”   in  IEEE/ACM   International
+     Conference on Software Engineering, 2025, author manuscript available
+     on arXiv. [Online]. Available: https://arxiv.org/abs/2501.13291
+[10] B. Johnson, Y. Song, E. Murphy-Hill, and R. Bowdidge, “Why don’t
+     software  developers  use  static  analysis  tools  to  find  bugs?”  in
+      International Conference on Software Engineering, 2013. [Online].
+      Available: https://people.cs.gmu.edu/~johnsonb/docs/icse2013.pdf
+[11] C. Sadowski, E. Aftandilian, A. Eagle, L. Miller-Cushon, and C. Jaspan,
+     “Lessons from building static analysis tools at google,” Communications
+      of the ACM, vol. 61, no. 4, pp. 58–66, 2018. [Online]. Available:
+      https://research.google/pubs/      lessons-from-building-static-analysis-
+      tools-at-google/
+[12] E. K. Smith, E. T. Barr, C. Le Goues, and Y. Brun, “Is the cure worse than
+      the disease? overfitting in automated program repair,” in Joint Meeting
+     on Foundations of Software Engineering (ESEC/FSE), 2015. [Online].
+      Available: https://clairelegoues.com/assets/papers/smith15fse. pdf
+[13] DSVW contributors, “Damn small vulnerable web,” Source repository,
+     accessed:  Dec.  10,  2026.  [Online].  Available:  https://github.com/
+    stamparm/DSVW
+[14] Appsecco, “Damn vulnerable NodeJS application,” Source repository,
+     accessed:  Dec.  10,  2026.  [Online].  Available:  https://github.com/
+     appsecco/dvna
+[15] we45, “Vulnerable-flask-app,” Source repository, accessed: Dec. 10,
+     2026. [Online]. Available: https://github.com/we45/ Vulnerable-Flask-
+    App
+[16] PyGoat contributors, “PyGoat: Intentionally vulnerable web application,”
+     Source  repository,  accessed:  Dec.  10,  2026.  [Online].  Available:
+     https://github.com/adeyosemanputra/pygoat
+[17] OWASP, “NodeGoat,” Source  repository, accessed: Dec. 10, 2026.
+      [Online]. Available: https://github.com/OWASP/NodeGoat
+[18]  Pallets, “Click: Python composable command line interface toolkit,”
+     Source repository, accessed: Dec. 10, 2026. [Online]. Available:
+      https://github.com/pallets/click
+[19] Requests contributors, “Requests: Http for humans,” Source repository,
+     accessed: Dec. 10, 2026. [Online]. Available: https://github.com/psf/
+      requests

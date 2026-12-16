@@ -1,0 +1,50 @@
+                             II. RELATED WORK                      C. Developer Integration and Repair Assurance
+A. Static Analysis and Program Structure                       Johnson et al. [10] identify warning presentation and false
+                                                           alarms among adoption barriers through developer interviews.   Livshits and Lam [2] use points-to-based analysis to identify
+                                                      Sadowski et al. [11] describe lessons from integrating staticinput-related  vulnerabilities  in  Java  applications.  Their
+                                                                  analysis into an industrial development workflow. These resultsapproach illustrates why propagating information through a
+                                                             support examining  explainable  warnings, CI  output, andprogram can provide evidence unavailable to isolated syntax
+                                                                actionable  context,  but  they do  not prove  that AXIOMmatches. AXIOM’s Python AST checks and languagespecific
+                                                         improves developer productivity. Such a conclusion requires arequest-source  heuristics  are  substantially  narrower:  they
+                                                                user study measuring review effort and outcomes.include selected sanitizer handling and one-level same-file
+                                                              Patch generation introduces a separate correctness question.Python helpers, but do not establish complete interprocedural
+                                                       Smith et al. [12] show why satisfying an available test suitedata flow.
+                                                        need not imply repair correctness. AXIOM checks compilation,  Yamaguchi  et  al. [1] combine syntax, control-flow, and
+                                                        removal of a targeted pattern, and preservation of untoucheddependence  information  in  code  property  graphs.  Their
+                                                               scope. These checks are narrower than behavior-level testing,representation  supports  queries spanning  several program
+                                                            so the term “verified patch” is qualified throughout this paper.relations. AXIOM  instead  maintains  function  nodes and
+                                                            Table I summarizes the distinctions relevant to the study.approximate  call edges. This supports caller-based impact
+                                                     The  research  opportunity  is  consequently modest andexplanations,   but   does   not   encode   statement-level
+                                                                      specific: make the current engineering  artifact’s behavior,dependencies or path constraints. Calling AXIOM’s graph a
+                                                              evidence, and limits inspectable. The literature does not justifycode property graph would conceal a material difference in
+                                                            claiming that combining code analysis and developer tooling isexpressive power.
+                                                         new. The following analysis instead tests how this particular  The impact traversal  itself belongs to established graph
+                                                          combination behaves under an explicit protocol.search. With bounded positive edge factors, maximizing a path
+product  is equivalent  to minimizing the sum of negative                                                                                                      III. DATASET AND PREPROCESSING
+logarithms. This connects the implementation to shortest-path
+                                                             A. Source Corpus and Annotation Unitsalgorithms   [6],  not   to  graph  neural   inference.  The
+representation and its use in the developer workflow are the    The repository’s eval/corpus.yaml pins five intentionally
+relevant implementation choices.                               vulnerable applications: DSVW [13], dvna [14], Vulnerable-
+                                                        Flask-App [15], PyGoat [16], and NodeGoat [17]. Click [18],
+B. Learned Representations and Evaluation                                                           Requests [19], and Express [20] serve as presumptive controls.
+  VulDeePecker [3] learns from code gadgets rather than  Each pin is a full Git commit identifier. The annotation manifest
+requiring every vulnerability feature to be specified manually.   contains project-relative  files,  lines, weakness classes, and
+Devign [4] learns graph-level vulnerability representations   explanatory  notes  inherited from  the  project  maintainers’
+from program semantics. CodeBERT [7] provides pretrained   documentation and code reading.
+code/text representations for tasks such as code search and    The 53 annotations cover 14 classes. Hardcoded secrets
+documentation   generation.   LineVul   [5]    investigates   account for nine, deserialization seven, SQL injection six, code
+transformer-based vulnerability prediction and localization at   injection and open redirect five each, and server-side template
+line granularity. These works motivate richer representations,   injection  four. Path  traversal,  server-side  request  forgery,
+but  their reported metrics are not  directly comparable to  command injection, and XML external entities have three each.
+AXIOM’s function-span matching on web applications.        The remaining classes have one or two annotations. Figure 1
+  Evaluation design also affects conclusions about learned   displays the actual distribution. This is a curated selection, not
+systems.   Chakraborty   et    al.   [8]   examine   realistic   an estimate of vulnerability prevalence.
+wholecodebase   vulnerability   detection  and   distinguish     After default exclusions, scanning covers 200 files and 1,459
+unreported vulnerabilities from established negatives. Das et al.   functions.  Controls  contribute  951  functions,  and  the
+[9]  evaluate  sensitivity  to  vulnerability-preserving  and   intentionally vulnerable applications contribute 508. These
+vulnerabilityeliminating perturbations. Together, these studies   counts describe the scanner-selected scope, not the complete
+motivate caution about apparent success on familiar examples   repositories.  Tests, examples, unsupported extensions, and
+and about what a detector actually responds to. Our threshold   oversized files can be excluded. The parser supports seven
+analysis and ablations are limited component investigations;   languages,  but  these  application  benchmarks  principally
+they do not reproduce those studies or establish robustness to   exercise  Python  and  JavaScript;  multi-language  fixtures
+semantic perturbations.                                       provide separate regression evidence.

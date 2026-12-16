@@ -1,0 +1,54 @@
+ AXIOM: An Auditable Static Code-Risk Pipeline
+         with Call-Graph Impact Analysis
+              Rakshak S                     Rahul A S                     Rahul Datta
+          R. V. College of Engineering          R. V. College of Engineering          R. V. College of Engineering
+           rakshaks.cs24@rvce.edu.in            rahulas.cs24@rvce.edu.in           rahuldatta.cs24@rvce.edu.in
+
+  Abstract—Developer-facing  security  tools need  understandable     This  distinction matters for engineering  artifacts whose
+alerts and reproducible evidence about what their scores measure. This  documentation  evolves  faster  than  their  implementation.
+paper  characterizes AXIOM,  a  multi-language code  intelligence
+                                              AXIOM’s requirements describe neural graph inference andimplementation  combining  syntax   extraction,   security   rules,
+lightweight taint filtering, function-call graphs, and upstream change-   pretrained weights, whereas the inspected executable scorer
+impact ranking. A source audit establishes that the implemented risk  combines hand-set security signals with bounded complexity
+engine is a deterministic heuristic, despite historical references to  and optional runtime terms. It also implements limited taint
+graph neural networks. We reproduce its development benchmark on
+                                                                          filtering  that  a  short README  disclaimer  understates.eight commit-pinned repositories, covering 200 scanned files, 1,459
+functions, and 53 curated vulnerability annotations. At a reporting   Converting the requirements directly into a research paper
+threshold of 0.5, the system covers 52 annotations (98.11%); 44 of 52  would therefore misidentify the method and its evidence.
+qualifying alerts match at least one annotation (84.62%). The three   We investigate the implementation at version 2.1.1, commit
+presumptive control projects produce no qualifying  alerts. These
+                                                           e7c7dc5, and frame it as an auditable static analysis pipeline.measures use  different  units and do  not  establish  classification
+accuracy or deployment precision. Removing taint filtering increases  The system extracts functions in seven languages, attaches
+control  alerts  to  63,  whereas  removing  complexity  leaves  the   security signals, resolves approximate call edges, and traces
+threshold-0.5 aggregate results unchanged. Three scans per repository   potential impact upstream. It exposes these results through a
+produce identical findings. Core regression testing yields 287 passes
+                                                       command-line interface, a backend, a dashboard, and an editorand two  failures attributable to Windows symlink privileges and
+snapshot  ordering.  The  contribution   is  an  auditable  system   extension. The present experiments evaluate the offline static
+characterization and evaluation protocol, not a new learning algorithm.   path; optional embeddings, live kernel tracing, and hosted
+Development-set exposure, incomplete annotations, approximate call   interfaces are outside the measured scope.
+resolution, and limited patch verification constrain generalization and                                                     The study asks three questions. RQ1: What annotationpublication readiness.
+                                                          coverage and unmatched-alert burden does the implemented  Index Terms—static analysis, vulnerability detection, taint analysis,
+call graphs, change impact, reproducibility                           pipeline produce on its pinned development corpus? RQ2: How
+                                                     do  reporting  thresholds, matching windows, and  selected
+                                                               scoring  components  affect  those  outcomes? RQ3: What
+                               I. INTRODUCTION                                                           evidence   supports   deterministic   findings   and   core
+                                                           implementation invariants? These questions deliberately avoid  Security review requires developers to connect potentially
+                                                           unsupported claims about real-world vulnerability prevalence,unsafe operations with the data reaching them and the code
+                                                                       failure probabilities, or superiority over established analyzers.depending on them. A warning that a function invokes a
+                                                     The contributions are: (1) a source-grounded account of thedangerous API is useful only within its context: the argument
+                                                        implemented  scoring,  taint,  graph,  and  patchverificationmay be constant, the operation may be unreachable, or the
+                                                        mechanisms; (2) a reproducible evaluation of eight pinnedrelevant input may have been validated. Conversely, a change
+                                                                      repositories,  retaining  raw  findings  and  distinguishingto an  apparently simple  helper can  affect many  callers.
+                                                                 annotation-level coverage from alert-level matching; and (3)Supporting these decisions requires both local evidence about
+                                                                       sensitivity and regression analyses that expose the artifact’scode and a representation of dependencies.
+                                                                  strengths and validation  limits. These are engineering and   Prior work provides rich program representations,  static
+                                                                   reproducibility contributions. We do not claim a new graphdata-flow techniques, and learned vulnerability detectors. Code
+                                                                algorithm, a trained classifier, or independently establishedproperty  graphs combine  multiple program  relations  for
+                                                                       state-of-the-art performance.vulnerability queries [1]; context-sensitive static analysis tracks
+                                                     The remainder reviews related work, defines the corpus andunsafe input in applications [2]. Learning-based approaches use
+                                                          methodology, describes the implementation and experimentcode gadgets, graph representations, and transformers [3]– [5].
+                                                                  protocol, and discusses measured results and threats to validity.These approaches address related problems but have different
+                                                           Supporting files contain the full source inventory, dataset pins,inputs, assumptions, and validation requirements. A function-
+                                                            environment,  executable  scripts, raw  outputs, and  claim-call graph alone does not reproduce their semantics, and a
+                                                             toevidence mapping.numeric risk score is not automatically a learned or calibrated
+prediction.

@@ -1,0 +1,61 @@
+Fig.  4. Coverage and annotation-match  precision computed from saved   conditions  differ,  reporting only  the  smallest time would
+findings. These are separate matching statistics, not a precision–recall curve for   exaggerate performance. The study therefore makes no speedup
+labeled functions.
+                                                            claim against documentation figures or another tool. Three
+                                                                 repeats
+alerts from 52 to 40; AMP becomes 38/40, or 95%. At 0.9, only                        TABLE V
+                                                                 OBSERVED SEQUENTIAL ANALYSIS-CALL TIMES. PERSISTENT CACHEfour alerts remain, matching 18 annotations, and AMP falls to
+                                                                      DISABLED; LAZY INITIALIZATION AND OPERATING-SYSTEM CACHING REMAIN.
+75%. Precision is thus not monotonic in threshold on this small,                                                                       THESE ARE NOT ISOLATED THROUGHPUT BENCHMARKS.
+grouped corpus. A high risk value can aggregate several signals           Project              Run 1 (s)   Run 2 (s)   Run 3 (s)
+without improving annotation specificity.
+                                                                                            click                      5.299       0.671       0.516
+   Setting the matching margin to zero preserves coverage at
+                                                                                        requests                   1.155       0.318       0.289
+52/53, but reduces matched alerts from 44 to 42, giving AMP
+                                                                                   express                    6.975       0.144       0.147
+of 80.77%. The two changed alert matches occur in Vulnerable-                                                 DSVW                    0.425       0.169       0.182
+Flask-App. Thus the margin affects alert matching even when         dvna                      0.658       0.068       0.052
+it does not change annotation coverage. The broadfunction-          Vulnerable-Flask-App       0.363       0.090       0.090
+span issue also remains: DSVW still has a single alert covering         PyGoat                    3.101       0.556       0.623
+many labels. An exact-location evaluation would require sink         NodeGoat                  1.651       0.119       0.116
+locations and matching rules at a finer granularity.               are adequate for detecting differing outputs here, but too few
+                      TABLE IV                         and too dependent for stable latency-tail estimates.
+  INTERNAL ABLATIONS AT THRESHOLD 0.5. PATCH OVERLAYS AND PARSED      The selected regression suite records 287 passes and two
+                        INPUTS REMAIN FIXED.
+                                                                         failures. A path-confinement test cannot create  its required
+     Variant               Hits   Alerts   Matched   Controls
+                                                         symlink because Windows denies that privilege; its security
+     Full static pipeline     52     52        44         0       assertion is consequently not exercised. Golden equivalence
+   No complexity        52     52        44         0        fails because function-list ordering differs between the stored
+   No taint subsystem    51    153        44       63       snapshot and local enumeration. A separate diagnostic sorts
+  The  ablation  results  in Table IV support  the  practical   both function lists by identifier and passes the original recursive
+contribution of taint filtering to alert selectivity. Removing it   comparison, including all other fields. The original test remains
+triples the vulnerable-application alert count from 52 to 153   reported as failed, and neither  its code nor  its snapshot is
+while leaving matched alerts at 44. Coverage falls by one   changed.
+because helper propagation also depends on the removed     These results support core mechanism consistency while
+subsystem. Thus retaining all raw sink matches is not a strictly   leaving platform-sensitive validation outstanding. They do not
+superior detector under these annotations. Control alerts rise   validate the whole application deployment, real PostgreSQL
+from zero to 63, showing how often sensitive APIs appear   concurrency, live eBPF attribution, the dashboard, or the editor
+without qualifying request-flow evidence in this corpus.          extension. Earlier documentation’s coverage percentages and
+  Removing complexity produces identical aggregate results at  CI claims are not reclassified as outcomes of this run.
+0.5. This does not imply that complexity has no effect on
+ordering or on every threshold. It means only that the extra term           VIII. LIMITATIONS AND THREATS TO VALIDITY
+does not alter these particular matching outcomes. The bounded
+                                                             A. Construct and Internal Validityterm cannot alone trigger the 0.7 gate, which is consistent with
+the design’s emphasis on security signals over size.             The score combines severities and bounded structural terms
+                                                            without a calibration dataset.  Its numerical range does not
+                                                                         justify  interpreting  it  as  exploit  probability  or  reliability.C. RQ3: Determinism, Timing, and Regression Evidence
+                                                                    Similarly,  upstream  influence   is  a  dependency-ranking
+  All three runs of each repository produce identical serialized   quantity: missing call edges, framework dispatch, conditional
+findings.  This  establishes  repeatability  for  the measured   execution, and exception handling can change actual impact. A
+environment, pins, and configuration.  It does not establish   returned explanation is a graph path, not an observed failure
+invariant behavior across grammar releases or platforms. The   trace.
+implementation’s file ordering and parser dependencies remain    The annotation matching procedure conflates broad scopes
+relevant to reproducibility.                                   with  localization.  Many-to-many  correspondence  makes
+  Table V retains the raw timing sequence. The first call is   coverage and AMP useful diagnostics but weak substitutes for
+markedly slower for several projects, with subsequent calls   adjudicated vulnerability-detection metrics. We therefore avoid
+benefiting from warmed libraries and caches. For example,   confidence  intervals  that would  assume  53  independent
+Express  takes  approximately  6.975  seconds  initially and   Bernoulli   trials.  The  uncertainty   lies  partly  in  label
+0.144/0.147  seconds  on  subsequent  calls.  Since  startup   completeness  and  clustering,  not  only  sample  size. No
+                                                                  significance test establishes superiority over another analyzer.

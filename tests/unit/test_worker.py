@@ -385,3 +385,15 @@ async def test_semantic_edges_skip_fallback_and_reload_from_store(worker, tmp_pa
         assert worker._semantic_edges(fns, g, "sem2") == []
     finally:
         get_settings.cache_clear()
+
+
+async def test_rule_change_reparses_unchanged_files(worker, tmp_path):
+    """Regression: an upgraded parser must not keep the old parse of an unchanged file."""
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    await worker.analyze_paths("m9", [a])
+    v1 = worker._states["m9"].version
+    await worker.analyze_paths("m9", [a], full=True)
+    assert worker._states["m9"].version == v1  # same rules: reused, no rebuild
+    worker._rules = b"next-version"
+    await worker.analyze_paths("m9", [a], full=True)
+    assert worker._states["m9"].version == v1 + 1  # new rules: re-parsed and rebuilt

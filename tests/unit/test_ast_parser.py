@@ -209,3 +209,16 @@ def test_module_level_lambdas_are_named_helpers(tmp_path):
     fns = {f.function_name: f for f in get_parser().parse_file(str(p))}
     assert set(fns) == {"F", "G", "K", "H", "outer"}  # a lambda inside a function stays inside
     assert "helper" in fns["outer"].calls and "fetch" in fns["F"].calls
+
+
+def test_c_macro_call_before_function_keeps_the_real_name(tmp_path: Path) -> None:
+    """Regression: `BPF_HASH(m, k, v, 4096);` swallowed the next header, naming it BPF_HASH."""
+    src = (
+        "BPF_HASH(sys_hist, struct key_t, u64, 4096);\n\n"
+        "static inline u32 category(long nr) {\n  switch (nr) { case 1: return 1; }\n"
+        "  return 0;\n}\n"
+    )
+    (tmp_path / "t.bpf.c").write_text(src)
+    assert [f.function_name for f in get_parser().parse_file(str(tmp_path / "t.bpf.c"))] == [
+        "category"
+    ]

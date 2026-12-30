@@ -38,7 +38,8 @@
 - **Anchored imports:** relative imports keep their level (`from ..b import f`, `./x`), tsconfig
   `paths`/`baseUrl`, `go.mod` and the Rust crate root (`crate::`, `super::`, `self::`) decide which
   file is meant; other bare JS specifiers are external. Inherited methods follow C3 method
-  resolution order, and nothing inherited past an unresolved base is `exact`.
+  resolution order, and nothing inherited past an unresolved base is `exact`. `module.name` no longer links to
+  a same-named method of some class in that module.
 - **Call resolution:** base classes resolve through imports; receivers are typed by annotation or
   by a constructor all their bindings agree on; monorepo imports pick the nearest module and
   Python/Java imports must match the whole module path; parameters, locals and local imports

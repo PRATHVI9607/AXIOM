@@ -981,6 +981,13 @@ class _Resolver:
             i, [j for j in idxs if self.functions[j].file_path in files and j not in self.parent]
         )
 
+    def attributes(self, i: int, idxs: list[int], module: str) -> list[int]:
+        """Candidates that `module.name` can mean. A module's attribute is never a method in
+        Python or Go; elsewhere (a default-exported instance) only if it has no free function."""
+        hit = self.in_module(i, idxs, module)
+        free = [j for j in hit if not self.functions[j].class_name]
+        return free if free or self.lang[i] in ("python", "go") else hit
+
     def resolve_class(
         self, lang: str, path: str, cls: str, base: bool = False
     ) -> tuple[str, list[str], str]:
@@ -1152,8 +1159,8 @@ class _Resolver:
         f = self.functions[i]
         target = f.imports[name]
         mod, real = split_target(target)
-        hit = self.in_module(i, self.by_name.get((self.lang[i], real), []), mod) if mod else []
-        return hit or self.in_module(i, self.by_name.get((self.lang[i], name), []), target), IMPORT
+        hit = self.attributes(i, self.by_name.get((self.lang[i], real), []), mod) if mod else []
+        return hit or self.attributes(i, self.by_name.get((self.lang[i], name), []), target), IMPORT
 
     def plain(self, i: int, name: str) -> _Cands:
         """Callee(s) of a call without receiver."""
@@ -1206,9 +1213,10 @@ class _Resolver:
             return None
         cands_all = self.by_name.get((lang, name), [])  # module alias or imported symbol
         mod = f.imports.get(recv) or target
-        hit = self.in_module(i, cands_all, mod) or self.in_module(
-            i, cands_all, split_target(mod)[0]
-        )
+        if self.in_module(i, cands_all, mod):  # `recv` names a module
+            hit = self.attributes(i, cands_all, mod)
+        else:  # a symbol of one: an instance or a class, whose methods are fair
+            hit = self.in_module(i, cands_all, split_target(mod)[0])
         return hit, IMPORT  # external module: nothing to link
 
     def on_receiver(self, i: int, name: str, recv: str) -> tuple[list[int], str, float]:

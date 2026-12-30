@@ -535,3 +535,26 @@ def test_imports_are_anchored_to_the_importing_file(tmp_path, files, target):
 )
 def test_external_specifiers_link_to_nothing(tmp_path, files):
     assert not pairs(build(tmp_path, files))
+
+
+@pytest.mark.parametrize(
+    "use", ["import pkg\n{f}pkg.get()\n", "from pkg import get\n{f}get()\n"], ids=["attr", "from"]
+)
+def test_a_module_attribute_is_never_a_method(tmp_path, use):
+    """`pkg.get` is the module function, however many classes of the package define `get`."""
+    g = build(
+        tmp_path,
+        {
+            "pkg/__init__.py": "from pkg.api import get\n",
+            "pkg/api.py": "def get():\n    pass\n",
+            "pkg/models.py": "class A:\n    def get(self):\n        pass\n"
+            "    def only(self):\n        pass\n",
+            "main.py": use.format(f="def run():\n    ")
+            + "def other():\n    import pkg\n    pkg.only()\n",
+        },
+    )
+    got = [
+        (g.nodes[e.source].label, Path(g.nodes[e.target].file_path).name, e.confidence)
+        for e in g.call_edges()
+    ]
+    assert got == [("run", "api.py", "import")]

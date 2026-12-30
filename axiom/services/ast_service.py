@@ -1788,7 +1788,15 @@ def looks_vendored(path: Path, rel: str, size: int, head: str | None = None) -> 
 
 
 _GIT_TIMEOUT = 60.0
-_SUBMODULE_PATH_RX = re.compile(r"^[ \t]*path[ \t]*=[ \t]*(.*?)[ \t\r]*$", re.M | re.I)
+# one git-config item: comment, section header, or `name [= value]` (quotes may hold # and ;)
+_GIT_CONFIG_RX = re.compile(
+    r"""[#;][^\n]*
+    |\[\s*(?P<section>[\w.-]+)(?P<sub>\s+"(?:\\.|[^"\\\n])*")?\s*\]
+    |(?P<name>[A-Za-z][\w-]*)[ \t]*
+    (?:=(?P<value>(?:"(?:\\[\s\S]|[^"\\\n])*"|\\[\s\S]|[^"\\\n#;])*))?
+    """,
+    re.X,
+)
 
 
 def _git_excluded(root: Path) -> set[str]:
@@ -1822,24 +1830,66 @@ def _git_excluded(root: Path) -> set[str]:
     return {e[len(prefix) :].rstrip("/") for e in ignored if e.startswith(prefix)}
 
 
+def _config_value(raw: str) -> str:
+    """Decode a git-config value: quotes, escapes, line continuations, outer blanks."""
+    out: list[str] = []
+    keep, quoted = 0, False
+    for tok in re.findall(r"\\[\s\S]|[\s\S]", raw):
+        if tok == '"':
+            quoted, keep = not quoted, len(out)
+        elif tok == "\\\n" or (tok in (" ", "\t") and not quoted and not out):
+            continue
+        else:
+            out.append({"n": "\n", "t": "\t", "b": "\b"}.get(tok[1], tok[1]) if tok[1:] else tok)
+            if quoted or tok not in (" ", "\t"):
+                keep = len(out)
+    return "".join(out[:keep])
+
+
+def _gitmodules_paths(text: str) -> list[str]:
+    """`submodule.<name>.path` values of a .gitmodules file, for when git cannot be run."""
+    paths: list[str] = []
+    wanted = False
+    for m in _GIT_CONFIG_RX.finditer(text.replace("\r\n", "\n")):
+        if section := m["section"]:
+            section = section.lower()
+            wanted = section.startswith("submodule.") or bool(section == "submodule" and m["sub"])
+        elif wanted and (m["name"] or "").lower() == "path" and m["value"] is not None:
+            paths.append(_config_value(m["value"]))
+    return paths
+
+
 def _submodules(root: Path) -> set[str]:
     """Root-relative paths registered in the .gitmodules of the repository around `root`.
 
-    Read without git, so that a missing or failing git never drops submodules.
+    git parses the file; without it our own reader does, so a failing git drops no submodule.
     """
     top = next((d for d in (root, *root.parents) if os.path.lexists(d / ".git")), root)
     modules = top / ".gitmodules"
     if not modules.is_file():
         return set()
+    from axiom.cli import _git, _inert_env
+
     try:
-        text = os.fsdecode(modules.read_bytes())
-    except OSError as exc:
-        logger.warning("Cannot read %s: %s", modules, exc)
-        return set()
+        out = _git(
+            top,
+            *("config", "-z", "--file", ".gitmodules"),
+            *("--get-regexp", r"^submodule\..*\.path$"),
+            raw=True,
+            env=_inert_env(top, _GIT_TIMEOUT),
+            timeout=_GIT_TIMEOUT,
+        )
+        found = [entry.partition("\n")[2] for entry in out.split("\0") if "\n" in entry]
+    except RuntimeError as exc:  # also git's exit status for "no such key"
+        logger.debug("Reading %s without git: %s", modules, exc)
+        try:
+            found = _gitmodules_paths(os.fsdecode(modules.read_bytes()))
+        except OSError as read_error:
+            logger.warning("Cannot read %s: %s", modules, read_error)
+            return set()
     below = root.relative_to(top).as_posix()
     prefix = "" if below == "." else below + "/"
-    paths = (m.strip('"') for m in _SUBMODULE_PATH_RX.findall(text))
-    return {p[len(prefix) :] for p in paths if p.startswith(prefix)}
+    return {p[len(prefix) :] for p in found if p.startswith(prefix)}
 
 
 def collect_source_files(

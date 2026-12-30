@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from axiom import cli
-from axiom.services.ast_service import collect_source_files
+from axiom.services.ast_service import _submodules, collect_source_files
 
 
 def _git(root: Path, *args: str) -> None:
@@ -186,3 +186,53 @@ def test_git_timeout_is_reported_as_runtime_error(
     monkeypatch.setattr(cli.subprocess, "run", slow)
     with pytest.raises(RuntimeError, match="timed out"):
         cli._git(tmp_path, "status", env={"A": "b"}, timeout=1)
+
+
+_TRICKY_GITMODULES = r"""# path = commented
+; [submodule "no"]
+[submodule "a"]
+	path = plain # trailing
+	url = x
+[submodule "b\"]#"] path = "with # and ; inside"   ; trailing
+[Submodule "c"]
+	PATH = "  padded  "
+[submodule "d"]
+	path = q\"uo\\te
+[submodule "e"]
+	path = two  words   
+[submodule "f"]
+	path = con\
+tinued
+[submodule "g"]
+	path = mi"x # ed"end#gone
+[submodule.h]
+	path = dotted
+[other "i"]
+	path = not-a-submodule
+"""
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("git", [True, False])
+def test_gitmodules_syntax(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, git: bool, newline: str
+) -> None:
+    repo = _repo(tmp_path / "r")
+    (repo / ".gitmodules").write_bytes(_TRICKY_GITMODULES.replace("\n", newline).encode())
+    if not git:
+
+        def boom(*args: object, **kwargs: object) -> str:
+            raise RuntimeError("git is not available: nope")
+
+        monkeypatch.setattr(cli, "_run_git", boom)
+
+    assert _submodules(repo) == {
+        "plain",
+        "with # and ; inside",
+        "  padded  ",
+        'q"uo\\te',
+        "two  words",
+        "continued",
+        "mix # edend",
+        "dotted",
+    }

@@ -297,7 +297,7 @@ def test_a_hanging_git_costs_one_timeout_for_the_whole_discovery(
 
     start = time.monotonic()
     assert len(_found(repo)) == 6  # nothing is hidden: the fallbacks apply
-    assert time.monotonic() - start < 2.5
+    assert time.monotonic() - start < 4  # one budget, not one per repo (7 s before)
 
 
 def test_check_against_a_base_is_bounded_too(

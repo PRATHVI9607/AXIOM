@@ -2,7 +2,10 @@
 
 ## Unreleased
 
-- **File discovery:** .gitignore and .git/info/exclude are respected; stray nested repositories are skipped.
+- **File discovery:** .gitignore and .git/info/exclude are respected (the global `core.excludesFile` is not, so results
+  match across machines); stray nested repositories inside a work tree are skipped, registered submodules are walked
+  with their own rules, and the skipped counts are logged. Discovery has one 60 s git budget.
+- **Git timeout:** every git call made by `axiom check --base` is capped at 60 s; a timeout exits 2 (fails closed).
 
 - **Upgrade note (remote Chroma):** names derived from string literals (test titles, string keys, routes) are no longer stored in vector metadata. Run one workspace analysis per project after upgrading so existing records are overwritten.
 

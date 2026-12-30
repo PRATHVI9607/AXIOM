@@ -20,6 +20,7 @@ files you already read, and do not Read files back after editing them.
 - **Test loop:** iterate on the targeted test files only; run the full suite with coverage ONCE at
   the end. Run eval_corpus / golden / Playwright only when your change can affect them.
 - Report: under 40 lines, numbers not prose, no restating the task.
+- Scratch files: only under `<session scratchpad>/<your-task-name>/`; never overwrite shared files.
 
 ## What it is
 Code-intelligence server: tree-sitter parse → call graph + risk scoring (calibrated security

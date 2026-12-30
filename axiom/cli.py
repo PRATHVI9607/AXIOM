@@ -295,17 +295,38 @@ class Finding:
         }
 
 
-def _run_git(root: Path, args: tuple[str, ...], env: dict[str, str]) -> str:
-    """One git subprocess; RuntimeError with its stderr on failure."""
+# No git command may block forever (e.g. a config include that points at a FIFO).
+GIT_TIMEOUT = 60.0
+
+
+class GitError(RuntimeError):
+    """A git command failed; `returncode` is None if it never exited."""
+
+    def __init__(self, message: str, returncode: int | None = None) -> None:
+        super().__init__(message)
+        self.returncode = returncode
+
+
+def _run_git(
+    root: Path, args: tuple[str, ...], env: dict[str, str], timeout: float | None = None
+) -> str:
+    """One git subprocess; GitError with its stderr on failure."""
+    timeout = GIT_TIMEOUT if timeout is None else timeout
     try:
         proc = subprocess.run(
-            ["git", "-C", str(root), *args], capture_output=True, check=False, env=env
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            check=False,
+            env=env,
+            timeout=timeout,
         )
     except OSError as exc:
-        raise RuntimeError(f"git is not available: {exc}") from exc
+        raise GitError(f"git is not available: {exc}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(f"git {' '.join(args)} timed out after {timeout}s") from exc
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace").strip()
-        raise RuntimeError(f"git {' '.join(args)} failed: {err}")
+        raise GitError(f"git {' '.join(args)} failed: {err}", proc.returncode)
     return os.fsdecode(proc.stdout)
 
 
@@ -326,7 +347,9 @@ def _sq(text: str) -> str:
     return "'" + text.replace("'", "'\\''").replace("!", "'\\!'") + "'"
 
 
-def _inert_env(root: Path) -> dict[str, str]:
+def _inert_env(
+    root: Path, timeout: float | None = None, extra: tuple[tuple[str, str], ...] = ()
+) -> dict[str, str]:
     """Environment in which git runs nothing the repository's config names and uses no network.
 
     Covers the lazy fetch of a partial clone (core.sshCommand, remote helpers), hooks, fsmonitor
@@ -340,7 +363,7 @@ def _inert_env(root: Path) -> dict[str, str]:
         "GIT_ALLOW_PROTOCOL": "",  # no transport at all; beats protocol.<name>.allow in the repo
         "GIT_TERMINAL_PROMPT": "0",
     }
-    names = _run_git(root, ("config", "--list", "--name-only", "-z"), env).split("\0")
+    names = _run_git(root, ("config", "--list", "--name-only", "-z"), env, timeout).split("\0")
     drivers = dict.fromkeys(
         n[len("filter.") : n.rfind(".")]
         for n in names
@@ -350,6 +373,7 @@ def _inert_env(root: Path) -> dict[str, str]:
         ("protocol.allow", "never"),
         ("core.hooksPath", os.devnull),
         ("core.fsmonitor", "false"),
+        *extra,
     ]
     for d in drivers:
         pairs += [(f"filter.{d}.{key}", "") for key in ("clean", "smudge", "process")]
@@ -360,14 +384,20 @@ def _inert_env(root: Path) -> dict[str, str]:
     return env
 
 
-def _git(root: Path, *args: str, raw: bool = False, env: dict[str, str] | None = None) -> str:
+def _git(
+    root: Path,
+    *args: str,
+    raw: bool = False,
+    env: dict[str, str] | None = None,
+    timeout: float | None = None,
+) -> str:
     """Run a git command on a possibly hostile repository in `root` (see `_inert_env`).
 
     Output is decoded like a filesystem path (os.fsdecode), so non-UTF-8 file names match the
     paths os.walk returns. `raw` keeps the output unstripped (for NUL-separated -z listings).
     A caller making many calls may pass the `_inert_env(root)` it already built.
     """
-    out = _run_git(root, args, env or _inert_env(root))
+    out = _run_git(root, args, env or _inert_env(root, timeout), timeout)
     return out if raw else out.strip()
 
 

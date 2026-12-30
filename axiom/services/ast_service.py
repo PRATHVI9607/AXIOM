@@ -11,8 +11,10 @@ import importlib
 import logging
 import operator
 import os
+import posixpath
 import re
 import stat
+import time
 from bisect import bisect_left, bisect_right
 from collections.abc import Collection
 from dataclasses import dataclass, field
@@ -1787,6 +1789,115 @@ def looks_vendored(path: Path, rel: str, size: int, head: str | None = None) -> 
     return big and bool(_BANNER_RX.search(head[:2048]))
 
 
+_GIT_TIMEOUT = 60.0
+# one git-config item: comment, section header, or `name [= value]` (quotes may hold # and ;)
+_GIT_CONFIG_RX = re.compile(
+    r"""[#;][^\n]*
+    |\[\s*(?P<section>[\w.-]+)(?P<sub>\s+"(?:\\.|[^"\\\n])*")?\s*\]
+    |(?P<name>[A-Za-z][\w-]*)[ \t]*
+    (?:=(?P<value>(?:"(?:\\[\s\S]|[^"\\\n])*"|\\[\s\S]|[^"\\\n#;])*))?
+    """,
+    re.X,
+)
+
+
+class _RepoRules(NamedTuple):
+    excluded: set[str]  # git-ignored paths, relative to the directory asked about
+    submodules: set[str]
+    root_ignored: bool = False
+    git_failed: bool = False
+
+
+def _repo_rules(root: Path, deadline: float, use_git: bool) -> _RepoRules:
+    """What the repository at or above `root` says about the files under `root`.
+
+    Only the repository's own ignore files count (.gitignore, info/exclude), never
+    core.excludesFile: results must not depend on the user or read outside the project.
+    Tracked files are never ignored. When git cannot answer, nothing is hidden.
+    """
+    if not any(os.path.lexists(d / ".git") for d in (root, *root.parents)):
+        return _RepoRules(set(), set())
+    if not use_git:
+        return _RepoRules(set(), _submodules(root), git_failed=True)
+    from axiom.cli import GitError, _git, _inert_env
+
+    def left() -> float:
+        if (seconds := deadline - time.monotonic()) <= 0:
+            raise GitError("git ran out of time for file discovery")
+        return seconds
+
+    try:
+        env = _inert_env(root, left(), (("core.excludesFile", os.devnull),))
+
+        def git(*args: str) -> str:
+            return _git(root, *args, raw=True, env=env, timeout=left())
+
+        staged = git("ls-files", "-z", "--stage").split("\0")
+        submodules = {e.partition("\t")[2] for e in staged if e.startswith("160000 ")}
+        # a work tree is never ignored by its own rules; a directory inside one can be
+        if not os.path.lexists(root / ".git"):
+            try:
+                git("check-ignore", "-q", "--", ".")
+                return _RepoRules(set(), submodules, root_ignored=True)
+            except GitError as exc:
+                if exc.returncode != 1:  # 1: not ignored
+                    raise
+        listing = ("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+        ignored = git(*listing, "--", ".").split("\0")
+    except RuntimeError as exc:
+        logger.warning("Ignore rules not applied to %s: %s", root, exc)
+        return _RepoRules(set(), _submodules(root), git_failed=True)
+    if "./" in ignored:  # everything here is ignored, yet this directory was asked for
+        return _RepoRules(set(), submodules, root_ignored=True)
+    return _RepoRules({e.rstrip("/") for e in ignored if e}, submodules)
+
+
+def _config_value(raw: str) -> str:
+    """Decode a git-config value: quotes, escapes, line continuations, outer blanks."""
+    out: list[str] = []
+    keep, quoted = 0, False
+    for tok in re.findall(r"\\[\s\S]|[\s\S]", raw):
+        if tok == '"':
+            quoted, keep = not quoted, len(out)
+        elif tok == "\\\n" or (tok in (" ", "\t") and not quoted and not out):
+            continue
+        else:
+            out.append({"n": "\n", "t": "\t", "b": "\b"}.get(tok[1], tok[1]) if tok[1:] else tok)
+            if quoted or tok not in (" ", "\t"):
+                keep = len(out)
+    return "".join(out[:keep])
+
+
+def _gitmodules_paths(text: str) -> list[str]:
+    """`submodule.<name>.path` values of a .gitmodules file, for when git cannot be run."""
+    paths: list[str] = []
+    wanted = False
+    for m in _GIT_CONFIG_RX.finditer(text.replace("\r\n", "\n")):
+        if section := m["section"]:
+            section = section.lower()
+            wanted = section.startswith("submodule.") or bool(section == "submodule" and m["sub"])
+        elif wanted and (m["name"] or "").lower() == "path" and m["value"] is not None:
+            paths.append(_config_value(m["value"]))
+    return paths
+
+
+def _submodules(root: Path) -> set[str]:
+    """Submodule paths under `root` according to .gitmodules, for when git cannot be run."""
+    top = next((d for d in (root, *root.parents) if os.path.lexists(d / ".git")), root)
+    modules = top / ".gitmodules"
+    if not modules.is_file():
+        return set()
+    try:
+        found = _gitmodules_paths(os.fsdecode(modules.read_bytes()))
+    except OSError as exc:
+        logger.warning("Cannot read %s: %s", modules, exc)
+        return set()
+    below = root.relative_to(top).as_posix()
+    prefix = "" if below == "." else below + "/"
+    paths = (posixpath.normpath(p) for p in found)
+    return {p[len(prefix) :] for p in paths if p.startswith(prefix)}
+
+
 def collect_source_files(
     root: str,
     languages: list[str] | None = None,
@@ -1794,6 +1905,10 @@ def collect_source_files(
     skipped: list[str] | None = None,
 ) -> list[str]:
     """Walk a project root for supported source files, skipping deps/build/generated files.
+
+    Also skipped: what git ignores, and repositories nested in a work tree (stray clones,
+    worktrees). Submodules, and clones under a directory that is not itself in a work tree, are
+    walked under their own ignore rules. Both kinds of omission are logged.
 
     ``keep`` holds resolved paths that are never skipped as generated/vendored (the files a
     `--base` diff changed); ``skipped`` collects the root-relative paths that were.
@@ -1808,12 +1923,45 @@ def collect_source_files(
         wanted |= {"c", "cpp"}  # one family: `.h` is tagged cpp, older projects saved `.c` as cpp
     files: list[str] = []
     root_real = Path(root).resolve()
+    deadline = time.monotonic() + _GIT_TIMEOUT  # one budget, however many repositories
+    rules = _repo_rules(root_real, deadline, True)
+    excluded, submodules = rules.excluded, rules.submodules
+    in_work_tree = not rules.root_ignored and any(
+        os.path.lexists(d / ".git") for d in (root_real, *root_real.parents)
+    )
+    # prefix of each nested repository walked into -> whether git failed there or above
+    repos = {"": rules.git_failed}
+    nested = ignored = 0
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]
+        below = os.path.relpath(dirpath, root).replace(os.sep, "/")
+        below = "" if below == "." else below + "/"
+        kept: list[str] = []
+        for d in dirnames:
+            rel, sub = below + d, os.path.join(dirpath, d)
+            if d in IGNORE_DIRS:
+                continue
+            if rel in excluded:
+                ignored += 1
+                continue
+            if os.path.lexists(os.path.join(sub, ".git")):  # another repository
+                above = [failed for prefix, failed in repos.items() if rel.startswith(prefix)]
+                enclosed = in_work_tree or len(above) > 1
+                if os.path.islink(sub) or (enclosed and rel not in submodules):
+                    nested += 1
+                    continue
+                inner = _repo_rules(Path(sub).resolve(), deadline, not any(above))
+                repos[f"{rel}/"] = any(above) or inner.git_failed
+                excluded |= {f"{rel}/{p}" for p in inner.excluded}
+                submodules |= {f"{rel}/{p}" for p in inner.submodules}
+            kept.append(d)
+        dirnames[:] = kept
         for fname in filenames:
             i = fname.rfind(".")  # same rule as Path.suffix
             lang = EXT_TO_LANG.get(fname[i:].lower()) if 0 < i < len(fname) - 1 else None
             if not lang or (wanted is not None and lang not in wanted):
+                continue
+            rel = below + fname
+            if rel in excluded:
                 continue
             full = os.path.join(dirpath, fname)
             try:
@@ -1830,7 +1978,6 @@ def collect_source_files(
                 continue
             path = Path(full)
             head = _read_head(full)
-            rel = os.path.relpath(full, root).replace(os.sep, "/")
             if (looks_generated(path, head) or looks_vendored(path, rel, size, head)) and not (
                 keep and path.resolve() in keep
             ):
@@ -1838,5 +1985,12 @@ def collect_source_files(
                     skipped.append(rel)
                 continue
             files.append(full)
+    if nested or ignored:
+        logger.warning(
+            "%s: not analysed: %d nested repositories and %d git-ignored directories",
+            root,
+            nested,
+            ignored,
+        )
     files.sort()
     return files

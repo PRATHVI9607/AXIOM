@@ -35,7 +35,6 @@ from axiom.core.config import get_settings
 from axiom.core.websocket import manager
 from axiom.services import graph_store
 from axiom.services.ast_service import (
-    IGNORE_DIRS,
     ParsedFunction,
     ParseError,
     collect_source_files,
@@ -625,8 +624,6 @@ class AnalysisWorker:
         return mapping
 
     # ── file discovery ──────────────────────────────────
-    IGNORE_DIRS = IGNORE_DIRS
-
     @staticmethod
     def collect_source_files(root: str, languages: list[str] | None = None) -> list[str]:
         """Walk a project root for supported source files (see ast_service.collect_source_files)."""

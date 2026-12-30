@@ -556,7 +556,7 @@ def _import_seeds(
     """
     for local, target in fn.imports.items():
         parts = [p for p in _PY_SEPARATOR.split(target) if p]
-        if local.startswith("*") or fn.language == "cpp":  # everything is visible by name
+        if local.startswith("*") or fn.language in ("c", "cpp"):  # everything is visible by name
             if _names_module(parts, module, fn.language):
                 yield from (("", n) for n in names)
             continue

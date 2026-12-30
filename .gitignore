@@ -40,3 +40,7 @@ playwright-report/
 secrets/
 workspace/
 .claude/scheduled_tasks.json
+
+# scratch output (vendored PDF build deps, generated files)
+/tmp/
+/output/

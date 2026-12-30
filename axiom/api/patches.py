@@ -5,8 +5,10 @@ from __future__ import annotations
 import asyncio
 import codecs
 import difflib
+import errno
 import hashlib
 import logging
+import os
 import uuid
 from collections import Counter
 from collections.abc import AsyncIterator, Sequence
@@ -21,9 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project, resolve_in_project
 from axiom.core.database import get_db, is_postgres
+from axiom.core.safe_open import read_beneath
 from axiom.models.api_models import PatchGenerateRequest, PatchOut
 from axiom.models.db_models import Patch, Project
-from axiom.services.ast_service import EXT_TO_LANG
+from axiom.services.ast_service import EXT_TO_LANG, MAX_FILE_BYTES
 from axiom.services.patch_service import (
     PatchCandidate,
     PatchGenerationError,
@@ -168,12 +171,16 @@ async def generate_patches(
 ) -> list[PatchOut]:
     """Detect risk patterns in a project file and persist verified patch candidates."""
     path = resolve_in_project(project, body.file_path)
-    project_id = project.id  # read before any rollback expires the object
+    project_id, root = project.id, project.root_path  # read before a rollback expires them
     async with _file_lock(db, project_id, str(path)):  # held from before the read
         loop = asyncio.get_running_loop()
         try:
-            raw = await loop.run_in_executor(None, path.read_bytes)
+            raw = await loop.run_in_executor(
+                None, lambda: read_beneath(root, os.path.relpath(path, root), MAX_FILE_BYTES)
+            )
         except OSError as exc:
+            if exc.errno == errno.EFBIG:
+                raise HTTPException(413, "File too large to patch") from exc
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Cannot read file") from exc
         code = decode_source(raw)
         language = EXT_TO_LANG.get(path.suffix.lower(), "python")

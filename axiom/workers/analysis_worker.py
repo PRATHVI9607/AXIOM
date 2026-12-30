@@ -14,6 +14,7 @@ single-process only: no cross-process guarantees.
 from __future__ import annotations
 
 import asyncio
+import errno
 import functools
 import hashlib
 import json
@@ -32,9 +33,11 @@ import numpy as np
 from axiom.cli import is_test_path
 from axiom.core import database
 from axiom.core.config import get_settings
+from axiom.core.safe_open import read_beneath
 from axiom.core.websocket import manager
 from axiom.services import graph_store
 from axiom.services.ast_service import (
+    MAX_FILE_BYTES,
     ParsedFunction,
     ParseError,
     collect_source_files,
@@ -259,11 +262,19 @@ class AnalysisWorker:
         await graph_store.delete(project_id)
 
     # ── analysis ────────────────────────────────────────
-    def _parse_one(self, path: str) -> tuple[str, str, list[ParsedFunction]] | None:
-        """Read + hash + parse one file in a worker thread; None if that failed."""
+    def _parse_one(
+        self, path: str, root: str | None = None
+    ) -> tuple[str, str, list[ParsedFunction]] | None:
+        """Read + hash + parse one file in a worker thread; None if that failed.
+
+        The read is confined to `root` (the file's own directory when there is no project root).
+        """
+        root = root or os.path.dirname(path)
         try:
-            raw = Path(path).read_bytes()
+            raw = read_beneath(root, os.path.relpath(path, root), MAX_FILE_BYTES)
         except OSError as exc:
+            if exc.errno == errno.EFBIG:  # an oversized file has no functions
+                return path, "too-large", []
             logger.warning("Cannot read %s: %s", path, exc)
             return None
         digest = hashlib.sha256(self._rules + raw).hexdigest()
@@ -414,7 +425,7 @@ class AnalysisWorker:
         )
         removed = [p for p in abs_paths if p not in set(existing)]
         parsed = await asyncio.gather(
-            *(loop.run_in_executor(self._pool, self._parse_one, p) for p in existing)
+            *(loop.run_in_executor(self._pool, self._parse_one, p, root) for p in existing)
         )
         base = root.rstrip(os.sep) + os.sep if root else ""
         failed[:] = [  # reset: a version-conflict retry runs this again

@@ -14,6 +14,7 @@ from sqlalchemy import event
 
 from axiom.api import patches as patches_api
 from axiom.core import database
+from axiom.services.ast_service import MAX_FILE_BYTES
 from axiom.services.patch_service import PatchGenerator
 from tests.conftest import DB_PATH, PG_URL
 
@@ -197,7 +198,7 @@ def test_generate_locks_the_file_before_reading_it(
 ):
     (project_dir / "w.py").write_text(SOURCE)
     order: list[str] = []
-    real_read, real_lock = Path.read_bytes, patches_api._file_lock
+    real_read, real_lock = patches_api.read_beneath, patches_api._file_lock
 
     @contextlib.asynccontextmanager
     async def lock(*args):
@@ -205,13 +206,13 @@ def test_generate_locks_the_file_before_reading_it(
             order.append("lock")
             yield
 
-    def read(path):
-        if path.name == "w.py":
+    def read(root, rel, max_bytes):
+        if rel == "w.py":
             order.append("read")
-        return real_read(path)
+        return real_read(root, rel, max_bytes)
 
     monkeypatch.setattr(patches_api, "_file_lock", lock)
-    monkeypatch.setattr(Path, "read_bytes", read)
+    monkeypatch.setattr(patches_api, "read_beneath", read)
     _generate(client, auth_headers, pid)
     assert order == ["lock", "read"]
 
@@ -310,3 +311,33 @@ def test_postgres_lock_uses_its_own_two_key_namespace():
     assert "pg_advisory_xact_lock(:ns, hashtext(:k))" in sql
     assert params == {"ns": patches_api.PATCH_LOCK_NAMESPACE, "k": "p1:/r/a.py"}
     assert patches_api.PATCH_LOCK_NAMESPACE != 0x41584D
+
+
+def test_generate_refuses_a_symlink_swapped_in_after_the_path_check(
+    client, auth_headers, pid, project_dir, tmp_path, monkeypatch
+):
+    victim = tmp_path / "victim.py"
+    victim.write_text(SOURCE)
+    (project_dir / "w.py").write_text("def mine():\n    return 1\n")
+    real = patches_api.resolve_in_project
+
+    def check_then_swap(*args, **kwargs):
+        path = real(*args, **kwargs)
+        path.unlink()
+        path.symlink_to(victim)
+        return path
+
+    monkeypatch.setattr(patches_api, "resolve_in_project", check_then_swap)
+    res = client.post(
+        f"/api/v1/patches/{pid}/generate", json={"file_path": "w.py"}, headers=auth_headers
+    )
+    assert res.status_code == 400
+    assert client.get(f"/api/v1/patches/{pid}", headers=auth_headers).json() == []
+
+
+def test_generate_refuses_an_oversized_file(client, auth_headers, pid, project_dir):
+    (project_dir / "w.py").write_bytes(b"#" * (MAX_FILE_BYTES + 1))
+    res = client.post(
+        f"/api/v1/patches/{pid}/generate", json={"file_path": "w.py"}, headers=auth_headers
+    )
+    assert res.status_code == 413

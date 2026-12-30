@@ -23,6 +23,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from axiom.core.safe_open import ProjectDir, read_beneath
+
 logger = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 1_500_000
@@ -1643,10 +1645,14 @@ IGNORE_DIRS = frozenset(
 _JS_TS_EXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 
 
-def _read_head(path: Path | str) -> str:
-    """First 4096 characters of a file ('' when unreadable)."""
+def _read_head(path: Path | str, within: ProjectDir | None = None) -> str:
+    """First 4096 characters of a file ('' when unreadable).
+
+    With `within`, `path` is relative to that project root and the open is confined to it.
+    """
     try:
-        with open(path, encoding="utf-8", errors="ignore") as fh:
+        source = within.open(str(path)) if within else path
+        with open(source, encoding="utf-8", errors="ignore") as fh:
             return fh.read(4096)
     except OSError:
         return ""
@@ -1885,10 +1891,10 @@ def _submodules(root: Path) -> set[str]:
     """Submodule paths under `root` according to .gitmodules, for when git cannot be run."""
     top = next((d for d in (root, *root.parents) if os.path.lexists(d / ".git")), root)
     modules = top / ".gitmodules"
-    if not modules.is_file():
-        return set()
     try:
-        found = _gitmodules_paths(os.fsdecode(modules.read_bytes()))
+        found = _gitmodules_paths(os.fsdecode(read_beneath(top, modules.name, MAX_FILE_BYTES)))
+    except FileNotFoundError:
+        return set()
     except OSError as exc:
         logger.warning("Cannot read %s: %s", modules, exc)
         return set()
@@ -1932,59 +1938,65 @@ def collect_source_files(
     # prefix of each nested repository walked into -> whether git failed there or above
     repos = {"": rules.git_failed}
     nested = ignored = 0
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        below = os.path.relpath(dirpath, root).replace(os.sep, "/")
-        below = "" if below == "." else below + "/"
-        kept: list[str] = []
-        for d in dirnames:
-            rel, sub = below + d, os.path.join(dirpath, d)
-            if d in IGNORE_DIRS:
-                continue
-            if rel in excluded:
-                ignored += 1
-                continue
-            if os.path.lexists(os.path.join(sub, ".git")):  # another repository
-                above = [failed for prefix, failed in repos.items() if rel.startswith(prefix)]
-                enclosed = in_work_tree or len(above) > 1
-                if os.path.islink(sub) or (enclosed and rel not in submodules):
-                    nested += 1
+    try:
+        project = ProjectDir(root_real)
+    except OSError as exc:
+        logger.warning("Cannot open %s: %s", root, exc)
+        return []
+    with project:
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            below = os.path.relpath(dirpath, root).replace(os.sep, "/")
+            below = "" if below == "." else below + "/"
+            kept: list[str] = []
+            for d in dirnames:
+                rel, sub = below + d, os.path.join(dirpath, d)
+                if d in IGNORE_DIRS:
                     continue
-                inner = _repo_rules(Path(sub).resolve(), deadline, not any(above))
-                repos[f"{rel}/"] = any(above) or inner.git_failed
-                excluded |= {f"{rel}/{p}" for p in inner.excluded}
-                submodules |= {f"{rel}/{p}" for p in inner.submodules}
-            kept.append(d)
-        dirnames[:] = kept
-        for fname in filenames:
-            i = fname.rfind(".")  # same rule as Path.suffix
-            lang = EXT_TO_LANG.get(fname[i:].lower()) if 0 < i < len(fname) - 1 else None
-            if not lang or (wanted is not None and lang not in wanted):
-                continue
-            rel = below + fname
-            if rel in excluded:
-                continue
-            full = os.path.join(dirpath, fname)
-            try:
-                st = os.lstat(full)
-                if stat.S_ISLNK(st.st_mode):  # only links can leave the project
-                    size = os.path.getsize(full)
-                    if not Path(full).resolve().is_relative_to(root_real):
+                if rel in excluded:
+                    ignored += 1
+                    continue
+                if os.path.lexists(os.path.join(sub, ".git")):  # another repository
+                    above = [failed for prefix, failed in repos.items() if rel.startswith(prefix)]
+                    enclosed = in_work_tree or len(above) > 1
+                    if os.path.islink(sub) or (enclosed and rel not in submodules):
+                        nested += 1
                         continue
-                else:
-                    size = st.st_size
-            except OSError:
-                continue
-            if size > MAX_FILE_BYTES:
-                continue
-            path = Path(full)
-            head = _read_head(full)
-            if (looks_generated(path, head) or looks_vendored(path, rel, size, head)) and not (
-                keep and path.resolve() in keep
-            ):
-                if skipped is not None:
-                    skipped.append(rel)
-                continue
-            files.append(full)
+                    inner = _repo_rules(Path(sub).resolve(), deadline, not any(above))
+                    repos[f"{rel}/"] = any(above) or inner.git_failed
+                    excluded |= {f"{rel}/{p}" for p in inner.excluded}
+                    submodules |= {f"{rel}/{p}" for p in inner.submodules}
+                kept.append(d)
+            dirnames[:] = kept
+            for fname in filenames:
+                i = fname.rfind(".")  # same rule as Path.suffix
+                lang = EXT_TO_LANG.get(fname[i:].lower()) if 0 < i < len(fname) - 1 else None
+                if not lang or (wanted is not None and lang not in wanted):
+                    continue
+                rel = below + fname
+                if rel in excluded:
+                    continue
+                full = os.path.join(dirpath, fname)
+                try:
+                    st = os.lstat(full)
+                    if stat.S_ISLNK(st.st_mode):  # only links can leave the project
+                        size = os.path.getsize(full)
+                        if not Path(full).resolve().is_relative_to(root_real):
+                            continue
+                    else:
+                        size = st.st_size
+                except OSError:
+                    continue
+                if size > MAX_FILE_BYTES:
+                    continue
+                path = Path(full)
+                head = _read_head(rel, project)
+                if (looks_generated(path, head) or looks_vendored(path, rel, size, head)) and not (
+                    keep and path.resolve() in keep
+                ):
+                    if skipped is not None:
+                        skipped.append(rel)
+                    continue
+                files.append(full)
     if nested or ignored:
         logger.warning(
             "%s: not analysed: %d nested repositories and %d git-ignored directories",

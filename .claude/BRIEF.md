@@ -9,7 +9,17 @@ files you already read, and do not Read files back after editing them.
   `codegraph sync` after large edits. Use `sed -n A,Bp` for narrow slices, not whole-file Reads.
 - Test/build output: always `| tail -30`; pytest `-q -x --no-header -p no:cacheprovider`;
   Playwright `--reporter=line`. Never print package-lock.json, coverage XML or full logs.
-- Only edit files your task owns. Never git commit/stash/reset unless you are the lead.
+- Only edit files your task owns. Never stash/reset. In your own worktree branch, commit with a
+  conventional message (no Co-Authored-By trailer); never push, never touch `main`.
+- **Resumed agent:** your earlier context is still valid. Do not re-read the brief, re-explore, or
+  re-run the full suite to "get context". Work only on the new instruction.
+- **Worktrees:** codegraph indexes the MAIN checkout, not your branch. Use it for code you have not
+  changed; for your own edits rely on your context or `git diff main -- <file>`. Tests:
+  `PYTHONPATH=$PWD /home/hikigaya/Desktop/AXIOM/.venv/bin/python -m pytest ...`. npm gates: symlink
+  `node_modules` from the main repo (`ln -s /home/hikigaya/Desktop/AXIOM/dashboard/node_modules dashboard/`).
+- **Test loop:** iterate on the targeted test files only; run the full suite with coverage ONCE at
+  the end. Run eval_corpus / golden / Playwright only when your change can affect them.
+- Report: under 40 lines, numbers not prose, no restating the task.
 
 ## What it is
 Code-intelligence server: tree-sitter parse → call graph + risk scoring (calibrated security
@@ -50,6 +60,16 @@ descriptor); file starts with one-line purpose comment; TS strict, no `any`, Tai
 Bind 127.0.0.1 by default. Auth may be off only on loopback; non-loopback needs
 `AXIOM_AUTH_REQUIRED=true` + RS256 keys (or `AXIOM_ALLOW_INSECURE=1`). Ownership checks
 return 404 for foreign projects. File paths are confined to the project root.
+
+## Recent contracts (2026-12-31)
+- `parse_file` raises `ParseError`; `PatchGenerator.generate` raises `PatchGenerationError`.
+  CLI commands exit 2 listing `failed_files`; jobs report `failed_files`.
+- `axiom trace [--comm] [--stop]`: root tracer via sudo, HMAC challenge-response
+  (`axiom/core/tracer_protocol.py`), token file `~/.local/share/axiom/ebpf.tok` rotates per start.
+  `GET /api/v1/graph/{id}/runtime`.
+- SQLite = single process (startup lock file). Patch generate is serialised per file.
+- Owner rule: no workarounds; root-cause fix + regression test that fails before the fix.
+  A known limit gets `shortcut: <limit>, <when to upgrade>` only if the lead approved it.
 
 ## WS protocol
 `/ws/{project_id}`; first frame `{"type":"auth","token"}`; events: analysis_started,

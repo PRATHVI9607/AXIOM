@@ -12,6 +12,7 @@ axiom version
 from __future__ import annotations
 
 import argparse
+import ast
 import asyncio
 import fnmatch
 import functools
@@ -327,6 +328,81 @@ def _changed_files(root: Path, base: str) -> tuple[set[Path], Path]:
     return {(top / line).resolve() for line in out.split("\0") if line}, top
 
 
+_HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+
+
+def changed_hunks(
+    root: Path, base: str, *, unseen: Callable[[str], bool] | None = None
+) -> dict[Path, list[tuple[int, int]] | None]:
+    """What `base...HEAD` changed: resolved path -> changed 1-based inclusive line ranges.
+
+    The files are those of `_changed_files` (deleted ones omitted). Ranges are numbered in the
+    working-tree file, i.e. the one that gets scanned, so uncommitted edits to those files count.
+    A pure deletion after line n is `(n, n + 1)`; a rename without edits is `[]`. None means the
+    whole file is new code: added, renamed from another file type, or renamed from a path (given
+    relative to the repo toplevel) for which `unseen` is true. Raises RuntimeError on git errors.
+    """
+    scope, top = _changed_files(root, base)
+    out = _git(
+        root,
+        *("-c", "core.quotePath=false", "diff", "--merge-base", "-z", "--raw", "--patch"),
+        # --text: a PR must not hide its hunks by marking sources binary in .gitattributes
+        *("--unified=0", "--text", "--find-renames", "--submodule=short"),
+        *("--no-color", "--no-ext-diff", "--no-textconv", "--diff-filter=ACMR"),
+        *("--end-of-options", base),
+        raw=True,
+    )
+    changed: dict[Path, list[tuple[int, int]] | None] = {path: [] for path in scope}
+    if not out:
+        return changed
+    # "<:meta>\0path\0[newpath\0]...\0<patch>": patch sections follow the raw records' order, so
+    # no path is ever parsed out of a (possibly quoted) patch header.
+    listing, _, patch = out.partition("\0\0")
+    fields = iter(listing.split("\0"))
+    records: list[tuple[str, str, str]] = []  # (status, old path, new path)
+    for meta in fields:
+        status, old = meta.split()[-1][0], next(fields)
+        records.append((status, old, next(fields) if status in "RC" else old))
+    sections = re.split(r"^diff --git ", patch, flags=re.MULTILINE)[1:]
+    for (status, old, new), section in zip(records, sections, strict=True):
+        path = (top / new).resolve()
+        if path not in changed:
+            continue  # only edited locally: not part of base...HEAD
+        renamed_in = old != new and (
+            Path(old).suffix.lower() != Path(new).suffix.lower()
+            or (unseen is not None and unseen(old))
+        )
+        if status == "A" or renamed_in:
+            changed[path] = None
+            continue
+        ranges = []
+        for m in _HUNK.finditer(section):
+            start, count = int(m[1]), int(m[2] or 1)
+            ranges.append((start, start + count - 1) if count else (start, start + 1))
+        changed[path] = ranges
+    return changed
+
+
+def _overlaps(ranges: list[tuple[int, int]] | None, start: int, end: int) -> bool:
+    """Whether lines start..end touch `ranges` (None = the whole file changed)."""
+    return ranges is None or any(a <= end and start <= b for a, b in ranges)
+
+
+def _module_assignments(path: Path) -> list[tuple[str, int, int]]:
+    """(name, first line, last line) of every module-level assignment in a Python file."""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError, ValueError, RecursionError):
+        return []
+    return [
+        (t.id, n.lineno, n.end_lineno or n.lineno)
+        for n in tree.body
+        if isinstance(n, ast.Assign | ast.AnnAssign)
+        for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
+        if isinstance(t, ast.Name)
+    ]
+
+
 def _signals(features: dict[str, Any]) -> list[str]:
     raw = features.get("signals") or []
     if isinstance(raw, dict):
@@ -406,7 +482,7 @@ def run_check(
 
     `parsed`, if given, is filled with `functions`, `graph` and `scope` so callers can reuse them.
     """
-    from axiom.services.ast_service import collect_source_files
+    from axiom.services.ast_service import collect_source_files, looks_vendored
     from axiom.services.gnn_service import get_gnn
     from axiom.services.patch_service import PATTERN_SEVERITY
     from axiom.services.predict_service import get_predictor
@@ -415,10 +491,25 @@ def run_check(
     rel_base = root
     scope: set[Path] | None = None
     if base:
-        scope, rel_base = _changed_files(root, base)
+        _, rel_base = _changed_files(root, base)
 
     cli_globs = exclude or []
     ignore_globs = load_ignore_globs(root, base)
+
+    def unscanned(old: str) -> bool:
+        """Whether the gate never looked at repo path `old` (so renaming from it adds code)."""
+        before = rel_base.resolve() / old
+        old_rel = os.path.relpath(before, root).replace(os.sep, "/")
+        return (
+            old_rel.startswith("../")
+            or is_excluded(old_rel, include_tests, cli_globs + ignore_globs)
+            or looks_vendored(before, old_rel, 0, head="")
+        )
+
+    hunks: dict[Path, list[tuple[int, int]] | None] = {}
+    if base:
+        hunks = changed_hunks(root, base, unseen=unscanned)
+        scope = set(hunks)
     files: list[str] = []
     excluded: list[str] = []
     ignored_count = 0
@@ -466,7 +557,25 @@ def run_check(
         except ValueError:
             return Path(p).as_posix()
 
-    in_scope = [n for n in graph.nodes.values() if scope is None or real(n.file_path) in scope]
+    by_id = {fn.id: fn for fn in functions} if base else {}
+
+    @functools.cache
+    def constant_lines(p: str) -> list[tuple[str, int, int]]:
+        return _module_assignments(Path(p))
+
+    def touched(fn_id: str, path: str) -> bool:
+        """Whether the diff changed the function, or a module-level SQL string it uses."""
+        if real(path) not in (scope or ()):
+            return False
+        ranges, fn = hunks[real(path)], by_id[fn_id]
+        above = sum(d.count("\n") + 1 for d in fn.decorators)  # decorators are outside the span
+        if _overlaps(ranges, fn.start_line - above, fn.end_line):
+            return True
+        return bool(fn.sql_consts) and any(
+            name in fn.sql_consts and _overlaps(ranges, a, b) for name, a, b in constant_lines(path)
+        )
+
+    in_scope = [n for n in graph.nodes.values() if scope is None or touched(n.id, n.file_path)]
     in_scope.sort(key=lambda n: n.risk_score, reverse=True)
 
     findings: list[Finding] = []
@@ -505,7 +614,6 @@ def run_check(
         findings.append(f)
 
     # Module-level findings: patch hits outside every function (e.g. a hardcoded API key).
-    # shortcut: with --base the whole changed file counts, not just the changed hunks.
     spans: dict[str, list[tuple[int, int]]] = {}
     for n in graph.nodes.values():
         spans.setdefault(n.file_path, []).append((n.start_line, n.end_line))
@@ -513,6 +621,8 @@ def run_check(
         for c in cands:
             line = int(getattr(c, "line", 0) or 0)
             if any(s <= line <= e for s, e in spans.get(fp, [])):
+                continue
+            if scope is not None and not _overlaps(hunks[real(fp)], line, max(line, c.end_line)):
                 continue
             sev = PATTERN_SEVERITY.get(c.pattern, 0.5)
             findings.append(
@@ -1286,7 +1396,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_chk = sub.add_parser("check", help="Offline risk gate (no server, no DB)")
     p_chk.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
-    p_chk.add_argument("--base", default=None, help="Only gate files changed vs this git ref")
+    p_chk.add_argument("--base", default=None, help="Only gate code changed vs this git ref")
     p_chk.add_argument("--threshold", type=float, default=0.7, help="Fail at risk >= this")
     p_chk.add_argument("--format", choices=["text", "json", "sarif", "github"], default="text")
     p_chk.add_argument("--fail-on-new", action="store_true", help="Also fail on verified patches")

@@ -10,6 +10,7 @@ import textwrap
 import zlib
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable
+from graphlib import TopologicalSorter
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -216,9 +217,8 @@ def dead_code(
 ) -> list[dict[str, Any]]:
     """Unreferenced functions with confidence (high only when private and truly unreferenced).
 
-    Decorators and `export` live outside the parsed function text, so they are read from the file
-    lines above/at start_line; when the file is unreadable they are simply not seen (shortcut:
-    that makes such functions medium instead of excluded; upgrade: record decorators).
+    `export` (and Rust/TS decorators, which the parser does not record) live outside the parsed
+    function text, so they are read from the file lines above/at start_line.
     """
     files = _files or _Files(root)
     called = {e.target for e in graph.call_edges() if e.source != e.target}
@@ -579,27 +579,36 @@ def _els_back_edges(m: int, edges: list[tuple[int, int, float]]) -> list[tuple[i
 def _prune_fas(
     m: int, edges: list[tuple[int, int, float]], fas: list[tuple[int, int, float]]
 ) -> list[tuple[int, int, float]]:
-    """Put back every feedback edge that does not re-create a cycle (heaviest first)."""
-    if len(fas) * len(edges) > 3_000_000:
-        return fas  # shortcut: skip the minimality pass on huge SCCs
+    """Put back every feedback edge that does not re-create a cycle (heaviest first).
+
+    Reachability is kept as one bitset per node and updated per restored edge (Italiano), so the
+    pass stays cheap on huge SCCs.
+    """
     drop = {(u, v) for u, v, _ in fas}
     kept: list[set[int]] = [set() for _ in range(m)]
     for u, v, _ in edges:
         if (u, v) not in drop:
             kept[u].add(v)
+    preds: list[list[int]] = [[] for _ in range(m)]
+    reach = [0] * m  # bit y of reach[x]: x reaches y in the kept (acyclic) graph
+    for x in TopologicalSorter(dict(enumerate(kept))).static_order():  # successors first
+        reach[x] = 1 << x
+        for y in kept[x]:
+            reach[x] |= reach[y]
+            preds[y].append(x)
     result = []
     for u, v, w in sorted(fas, key=lambda e: (-e[2], e[0], e[1])):
-        seen = {v}
-        dq = deque([v])
-        while dq and u not in seen:
-            for y in kept[dq.popleft()]:
-                if y not in seen:
-                    seen.add(y)
-                    dq.append(y)
-        if u in seen:
+        if reach[v] >> u & 1:
             result.append((u, v, w))
-        else:
-            kept[u].add(v)
+            continue
+        preds[v].append(u)
+        todo = [u]
+        while todo:  # u and its ancestors now reach everything v does
+            x = todo.pop()
+            merged = reach[x] | reach[v]
+            if merged != reach[x]:
+                reach[x] = merged
+                todo.extend(preds[x])
     return result
 
 
@@ -1080,35 +1089,50 @@ def clones(
         return x
 
     sim: dict[int, float] = {}
-    pa: list[int] = []
-    pb: list[int] = []
-    for members in buckets.values():
-        m = members[:24]  # shortcut: cap huge buckets (union-find links families anyway)
-        for i in range(len(m) - 1):
-            pa.extend([m[i]] * (len(m) - i - 1))
-            pb.extend(m[i + 1 :])
-    nr = len(reps)
-    keys = np.unique(np.array(pa, np.int64) * nr + np.array(pb, np.int64))
-    ia, ib = keys // nr, keys % nr
-    est = np.concatenate(  # signature agreement of every candidate pair, in chunks
-        [
-            np.count_nonzero(sig[ia[i : i + 50_000]] == sig[ib[i : i + 50_000]], axis=1)
-            for i in range(0, len(keys), 50_000)
-        ]
-        or [np.zeros(0, np.int64)]
-    )
-    # J=0.85 gives ~54/64 matching minima; 51 is ~1 sigma lower, exact Jaccard decides below
-    for x_i, y_i in zip(ia[est >= 51].tolist(), ib[est >= 51].tolist(), strict=True):
-        x, y = reps[x_i], reps[y_i]
-        if find(x) == find(y):
-            continue
-        sx, sy = np.unique(sets[x]), np.unique(sets[y])
+    shingles: dict[int, np.ndarray] = {}
+    rejected: set[tuple[int, int]] = set()
+
+    def join(i: int, k: int) -> None:
+        """Union the two bodies if their exact shingle Jaccard reaches 0.85."""
+        x, y = reps[i], reps[k]
+        key = (i, k) if i < k else (k, i)
+        if find(x) == find(y) or key in rejected:
+            return
+        for r in (x, y):
+            if r not in shingles:
+                shingles[r] = np.unique(sets[r])
+        sx, sy = shingles[x], shingles[y]
         inter = len(np.intersect1d(sx, sy, assume_unique=True))
         j = inter / (len(sx) + len(sy) - inter)
-        if j >= 0.85:
-            parent[find(y)] = find(x)
-            sim[x] = min(sim.get(x, 1.0), j)
-            sim[y] = min(sim.get(y, 1.0), j)
+        if j < 0.85:
+            rejected.add(key)
+            return
+        parent[find(y)] = find(x)
+        sim[x] = min(sim.get(x, 1.0), j)
+        sim[y] = min(sim.get(y, 1.0), j)
+
+    # Single linkage inside each bucket, with no size cap: grow one family at a time and compare
+    # its members only with what is still outside it, so a large family costs O(members).
+    for bucket in dict.fromkeys(tuple(m) for m in buckets.values() if len(m) > 1):  # bands repeat
+        rest = list(bucket)
+        root = find(reps[rest[0]])
+        if all(find(reps[k]) == root for k in rest):
+            continue
+        frontier: list[int] = []
+        while rest:
+            if not frontier:
+                frontier.append(rest.pop(0))
+            i = frontier.pop()
+            # J=0.85 gives ~54/64 matching minima; 51 is ~1 sigma lower, join() decides
+            near = np.count_nonzero(sig[rest] == sig[i], axis=1) >= 51
+            for n in near.nonzero()[0].tolist():
+                join(i, rest[n])
+            root = find(reps[i])
+            outside = [k for k in rest if find(reps[k]) != root]
+            if len(outside) < len(rest):
+                left = set(outside)
+                frontier += [k for k in rest if k not in left]
+                rest = outside
     comp_reps: dict[int, list[int]] = defaultdict(list)
     for r in reps:
         comp_reps[find(r)].append(r)

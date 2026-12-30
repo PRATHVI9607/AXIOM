@@ -32,7 +32,7 @@ _RULE_MODULES = (
     "axiom.services.patch_service",
     "axiom.services.credentials",
 )
-_PATCH_KEYS = ("pattern", "line", "description", "verified", "confidence")
+_PATCH_KEYS = ("pattern", "line", "end_line", "description", "verified", "confidence")
 # Test/fixture files: credential literals there are fixtures, not secrets.
 _TEST_SKIP = frozenset({"hardcoded_credentials"})
 Task = tuple[str, bool, bool]  # (path, want_patches, is_test)
@@ -44,6 +44,7 @@ class Candidate:
 
     pattern: str
     line: int
+    end_line: int
     description: str
     verified: bool
     confidence: float

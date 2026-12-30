@@ -21,7 +21,7 @@ from collections import Counter, deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from string import Formatter
-from typing import NamedTuple, Protocol
+from typing import NamedTuple, Protocol, TypeGuard
 
 from axiom.core.config import get_settings
 from axiom.services import llm_patch, property_check
@@ -54,6 +54,7 @@ class PatchCandidate:
     verified: bool = False
     test_results: dict[str, int | str] | None = None
     line: int = 0
+    end_line: int = 0  # last line of the flagged statement (0 = same as `line`)
     diff: str = ""  # unified diff of the whole file ("" when not auto-patchable)
     description: str = ""
     file_path: str | None = None
@@ -229,11 +230,11 @@ class _Ctx:
             n = todo.popleft()
             self.nodes.append(n)
             t = type(n)
-            if t is ast.Call:
-                self.calls.append(n)  # type: ignore[arg-type]
-            elif t is ast.Name:
-                if type(n.ctx) is ast.Store:  # type: ignore[attr-defined]
-                    self.other_bound.add(n.id)  # type: ignore[attr-defined]
+            if isinstance(n, ast.Call):
+                self.calls.append(n)
+            elif isinstance(n, ast.Name):
+                if type(n.ctx) is ast.Store:
+                    self.other_bound.add(n.id)
             elif t in _INDEXED:
                 self._index(n)
             fields = _FIELDS.get(t)
@@ -284,10 +285,11 @@ class _Ctx:
             self.other_bound.add(n.id)
         elif isinstance(n, ast.arg):
             self.other_bound.add(n.arg)
-        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) or (
-            isinstance(n, ast.ExceptHandler) and n.name
+        elif (
+            isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler))
+            and n.name
         ):
-            self.other_bound.add(n.name)  # type: ignore[union-attr,arg-type]
+            self.other_bound.add(n.name)
 
     def off(self, line: int, col: int) -> int:
         """Character offset of an AST (line, utf-8 byte column) position."""
@@ -431,7 +433,7 @@ def _sql_parts(ctx: _Ctx, node: ast.expr) -> tuple[list[Token], str | None] | No
         and isinstance(node.left, ast.Constant)
         and isinstance(node.left.value, str)
     ):
-        return _percent_parts(ctx, node)
+        return _percent_parts(ctx, node.left.value, node.right)
     if (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
@@ -439,13 +441,11 @@ def _sql_parts(ctx: _Ctx, node: ast.expr) -> tuple[list[Token], str | None] | No
         and isinstance(node.func.value, ast.Constant)
         and isinstance(node.func.value.value, str)
     ):
-        return _format_parts(ctx, node)
+        return _format_parts(ctx, node.func.value.value, node)
     return None
 
 
-def _percent_parts(ctx: _Ctx, node: ast.BinOp) -> tuple[list[Token], str | None]:
-    text = str(node.left.value)  # type: ignore[attr-defined]
-    right = node.right
+def _percent_parts(ctx: _Ctx, text: str, right: ast.expr) -> tuple[list[Token], str | None]:
     args: list[ast.expr] = list(right.elts) if isinstance(right, ast.Tuple) else [right]
     toks: list[Token] = []
     pos = 0
@@ -471,8 +471,7 @@ def _percent_parts(ctx: _Ctx, node: ast.BinOp) -> tuple[list[Token], str | None]
     return toks, problem
 
 
-def _format_parts(ctx: _Ctx, node: ast.Call) -> tuple[list[Token], str | None]:
-    fmt = str(node.func.value.value)  # type: ignore[attr-defined]
+def _format_parts(ctx: _Ctx, fmt: str, node: ast.Call) -> tuple[list[Token], str | None]:
     toks: list[Token] = []
     problem = None
     auto = 0
@@ -659,12 +658,14 @@ def _detect_sql(ctx: _Ctx) -> list[_Finding]:
             continue
         arg = call.args[0]
         recv = call.func.value
-        wrapped = (
+        query_node, wrapped = arg, False
+        if (
             isinstance(arg, ast.Call)
             and ctx.resolve(arg.func) in ("text", "sqlalchemy.text")
             and len(arg.args) == 1
-        )
-        got = classify(arg.args[0] if wrapped else arg, ci=True)  # type: ignore[attr-defined]
+        ):
+            query_node, wrapped = arg.args[0], True
+        got = classify(query_node, ci=True)
         if got is None:
             continue
         covered.update(id(n) for n in ast.walk(arg))
@@ -681,6 +682,7 @@ def _detect_sql(ctx: _Ctx) -> list[_Finding]:
             problem: str | None = problem,
             sa: bool = sa,
             ph: str = ph,
+            method: str = call.func.attr,
         ) -> tuple[list[Edit], tuple[str, ...], bool]:
             if sa:
                 raise _Unsupported(
@@ -689,7 +691,7 @@ def _detect_sql(ctx: _Ctx) -> list[_Finding]:
                 )
             if problem:
                 raise _Unsupported(problem)
-            if call.func.attr == "executescript":  # type: ignore[attr-defined]
+            if method == "executescript":
                 raise _Unsupported(
                     "executescript takes no parameters; split it into execute() calls"
                 )
@@ -749,7 +751,7 @@ _SHELL_DESC = (
 )
 
 
-def _is_const(n: ast.expr) -> bool:
+def _is_const(n: ast.expr) -> TypeGuard[ast.Constant]:
     return isinstance(n, ast.Constant)
 
 
@@ -835,7 +837,7 @@ def _detect_command(ctx: _Ctx) -> list[_Finding]:
         name = ctx.resolve(call.func)
         if name in _SUBPROC:
             shell_kw = next((k for k in call.keywords if k.arg == "shell"), None)
-            if shell_kw is None or not (_is_const(shell_kw.value) and shell_kw.value.value is True):  # type: ignore[attr-defined]
+            if shell_kw is None or not (_is_const(shell_kw.value) and shell_kw.value.value is True):
                 continue
             cmd = (
                 call.args[0]
@@ -1051,7 +1053,7 @@ def _detect_hash(ctx: _Ctx) -> list[_Finding]:
         if name not in ("hashlib.md5", "hashlib.sha1"):
             continue
         if any(
-            k.arg == "usedforsecurity" and _is_const(k.value) and k.value.value is False  # type: ignore[attr-defined]
+            k.arg == "usedforsecurity" and _is_const(k.value) and k.value.value is False
             for k in call.keywords
         ):
             continue
@@ -1259,8 +1261,7 @@ def _detect_creds(ctx: _Ctx) -> list[_Finding]:
 # ── Unchecked None / race condition (finding only) ────────
 
 
-# shortcut: ".get" misses the legal but unheard-of `x. get(...)`; widen to "get" if that ever matters.
-_TRIG_NULL = _Trig((".get", "match", "search"))
+_TRIG_NULL = _Trig(("get", "match", "search"))
 
 
 def _detect_null(ctx: _Ctx) -> list[_Finding]:
@@ -1417,8 +1418,11 @@ def _insertions(ctx: _Ctx, imports: set[str], helper: bool) -> list[Edit]:
         and isinstance(body[0].value.value, str)
     ):
         anchor, idx = body[0], 1
-    while idx < len(body) and isinstance(body[idx], ast.ImportFrom) and body[idx].module == "__future__":  # type: ignore[attr-defined]
-        anchor, idx = body[idx], idx + 1
+    while idx < len(body):
+        stmt = body[idx]
+        if not (isinstance(stmt, ast.ImportFrom) and stmt.module == "__future__"):
+            break
+        anchor, idx = stmt, idx + 1
     last_import = anchor
     while idx < len(body) and isinstance(body[idx], (ast.Import, ast.ImportFrom)):
         last_import, idx = body[idx], idx + 1
@@ -1885,6 +1889,7 @@ class PatchGenerator:
                 patched="",
                 confidence=round(f.confidence, 2),
                 line=f.line,
+                end_line=f.end_line,
                 description=f.description,
                 file_path=file_path,
             )

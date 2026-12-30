@@ -7,7 +7,7 @@ import logging
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -60,7 +60,7 @@ async def _cached(
     key = (project.id, graph.version, endpoint, params)
     if key in _CACHE:
         _CACHE.move_to_end(key)
-        return _CACHE[key]  # type: ignore[no-any-return]
+        return cast(T, _CACHE[key])
     result = await asyncio.get_running_loop().run_in_executor(None, compute, graph, functions)
     _CACHE[key] = result
     while len(_CACHE) > CACHE_SIZE:

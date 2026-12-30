@@ -14,7 +14,7 @@ import operator
 import os
 import re
 import stat
-from bisect import bisect_left, bisect_right
+from bisect import bisect_right
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -100,7 +100,9 @@ _CFGS: dict[str, _Cfg] = {
     "c": _Cfg(
         frozenset({"function_definition"}),
         frozenset(),
-        frozenset({"call_expression"}),
+        # macro_type_specifier: `for_each_x(a) stmt;` in a block reads as a macro type
+        # (and `stmt(..)` as its declarator, see _query)
+        frozenset({"call_expression", "macro_type_specifier"}),
     ),
     "cpp": _Cfg(
         frozenset({"function_definition"}),
@@ -296,6 +298,11 @@ class ASTParser:
             if language == "c":  # bodies of `MACRO(a, b) { .. }` definitions (_c_macro_head)
                 scopes = "translation_unit ERROR preproc_if preproc_ifdef preproc_else preproc_elif"
                 parts += [f"({p} (compound_statement) @f)" for p in scopes.split()]
+            if language == "c":
+                parts.append(
+                    "(declaration type: (macro_type_specifier) "
+                    "declarator: (function_declarator) @call)"
+                )
             for cap, kinds in groups:
                 # node kinds absent as *named* nodes in this grammar can never match
                 ok = sorted(k for k in kinds if lang.id_for_node_kind(k, True) is not None)
@@ -568,54 +575,51 @@ _C_BARE = re.compile(rb"\b([A-Za-z_]\w*)\b(?=" + _C_GAP + rb"(?:if|switch|for|wh
 _C_ORPHAN_ELSE = re.compile(rb"^[ \t]*#(?:[^\n]*\\\r?\n)*[^\n]*\n" + _C_GAP + rb"(else)\b", re.M)
 # `f(x) __releases(l) {`: an annotation between a real definition and its body
 _C_ANNOTATION = re.compile(_C_GAP + rb"[A-Za-z_]\w*(?:[ \t]*" + _C_ARGS + rb")?" + _C_GAP + rb"\{")
-# a conditional directive in the middle of an expression: `a)\n#if X\n && (b)\n#endif\n )`
-_C_SPLIT_EXPR = re.compile(
-    rb"^[ \t]*(#[ \t]*(?:if|ifdef|ifndef|endif)\b[^\n]*)\n(?=" + _C_GAP + rb"(?:&&|\|\||\)))", re.M
+# a directive that cuts a construct in two (`if (a\n#if X\n && b\n#endif\n )`, two `while` headers
+# for one body): without the directive lines both arms often parse, and no call is lost
+_C_DIRECTIVE = re.compile(
+    rb"^[ \t]*(#[ \t]*(?:if|ifdef|ifndef|elif|else|endif|define|undef)\b"
+    rb"(?:[^\n]*\\\r?\n)*[^\n]*)",
+    re.M,
+)
+# the `__cplusplus` arm of a conditional (without nested ones): not code in a C translation unit
+_C_CPLUSPLUS = re.compile(
+    rb"^[ \t]*#[ \t]*(?:ifdef|if[ \t]+defined[ \t]*\(?)[ \t]*__cplusplus\b[ \t)]*\r?\n"
+    rb"(?:(?![ \t]*#)[^\n]*\n)*?(?=[ \t]*#[ \t]*(?:else|endif)\b)",
+    re.M,
 )
 _C_WORDS = frozenset(
     {b"if", b"else", b"for", b"while", b"do", b"switch", b"return", b"case", b"goto", b"sizeof"}
 )
 _C_COMMENT = re.compile(rb"//[^\n]*|/\*.*?\*/", re.S)
+# comments and literals: candidates are searched with these blanked
+_C_NOISE = re.compile(_C_COMMENT.pattern + rb"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.S)
 # the header of a macro-defined function body: `NAME(..)` at column 0, right before its `{`
 _C_HEAD = re.compile(rb"^([A-Za-z_]\w*)[ \t]*" + _C_ARGS + rb"\s*\Z", re.M)
 
 
-# One walk per tree. `e` = ERROR / MISSING nodes and two error-free misparses (`MACRO(a) type
-# name(b)`, and a function inside a block). `x` = text that is not code; `b` = blocks.
-_C_QUERY = (
+# ERROR / MISSING nodes and three error-free misparses: `MACRO(a) type name(b)`, a function inside
+# a block, and a statement keyword as a function name (`MACRO\n switch (x) {`)
+_C_BROKEN_Q = (
     "[(ERROR) (MISSING) (function_declarator (call_expression))] @e "
     "(compound_statement (function_definition) @e) "
-    "[(comment) (string_literal) (char_literal) (preproc_arg)] @x (compound_statement) @b"
+    '((function_declarator (identifier) @e) (#match? @e "^(if|for|while|switch|return)$")) '
+    "(function_definition declarator: (function_declarator declarator: (identifier) @n)) "
+    "(function_definition declarator: (pointer_declarator declarator: "
+    "(function_declarator declarator: (identifier) @n)))"
 )
+# a column-0 `}` ends a top-level construct: each candidate is judged by parsing only that chunk
+_C_CHUNK_END = re.compile(rb"^\}[^\n]*\n?", re.M)
 
 
-def _scan(language: Any, tree: Any) -> dict[str, list[Any]]:
-    from tree_sitter import Query, QueryCursor
-
-    return QueryCursor(Query(language, _C_QUERY)).captures(tree.root_node)
-
-
-class _Spans:
-    """Union of byte ranges with an O(log n) membership test."""
-
-    def __init__(self, nodes: list[Any]) -> None:
-        self.starts: list[int] = []
-        self.ends: list[int] = []
-        for a, b in sorted((n.start_byte, n.end_byte) for n in nodes):
-            if self.ends and a <= self.ends[-1]:
-                self.ends[-1] = max(self.ends[-1], b)
-            else:
-                self.starts.append(a)
-                self.ends.append(b)
-
-    def __contains__(self, offset: int) -> bool:
-        i = bisect_right(self.starts, offset) - 1
-        return i >= 0 and offset < self.ends[i]
+def _spaces(m: re.Match[bytes]) -> bytes:
+    """The match blanked, newlines kept, so byte offsets and line numbers survive."""
+    return re.sub(rb"[^\r\n]", b" ", m.group())
 
 
-def _is_definition_name(root: Any, start: int, end: int) -> bool:
+def _is_definition_name(leaf: Any) -> bool:
     """Is this the name of a function the parser already found (`f(x) __releases(l) {`)?"""
-    node = root.descendant_for_byte_range(start, end).parent
+    node = leaf.parent
     if node is None or node.type != "function_declarator":
         return False
     params = node.child_by_field_name("parameters")
@@ -626,69 +630,145 @@ def _is_definition_name(root: Any, start: int, end: int) -> bool:
     return node is not None and node.type == "function_definition"
 
 
-def _recover_pass(
-    parser: Any, data: bytes, tree: Any, caps: dict[str, list[Any]], rx: re.Pattern[bytes]
-) -> tuple[bytes, Any, dict[str, list[Any]]]:
-    """Blank one kind of offending word where the tree is broken; keep it only if it helps."""
-    # shortcut: one kind is kept or dropped as a whole, so a bad candidate can veto good ones
-    # in the same file; bisect the batch if a real repository shows it.
-    unchanged = data, tree, caps
-    matches = []
-    for m in rx.finditer(data):
-        if rx is _C_CALL or rx is _C_BARE:
-            line = data.rfind(b"\n", 0, m.start(1)) + 1
-            if m.group(1) in _C_WORDS or data[line : m.start(1)].lstrip().startswith(b"#"):
-                continue
-        matches.append(m)
-    if not matches:
-        return unchanged
-    root, found = tree.root_node, caps.get("e", [])
-    starts = sorted(n.start_byte for n in found)
-
-    def holds_error(c: Any) -> bool:
-        i = bisect_left(starts, c.start_byte)
-        return bool(c.has_error or i < len(starts) and starts[i] < c.end_byte)
-
-    # the top-level constructs that hold an error
-    broken = _Spans(
-        [root] if root.type == "ERROR" else [c for c in root.children if holds_error(c)]
-    )
-    opaque, bodies = _Spans(caps.get("x", [])), _Spans(caps.get("b", []))
-    out = bytearray(data)
-    spans: list[tuple[int, int, int]] = []
-    for m in matches:
-        start = m.start(1)
-        if start not in broken or start in opaque:
-            continue
-        if rx is _C_CALL:
-            column0 = m.start() == 0 or data[m.start() - 1 : m.start()] == b"\n"
-            if start in bodies or (m.group("semi") and not column0):
-                continue  # real calls in bodies are never blanked
-            if _C_ANNOTATION.match(data, m.end()) and _is_definition_name(root, start, m.end(1)):
-                continue  # nor is a real definition
-        a, b = m.span(0 if rx is _C_CALL else 1)
-        out[a:b] = re.sub(rb"[^\r\n]", b" ", data[a:b])
-        spans.append((a, b, data.count(b"\n", 0, a)))
-    if out == data:
-        return unchanged
-    old = tree.copy()
-    for a, b, row in spans:
-        col = a - data.rfind(b"\n", 0, a) - 1
-        old.edit(a, b, b, (row, col), (row, col + b - a), (row, col + b - a))
-    new = parser.parse(bytes(out), old)
-    new_caps = _scan(parser.language, new)
-    count = len(new_caps.get("e", []))
-    if count < len(found):
-        return bytes(out), new, new_caps
-    return unchanged
-
-
 def _recover_c(parser: Any, data: bytes, tree: Any) -> Any:
-    """Re-parse with what the grammar cannot read blanked (same offsets, so text is unchanged)."""
-    state = data, tree, _scan(parser.language, tree)
-    for rx in (_C_SPLIT_EXPR, _C_ORPHAN_ELSE, _C_CALL, _C_BARE):
-        state = _recover_pass(parser, *state, rx)
-    return state[1]
+    """Re-parse with what the grammar cannot read blanked (same offsets, so text is unchanged).
+
+    Every candidate is judged on its own, inside its top-level chunk: a re-parse of a few hundred
+    bytes, where even an incremental one of a whole broken file costs about 0.2 s per candidate.
+    """
+    from tree_sitter import Query, QueryCursor
+
+    cursor = QueryCursor(Query(parser.language, _C_BROKEN_Q))
+    if parser.language.name == "c":
+        raw, data = data, _C_CPLUSPLUS.sub(_spaces, data)
+        if data != raw:
+            tree = parser.parse(data)
+    ends = [m.end() for m in _C_CHUNK_END.finditer(data)]
+    chunks: dict[int, list[tuple[re.Pattern[bytes], re.Match[bytes]]]] = {}
+    code = _C_NOISE.sub(_spaces, data)
+    for rx in (_C_DIRECTIVE, _C_ORPHAN_ELSE, _C_CALL, _C_BARE):
+        # last first: the macro next to a declaration has to go before the one above it
+        for m in reversed(list(rx.finditer(code))):
+            if rx is _C_CALL or rx is _C_BARE:
+                line = data.rfind(b"\n", 0, m.start(1)) + 1
+                if m.group(1) in _C_WORDS or data[line : m.start(1)].lstrip().startswith(b"#"):
+                    continue
+            if (
+                rx is _C_CALL
+                and m.group("semi")
+                and data[max(0, m.start() - 1) : m.start()]
+                not in (
+                    b"",
+                    b"\n",
+                )
+            ):
+                continue  # `name(..);` is a candidate only at column 0: elsewhere it is a call
+            chunks.setdefault(bisect_right(ends, m.start(1)), []).append((rx, m))
+    # functions the whole-file parse already finds: a chunk read alone may not see them
+    seen = cursor.captures(tree.root_node).get("n", [])
+    out, old = bytearray(data), tree.copy()
+    for i, candidates in chunks.items():
+        lo = ends[i - 1] if i else 0
+        hi = ends[i] if i < len(ends) else len(data)
+        known = {n.text or b"" for n in seen if lo <= n.start_byte < hi}
+        chunk = _recover_chunk(parser, cursor, data[lo:hi], lo, candidates, known)
+        if chunk != data[lo:hi]:
+            out[lo:hi] = chunk
+            start, end = _point(data, lo), _point(data, hi)  # same length, same newlines
+            old.edit(lo, hi, hi, start, end, end)
+    return tree if out == data else parser.parse(bytes(out), old)
+
+
+def _point(data: bytes, offset: int) -> tuple[int, int]:
+    return data.count(b"\n", 0, offset), offset - data.rfind(b"\n", 0, offset) - 1
+
+
+def _recover_chunk(
+    parser: Any,
+    cursor: Any,
+    chunk: bytes,
+    offset: int,
+    candidates: list[tuple[re.Pattern[bytes], re.Match[bytes]]],
+    known: set[bytes],
+) -> bytes:
+    """`chunk` with the candidates blanked that leave it with fewer errors.
+
+    Tried as batches and one at a time, so one bad candidate cannot veto the others.
+    """
+
+    def errors(tree: Any) -> int:
+        return len(cursor.captures(tree.root_node).get("e", []))
+
+    def blank(buf: bytearray, a: int, b: int) -> None:
+        buf[a:b] = re.sub(rb"[^\r\n]", b" ", bytes(buf[a:b]))
+
+    tree = parser.parse(chunk)
+    before = errors(tree)
+    if not before:
+        return chunk
+
+    def names(tree: Any) -> set[bytes]:
+        """Names of the functions the tree defines."""
+        return {n.text for n in cursor.captures(tree.root_node).get("n", [])}
+
+    found = [(rx, s) for rx, m in candidates if (s := _eligible(tree, chunk, offset, rx, m))]
+    # a `MACRO(..)` the grammar took for a definition is no function to protect
+    macros = {m.group(1) for rx, m in candidates if rx is _C_CALL}
+    declared = (known | names(tree)) - macros - _C_WORDS
+    spans = [s for _, s in found]
+    # batches first: several macros, or an `#if` with its `#endif`, often only parse together
+    together, together_errors = chunk, before
+    for batch in ([s for rx, s in found if rx is _C_DIRECTIVE], spans):
+        if not batch:
+            continue
+        buf = bytearray(chunk)
+        for a, b in batch:
+            blank(buf, a, b)
+        new = parser.parse(bytes(buf))
+        count = errors(new)
+        if any(rx is _C_DIRECTIVE for rx, _ in found) and not declared <= names(new):
+            continue  # merging the arms of an `#if` must not swallow a function
+        if count < together_errors:
+            together, together_errors = bytes(buf), count
+        if not count:
+            return together
+    best, kept, trial = before, chunk, bytearray(chunk)
+    for rx, (a, b) in found:
+        saved = trial[a:b]
+        blank(trial, a, b)
+        old = tree.copy()
+        start, end = _point(chunk, a), _point(chunk, b)
+        old.edit(a, b, b, start, end, end)
+        new = parser.parse(bytes(trial), old)  # incremental: only the edit is re-read
+        count = errors(new)
+        if count > best or (rx is _C_DIRECTIVE and not declared <= names(new)):
+            trial[a:b] = saved
+            continue
+        tree = new
+        if count < best:  # an even trade stays only if a later candidate pays it off
+            best, kept = count, bytes(trial)
+    return together if together_errors < best else kept
+
+
+def _eligible(
+    tree: Any, chunk: bytes, offset: int, rx: re.Pattern[bytes], m: re.Match[bytes]
+) -> tuple[int, int] | None:
+    """The chunk range candidate `m` would blank, or None if the tree says it is not ours."""
+    start, end = m.start(1) - offset, m.end(1) - offset
+    a, b = (x - offset for x in m.span(0 if rx is _C_CALL else 1))
+    if a < 0 or b > len(chunk):
+        return None
+    leaf = node = tree.root_node.descendant_for_byte_range(start, end)
+    if rx is not _C_DIRECTIVE and not (leaf.type.endswith("identifier") or leaf.type == "else"):
+        return None  # macro body
+    if rx is _C_CALL:
+        while node is not None and node.type != "compound_statement":
+            node = node.parent
+        if node is not None:
+            return None  # real calls in bodies are never blanked
+        if _C_ANNOTATION.match(chunk, b) and _is_definition_name(leaf):
+            return None  # nor is a real definition
+    return a, b
 
 
 # ── tree-sitter helpers (module level: pure functions of node + text getter) ──
@@ -769,7 +849,7 @@ def _c_macro_head(node: Any, data: bytes) -> _MacroHead | None:
         return None
     lo = max(0, node.start_byte - 600)
     raw = data[lo : node.start_byte]
-    window = _C_COMMENT.sub(lambda c: re.sub(rb"[^\r\n]", b" ", c.group()), raw)
+    window = _C_COMMENT.sub(_spaces, raw)
     m = _C_HEAD.search(window)
     if m is None or m.group(1) in _C_WORDS:
         return None
@@ -991,7 +1071,11 @@ def _call_ref(node: Any, language: str, callee: Any) -> tuple[str, str] | None:
         if ty is None:
             return None
         return re.sub(r"<.*", "", _node_text(ty)).rsplit(".", 1)[-1], "new"
-    f = node.child_by_field_name("constructor" if t == "new_expression" else "function")
+    if t == "macro_type_specifier" and node.parent.type == "function_definition":
+        return None  # `static STACK_OF(X) *f(..)`: the return type
+    field_name = {"new_expression": "constructor", "macro_type_specifier": "name"}
+    field_name["function_declarator"] = "declarator"
+    f = node.child_by_field_name(field_name.get(t, "function"))
     if f is None:
         return None
     ref = callee(f)

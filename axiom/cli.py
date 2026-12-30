@@ -607,7 +607,7 @@ def _unexplained_names(
     """Names on changed lines that no binding or function accounts for, to be treated as changed.
 
     On a line inside a parse error the tree cannot be trusted, so every word counts; on a line
-    outside all `spans` (bindings and functions), every identifier does.
+    outside all `spans` (bindings and functions), every identifier but member names does.
     """
     lines = source.split("\n")
     changed = {n for a, b in ranges for n in range(a, min(b, len(lines)) + 1)}
@@ -699,7 +699,9 @@ def _value_readers(
                 source = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            module.bindings, mentions, errors = get_parser().module_bindings(str(path), source)
+            module.bindings, mentions, bare, errors = get_parser().module_bindings(
+                str(path), source
+            )
             for b in module.bindings:
                 for name in b.reads:
                     module.readers_of.setdefault(name, []).append(b)
@@ -708,7 +710,7 @@ def _value_readers(
             if path in changed:
                 old = base_source(path)
                 old_bindings = (
-                    get_parser().module_bindings(str(path), old)[0] if old is not None else []
+                    get_parser().module_bindings(str(path), old).bindings if old is not None else []
                 )
                 start = _changed_values(module.bindings, old_bindings)
                 if ranges := changed[path]:  # None: new file, every binding already counts
@@ -717,7 +719,7 @@ def _value_readers(
                         (fn.decorator_line or fn.start_line, fn.end_line)
                         for fn in by_file.get(path, [])
                     ]
-                    start |= _unexplained_names(ranges, source, mentions, errors, spans)
+                    start |= _unexplained_names(ranges, source, bare, errors, spans)
         todo: list[Binding] = []
         via = {(alias, name) for alias, name in seeds if alias}
         for alias, name in via:

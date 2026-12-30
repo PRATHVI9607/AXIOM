@@ -268,6 +268,37 @@ _MACRO_TOKEN = re.compile(  # comment | string | word | any other character
 )
 
 
+class Module(NamedTuple):
+    """What `check --base` needs to know about a whole file."""
+
+    bindings: list[Binding]
+    mentions: list[tuple[int, str]]  # (line, name) of every identifier
+    bare: list[tuple[int, str]]  # the same without member names (`append` in `CMDS.append`)
+    errors: list[tuple[int, int]]  # line spans that did not parse
+
+
+# parent node type -> field holding the name after the dot
+_MEMBER_FIELDS = {
+    "attribute": "attribute",  # python
+    "member_expression": "property",  # js/ts
+    "selector_expression": "field",  # go
+    "field_expression": "field",  # c/cpp/rust
+    "field_access": "field",  # java
+    "method_invocation": "name",  # java `a.b()`
+}
+
+
+def _is_member_name(node: Any) -> bool:
+    """Whether the identifier is the `b` of `a.b` (not a name of its own)."""
+    parent = node.parent
+    if parent is None or (field_name := _MEMBER_FIELDS.get(parent.type)) is None:
+        return False
+    if parent.type == "method_invocation" and parent.child_by_field_name("object") is None:
+        return False  # a plain call `b()`
+    child = parent.child_by_field_name(field_name)
+    return child is not None and bool(child.id == node.id)
+
+
 def _code_tokens(node: Any) -> tuple[str, ...]:
     """Leaf token texts of a node, comments left out, so only real edits make two differ."""
     out: list[str] = []
@@ -519,22 +550,20 @@ class ASTParser:
             )
         return functions
 
-    def module_bindings(
-        self, file_path: str, source: str
-    ) -> tuple[list[Binding], list[tuple[int, str]], list[tuple[int, int]]]:
+    def module_bindings(self, file_path: str, source: str) -> Module:
         """Assignments outside function bodies, every name mentioned, and what did not parse.
 
-        Returns (bindings, [(line, name)], [(first, last) line of each syntax error]), lines
-        1-based; all empty when the language has no grammar.
+        Lines are 1-based; every list is empty when the language has no grammar.
         """
         language = detect_language(file_path)
         grammar = "tsx" if file_path.lower().endswith(".tsx") else language
         parser = self._parser_for(grammar) if grammar else None
         if parser is None or language is None:
-            return [], [], []
+            return Module([], [], [], [])
         funcs = _CFGS[language].funcs
         found: list[Binding] = []
         mentions: list[tuple[int, str]] = []
+        bare: list[tuple[int, str]] = []  # without the `b` of `a.b`
         # (node, inside a function, names read by the enclosing bindings)
         root = parser.parse(source.encode("utf-8", "replace")).root_node
         todo: list[tuple[Any, bool, list[set[str]]]] = [(root, False, [])]
@@ -542,6 +571,8 @@ class ASTParser:
             node, local, reads = todo.pop()
             if node.type in _REFERENCE_NODES:
                 text = _node_text(node)
+                if not _is_member_name(node):
+                    bare.append((node.start_point[0] + 1, text))
                 mentions.append((node.start_point[0] + 1, text))
                 for r in reads:
                     r.add(text)
@@ -563,7 +594,7 @@ class ASTParser:
                     reads = [*reads, used]
             local = local or node.type in funcs
             todo.extend((c, local, reads) for c in node.named_children)
-        return found, mentions, _error_lines(root)
+        return Module(found, mentions, bare, _error_lines(root))
 
     # ── regex fallback (grammar missing) ────────────────
     _KEYWORDS = frozenset(

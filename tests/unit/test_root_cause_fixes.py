@@ -608,3 +608,30 @@ def test_safe_directory_from_the_caller_still_applies(tmp_path, monkeypatch) -> 
         cli.changed_hunks(tmp_path, "HEAD~1")
     monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'safe.directory'='*'")  # git -c safe.directory=*
     assert _hunks(tmp_path) == {"a.py": [(1, 1)]}
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        ("a.py", "C = []\nC.append(1)\n\ndef use():\n    C\n\ndef other(x):\n    x.append(2)\n"),
+        ("a.js", "const C = [];\nC.push(1);\nfunction use() { C; }\nfunction other(x) { x.push(2); }\n"),
+        ("a.go", "package a\nvar C T\nfunc init() { }\nvar _ = 0\n"),
+        ("A.java", "class A {\n  static L C;\n  static { C.add(1); }\n  void use() { run(C); }\n  void other(L x) { x.add(2); }\n}\n"),
+    ],
+    ids=["python", "js", "go", "java"],
+)  # fmt: skip
+def test_base_member_names_do_not_gate_on_parsed_lines(tmp_path, capsys, name, code) -> None:
+    if name == "a.go":  # Go has no module-level statements: check the parser's split instead
+        module = get_parser().module_bindings(name, "package a\nvar C = x.Add\n")
+        assert (2, "Add") in module.mentions and (2, "Add") not in module.bare
+        return
+    _repo(tmp_path, {name: code})
+    write_files(tmp_path, {name: code.replace("(1)", "(3)")})
+    assert {f for _, f in _gated(tmp_path, capsys)} - {"<module>"} == {"use"}
+
+
+def test_base_keeps_every_word_of_a_line_that_does_not_parse(tmp_path, capsys) -> None:
+    code = "C = []\nC.append(1) (\n\ndef other(x):\n    x.append(2)\n"
+    _repo(tmp_path, {"a.py": code})
+    write_files(tmp_path, {"a.py": code.replace("(1)", "(3)")})
+    assert "other" in {f for _, f in _gated(tmp_path, capsys)}

@@ -463,12 +463,12 @@ def test_js_test_callbacks_are_units(name: str) -> None:
     fns = get_parser().parse_file(name, source=_JS_CALLBACKS)
     assert [(f.function_name, f.calls) for f in fns] == [
         ("describe: list", ["seed"]),
-        ("beforeEach", ["reset"]),
+        ("hook: beforeEach", ["reset"]),
         ("test: renders empty state", ["render", "map", "row", "waitFor", "check"]),
         ("test: adds %s", ["add"]),
         ("test: skipped one", ["later"]),
         ("test: playwright", ["step", "visit"]),
-        ("afterEach", ["cleanup"]),
+        ("hook: afterEach", ["cleanup"]),
     ]
 
 
@@ -510,3 +510,105 @@ def test_module_suffix_test_files_count_as_tests(ext: str) -> None:
         assert is_test_path(name) and _is_test_file(name)
     assert not is_test_path(f"src/a.{ext}") and not _is_test_file(f"src/a.{ext}")
     assert detect_language(f"a.{ext}") is not None
+
+
+def test_js_titles_and_routes_stay_on_the_box() -> None:
+    from axiom.services.embed_service import Embedder
+
+    src = (
+        "describe('admin password is hunter2', () => {\n"
+        "  it('login v1.2 sk-live-abc', (done = 'x, hunter2') => {\n"
+        "    function helper() { return go() }\n  })\n"
+        "  beforeEach(() => reset())\n})\n"
+        "app.get('/hunter2/secret', (req, res) => send(res))\n"
+    )
+    fns = get_parser().parse_file("a.test.js", source=src)
+    out = {f.function_name: Embedder.build_descriptor(f) for f in fns}
+    assert not any(w in d for d in out.values() for w in ("hunter2", "sk-live", "secret", "v1"))
+    assert "function: describe.test.helper\n" in out["helper"]
+    assert "function: describe.hook\n" in out["hook: beforeEach"]
+    assert "function: GET\n" in out["GET /hunter2/secret"]
+
+
+def test_js_hook_units_are_not_called_by_their_name() -> None:
+    from axiom.services.gnn_service import get_gnn
+
+    p = get_parser()
+    fns = p.parse_file("setupTests.ts", source="export function init() { beforeEach(() => x()) }\n")
+    fns += p.parse_file("a.test.ts", source="beforeEach(() => reset())\n")
+    assert [f.function_name for f in fns][-1] == "hook: beforeEach"
+    assert not get_gnn().build_graph(fns).call_edges()
+
+
+@pytest.mark.parametrize("ext", ["js", "mjs", "cjs", "mts", "cts"])
+def test_import_suffix_is_not_part_of_the_module(ext: str) -> None:
+    src = f"import {{a}} from './lib/x.{ext}'\nfunction f() {{ a() }}\n"
+    assert get_parser().parse_file("m.ts", source=src)[0].imports == {"a": "lib.x.a"}
+
+
+def test_js_mocha_spellings_and_commented_title() -> None:
+    src = (
+        "suite('s', () => {\n  context('c', () => {\n    specify('a', () => one())\n"
+        "    xit('b', () => two())\n    fit(/* why */ 'd', () => three())\n  })\n"
+        "  xit('pending')\n  xdescribe('e', () => {})\n})\n"
+    )
+    fns = get_parser().parse_file("a.spec.js", source=src)
+    assert [(f.function_name, f.calls) for f in fns] == [
+        ("describe: s", []),
+        ("describe: c", []),
+        ("test: a", ["one"]),
+        ("test: b", ["two"]),
+        ("test: d", ["three"]),
+        ("describe: e", []),
+    ]
+
+
+def _rust_refs(body: str) -> list[list[str]]:
+    return get_parser().parse_file("a.rs", source=f"fn a() {{\n{body}\n}}\n")[0].call_refs
+
+
+def test_rust_macro_attributes_quotes_and_fn_traits_are_not_calls() -> None:
+    body = (
+        "bitflags! { #[derive(Debug)] struct F: u32 {} }\n"
+        "m!(#![allow(unused)] #[cfg(test)] #name(1) #(#x),*);\n"
+        "quote! { fn f() { exit(1) } };\nquote::quote_spanned!(s=> g());\n"
+        "m!(impl Fn(u32), Box<dyn FnMut()>, T: FnOnce());"
+    )
+    assert _rust_refs(body) == []
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        '::std::env::var("X")',
+        "<T as Tr>::make(1)",
+        "<Vec<u8> as Tr>::make(1)",
+        "::make(1)",
+        "Self::new(1)",
+        "Vec::<Vec<u8>>::with_capacity(3)",
+        "a.b(1)[0].c(2)?.d(3)",
+        "x.iter().collect::<Vec<_>>().len()",
+        "(a).b()",
+        "a < ::lim()",
+    ],
+)
+def test_rust_macro_receivers_match_ordinary_code(expr: str) -> None:
+    ordinary = _rust_refs(f"let _ = {expr};")
+    macro = _rust_refs(f"dbg!(1, {expr});")
+    assert sorted(macro) == sorted(ordinary) and ordinary
+
+
+def test_python_later_local_def_shadows_typing_overload() -> None:
+    head = "from typing import overload\n"
+    local = "def overload(fn): return fn\n"
+    use = "@overload\ndef f():\n    g()\n"
+
+    def names(src: str) -> list[str]:
+        return [f.function_name for f in get_parser().parse_file("m.py", source=src)]
+
+    assert names(head + local + use) == ["overload", "f"]
+    assert names(local + head + use + "def f(): pass\n") == ["overload", "f"]
+    assert names("from typing import *\n" + local + use) == ["overload", "f"]
+    fallback = "try:\n    from typing import overload\nexcept ImportError:\n"
+    fallback += "    def overload(f): return f\n"
+    assert names(fallback + use + "def f(): pass\n") == ["overload", "f"]

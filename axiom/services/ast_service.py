@@ -252,6 +252,7 @@ class _Unit:
     bases: tuple[str, ...] = ()
     head: Any = None  # first node of the unit when the header is outside `node` (C macros)
     is_test: bool = False  # a JS/TS test, suite or hook callback
+    is_stub: bool = False  # a Python `@overload` stub
 
 
 class ParseError(RuntimeError):
@@ -439,6 +440,7 @@ class ASTParser:
         if language in ("c", "cpp") and tree.root_node.has_error:
             chunks = _recover_c(parser, code, tree)
         imports: dict[str, str] = {}
+        shadowed: set[str] = set()  # names a module-level Python `def` has rebound so far
 
         def text(n: Any) -> str:
             return data[n.start_byte : n.end_byte].decode("utf-8", "replace")
@@ -498,6 +500,13 @@ class ASTParser:
                     unit = _Unit(node, name, ".".join(prefix + [name]), cls, bases=bases)
                     unit.head = head
                     unit.is_test = bool(test_name)
+                    if language == "python":
+                        unit.is_stub = _is_overload(_decorators(node, data)[0], imports, shadowed)
+                        outer = node.parent
+                        if outer is not None and outer.type == "decorated_definition":
+                            outer = outer.parent
+                        if not unit.is_stub and outer is not None and outer.type == "module":
+                            shadowed.add(name)
                     units.append(unit)
                     done.append(unit)
                     scopes.append((-neg_end, name, False, (), unit))
@@ -519,6 +528,12 @@ class ASTParser:
                         units[-1].calls.setdefault(ref)
             elif kind == "i":
                 _collect_imports(node, language, text, imports)
+                if shadowed:  # a later import takes the name back
+                    bound: dict[str, str] = {}
+                    _collect_imports(node, language, text, bound)
+                    shadowed -= bound.keys()
+                    if "*typing" in bound or "*typing_extensions" in bound:
+                        shadowed.discard("overload")
             else:  # "v": variable_declarator (JS/TS require)
                 _collect_require(node, text, imports)
 
@@ -528,12 +543,12 @@ class ASTParser:
         functions: list[ParsedFunction] = []
         for u in sorted(done, key=lambda x: x.node.start_byte):
             head = u.head or u.node
-            decorators, decorator_line = _decorators(u.node, data)
-            if language == "python" and _is_overload(decorators, imports):
+            if u.is_stub:
                 stub = data[u.node.start_byte : u.node.end_byte].decode("utf-8", "replace")
                 seen = len(re.findall(rf"\b{re.escape(u.name)}\b", stub))
                 stub_words[u.qname] = stub_words.get(u.qname, 0) + seen
                 continue  # a typing stub: the implementation is the unit
+            decorators, decorator_line = _decorators(u.node, data)
             ordinal = counts.get(u.qname, 0)
             counts[u.qname] = ordinal + 1
             body = data[head.start_byte : u.node.end_byte].decode("utf-8", "replace")
@@ -1086,6 +1101,9 @@ _JS_TEST_MODIFIERS = frozenset(
      "runIf", "serial", "parallel", "fixme", "slow"}
 )  # fmt: skip
 _JS_CALLBACKS = frozenset({"arrow_function", "function_expression", "function"})
+# Jest, Vitest, Playwright and Mocha spellings
+_JS_SUITES = frozenset({"describe", "context", "suite", "xdescribe", "fdescribe"})
+_JS_CASES = frozenset({"it", "test", "specify", "xit", "fit"})
 
 
 def _js_registrar(call: Any, text: Any) -> tuple[str, list[str]] | None:
@@ -1107,7 +1125,7 @@ def _js_registrar(call: Any, text: Any) -> tuple[str, list[str]] | None:
         return None if rest else (root, rest)
     # `test.step(..)` and the like are ordinary calls inside a test
     known = not rest or len(rest) == 1 and (rest[0] in _JS_HOOKS or rest[0] == "describe")
-    return (root, rest) if root in ("it", "test", "describe") and known else None
+    return (root, rest) if root in _JS_SUITES | _JS_CASES and known else None
 
 
 def _js_is_registration(call: Any, text: Any) -> bool:
@@ -1126,6 +1144,8 @@ def _js_is_registration(call: Any, text: Any) -> bool:
             return _js_is_registration(outer, text)
     fn = call.child_by_field_name("function")
     prop = fn.child_by_field_name("property") if fn is not None else None
+    if found[0].startswith("x"):  # a pending `xit("title")`
+        return True
     return prop is not None and str(text(prop)) == "todo"  # `it.todo("title")`
 
 
@@ -1140,16 +1160,16 @@ def _js_test_name(node: Any, text: Any) -> str:
         return ""
     root, rest = found
     if root in _JS_HOOKS:
-        return root
+        return f"hook: {root}"
     if rest and rest[0] in _JS_HOOKS:  # Playwright `test.beforeEach`
-        return rest[0]
-    title = args.named_children[0]
+        return f"hook: {rest[0]}"
+    title = next(a for a in args.named_children if a.type != "comment")
     if title.id == node.id:
         return ""
     label = str(text(title))
     if title.type in ("string", "template_string"):
         label = label[1:-1]
-    kind = "describe" if "describe" in (root, *rest) else "test"
+    kind = "describe" if root in _JS_SUITES or "describe" in rest else "test"
     return f"{kind}: {' '.join(label.split())[:120]}"
 
 
@@ -1276,7 +1296,8 @@ def _call_ref(node: Any, language: str, callee: Any) -> tuple[str, str] | None:
 
 
 # Rust macros whose arguments are never evaluated (`all(..)` in `cfg!` is not a call)
-_INERT_MACROS = frozenset({b"cfg", b"stringify"})
+_INERT_MACROS = frozenset({b"cfg", b"stringify", b"quote", b"quote_spanned"})
+_RUST_FN_TRAITS = frozenset({"Fn", "FnMut", "FnOnce"})  # `impl Fn(u32)` is a type, not a call
 _RUST_ATOMS = frozenset(
     {"identifier", "self", "super", "crate", "metavariable", "primitive_type",
      "integer_literal", "string_literal"}
@@ -1291,7 +1312,7 @@ def _macro_calls(node: Any, data: bytes) -> list[tuple[str, str]]:
     `.name(` (turbofish included) are read from the tokens, like the calls of ordinary code.
     """
     name = node.child_by_field_name("macro")
-    if name is None or data[name.start_byte : name.end_byte] in _INERT_MACROS:
+    if name is None or _inert(data[name.start_byte : name.end_byte]):
         return []
     out: list[tuple[int, str, str]] = []
     stack = [c for c in node.children if c.type == "token_tree"]
@@ -1302,8 +1323,11 @@ def _macro_calls(node: Any, data: bytes) -> list[tuple[str, str]]:
                 continue
             prev = kids[i - 1] if i else None
             bang = kids[i - 2] if i > 1 and prev is not None and prev.type == "!" else None
-            if bang is not None and data[bang.start_byte : bang.end_byte] in _INERT_MACROS:
+            if bang is not None and _inert(data[bang.start_byte : bang.end_byte]):
                 continue
+            marker = kids[i - 2] if i > 1 and prev is not None and prev.type == "!" else prev
+            if marker is not None and marker.type == "#" and tree.children[0].type == "[":
+                continue  # `#[attr(..)]` / `#![attr(..)]`
             stack.append(tree)
             if tree.children[0].type != "(":
                 continue
@@ -1315,16 +1339,28 @@ def _macro_calls(node: Any, data: bytes) -> list[tuple[str, str]]:
                 j -= 1
             if j < 0 or kids[j].type != "identifier":
                 continue
-            if j and kids[j - 1].type in _RUST_DEFINERS:
+            if j and kids[j - 1].type in _RUST_DEFINERS | {"#"}:  # `#name(..)` interpolates
+                continue
+            ident = data[kids[j].start_byte : kids[j].end_byte].decode("utf-8", "replace")
+            if ident in _RUST_FN_TRAITS:
                 continue
             recv = ""
-            if j > 1 and kids[j - 1].type in (".", "::"):
+            if j > 1 and kids[j - 1].type in (".", "::") and _is_operand(kids[j - 2]):
                 lo = kids[_chain_start(kids, j - 2)].start_byte
                 raw = data[lo : kids[j - 1].start_byte].decode("utf-8", "replace").strip()
                 recv = raw[:80].replace("::", ".")
-            ident = data[kids[j].start_byte : kids[j].end_byte].decode("utf-8", "replace")
             out.append((tree.start_byte, ident, recv))
     return [(n, r) for _, n, r in sorted(out)]
+
+
+def _inert(macro: bytes) -> bool:
+    """Are this macro's arguments not evaluated here (`quote::quote` counts as `quote`)?"""
+    return macro.rsplit(b"::", 1)[-1] in _INERT_MACROS
+
+
+def _is_operand(tok: Any) -> bool:
+    """Can a `.` or `::` follow this token? (If not, the `::` is a leading one.)"""
+    return tok.type in _RUST_ATOMS or tok.type in ("token_tree", "?", ">", ">>")
 
 
 def _skip_generics(kids: list[Any], j: int) -> int:
@@ -1346,17 +1382,20 @@ def _chain_start(kids: list[Any], j: int) -> int:
             kids[j].type == "?"
             or kids[j].type == "token_tree"
             and kids[j].children[0].type in ("(", "[")
-            and kids[j - 1].type in _RUST_ATOMS | {"token_tree", "?", ">"}
+            and _is_operand(kids[j - 1])
         ):
             j -= 1
-        if j > 1 and kids[j].type in (">", ">>"):
+        if kids[j].type in (">", ">>"):
             lt = _skip_generics(kids, j)
-            if lt > 1 and kids[lt - 1].type == "::":
-                j = lt - 2
-        if j > 1 and kids[j - 1].type in (".", "::"):
+            if lt < 0:
+                return j + 1  # a comparison, then a leading `::`
+            if not (lt > 1 and kids[lt - 1].type == "::" and _is_operand(kids[lt - 2])):
+                return lt  # `<T as Tr>::make`
+            j = lt - 2
+        if j > 1 and kids[j - 1].type in (".", "::") and _is_operand(kids[j - 2]):
             j -= 2
         else:
-            return j
+            return j - 1 if j and kids[j - 1].type == "::" else j
 
 
 def _node_text(n: Any) -> str:
@@ -1379,7 +1418,7 @@ _IMPORT_NODES: dict[str, frozenset[str]] = {
 
 def _norm_module(path: str) -> str:
     """Normalise a path-like module spec ('../utils/x.js') to dotted form ('utils.x')."""
-    p = re.sub(r"\.(?:js|jsx|ts|tsx|mjs|cjs|h|hpp)$", "", path.strip("'\"<> "))
+    p = re.sub(r"\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts|h|hpp)$", "", path.strip("'\"<> "))
     segs = [s for s in re.split(r"[/\\]", p) if s and s not in (".", "..")]
     return ".".join(segs)
 
@@ -1658,10 +1697,12 @@ def _bound_names(n: Any) -> list[str]:
     return [x for c in n.named_children for x in _bound_names(c)]
 
 
-def _is_overload(decorators: list[str], imports: dict[str, str]) -> bool:
+def _is_overload(decorators: list[str], imports: dict[str, str], shadowed: set[str]) -> bool:
     """Does a decorator resolve to `typing.overload`, however it was imported?"""
     for line in decorators:
         head, dot, tail = line[1:].split("#")[0].strip().partition(".")
+        if head in shadowed:
+            continue
         target = imports.get(head, head) + dot + tail
         if target in ("typing.overload", "typing_extensions.overload"):
             return True

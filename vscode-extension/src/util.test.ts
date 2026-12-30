@@ -1,6 +1,6 @@
 // util.test.ts — unit tests for pure extension helpers: path matching, debounce, error mapping, backoff, ws url.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, findVenvLaunchers, formatStatus, isInside, riskBand, toRelative, wsUrl } from "./util";
+import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, findVenvLaunchers, formatStatus, isInside, riskBand, toRelative, wsUrl, SOURCE_EXTS } from "./util";
 
 afterEach(() => vi.useRealTimers());
 
@@ -110,5 +110,11 @@ describe("insights helpers", () => {
     const found = findVenvLaunchers(["/p/app"], (f) => have.has(f), false);
     expect(found.map((f) => [f.cmd, f.kind])).toEqual([["/p/app/.venv/bin/python", "python"], ["/p/.venv/bin/axiom", "axiom"]]);
     expect(findVenvLaunchers(["/p/app"], () => false, false)).toEqual([]);
+  });
+});
+
+describe("source extensions", () => {
+  it("covers ES and CommonJS module suffixes", () => {
+    for (const ext of ["mjs", "cjs", "mts", "cts"]) expect(SOURCE_EXTS).toContain(ext);
   });
 });

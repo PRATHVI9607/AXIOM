@@ -81,6 +81,9 @@ def cmd_migrate(_args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+_GUESSED_HELP = "Also follow guessed call edges (unknown receivers, several candidates)"
+
+
 def _add_scan_flags(p: argparse.ArgumentParser) -> None:
     """--jobs / --no-cache for the commands that scan a whole tree."""
     p.add_argument(
@@ -879,6 +882,7 @@ def run_check(
     jobs: int = 1,
     use_cache: bool = False,
     parsed: dict[str, Any] | None = None,
+    include_guessed: bool = False,
 ) -> tuple[list[Finding], dict[str, Any], Path]:
     """Parse the repo, build the graph, and score the in-scope functions. Returns
     (findings sorted by risk desc, summary, path-base used for relative paths).
@@ -1012,7 +1016,9 @@ def run_check(
         )
         if i < top_n or cands:  # blast radius only where it will be shown
             try:
-                radius = predictor.predict_blast_radius(graph, n.id, top_k=50)
+                radius = predictor.predict_blast_radius(
+                    graph, n.id, top_k=50, include_guessed=include_guessed
+                )
             except KeyError:
                 radius = []
             f.blast_count = len(radius)
@@ -1270,6 +1276,7 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
             getattr(args, "include_tests", False),
             getattr(args, "exclude", None),
             parsed=parsed,
+            include_guessed=getattr(args, "include_guessed", False),
             **scan_opts(args),
         )
     except RuntimeError as exc:
@@ -1429,7 +1436,12 @@ def load_project(
 
 
 def compute_insights(
-    root: Path, functions: list[Any], graph: Any, only: set[str], include_tests: bool = False
+    root: Path,
+    functions: list[Any],
+    graph: Any,
+    only: set[str],
+    include_tests: bool = False,
+    include_guessed: bool = False,
 ) -> dict[str, Any]:
     """Run the requested analyses; every path in the result is relative to `root`."""
     from axiom.services import insights as ins
@@ -1446,7 +1458,7 @@ def compute_insights(
 
     out: dict[str, Any] = {}
     if only & {"dead"}:
-        dead = ins.dead_code(graph, functions, root=r)
+        dead = ins.dead_code(graph, functions, root=r, include_guessed=include_guessed)
         out["dead"] = [d for d in present_dead(dead, functions) if keep(d["file_path"])]
         out["dead_files"] = [
             d for d in ins.dead_files(graph, functions, dead, root=r) if keep(d["file_path"])
@@ -1463,10 +1475,14 @@ def compute_insights(
             found.extend(ins.unused_imports(text, "python", rel(fp)))
         out["unused_imports"] = found
     if "cycles" in only:
-        cyc = present_cycles(ins.cycles(graph, level="file"), "file", r)
+        cyc = present_cycles(
+            ins.cycles(graph, level="file", include_guessed=include_guessed), "file", r
+        )
         out["cycles"] = [c for c in cyc if any(keep(n) for n in c["nodes"])]
     if "hotspots" in only:
-        hs = present_paths(ins.hotspots(graph, top=50), r, "file_path")
+        hs = present_paths(
+            ins.hotspots(graph, top=50, include_guessed=include_guessed), r, "file_path"
+        )
         out["hotspots"] = [h for h in hs if keep(h["file_path"])][:_ROWS]
     if "modules" in only:
         mods = ins.modules(graph, root=r, functions=functions)
@@ -1677,7 +1693,9 @@ def cmd_insights(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     failed: list[tuple[str, str]] = []
     functions, graph = load_project(root, **scan_opts(args), failed=failed)
-    data = compute_insights(root, functions, graph, only, args.include_tests)
+    data = compute_insights(
+        root, functions, graph, only, args.include_tests, args.include_guessed
+    )
     broken = _failed_files(failed, root)
     if broken:
         data["failed_files"] = broken
@@ -1699,7 +1717,9 @@ def cmd_deadcode(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     failed: list[tuple[str, str]] = []
     functions, graph = load_project(root, failed=failed)
-    data = compute_insights(root, functions, graph, {"dead"}, args.include_tests)
+    data = compute_insights(
+        root, functions, graph, {"dead"}, args.include_tests, args.include_guessed
+    )
     broken = _failed_files(failed, root)
     if broken:
         data["failed_files"] = broken
@@ -1821,6 +1841,7 @@ def main(argv: list[str] | None = None) -> int:
                        help="Skip paths matching GLOB (relative to root; repeatable)")  # fmt: skip
     p_chk.add_argument("--top", type=int, default=10, help="Rows in the text report")
     p_chk.add_argument("--all", action="store_true", help="Also list rows with no signals")
+    p_chk.add_argument("--include-guessed", action="store_true", help=_GUESSED_HELP)
     _add_scan_flags(p_chk)
     p_chk.set_defaults(func=cmd_check)
 
@@ -1837,6 +1858,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ins.add_argument("--format", choices=["text", "json", "sarif"], default="text")
     p_ins.add_argument("--only", default=None, help=f"Comma list of: {', '.join(SECTIONS)}")
     p_ins.add_argument("--include-tests", action="store_true", help="Also report test/example code")
+    p_ins.add_argument("--include-guessed", action="store_true", help=_GUESSED_HELP)
     _add_scan_flags(p_ins)
     p_ins.set_defaults(func=cmd_insights)
 
@@ -1845,6 +1867,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dc.add_argument("--min-confidence", choices=list(_CONF), default="medium")
     p_dc.add_argument("--format", choices=["text", "json"], default="text")
     p_dc.add_argument("--include-tests", action="store_true", help="Also report test/example code")
+    p_dc.add_argument("--include-guessed", action="store_true", help=_GUESSED_HELP)
     p_dc.set_defaults(func=cmd_deadcode)
 
     p_imp = sub.add_parser("impact", help="Tests that exercise code changed vs a git ref")

@@ -22,6 +22,7 @@ import numpy as np
 from axiom.core.config import get_settings
 from axiom.services.ast_service import ParsedFunction
 from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
+from axiom.services.scope_scan import Scope, scan_scope
 from axiom.services.taint import (
     CONSTANT_FACTOR,
     SINKS,
@@ -601,6 +602,10 @@ def _link_lang(language: str) -> str:
 
 
 _BRANCH_RE = re.compile(r"\b(?:if|elif|for|while|case|catch|except|match)\b|&&|\|\||\band\b|\bor\b")
+# The leading lookahead lets the engine skip to candidate characters (2.5x faster than without).
+_BRANCH_RE = re.compile(
+    r"(?=[iefwcm&|ao])(?:\b(?:if|elif|for|while|case|catch|except|match|and|or)\b|&&|\|\|)"
+)
 _COMMON_METHODS = frozenset(
     {
         m
@@ -779,26 +784,25 @@ _COMMON_METHODS = frozenset(
         ]
     )
 )
-_CTOR_RE = re.compile(r"\b(\w+)\s*:?=\s*(?:new\s+)?([A-Z]\w*)\s*\(")
+# What follows `var` in `var = Name(` / `var := Name(` / `var = new Name(`.
+_CTOR_RE = re.compile(r"\s*:?=\s*(?:new\s+)?([A-Z]\w*)\s*\(")
 
 
-def _ctors(source: str) -> dict[str, str]:
-    """First `var = Name(` / `var := Name(` / `var = new Name(` constructor per variable."""
-    out: dict[str, str] = {}
-    for m in _CTOR_RE.finditer(source):
-        out.setdefault(m.group(1), m.group(2))
-    return out
+def _after_word(source: str, name: str, tail: re.Pattern[str]) -> re.Match[str] | None:
+    """First match of `tail` right after a whole-word occurrence of `name`."""
+    at = source.find(name)
+    while at >= 0:
+        end = at + len(name)
+        before = source[at - 1 : at]
+        if not (before.isalnum() or before == "_") and (m := tail.match(source, end)):
+            return m
+        at = source.find(name, end)
+    return None
 
 
 _SELF_RECV = frozenset({"self", "this", "cls", "super", "super()", "Self"})
-# Receivers that are stdlib/runtime namespaces, never project code.
+# Request/response objects of web frameworks: `res.redirect()` is not a project function.
 _FRAMEWORK_RECV = frozenset({"res", "req", "request", "response", "ctx", "app"})
-_EXTERNAL_RECV = frozenset(
-    {"console", "Math", "JSON", "Object", "Array", "Promise", "String", "Number", "window",
-     "document", "fmt", "os", "sys", "re", "json", "time", "logging", "logger", "log", "std",
-     "System", "Arrays", "Collections", "Objects", "path", "fs", "str", "dict", "list", "np",
-     "math", "random", "itertools", "functools", "collections"}
-)  # fmt: skip
 
 
 @dataclass
@@ -814,12 +818,26 @@ class GraphNode:
 
 
 CALLS = "CALLS"
+# A function handed around by name (`submit(fn)`, `key=fn`, dict dispatch): the holder depends on
+# it like a caller does, but it is not a call, so cycle and hotspot analyses leave it out.
+REF = "REF"
+# How an edge was resolved: same file/class or a known receiver type; through an import; or a
+# guess (unique method name on an unknown receiver, several candidates).
+EXACT, IMPORT, GUESS = "exact", "import", "guess"
+_CONFIDENCE_RANK = {GUESS: 0, IMPORT: 1, EXACT: 2}
 # Relation types beyond calls; the call-graph analyses ignore them (see IntentGraph.call_edges).
 SEMANTICALLY_SIMILAR = "SEMANTICALLY_SIMILAR"
 TOUCHES_SAME_FILE = "TOUCHES_SAME_FILE"
 SHARES_SYSCALL_PATTERN = "SHARES_SYSCALL_PATTERN"
 DATA_FLOWS_TO = "DATA_FLOWS_TO"
-EDGE_TYPES = (CALLS, SEMANTICALLY_SIMILAR, TOUCHES_SAME_FILE, SHARES_SYSCALL_PATTERN, DATA_FLOWS_TO)
+EDGE_TYPES = (
+    CALLS,
+    REF,
+    SEMANTICALLY_SIMILAR,
+    TOUCHES_SAME_FILE,
+    SHARES_SYSCALL_PATTERN,
+    DATA_FLOWS_TO,
+)
 
 
 @dataclass
@@ -828,6 +846,7 @@ class GraphEdge:
     target: str
     type: str
     weight: float = 1.0
+    confidence: str = EXACT
 
 
 class _Index:
@@ -835,28 +854,20 @@ class _Index:
 
     __slots__ = ("ids", "nodes", "pos", "out_ptr", "out_idx", "out_w", "in_ptr", "in_idx", "in_w")
 
-    def __init__(
-        self,
-        nodes: dict[str, GraphNode],
-        edges: list[GraphEdge],
-        arrays: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
-    ) -> None:
+    def __init__(self, nodes: dict[str, GraphNode], edges: list[GraphEdge]) -> None:
         self.ids = list(nodes)
         self.nodes = list(nodes.values())
         self.pos = {nid: i for i, nid in enumerate(self.ids)}
         n = len(self.ids)
-        if arrays is None:
-            pos = self.pos
-            keep = [
-                (pos[e.source], pos[e.target], e.weight)
-                for e in edges
-                if e.type == CALLS and e.source in pos and e.target in pos
-            ]
-            src = np.fromiter((k[0] for k in keep), np.int64, len(keep))
-            dst = np.fromiter((k[1] for k in keep), np.int64, len(keep))
-            w = np.fromiter((k[2] for k in keep), np.float64, len(keep))
-        else:
-            src, dst, w = arrays
+        pos = self.pos
+        keep = [
+            (pos[e.source], pos[e.target], e.weight)
+            for e in edges
+            if e.source in pos and e.target in pos
+        ]
+        src = np.fromiter((k[0] for k in keep), np.int64, len(keep))
+        dst = np.fromiter((k[1] for k in keep), np.int64, len(keep))
+        w = np.fromiter((k[2] for k in keep), np.float64, len(keep))
         self.out_ptr, self.out_idx, self.out_w = self._csr(src, dst, w, n)
         self.in_ptr, self.in_idx, self.in_w = self._csr(dst, src, w, n)
 
@@ -882,7 +893,7 @@ class IntentGraph:
     version: int = 0
     uid: int = field(default_factory=lambda: next(_uid), init=False, repr=False, compare=False)
     _rev: int = field(default=0, init=False, repr=False, compare=False)
-    _idx: _Index | None = field(default=None, init=False, repr=False, compare=False)
+    _idx: dict[bool, _Index] = field(default_factory=dict, init=False, repr=False, compare=False)
     _idx_key: tuple[int, int, int] = field(
         default=(-1, -1, -1), init=False, repr=False, compare=False
     )
@@ -896,17 +907,26 @@ class IntentGraph:
         """Changes whenever the graph is mutated (size change or touch())."""
         return (self.uid, len(self.nodes), len(self.edges), self._rev)
 
-    def call_edges(self) -> list[GraphEdge]:
-        """Only the CALLS edges: what blast radius, dead code, cycles and hotspots run on."""
-        return [e for e in self.edges if e.type == CALLS]
+    def call_edges(self, *, include_guessed: bool = True, refs: bool = True) -> list[GraphEdge]:
+        """Edges where the source depends on the target: CALLS, plus REF unless `refs` is False.
 
-    def index(self) -> _Index:
-        """Lazily built adjacency index (CALLS edges only)."""
+        `include_guessed=False` drops guess-confidence edges (blast radius, cycles, hotspots
+        and dead code do; test impact keeps them, running a test too many is the safe side).
+        """
+        types = (CALLS, REF) if refs else (CALLS,)
+        return [
+            e for e in self.edges if e.type in types and (include_guessed or e.confidence != GUESS)
+        ]
+
+    def index(self, include_guessed: bool = False) -> _Index:
+        """Lazily built adjacency index over `call_edges`."""
         key = self.version_key[1:]
-        if self._idx is None or self._idx_key != key:
-            self._idx = _Index(self.nodes, self.edges)
-            self._idx_key = key
-        return self._idx
+        if self._idx_key != key:
+            self._idx, self._idx_key = {}, key
+        if include_guessed not in self._idx:
+            edges = self.call_edges(include_guessed=include_guessed)
+            self._idx[include_guessed] = _Index(self.nodes, edges)
+        return self._idx[include_guessed]
 
     def neighbors(self, node_id: str) -> list[tuple[str, float]]:
         """Outgoing (callee id, weight) pairs in O(out-degree)."""
@@ -947,7 +967,13 @@ class IntentGraph:
                 for n in self.nodes.values()
             ],
             "edges": [
-                {"source": e.source, "target": e.target, "type": e.type, "weight": e.weight}
+                {
+                    "source": e.source,
+                    "target": e.target,
+                    "type": e.type,
+                    "weight": e.weight,
+                    "confidence": e.confidence,
+                }
                 for e in self.edges
             ],
         }
@@ -968,11 +994,11 @@ class IntentGraph:
                 features=dict(n.get("features", {})),
             )
         for e in d.get("edges", []):
-            g.edges.append(
-                GraphEdge(
-                    e["source"], e["target"], e.get("type", CALLS), float(e.get("weight", 1.0))
-                )
-            )
+            weight = float(e.get("weight", 1.0))
+            # snapshots from before edge confidence: a fractional call weight was a guess
+            kind = e.get("type", CALLS)
+            confidence = e.get("confidence") or (GUESS if kind == CALLS and weight < 1 else EXACT)
+            g.edges.append(GraphEdge(e["source"], e["target"], kind, weight, confidence))
         return g
 
 
@@ -1010,13 +1036,463 @@ def _module_match(file_segs: list[str], module: str) -> bool:
     return k > 0 and file_segs[-k:] == m[-k:]
 
 
+# File stems that stand for their directory, per extension (a Python `mod.py` is just a module).
+_PACKAGE_FILES = {
+    "py": ("__init__",),
+    "pyi": ("__init__",),
+    "rs": ("mod",),
+    **{ext: ("index",) for ext in ("js", "jsx", "mjs", "cjs", "ts", "tsx")},
+}
+
+
+def _written_bare(source: str, name: str) -> bool:
+    """`name` occurs as a whole word that is neither called nor an attribute."""
+    at = source.find(name)
+    while at >= 0:
+        end = at + len(name)
+        before, after = source[at - 1 : at], source[end : end + 1]
+        if not (before.isalnum() or before in "_.$" and before) and not (
+            after.isalnum() or after in "_($" and after
+        ):
+            return True
+        at = source.find(name, end)
+    return False
+
+
+# What follows `x` in `x: T` / `x?: T`; the type starts on the same line (`as x:` ends it).
+_ANNOTATION_RE = re.compile(r"[ \t]*\??:(?![:=])[ \t]*[\w\"'\[({]")
+
+
 def _file_segs(path: str) -> tuple[list[str], list[str]]:
     """Dotted segments of a file stem and of its directory ('a/b/c.py' -> [a,b,c], [a,b])."""
     parts = [p for p in re.split(r"[/\\]", path) if p]
     if parts:
         parts[-1] = parts[-1].rsplit(".", 1)[0]
-    stem = parts if parts[-1:] not in (["__init__"], ["index"], ["mod"]) else parts[:-1]
+    ext = path.rsplit(".", 1)[-1]
+    stem = parts[:-1] if parts and parts[-1] in _PACKAGE_FILES.get(ext, ()) else parts
     return stem, parts[:-1]
+
+
+# A value-position identifier: `(fn`, `, self.fn)`, `key=fn`, `"k": fn`, `return fn`.
+_VALUE_RE = re.compile(r"[(,\[{:=?|&]\s*((?:[\w$]+\.)?[\w$]+)(?=\s*(?:[,)\]}:;?|&\n]|$))")
+
+
+def _values(source: str) -> list[str]:
+    """Names (`x`, `a.x`) written where a value goes."""
+    # `return x` reads like `= x`: one delimiter class is much faster than an alternation
+    return _VALUE_RE.findall(source.replace("return ", "= "))
+
+
+_CONSTRUCTED_RE = re.compile(r"(?:new\s+)?([A-Z]\w*)\([^()]*\)")
+# Comments, strings and imports: names written there are not values being passed around.
+_PROSE_PY = (
+    r'#[^\n]*|"""[\s\S]*?"""|' + r"'{3}[\s\S]*?'{3}"
+    r"|^[ \t]*(?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+(?:\([^)]*\)|[^\n]*)"
+)
+_PROSE_C = r"//[^\n]*|/\*[\s\S]*?\*/|`(?:\\.|[^`\\])*`"
+_QUOTED = r'|"(?:\\.|[^"\\\n])*"' + r"|'(?:\\.|[^'\\\n])*'"
+_PROSE = {True: re.compile(_PROSE_PY + _QUOTED, re.M), False: re.compile(_PROSE_C + _QUOTED)}
+_INITIALISER = {"python": "__init__", "javascript": "constructor", "typescript": "constructor"}
+# Languages where a type name must be imported (or be local) before it means a project class.
+_IMPORTED_TYPES = frozenset({"python", "javascript", "typescript"})
+_Cands = tuple[list[int], str]  # candidate callee indexes and how they were found
+
+
+class _Resolver:
+    """Resolves call and function references to (caller, callee) edges. Never crosses languages."""
+
+    def __init__(self, functions: list[ParsedFunction]) -> None:
+        self.functions = functions
+        self.by_name: dict[tuple[str, str], list[int]] = {}
+        self.by_file_name: dict[tuple[str, str], list[int]] = {}
+        self.by_qname: dict[tuple[str, str], list[int]] = {}
+        self.segs: dict[str, tuple[list[str], list[str]]] = {}
+        self.bases_file: dict[tuple[str, str, str], list[str]] = {}
+        self.bases_all: dict[tuple[str, str], list[str]] = {}
+        self.methods: dict[tuple[str, str, str], list[int]] = {}  # (language, class, name)
+        self.class_names: set[tuple[str, str]] = set()  # (language, class)
+        self.classes: set[tuple[str, str]] = set()  # (file, class) with a method there
+        by_file: dict[str, list[int]] = {}
+        for i, f in enumerate(functions):
+            self.by_name.setdefault((f.language, f.function_name), []).append(i)
+            self.by_file_name.setdefault((f.file_path, f.function_name), []).append(i)
+            self.by_qname.setdefault((f.language, f.qualified_name), []).append(i)
+            by_file.setdefault(f.file_path, []).append(i)
+            if f.class_name:
+                self.class_names.add((f.language, f.class_name))
+                key = (f.language, f.class_name, f.function_name)
+                self.methods.setdefault(key, []).append(i)
+                self.classes.add((f.file_path, f.class_name))
+            if f.class_bases:
+                self.bases_file[(f.file_path, f.language, f.class_name)] = f.class_bases
+                self.bases_all.setdefault((f.language, f.class_name), f.class_bases)
+        # last one / last two dotted segments of each file and directory -> files
+        self.modules: dict[tuple[str, ...], set[str]] = {}
+        self.parent: dict[int, int] = {}  # innermost function lexically enclosing another
+        self.children: dict[int, list[tuple[int, int]]] = {}
+        for path, idxs in by_file.items():
+            self.segs[path] = _file_segs(path)
+            for parts in self.segs[path]:
+                if parts:
+                    self.modules.setdefault(tuple(parts[-2:]), set()).add(path)
+                    if len(parts) > 1:  # `parts[-1:]` alone matches a one-segment module
+                        self.modules.setdefault(("", parts[-1]), set()).add(path)
+            stack: list[int] = []
+            for i in sorted(idxs, key=lambda i: (functions[i].start_line, -functions[i].end_line)):
+                f = functions[i]
+                while stack and not (
+                    functions[stack[-1]].start_line <= f.start_line
+                    and f.end_line <= functions[stack[-1]].end_line
+                ):
+                    stack.pop()
+                if stack and (functions[stack[-1]].start_line, functions[stack[-1]].end_line) != (
+                    f.start_line,
+                    f.end_line,
+                ):  # one-liners sharing a line are siblings, not parent and child
+                    self.parent[i] = stack[-1]
+                    self.children.setdefault(stack[-1], []).append((f.start_line, f.end_line))
+                stack.append(i)
+        self.matching: dict[str, set[str]] = {}
+        self.scopes: dict[int, Scope] = {}
+        self.edges: dict[tuple[int, int], tuple[str, float, str]] = {}
+
+    # ── lookups ─────────────────────────────────────────
+    def scope(self, i: int) -> Scope:
+        if i not in self.scopes:
+            self.scopes[i] = scan_scope(self.functions[i], self.children.get(i, ()))
+        return self.scopes[i]
+
+    def binds(self, i: int, name: str) -> bool:
+        """`name` is a parameter or local variable of function `i`."""
+        # A name only ever written as `name(` or `.name` cannot be bound: don't parse for those.
+        if not _written_bare(self.functions[i].source_text, name):
+            return False
+        return name in self.scope(i).bound
+
+    def nearest(self, i: int, idxs: list[int]) -> list[int]:
+        """Of same-named candidates, those sharing the longest directory prefix with caller `i`
+        (`svc1/app/main.py` importing `app.utils` means svc1's, not svc2's)."""
+        if len(idxs) < 2:
+            return idxs
+        here = self.segs[self.functions[i].file_path][1]
+
+        def shared(j: int) -> int:
+            n = 0
+            for a, b in zip(here, self.segs[self.functions[j].file_path][1], strict=False):
+                if a != b:
+                    break
+                n += 1
+            return n
+
+        best = max(map(shared, idxs))
+        return [j for j in idxs if shared(j) == best]
+
+    def in_module(self, i: int, idxs: list[int], module: str) -> list[int]:
+        """Top-level candidates whose file or directory is the dotted `module`."""
+        if not idxs:
+            return []
+        files = self.files_of(module)
+        return self.nearest(
+            i, [j for j in idxs if self.functions[j].file_path in files and j not in self.parent]
+        )
+
+    def files_of(self, module: str) -> set[str]:
+        """Files `_module_match` accepts for the dotted `module` (same rule, indexed)."""
+        if module not in self.matching:
+            m = tuple(module.split("."))
+            if len(m) == 1:
+                found = self.modules.get(m, set()) | self.modules.get(("", m[0]), set())
+            else:  # both segments, or a single-segment path equal to the last one
+                found = self.modules.get(m[-2:], set()) | self.modules.get(m[-1:], set())
+            self.matching[module] = found
+        return self.matching[module]
+
+    def inherited(self, i: int, name: str, start: list[str], own: str) -> list[int]:
+        """Methods called `name` in the nearest base class (BFS, depth<=5, cycle-safe)."""
+        f = self.functions[i]
+        seen = {own}
+        level = list(start)
+        for _ in range(5):
+            nxt: list[str] = []
+            for b in level:
+                if b in seen:
+                    continue
+                seen.add(b)
+                hit = self.methods.get((f.language, b, name), [])
+                local = [j for j in hit if self.functions[j].file_path == f.file_path]
+                if hit:
+                    return local or self.nearest(i, hit)
+                nxt += self.bases_file.get((f.file_path, f.language, b)) or self.bases_all.get(
+                    (f.language, b), []
+                )
+            level = nxt
+        return []
+
+    def method(self, i: int, cls: str, name: str) -> _Cands:
+        """`cls.name` as seen from caller `i`, where `cls` names a class (maybe `mod.Cls`)."""
+        f = self.functions[i]
+        lang = f.language
+        module, _, short = cls.rpartition(".")
+        cands = self.by_qname.get((lang, f"{short}.{name}"), [])
+        local = [j for j in cands if self.functions[j].file_path == f.file_path]
+        if local and not module:
+            return local, EXACT
+        conf = IMPORT
+        target = f.imports.get(module or short)
+        if target is not None:
+            mod, _, real = target.rpartition(".")
+            if module:
+                mod, real = target, short
+            found = self.by_qname.get((lang, f"{real}.{name}"), [])
+            hit = self.in_module(i, found, mod) if mod else []
+            if hit:
+                return hit, IMPORT
+            short = real
+            cands = []  # imported from a module that does not define it: maybe inherited
+        elif (f.file_path, short) in self.classes:
+            conf = EXACT
+            cands = []  # the class is local and lacks the method
+        elif lang in _IMPORTED_TYPES and not any(k[:1] == "*" for k in f.imports):
+            return [], conf  # neither local nor imported: not a project class
+        if cands:
+            return self.nearest(i, cands), conf
+        bases = self.bases_file.get((f.file_path, lang, short)) or self.bases_all.get((lang, short))
+        if not bases:
+            return [], conf
+        return self.inherited(i, name, bases, short), conf
+
+    def annotated(self, i: int, recv: str) -> str:
+        """Annotated class of the parameter or local `recv`, looking through closures."""
+        at: int | None = i
+        while at is not None:
+            if _after_word(self.functions[at].source_text, recv, _ANNOTATION_RE):
+                break
+            at = self.parent.get(at)
+        if at is None:  # nothing reads `recv:` anywhere: no need to parse
+            return ""
+        at = i
+        while at is not None and recv not in self.scope(at).bound:
+            at = self.parent.get(at)
+        return "" if at is None else self.scope(at).types.get(recv, "")
+
+    def receiver_type(self, i: int, recv: str) -> str:
+        """Class of the variable `recv`: its annotation, else the constructor assigned to it."""
+        if cls := self.annotated(i, recv):
+            return cls
+        made = _after_word(self.functions[i].source_text, recv, _CTOR_RE)
+        return made.group(1) if made else ""
+
+    # ── resolution ──────────────────────────────────────
+    def on_self(self, i: int, name: str, recv: str) -> _Cands:
+        """`self.name` / `super().name`: same class, else a base. Never an unrelated class."""
+        f = self.functions[i]
+        same_cls = self.methods.get((f.language, f.class_name, name), [])
+        local = [j for j in same_cls if self.functions[j].file_path == f.file_path]
+        if f.language in _IMPORTED_TYPES:
+            same_cls = local  # a same-named class in another file is a different class
+        if recv.startswith("super"):
+            same_cls = local = []
+        if found := local or self.nearest(i, same_cls):
+            return found, EXACT
+        if f.class_name:
+            return self.inherited(i, name, f.class_bases, f.class_name), EXACT
+        return [], EXACT
+
+    def bare(self, i: int, name: str, elsewhere: bool = False) -> tuple[list[int], str] | None:
+        """A plain `name` in caller `i` resolved by lexical scope: nested defs of the enclosing
+        functions, then the module. None when nothing there binds it (look at imports);
+        `elsewhere` says a target outside the file exists, which a local variable would hide."""
+        f = self.functions[i]
+        same = self.by_file_name.get((f.file_path, name), [])
+        method_lang = f.language in ("java", "cpp", "rust")
+        if method_lang:  # an unqualified call is a method of the same class first
+            own = [j for j in same if f.class_name and self.functions[j].class_name == f.class_name]
+            if own:
+                return own, EXACT
+        if not same and not elsewhere:
+            return None  # nothing to find or to hide: skip the scope walk
+        at: int | None = i
+        while at is not None:
+            if nested := [j for j in same if self.parent.get(j) == at]:
+                return nested, EXACT
+            if self.binds(at, name):
+                return [], EXACT  # a parameter or local variable shadows everything outside
+            at = self.parent.get(at)
+        top = [j for j in same if j not in self.parent]
+        free = [j for j in top if not self.functions[j].class_name]
+        pick = free or (top if method_lang else [])
+        return (pick, EXACT) if pick else None
+
+    def imported(self, i: int, name: str) -> _Cands:
+        """`name` bound by `from mod import name` / `import x from mod`."""
+        f = self.functions[i]
+        target = f.imports[name]
+        mod, _, real = target.rpartition(".")
+        hit = self.in_module(i, self.by_name.get((f.language, real), []), mod) if mod else []
+        return hit or self.in_module(i, self.by_name.get((f.language, name), []), target), IMPORT
+
+    def plain(self, i: int, name: str) -> _Cands:
+        """Callee(s) of a call without receiver."""
+        f = self.functions[i]
+        outside = self.imported(i, name) if name in f.imports else self.global_pool(i, name)
+        local = self.bare(i, name, elsewhere=bool(outside[0]))
+        return outside if local is None else local
+
+    def global_pool(self, i: int, name: str) -> _Cands:
+        """Project-wide candidates for a bare name that is neither local nor imported."""
+        f = self.functions[i]
+        lang = f.language
+        cands_all = self.by_name.get((lang, name), [])
+        pool = [j for j in cands_all if j not in self.parent]
+        if lang not in ("java", "cpp", "rust"):
+            pool = [j for j in pool if not self.functions[j].class_name]
+        if lang == "python":  # builtins/stdlib names must not match project-wide: only
+            # modules pulled in by `from mod import *` can supply a bare name
+            pool = [
+                j for k, m in f.imports.items() if k[:1] == "*" for j in self.in_module(i, pool, m)
+            ]
+        pool = self.nearest(i, pool)
+        if lang == "python":
+            return pool, IMPORT
+        if lang in ("javascript", "typescript"):
+            return pool, GUESS  # no import and not in this file: a browser global at best
+        if lang == "go":
+            here = self.segs[f.file_path][1]
+            same_pkg = all(self.segs[self.functions[j].file_path][1] == here for j in pool)
+            return pool, IMPORT if same_pkg else GUESS
+        return pool, IMPORT  # java/cpp/rust: visible through package, header or `use`
+
+    def qualified(self, i: int, name: str, recv: str) -> _Cands | None:
+        """`recv.name` when `recv` is a class, module or imported symbol; else None."""
+        f = self.functions[i]
+        lang = f.language
+        head = recv.split(".")[0]
+        if q := self.by_qname.get((lang, f"{recv}.{name}")):  # Foo.bar, Foo a project class
+            if local := [j for j in q if self.functions[j].file_path == f.file_path]:
+                return local, EXACT
+            found = self.method(i, recv, name)
+            if found[0] or lang in _IMPORTED_TYPES:
+                return found
+            return self.nearest(i, q), IMPORT
+        target = f.imports.get(recv) or f.imports.get(head)
+        if target is None:
+            return None
+        cands_all = self.by_name.get((lang, name), [])  # module alias or imported symbol
+        mod = f.imports.get(recv) or target
+        hit = self.in_module(i, cands_all, mod) or self.in_module(
+            i, cands_all, mod.rsplit(".", 1)[0]
+        )
+        return hit, IMPORT  # external module: nothing to link
+
+    def on_receiver(self, i: int, name: str, recv: str) -> tuple[list[int], str, float]:
+        """(callees, confidence, weight) for `recv.name()`."""
+        lang = self.functions[i].language
+        if found := self.qualified(i, name, recv):
+            return *found, 1.0
+        if made := _CONSTRUCTED_RE.fullmatch(recv):  # Foo().bar()
+            cls = made.group(1)
+        else:
+            cls = self.receiver_type(i, recv) if recv.isidentifier() else ""
+        if cls:
+            return *self.method(i, cls, name), 1.0  # a known type never falls back to a guess
+        cands_all = self.by_name.get((lang, name), [])
+        if name in _COMMON_METHODS or len(cands_all) != 1:
+            return [], GUESS, 0.0
+        j = cands_all[0]
+        if recv.split(".")[0] in _FRAMEWORK_RECV and not self.functions[j].class_name:
+            return [], GUESS, 0.0  # res.redirect() is not our exported redirect()
+        return [j], GUESS, 0.5
+
+    def link(
+        self, i: int, cands: list[int], conf: str, kind: str = CALLS, weight: float = 1.0
+    ) -> None:
+        cands = [j for j in cands if j != i]
+        if not cands or len(cands) > MAX_AMBIGUOUS:
+            return
+        if len(cands) > 1:
+            conf, weight = GUESS, weight / len(cands)
+        rank = (_CONFIDENCE_RANK[conf], kind == CALLS, weight)
+        for j in cands:
+            old = self.edges.get((i, j))
+            if old is None or rank > (_CONFIDENCE_RANK[old[2]], old[0] == CALLS, old[1]):
+                self.edges[(i, j)] = (kind, weight, conf)
+
+    def constructs(self, i: int, name: str, recv: str) -> None:
+        """`Foo()` / `mod.Foo()` / `new Foo()` runs Foo's initialiser, when Foo is surely it."""
+        f = self.functions[i]
+        init = _INITIALISER.get(f.language)
+        if not init:
+            return
+        if f.language == "python":  # `Foo()` or `module.Foo()`
+            if recv and recv not in f.imports:
+                return
+        elif recv != "new":
+            return
+        cls = f"{recv}.{name}" if recv and recv != "new" else name
+        if (f.language, f.imports.get(name, name).rsplit(".", 1)[-1]) not in self.class_names:
+            return
+        cands, conf = self.method(i, cls, init)
+        if len(cands) == 1 and not (recv == "" and self.binds(i, name)):
+            self.link(i, cands, conf)
+
+    def calls(self, i: int) -> None:
+        f = self.functions[i]
+        for name, recv in f.call_refs or [[c, ""] for c in f.calls]:
+            self.constructs(i, name, recv)
+            cands_all = self.by_name.get((f.language, name), [])
+            if not cands_all and (recv or name not in f.imports):
+                continue
+            if recv in _SELF_RECV:
+                self.link(i, *self.on_self(i, name, recv))
+            elif recv == "new":
+                made = [j for j in cands_all if self.functions[j].class_name == name]
+                local = [j for j in made if self.functions[j].file_path == f.file_path]
+                self.link(i, local or self.nearest(i, made), EXACT if local else IMPORT)
+            elif recv:
+                cands, conf, weight = self.on_receiver(i, name, recv)
+                self.link(i, cands, conf, weight=weight)
+            else:
+                self.link(i, *self.plain(i, name))
+
+    def references(self, i: int) -> None:
+        """REF edges for functions used as values. Only names that resolve through scope,
+        imports, the own class or a known type: a reference is never guessed."""
+        f = self.functions[i]
+        lang = f.language
+        wanted: dict[tuple[str, str], _Cands] = {}
+        for ref in dict.fromkeys(_values(f.source_text or "")):
+            base, _, name = ref.rpartition(".")
+            if (lang, name) not in self.by_name:
+                continue
+            if base in _SELF_RECV:
+                found: _Cands | None = self.on_self(i, name, base)
+            elif base:
+                found = self.qualified(i, name, base)
+                if found is None and (cls := self.receiver_type(i, base)):
+                    found = self.method(i, cls, name)
+            elif name in f.imports and (f.file_path, name) not in self.by_file_name:
+                found = self.imported(i, name)
+            else:
+                found = self.bare(i, name)
+            if found and found[0]:
+                wanted[(base, name)] = found
+        if not wanted:
+            return
+        code = _PROSE[lang == "python"].sub(" ", f.source_text)
+        values = set(_values(code))
+        for (base, name), (cands, conf) in wanted.items():
+            ref = f"{base}.{name}" if base else name
+            if ref not in values or (not base and self.binds(i, name)):
+                continue
+            self.link(i, cands, conf, kind=REF)
+
+    def resolve(self) -> dict[tuple[int, int], tuple[str, float, str]]:
+        """(caller index, callee index) -> (edge type, weight, confidence)."""
+        for i, f in enumerate(self.functions):
+            self.calls(i)
+            if f.source_text:
+                self.references(i)
+        return self.edges
 
 
 class GNNEngine:
@@ -1089,21 +1565,22 @@ class GNNEngine:
             dropped,
             get_settings().cross_file_taint,
         )
-        edge_w = self._resolve_calls(functions)
-        src = np.fromiter((s for s, _ in edge_w), np.int64, len(edge_w))
-        dst = np.fromiter((t for _, t in edge_w), np.int64, len(edge_w))
-        wts = np.fromiter(edge_w.values(), np.float32, len(edge_w))
+        resolved = _Resolver(functions).resolve()
         ids = [f.id for f in functions]
-        graph.edges = [GraphEdge(ids[s], ids[t], CALLS, float(w)) for (s, t), w in edge_w.items()]
+        graph.edges = [
+            GraphEdge(ids[s], ids[t], kind, w, conf) for (s, t), (kind, w, conf) in resolved.items()
+        ]
         graph.edges += flows
         callers: list[list[str]] = [[] for _ in range(n)]
-        for s, t in edge_w:
-            callers[t].append(ids[s])
+        fan_in = np.zeros(n, np.int64)
+        fan_out = np.zeros(n, np.int64)
+        for (s, t), (_, _, conf) in resolved.items():
+            if conf != GUESS:
+                callers[t].append(ids[s])
+                fan_in[t] += 1
+                fan_out[s] += 1
         for i, fn in enumerate(functions):
             fn.called_by = sorted(callers[i])
-
-        fan_in = np.bincount(dst, minlength=n).astype(np.float32)
-        fan_out = np.bincount(src, minlength=n).astype(np.float32)
         for i, fn in enumerate(functions):
             f = graph.nodes[fn.id].features
             f["fan_in"] = int(fan_in[i])
@@ -1120,9 +1597,6 @@ class GNNEngine:
             contribs["runtime"] = round(float(rtm[i]), 4)
             node.features["risk_breakdown"] = contribs
             node.risk_score = round(min(1.0, (1.0 - keep) + float(cx[i]) + float(rtm[i])), 4)
-        if len(graph.nodes) == n:  # unique ids: positions line up with `functions`
-            graph._idx = _Index(graph.nodes, graph.edges, (src, dst, wts.astype(np.float64)))
-            graph._idx_key = graph.version_key[1:]
         self._attach_gnn(graph)
         return graph
 
@@ -1320,170 +1794,6 @@ class GNNEngine:
                     ):
                         flows.append(GraphEdge(fn.id, helper_id[(home, real)], DATA_FLOWS_TO))
         return flows
-
-    @staticmethod
-    def _resolve_calls(functions: list[ParsedFunction]) -> dict[tuple[int, int], float]:
-        """Resolve call refs to (caller_idx, callee_idx) -> weight. Never crosses languages.
-
-        C and C++ count as one: they link together and `.h` files are parsed as C++.
-        """
-        by_name: dict[tuple[str, str], list[int]] = {}
-        by_file_name: dict[tuple[str, str], list[int]] = {}
-        by_qname: dict[tuple[str, str], list[int]] = {}
-        segs: dict[str, tuple[list[str], list[str]]] = {}
-        # Module-level `log = lambda ..` helpers often have short common names: they link only
-        # from their own file or through an explicit import, never by a global name guess.
-        lambdas = {
-            i
-            for i, f in enumerate(functions)
-            if f.language == "python" and (f.source_text or "").startswith("lambda")
-        }
-        for i, f in enumerate(functions):
-            by_name.setdefault((_link_lang(f.language), f.function_name), []).append(i)
-            by_file_name.setdefault((f.file_path, f.function_name), []).append(i)
-            by_qname.setdefault((_link_lang(f.language), f.qualified_name), []).append(i)
-            if f.file_path not in segs:
-                segs[f.file_path] = _file_segs(f.file_path)
-
-        def in_module(idxs: list[int], module: str) -> list[int]:
-            return [
-                j
-                for j in idxs
-                if _module_match(segs[functions[j].file_path][0], module)
-                or _module_match(segs[functions[j].file_path][1], module)
-            ]
-
-        bases_file: dict[tuple[str, str, str], list[str]] = {}
-        bases_all: dict[tuple[str, str], list[str]] = {}
-        for f in functions:
-            if f.class_bases:
-                bases_file[(f.file_path, f.language, f.class_name)] = f.class_bases
-                bases_all.setdefault((f.language, f.class_name), f.class_bases)
-
-        def inherited(f: ParsedFunction, cands: list[int], start: list[str]) -> list[int]:
-            """Methods named like `cands` in the nearest base class (BFS, depth<=5, cycle-safe)."""
-            seen = {f.class_name}
-            level = list(start)
-            for _ in range(5):
-                nxt: list[str] = []
-                for b in level:
-                    if b in seen:
-                        continue
-                    seen.add(b)
-                    hit = [j for j in cands if functions[j].class_name == b]
-                    local = [j for j in hit if functions[j].file_path == f.file_path]
-                    if hit:
-                        return local or hit
-                    nxt += bases_file.get((f.file_path, f.language, b)) or bases_all.get(
-                        (f.language, b), []
-                    )
-                level = nxt
-            return []
-
-        edges: dict[tuple[int, int], float] = {}
-
-        def link(i: int, cands: list[int]) -> bool:
-            cands = [j for j in cands if j != i]
-            if not cands or len(cands) > MAX_AMBIGUOUS:
-                return bool(cands)  # too ambiguous: consumed but skipped
-            w = 1.0 / len(cands)
-            for j in cands:
-                if edges.get((i, j), 0.0) < w:
-                    edges[(i, j)] = w
-            return True
-
-        for i, f in enumerate(functions):
-            lang, imports = _link_lang(f.language), f.imports
-            method_lang = lang in ("java", "cpp", "rust")
-            refs = f.call_refs or [[c, ""] for c in f.calls]
-            ctors: dict[str, str] | None = None
-            for name, recv in refs:
-                cands_all = by_name.get((lang, name), [])
-                if not cands_all and (recv or name not in imports):
-                    continue
-                if recv in _SELF_RECV:
-                    same_cls = [
-                        j for j in cands_all
-                        if f.class_name and functions[j].class_name == f.class_name
-                    ]  # fmt: skip
-                    local = [j for j in same_cls if functions[j].file_path == f.file_path]
-                    if recv.startswith("super"):
-                        same_cls = local = []
-                    if not link(i, local or same_cls) and f.class_name:
-                        link(i, inherited(f, cands_all, f.class_bases))
-                    continue  # never guess across unrelated classes
-                if recv == "new":
-                    link(
-                        i,
-                        [j for j in cands_all if functions[j].class_name == name] or cands_all[:0],
-                    )
-                    continue
-                if recv:
-                    head = recv.split(".")[0]
-                    q = by_qname.get((lang, f"{recv}.{name}"))
-                    if q:  # Foo.bar where Foo is a project class
-                        link(i, q)
-                        continue
-                    target = imports.get(recv) or imports.get(head)
-                    if target is not None:  # module alias or imported symbol
-                        mod = imports.get(recv) or target
-                        hit = in_module(cands_all, mod) or in_module(
-                            cands_all, mod.rsplit(".", 1)[0]
-                        )
-                        link(i, hit)  # external module: nothing to link
-                        continue
-                    if head in _EXTERNAL_RECV:
-                        continue
-                    if ctors is None:
-                        ctors = _ctors(f.source_text)
-                    ctor = ctors.get(recv) if recv.isidentifier() else None
-                    if ctor:  # x = Foo(); x.bar()
-                        link(i, by_qname.get((lang, f"{ctor}.{name}"), []))
-                        continue
-                    if name in _COMMON_METHODS or len(cands_all) != 1:
-                        continue
-                    j = cands_all[0]
-                    if j in lambdas:
-                        continue
-                    if head in _FRAMEWORK_RECV and not functions[j].class_name:
-                        continue  # res.redirect() is not our exported redirect()
-                    if j != i and edges.get((i, j), 0.0) < 0.5:
-                        edges[(i, j)] = 0.5
-                    continue
-                # plain call
-                same = by_file_name.get((f.file_path, name), [])
-                if method_lang:
-                    pick = (
-                        [
-                            j
-                            for j in same
-                            if f.class_name and functions[j].class_name == f.class_name
-                        ]
-                        or [j for j in same if not functions[j].class_name]
-                        or same
-                    )
-                else:
-                    pick = [j for j in same if not functions[j].class_name]
-                if link(i, pick):
-                    continue
-                target = imports.get(name)
-                if target is not None:
-                    mod, _, real = target.rpartition(".")
-                    hit = in_module(by_name.get((lang, real), []), mod) if mod else []
-                    link(i, hit or in_module(cands_all, target))
-                    continue
-                pool = (
-                    cands_all
-                    if method_lang
-                    else [j for j in cands_all if not functions[j].class_name]
-                )
-                if lang == "python":  # builtins/stdlib names must not match project-wide: only
-                    # modules pulled in by `from mod import *` can supply a bare name
-                    pool = [
-                        j for k, m in imports.items() if k[:1] == "*" for j in in_module(pool, m)
-                    ]
-                link(i, [j for j in pool if j not in lambdas])
-        return edges
 
     # ── scoring ─────────────────────────────────────────
     @staticmethod

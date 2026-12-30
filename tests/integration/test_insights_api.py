@@ -134,6 +134,8 @@ def test_unauthenticated_401(client, pid):
         ("/hotspots", {"top": 501}),
         ("/articulation", {"top": "a"}),
         ("/clones", {"min_tokens": 1}),
+        ("", {"include_guessed": "maybe"}),
+        ("/cycles", {"include_guessed": "maybe"}),
     ],
 )
 def test_bad_params_422(client, pid, path, params):
@@ -169,3 +171,8 @@ def test_graph_and_functions_come_from_one_snapshot(client, pid, worker, monkeyp
     monkeypatch.setattr(worker, "ensure_graph", boom)
     monkeypatch.setattr(worker, "ensure_functions", boom)
     assert _get(client, pid).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["", "/deadcode", "/cycles", "/hotspots", "/articulation"])
+def test_include_guessed_accepted(client, pid, path):
+    assert _get(client, pid, path, include_guessed=True).status_code == 200

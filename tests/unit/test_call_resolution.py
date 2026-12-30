@@ -1,0 +1,272 @@
+"""Call-graph resolution: edge confidence, REF edges, typed receivers, scoping and monorepos."""
+
+from pathlib import Path
+
+import pytest
+
+from axiom.cli import load_project, main
+from axiom.services import insights
+from axiom.services.gnn_service import IntentGraph, _file_segs
+from axiom.services.predict_service import get_predictor
+
+
+def build(root: Path, files: dict[str, str]) -> IntentGraph:
+    """Graph of `files` written under `root`."""
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    return load_project(root)[1]
+
+
+def links(graph: IntentGraph, root: Path) -> dict[tuple[str, str], tuple[str, str]]:
+    """{("file:Qual.name", ...): (type, confidence)} for every call/reference edge."""
+
+    def name(i: str) -> str:
+        n = graph.nodes[i]
+        cls = f"{n.label}@{n.start_line}"
+        return f"{Path(n.file_path).relative_to(root).as_posix()}:{cls}"
+
+    return {(name(e.source), name(e.target)): (e.type, e.confidence) for e in graph.call_edges()}
+
+
+def pairs(graph: IntentGraph) -> set[tuple[str, str, str]]:
+    """(caller label, callee label, edge type)."""
+    return {
+        (graph.nodes[e.source].label, graph.nodes[e.target].label, e.type)
+        for e in graph.call_edges()
+    }
+
+
+def test_monorepo_import_links_the_nearest_module(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "svc1/app/main.py": "from app.utils import helper\n\ndef run():\n    helper()\n",
+            "svc1/app/utils.py": "def helper():\n    return 1\n",
+            "svc2/app/utils.py": "def helper():\n    return 2\n",
+        },
+    )
+    assert links(g, tmp_path) == {
+        ("svc1/app/main.py:run@3", "svc1/app/utils.py:helper@1"): ("CALLS", "import")
+    }
+
+
+@pytest.mark.parametrize("module", ["mod", "index"])
+def test_python_file_named_mod_or_index_is_a_module(tmp_path, module):
+    g = build(
+        tmp_path,
+        {
+            f"pkg/{module}.py": "def helper():\n    return 1\n",
+            "main.py": f"from pkg.{module} import helper\n\ndef run():\n    helper()\n",
+        },
+    )
+    assert pairs(g) == {("run", "helper", "CALLS")}
+
+
+def test_package_files_collapse_only_in_their_language():
+    assert _file_segs("a/mod.rs")[0] == ["a"]
+    assert _file_segs("a/index.ts")[0] == ["a"]
+    assert _file_segs("a/__init__.py")[0] == ["a"]
+    assert _file_segs("a/mod.py")[0] == ["a", "mod"]
+
+
+@pytest.mark.parametrize(
+    "caller",
+    ["def notes_from(show):\n    show()\n", "def notes_from(x):\n    show = x\n    show()\n"],
+)
+def test_parameter_or_local_does_not_link_to_a_foreign_nested_def(tmp_path, caller):
+    nested = "def change():\n    def show():\n        return 1\n    return 2\n\n"
+    g = build(tmp_path, {"a.py": nested + caller})
+    assert not [p for p in pairs(g) if p[0] == "notes_from"]
+
+
+def test_nested_def_is_visible_from_its_enclosing_function_only(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "a.py": "class C:\n    def m(self):\n        def inner():\n            pass\n"
+            "        inner()\n\ndef other():\n    inner()\n"
+        },
+    )
+    assert pairs(g) == {("m", "inner", "CALLS")}
+
+
+def test_js_callback_parameter_is_not_a_global_call(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "a.js": "export function next() { return 1 }\n",
+            "b.js": "function handle(req, next) { next() }\n",
+        },
+    )
+    assert pairs(g) == set()
+
+
+def test_functions_passed_by_reference_get_ref_edges(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "w.py": "import threading\n\n"
+            "def fa():\n    pass\n\ndef fb():\n    pass\n\ndef fc(x):\n    pass\n\n"
+            "class State:\n"
+            "    @classmethod\n    def from_dict(cls, d):\n        pass\n\n"
+            "    def parse(self):\n        pass\n\n"
+            "    def run(self, loop, pool):\n"
+            "        loop.run_in_executor(None, State.from_dict, {})\n"
+            "        pool.submit(self.parse)\n"
+            "        threading.Thread(target=fa).start()\n"
+            "        sorted([], key=fc)\n"
+            "        return {'k': fb}\n"
+        },
+    )
+    assert pairs(g) == {("run", t, "REF") for t in ("from_dict", "parse", "fa", "fb", "fc")}
+    assert [r["function_name"] for r in get_predictor().predict_blast_radius(g, _id(g, "fa"))] == [
+        "run"
+    ]
+
+
+def test_js_references(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "a.js": "function onClick() {}\nfunction twice(x) { return x }\n"
+            "function setup(el, arr) {\n  el.addEventListener('x', onClick)\n  arr.map(twice)\n}\n"
+        },
+    )
+    assert pairs(g) == {("setup", "onClick", "REF"), ("setup", "twice", "REF")}
+
+
+def test_names_in_comments_strings_and_locals_are_not_references(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "a.py": "def target():\n    pass\n\n"
+            "def run(sink):\n    # sink(target)\n    s = 'sink(target)'\n\n"
+            "def other(target):\n    print(target)\n"
+        },
+    )
+    assert pairs(g) == set()
+
+
+def test_annotated_parameter_types_the_receiver(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "ctx.py": "class _Ctx:\n    def resolve(self):\n        pass\n\n"
+            "class Other:\n    def resolve(self):\n        pass\n",
+            "use.py": "from ctx import _Ctx\n\ndef f(ctx: _Ctx):\n    ctx.resolve()\n\n"
+            "def g(ctx: '_Ctx | None' = None):\n    ctx.resolve()\n",
+        },
+    )
+    assert links(g, tmp_path) == {
+        ("use.py:f@3", "ctx.py:resolve@2"): ("CALLS", "import"),
+        ("use.py:g@6", "ctx.py:resolve@2"): ("CALLS", "import"),
+    }
+
+
+def test_external_annotation_never_falls_back_to_a_guess(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "a.py": "class Repo:\n    def persist(self):\n        pass\n",
+            "b.py": "from sqlalchemy import Session\n\ndef f(db: Session):\n    db.persist()\n",
+        },
+    )
+    assert pairs(g) == set()
+
+
+def test_typescript_annotation_and_constructed_receiver(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "store.ts": "export class Store { get() { return 1 } }\n"
+            "export class Cache { get() { return 2 } }\n",
+            "use.ts": "import { Store } from './store';\n"
+            "function a(s: Store) { s.get() }\nfunction b() { new Store().get() }\n",
+        },
+    )
+    got = links(g, tmp_path)
+    assert got[("use.ts:a@2", "store.ts:get@1")] == ("CALLS", "import")
+    assert {k for k in got if k[0].startswith("use.ts:b")} == {("use.ts:b@3", "store.ts:get@1")}
+
+
+def test_self_never_links_to_a_same_named_class_in_another_file(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "a.py": "class Child:\n    def go(self):\n        self.helper()\n",
+            "b.py": "class Child:\n    def helper(self):\n        pass\n",
+        },
+    )
+    assert pairs(g) == set()
+
+
+def test_constructor_calls_link_to_the_initialiser(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "m.py": "class Base:\n    def __init__(self):\n        pass\n\n"
+            "class Sub(Base):\n    def run(self):\n        pass\n",
+            "use.py": "import m\nfrom m import Base as B\n\ndef a():\n    B()\n\n"
+            "def b():\n    m.Sub()\n\ndef c(B):\n    B()\n",
+            "w.js": "class W { constructor() {} }\nfunction make() { return new W() }\n",
+        },
+    )
+    assert {(s, t) for s, t, _ in pairs(g)} == {
+        ("a", "__init__"),
+        ("b", "__init__"),
+        ("make", "constructor"),
+    }
+
+
+def _id(graph: IntentGraph, label: str) -> str:
+    return next(i for i, n in graph.nodes.items() if n.label == label)
+
+
+GUESSY = {
+    "a.py": "from b import pong\n\ndef ping(thing):\n    pong()\n\n"
+    "def _lonely():\n    pass\n\ndef user(obj):\n    obj.frobnicate()\n",
+    "b.py": "class K:\n    def frobnicate(self):\n        pass\n\n"
+    "def pong(x=None):\n    x.ping_back()\n",
+    "c.py": "from a import user\n\nclass L:\n    def ping_back(self):\n        user(1)\n",
+}
+
+
+def test_guessed_edges_are_stored_but_excluded_by_default(tmp_path):
+    g = build(tmp_path, GUESSY)
+    guessed = {(s[5:], t[5:]) for (s, t), (_, c) in links(g, tmp_path).items() if c == "guess"}
+    assert guessed == {("user@9", "frobnicate@2"), ("pong@5", "ping_back@4")}
+    frob = _id(g, "frobnicate")
+    predictor = get_predictor()
+    assert predictor.predict_blast_radius(g, frob) == []
+    found = predictor.predict_blast_radius(g, frob, include_guessed=True)
+    assert "user" in {r["function_name"] for r in found}
+    assert g.callers(frob) == []
+    assert "frobnicate" in {d["name"] for d in insights.dead_code(g, load_project(tmp_path)[0])}
+    assert "frobnicate" not in {
+        d["name"] for d in insights.dead_code(g, load_project(tmp_path)[0], include_guessed=True)
+    }
+    # a -> b (exact) -> c (guess) -> a (import) is a file cycle only when guesses count
+    assert insights.cycles(g) == []
+    assert len(insights.cycles(g, include_guessed=True)) == 1
+
+
+def test_confidence_survives_snapshots_and_old_snapshots_still_load(tmp_path):
+    g = build(tmp_path, GUESSY)
+    data = g.to_dict()
+    again = IntentGraph.from_dict(data)
+    assert [(e.confidence, e.type) for e in again.edges] == [
+        (e.confidence, e.type) for e in g.edges
+    ]
+    for edge in data["edges"]:
+        del edge["confidence"]
+    data["edges"][0]["weight"], data["edges"][1]["weight"] = 0.5, 1.0
+    assert [e.confidence for e in IntentGraph.from_dict(data).edges[:2]] == ["guess", "exact"]
+
+
+def test_cli_include_guessed_flag(tmp_path, capsys):
+    build(tmp_path, GUESSY)
+    assert main(["deadcode", str(tmp_path), "--min-confidence", "low"]) == 0
+    assert "frobnicate" in capsys.readouterr().out
+    assert main(["deadcode", str(tmp_path), "--min-confidence", "low", "--include-guessed"]) == 0
+    assert "frobnicate" not in capsys.readouterr().out

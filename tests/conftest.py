@@ -189,7 +189,9 @@ class FakeWorker:
             raise ValueError("boom")
         return self.graphs.get(project_id, SimpleNamespace(nodes={})), [object()] * len(paths)
 
-    async def analyze_function(self, project_id: str, function_id: str) -> dict[str, Any]:
+    async def analyze_function(
+        self, project_id: str, function_id: str, include_guessed: bool = False
+    ) -> dict[str, Any]:
         graph = self.graphs.get(project_id)
         if graph is None or function_id not in graph.nodes:
             raise KeyError(function_id)

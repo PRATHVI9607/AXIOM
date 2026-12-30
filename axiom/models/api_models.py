@@ -120,6 +120,7 @@ class AnalyzeFileRequest(BaseModel):
 class AnalyzeFunctionRequest(BaseModel):
     project_id: str
     function_id: str
+    include_guessed: bool = False  # also follow guess-confidence call edges
 
 
 class JobResponse(BaseModel):
@@ -182,6 +183,7 @@ class GraphEdge(BaseModel):
     target: str
     type: str
     weight: float = 1.0
+    confidence: str = "exact"  # exact | import | guess
 
 
 class GraphResponse(BaseModel):

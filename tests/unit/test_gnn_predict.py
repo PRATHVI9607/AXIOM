@@ -221,7 +221,7 @@ def test_collect_source_files_drops_symlinks_outside_root(tmp_path):
 
 def test_framework_receiver_not_bound_to_module_function() -> None:
     from axiom.services.ast_service import ParsedFunction
-    from axiom.services.gnn_service import GNNEngine
+    from axiom.services.gnn_service import _Resolver
 
     def mk(i: str, name: str, refs: list[list[str]]) -> ParsedFunction:
         return ParsedFunction(
@@ -230,4 +230,4 @@ def test_framework_receiver_not_bound_to_module_function() -> None:
         )  # fmt: skip
 
     fns = [mk("a", "handler", [["redirect", "res"]]), mk("b", "redirect", [])]
-    assert not GNNEngine._resolve_calls(fns)
+    assert not _Resolver(fns).resolve()

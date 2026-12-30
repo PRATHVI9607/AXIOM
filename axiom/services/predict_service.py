@@ -23,7 +23,7 @@ class FailurePredictor:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()  # cache is shared across executor threads
-        # (graph version, target, min_impact) -> {pos: (impact, hops, parent_pos)}
+        # (graph version, target, min_impact, guessed) -> {pos: (impact, hops, parent_pos)}
         self._cache: OrderedDict[tuple[Any, ...], dict[int, tuple[float, int, int]]] = OrderedDict()
 
     def predict_blast_radius(
@@ -32,12 +32,16 @@ class FailurePredictor:
         target_id: str,
         top_k: int = 10,
         min_impact: float = 0.01,
+        include_guessed: bool = False,
     ) -> list[dict[str, Any]]:
-        """Rank affected callers of `target_id`. Raises KeyError for an unknown target."""
+        """Rank affected callers of `target_id`. Raises KeyError for an unknown target.
+
+        Follows calls and function references; guess-confidence edges only if `include_guessed`.
+        """
         if target_id not in graph.nodes:
             raise KeyError(target_id)
-        idx = graph.index()
-        reach = self._propagate(graph, idx.pos[target_id], min_impact)
+        idx = graph.index(include_guessed)
+        reach = self._propagate(graph, idx.pos[target_id], min_impact, include_guessed)
         nodes = idx.nodes
         scored = [
             (min(1.0, max(0.0, imp * (0.5 + 0.5 * nodes[p].risk_score))), imp, p)
@@ -66,16 +70,16 @@ class FailurePredictor:
         return results
 
     def _propagate(
-        self, graph: IntentGraph, start: int, min_impact: float
+        self, graph: IntentGraph, start: int, min_impact: float, include_guessed: bool
     ) -> dict[int, tuple[float, int, int]]:
         """Best-impact (impact, hops, parent) for every node reaching `start`; start excluded."""
-        key = (*graph.version_key, start, min_impact)
+        key = (*graph.version_key, start, min_impact, include_guessed)
         with self._lock:
             hit = self._cache.get(key)
             if hit is not None:
                 self._cache.move_to_end(key)
                 return hit
-        idx = graph.index()
+        idx = graph.index(include_guessed)
         in_ptr, in_idx, in_w = idx.in_ptr, idx.in_idx, idx.in_w
         best: dict[int, tuple[float, int, int]] = {start: (1.0, 0, -1)}
         done: set[int] = set()

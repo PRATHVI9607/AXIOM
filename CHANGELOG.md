@@ -28,6 +28,17 @@
 - **GitHub Action:** an incomplete scan (exit 2) fails the job even with `block-on-high-risk: false`. This is intended.
 - **`axiom check`:** (and `insights`, `deadcode`, `impact`) exits 2 and lists the files (text, JSON `failed_files`, SARIF) when any file could not be scanned; BOM files get verified patches; an internal patch-generator failure now raises instead of reading as clean.
 - **VS Code:** Python quick fixes preview an AXIOM patch as a diff and apply it only if verified and the file is unchanged; new command `AXIOM: Fix this function`.
+- **Edge confidence:** every call edge is `exact`, `import` or `guess` (unique method name on an
+  unknown receiver, or several candidates). Blast radius, cycles, hotspots and dead code ignore
+  guesses unless `--include-guessed` / `include_guessed`; the dashboard draws them dashed.
+- **`REF` edges:** a function passed around by name (`run_in_executor(None, fn)`, `key=fn`,
+  `arr.map(fn)`, `onClick={fn}`) is followed by blast radius, dead code and test impact.
+  `GET /graph/{id}` now returns `CALLS,REF` by default.
+- **Call resolution:** annotated parameters (`ctx: Ctx`) and `Cls().method()` resolve by type;
+  monorepo imports pick the nearest module; parameters and locals no longer link to another
+  function's nested def; `mod.py` / `index.py` are ordinary Python modules; `Foo()` / `new Foo()`
+  link to `__init__` / `constructor`.
+- **Gate:** `scripts/eval_callgraph.py` measures call-edge precision against jedi in CI.
 
 ## 2.1.3 — 2026-12-11
 

@@ -38,6 +38,8 @@ export interface GraphEdge {
   target: string;
   type: string;
   weight: number;
+  /** How the call was resolved; absent from older backends. */
+  confidence?: "exact" | "import" | "guess";
 }
 export interface GraphResponse {
   nodes: GraphNode[];

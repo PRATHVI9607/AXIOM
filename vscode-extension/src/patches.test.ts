@@ -37,6 +37,9 @@ describe("applyUnifiedDiff", () => {
     expect(applyUnifiedDiff("a\nb\nc\n", two)).toBe("A\nb\nC\n");
     expect(applyUnifiedDiff("x\f\ny\n", "@@ -1,3 +1,3 @@\n x\f \n-y\n+Y\n")).toBe("x\f\nY\n");
   });
+  it("applies a diff carrying the on-disk BOM to the BOM-less editor text", () => {
+    expect(applyUnifiedDiff("a\n", "@@ -1 +1 @@\n-\ufeffa\n+\ufeffb\n")).toBe("b\n");
+  });
   it("refuses a mismatched, truncated or empty diff", () => {
     expect(applyUnifiedDiff("a\nchanged\nc\n", diff)).toBeNull();
     expect(applyUnifiedDiff("a\nb\nc\n", diff.slice(0, -3))).toBeNull();

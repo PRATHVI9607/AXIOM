@@ -41,7 +41,8 @@ const splitLines = (s: string): string[] => s.match(LINES) ?? [];
 export function applyUnifiedDiff(source: string, diff: string): string | null {
   const text = source.replace(/\r\n?/g, "\n"); // the backend reads with universal newlines
   const old = splitLines(text.endsWith("\n") ? text : `${text}\n`);
-  const rows = splitLines(diff);
+  // Editors hide the BOM the file (and so the diff) starts with.
+  const rows = splitLines(diff.replace(/^([ +-])\uFEFF/gm, "$1"));
   const out: string[] = [];
   let done = 0; // lines of `old` already consumed
   let i = rows.findIndex((r) => r.startsWith("@@"));

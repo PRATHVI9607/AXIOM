@@ -34,7 +34,7 @@ The extension starts `axiom serve` on 127.0.0.1 for you (`axiom.autoStartBackend
 | AXIOM: Set Project Id | Pin the project id for this workspace |
 
 ## Quick fixes (Python)
-On a risk warning or a line with a finding, open the light bulb (Ctrl+.) in a saved, analyzed file:
+On a line with an AXIOM risk warning (a function's first line), open the light bulb in a saved file and pick **Find fixes for this line**, or press Ctrl+. to list them directly. Nothing is sent to the backend until you do. For other lines, run **AXIOM: Fix this function**.
 
 - **Apply verified fix** shows the diff, then asks to Apply or Reject. Apply edits the buffer (not saved; undo works).
 - **Show fix diff** is for unverified suggestions. It never changes the file.

@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
+import difflib
+import hashlib
+import uuid
+from collections import Counter
+from collections.abc import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project, resolve_in_project
@@ -13,7 +20,7 @@ from axiom.core.database import get_db
 from axiom.models.api_models import PatchGenerateRequest, PatchOut
 from axiom.models.db_models import Patch, Project
 from axiom.services.ast_service import EXT_TO_LANG
-from axiom.services.patch_service import get_patch_generator
+from axiom.services.patch_service import PatchCandidate, get_patch_generator
 
 router = APIRouter(prefix="/patches", tags=["patches"])
 
@@ -48,6 +55,51 @@ async def _owned_patch(db: AsyncSession, project_id: str, patch_id: str) -> Patc
     return patch
 
 
+def _bom_diff(code: str, patched: str, name: str) -> str:
+    """Whole-file diff for a BOM file: the BOM stays on line 1 of both sides, as on disk."""
+    old, new = (
+        ("\ufeff" + (text if text.endswith("\n") else text + "\n")).splitlines(keepends=True)
+        for text in (code, patched)
+    )
+    return "".join(difflib.unified_diff(old, new, f"a/{name}", f"b/{name}"))
+
+
+async def _store(
+    db: AsyncSession,
+    project_id: str,
+    path: str,
+    digest: str,
+    candidates: Sequence[PatchCandidate],
+) -> list[PatchOut]:
+    """Upsert candidates: the same file content, pattern and line keep one row (and its status)."""
+    seen: Counter[tuple[str, int]] = Counter()
+    out: list[PatchOut] = []
+    for c in candidates:
+        line = getattr(c, "line", None)
+        nth = seen[c.pattern, line or 0]  # two findings of one pattern can share a line
+        seen[c.pattern, line or 0] += 1
+        key = "\0".join((project_id, path, digest, c.pattern, str(line), str(nth)))
+        patch_id = str(uuid.uuid5(uuid.NAMESPACE_URL, key))
+        patch = await db.get(Patch, patch_id)
+        if patch is None:
+            patch = Patch(id=patch_id, project_id=project_id, pattern=c.pattern, file_path=path)
+            db.add(patch)
+        # Refreshed every time: a newer rule set or LLM may word the same finding differently.
+        patch.line = line
+        patch.original_code = c.original
+        patch.patched_code = c.patched
+        patch.confidence = c.confidence
+        patch.verified = c.verified
+        patch.test_results = c.test_results
+        patch.diff = getattr(c, "diff", None)
+        patch.description = getattr(c, "description", None)
+        patch.source = getattr(c, "source", "template")
+        await db.flush()
+        await db.refresh(patch)
+        out.append(_to_out(patch))
+    return out
+
+
 @router.post("/{project_id}/generate", response_model=list[PatchOut])
 async def generate_patches(
     body: PatchGenerateRequest,
@@ -58,37 +110,27 @@ async def generate_patches(
     path = resolve_in_project(project, body.file_path)
     loop = asyncio.get_running_loop()
     try:
-        code = await loop.run_in_executor(
-            None, lambda: path.read_text(encoding="utf-8", errors="replace")
-        )
+        raw = await loop.run_in_executor(None, path.read_bytes)
     except OSError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Cannot read file") from exc
+    # utf-8-sig + universal newlines: a BOM would otherwise make the file unparsable.
+    code = raw.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     language = EXT_TO_LANG.get(path.suffix.lower(), "python")
     generator = get_patch_generator()
     candidates = await loop.run_in_executor(
         None, lambda: generator.generate(code, file_path=str(path), language=language)
     )
-    out: list[PatchOut] = []
-    for c in candidates:
-        patch = Patch(
-            project_id=project.id,
-            pattern=c.pattern,
-            original_code=c.original,
-            patched_code=c.patched,
-            confidence=c.confidence,
-            verified=c.verified,
-            test_results=c.test_results,
-            file_path=str(path),
-            line=getattr(c, "line", None),
-            diff=getattr(c, "diff", None),
-            description=getattr(c, "description", None),
-            source=getattr(c, "source", "template"),
-        )
-        db.add(patch)
-        await db.flush()
-        await db.refresh(patch)
-        out.append(_to_out(patch))
-    return out
+    if raw.startswith(codecs.BOM_UTF8):
+        for c in candidates:
+            if c.diff:
+                c.diff = _bom_diff(code, c.patched_file, str(path))
+    digest = hashlib.sha256(raw).hexdigest()
+    project_id = project.id  # read before any rollback expires the object
+    try:
+        return await _store(db, project_id, str(path), digest, candidates)
+    except IntegrityError:  # a concurrent request inserted the same rows first
+        await db.rollback()
+        return await _store(db, project_id, str(path), digest, candidates)
 
 
 @router.get("/{project_id}", response_model=list[PatchOut])

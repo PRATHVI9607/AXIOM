@@ -238,7 +238,8 @@ export function activate(context: vscode.ExtensionContext): void {
   client = new AxiomClient(context);
   decorations = new RiskDecorations(cfg().get<number>("riskThreshold.warning", 0.5), cfg().get<number>("riskThreshold.error", 0.8));
   decorations.register(context);
-  new PatchFixes(context, client, functionAt).register();
+  const hasRisk = (doc: vscode.TextDocument, line: number) => vscode.languages.getDiagnostics(doc.uri).some((d) => d.range.start.line === line - 1 && d.message.startsWith("AXIOM risk "));
+  new PatchFixes(context, client, functionAt, hasRisk).register();
   live = new LiveSocket(
     client,
     () => (void refreshDecorations(context), void refreshStatus(context), void refreshDeadCode(context), void riskView.refresh()),

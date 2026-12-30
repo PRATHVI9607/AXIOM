@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Upgrade note (remote Chroma):** names derived from string literals (test titles, string keys, routes) are no longer stored in vector metadata. Run one workspace analysis per project after upgrading so existing records are overwritten.
+
 - **`axiom trace`:** starts the eBPF tracer through `sudo` as a separate loopback process, with a
   0600 token file (`$XDG_DATA_HOME/axiom/ebpf.tok`) that `axiom serve` picks up on its own when
   `AXIOM_EBPF_TOKEN` is unset. Finds the distro's BCC bindings; `axiom trace --stop` stops it.

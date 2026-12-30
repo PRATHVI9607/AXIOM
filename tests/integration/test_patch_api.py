@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from axiom.api import patches as patches_api
+from axiom.services.patch_service import PatchGenerator
 
 SOURCE = (
     "import hashlib\n\n\ndef a(d):\n    return hashlib.md5(d).hexdigest()\n\n\n"
@@ -144,3 +145,20 @@ def test_changed_patch_goes_back_to_pending(client, auth_headers, pid, project_d
     assert again["patch_id"] == first["patch_id"]
     assert again["status"] == "pending"
     assert again["created_at"] > first["created_at"]
+
+
+def _crash(*_args, **_kwargs):
+    raise KeyError("detector bug")
+
+
+def test_generator_crash_is_a_500_and_keeps_rows(
+    client, auth_headers, pid, project_dir, monkeypatch
+):
+    (project_dir / "w.py").write_text(SOURCE)
+    before = {p["patch_id"] for p in _generate(client, auth_headers, pid)}
+    monkeypatch.setattr(PatchGenerator, "_generate", _crash)
+    url = f"/api/v1/patches/{pid}"
+    res = client.post(f"{url}/generate", json={"file_path": "w.py"}, headers=auth_headers)
+    assert res.status_code == 500
+    assert "Patch generation failed" in res.json()["detail"]
+    assert {p["patch_id"] for p in client.get(url, headers=auth_headers).json()} == before

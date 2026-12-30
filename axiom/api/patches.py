@@ -6,6 +6,7 @@ import asyncio
 import codecs
 import difflib
 import hashlib
+import logging
 import uuid
 from collections import Counter
 from collections.abc import Sequence
@@ -21,9 +22,14 @@ from axiom.core.database import get_db
 from axiom.models.api_models import PatchGenerateRequest, PatchOut
 from axiom.models.db_models import Patch, Project
 from axiom.services.ast_service import EXT_TO_LANG
-from axiom.services.patch_service import PatchCandidate, get_patch_generator
+from axiom.services.patch_service import (
+    PatchCandidate,
+    PatchGenerationError,
+    get_patch_generator,
+)
 
 router = APIRouter(prefix="/patches", tags=["patches"])
+logger = logging.getLogger(__name__)
 
 
 def _to_out(patch: Patch) -> PatchOut:
@@ -133,9 +139,16 @@ async def generate_patches(
     code = raw.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     language = EXT_TO_LANG.get(path.suffix.lower(), "python")
     generator = get_patch_generator()
-    candidates = await loop.run_in_executor(
-        None, lambda: generator.generate(code, file_path=str(path), language=language)
-    )
+    try:
+        candidates = await loop.run_in_executor(
+            None, lambda: generator.generate(code, file_path=str(path), language=language)
+        )
+    except PatchGenerationError as exc:  # leave the stored rows alone
+        logger.exception("patch generation failed for %s", path)
+        raise HTTPException(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "Patch generation failed; see the server log. Existing patches are unchanged.",
+        ) from exc
     if raw.startswith(codecs.BOM_UTF8):
         for c in candidates:
             if c.diff:

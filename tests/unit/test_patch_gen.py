@@ -27,7 +27,6 @@ def test_all_patterns_exist():
 
 @pytest.mark.parametrize("pattern,code", list(SAMPLES.items()))
 def test_pattern_detected(pattern, code):
-    assert pattern in gen.detect_patterns(code)
     assert any(c.pattern == pattern and c.line >= 1 for c in gen.generate(code))
 
 

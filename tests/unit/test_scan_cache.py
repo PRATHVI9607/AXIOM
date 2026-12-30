@@ -12,6 +12,7 @@ import pytest
 
 from axiom import cli
 from axiom.services import scan_cache as sc
+from axiom.services.patch_service import PatchGenerator
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -166,3 +167,22 @@ def test_ai_options_are_part_of_cache_key(
         get_settings.cache_clear()
         keys.add(sc._key(str(f), False))
     assert len(keys) == 4
+
+
+def test_crashed_patch_scan_is_not_cached_as_clean(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cache_env: Path
+) -> None:
+    src = tmp_path / "w.py"
+    src.write_text("import hashlib\n\ndef a(d):\n    return hashlib.md5(d).hexdigest()\n")
+    tasks = [(str(src), True, False)]
+
+    def crash(*_args: object) -> None:
+        raise KeyError("detector bug")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(PatchGenerator, "_generate", crash)
+        [(functions, patches)] = sc.scan_files(tasks, 1, cache_env)
+        assert "patch scan failed" in sc.scan_one(tasks[0])["warn"][0]
+    assert functions and patches == []
+    [(_, patches)] = sc.scan_files(tasks, 1, cache_env)
+    assert [c.pattern for c in patches] == ["weak_hash"]

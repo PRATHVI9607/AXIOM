@@ -63,7 +63,7 @@ def rules_hash() -> str:
 def scan_one(task: Task) -> dict[str, Any]:
     """Parse one file and (optionally) detect patches. Returns plain dicts; never raises."""
     from axiom.services.ast_service import detect_language, get_parser
-    from axiom.services.patch_service import PatchGenerator
+    from axiom.services.patch_service import PatchGenerationError, PatchGenerator
 
     path, want, test = task
     out: dict[str, Any] = {"functions": [], "patches": [] if want else None, "warn": []}
@@ -86,6 +86,8 @@ def scan_one(task: Task) -> dict[str, Any]:
             ]
         except (OSError, ValueError) as exc:
             out["warn"].append(f"patch scan skipped for {path}: {exc}")
+        except PatchGenerationError as exc:  # a warning also keeps the result out of the cache
+            out["warn"].append(f"patch scan failed for {path}: {exc}")
     return out
 
 

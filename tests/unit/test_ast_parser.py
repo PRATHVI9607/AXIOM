@@ -287,6 +287,12 @@ def test_c_real_world_recovery(fixture: str, expected: list[tuple[str, int]]) ->
 
 # name, start line and calls of every unit; each file is a reviewer repro against real C
 _C_REPROS: dict[str, list[tuple[str, int, list[str]]]] = {
+    "brace_at_column0.c": [("destroy", 1, ["release", "finish"])],
+    "neighbour_swallowed.c": [
+        ("get_flag", 1, ["one"]),
+        ("get_symbol_name", 9, ["two"]),
+        ("match_export_symbol", 14, ["three"]),
+    ],
     "split_while.c": [("reject", 1, ["next_ref", "dict_next", "check", "assert", "failed"])],
     "loop_macro.c": [("merge", 1, ["for_each_marker", "shift"])],
     "cplusplus_arms.c": [("input", 4, ["next"])],

@@ -14,7 +14,7 @@ import operator
 import os
 import re
 import stat
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -346,9 +346,13 @@ class ASTParser:
         from tree_sitter import QueryCursor
 
         data = source.encode("utf-8", "replace")
-        tree = parser.parse(data)
+        code = data
+        if language == "c" and b"__cplusplus" in data:
+            code = _C_CPLUSPLUS.sub(_spaces, data)  # same offsets: text still comes from data
+        tree = parser.parse(code)
+        chunks = []
         if language in ("c", "cpp") and tree.root_node.has_error:
-            tree = _recover_c(parser, data, tree)  # text still comes from data
+            chunks = _recover_c(parser, code, tree)
         imports: dict[str, str] = {}
 
         def text(n: Any) -> str:
@@ -368,9 +372,19 @@ class ASTParser:
         # scope stack: (end_byte, name, is_class, bases, unit-or-None)
         scopes: list[tuple[int, str, bool, tuple[str, ...], _Unit | None]] = []
         items: list[tuple[int, int, str, Any]] = []
-        caps = QueryCursor(self._query(parser, language)).captures(tree.root_node)
-        for kind, nodes in caps.items():
+        cursor = QueryCursor(self._query(parser, language))
+        for kind, nodes in cursor.captures(tree.root_node).items():
             items.extend((n.start_byte, -n.end_byte, kind, n) for n in nodes)
+        if chunks:  # recovered chunks replace what the whole-file parse saw there
+            los = [c[0] for c in chunks]
+            items = [
+                it
+                for it in items
+                if not ((i := bisect_right(los, it[0]) - 1) >= 0 and it[0] < chunks[i][1])
+            ]
+            for _lo, _hi, part in chunks:
+                for kind, nodes in cursor.captures(part.root_node).items():
+                    items.extend((n.start_byte, -n.end_byte, kind, n) for n in nodes)
         items.sort(key=_ITEM_KEY)  # document pre-order: outer node before the nodes it contains
         for start, neg_end, kind, node in items:
             while scopes and scopes[-1][0] <= start:
@@ -607,8 +621,9 @@ _C_BROKEN_Q = (
     "(function_definition declarator: (pointer_declarator declarator: "
     "(function_declarator declarator: (identifier) @n)))"
 )
-# a column-0 `}` ends a top-level construct: each candidate is judged by parsing only that chunk
-_C_CHUNK_END = re.compile(rb"^\}[^\n]*\n?", re.M)
+# a column-0 `}` with unindented code after it ends a top-level construct: the unit of recovery
+# (an indented next line means the brace only closed a block inside a function)
+_C_CHUNK_END = re.compile(rb"^\}[^\n]*\n(?=(?:[ \t]*\r?\n)*(?![ \t]))", re.M)
 
 
 def _spaces(m: re.Match[bytes]) -> bytes:
@@ -629,25 +644,41 @@ def _is_definition_name(leaf: Any) -> bool:
     return node is not None and node.type == "function_definition"
 
 
-def _recover_c(parser: Any, data: bytes, tree: Any) -> Any:
-    """Re-parse with what the grammar cannot read blanked (same offsets, so text is unchanged).
+def _recover_c(parser: Any, data: bytes, tree: Any) -> list[tuple[int, int, Any]]:
+    """(start, end, tree) for each broken top-level chunk that reads better on its own.
 
-    Every candidate is judged on its own, inside its top-level chunk: a re-parse of a few hundred
-    bytes, where even an incremental one of a whole broken file costs about 0.2 s per candidate.
+    Only that chunk is parsed (`included_ranges`, so offsets stay those of the file), with what the
+    grammar cannot read blanked: the cost follows the broken code, not the file size.
     """
-    from tree_sitter import Query, QueryCursor
+    from tree_sitter import Parser, Query, QueryCursor
 
     cursor = QueryCursor(Query(parser.language, _C_BROKEN_Q))
-    if parser.language.name == "c":
-        raw, data = data, _C_CPLUSPLUS.sub(_spaces, data)
-        if data != raw:
-            tree = parser.parse(data)
+    found = cursor.captures(tree.root_node)
+    broken = found.get("e", [])
+    if not broken:
+        return []
     ends = [m.end() for m in _C_CHUNK_END.finditer(data)]
+    hurt: set[int] = set()  # chunks an error node touches
+    for node in broken:
+        first = bisect_right(ends, node.start_byte)
+        hurt.update(range(first, bisect_right(ends, max(node.start_byte, node.end_byte - 1)) + 1))
+    # a broken construct running over a chunk boundary swallows its neighbours' functions
+    crossed: set[int] = set()
+    for node in tree.root_node.children if tree.root_node.type == "translation_unit" else []:
+        if node.has_error:
+            first_i = bisect_right(ends, node.start_byte)
+            last_i = bisect_right(ends, max(node.start_byte, node.end_byte - 1))
+            if first_i != last_i:
+                crossed.update(range(first_i, last_i + 1))
+    hurt |= crossed
+    spans = [(ends[i - 1] if i else 0, ends[i] if i < len(ends) else len(data), i) for i in hurt]
+    spans = sorted(x for x in spans if x[0] < x[1])
+    code = bytearray(data)
+    for lo, hi, _ in spans:
+        code[lo:hi] = _C_NOISE.sub(_spaces, data[lo:hi])
     chunks: dict[int, list[tuple[re.Pattern[bytes], re.Match[bytes]]]] = {}
-    code = _C_NOISE.sub(_spaces, data)
     for rx in (_C_DIRECTIVE, _C_ORPHAN_ELSE, _C_CALL, _C_BARE):
-        # last first: the macro next to a declaration has to go before the one above it
-        for m in reversed(list(rx.finditer(code))):
+        for m in (m for lo, hi, _ in spans for m in rx.finditer(code, lo, hi)):
             if rx is _C_CALL or rx is _C_BARE:
                 line = data.rfind(b"\n", 0, m.start(1)) + 1
                 if m.group(1) in _C_WORDS or data[line : m.start(1)].lstrip().startswith(b"#"):
@@ -655,111 +686,117 @@ def _recover_c(parser: Any, data: bytes, tree: Any) -> Any:
             if (
                 rx is _C_CALL
                 and m.group("semi")
-                and data[max(0, m.start() - 1) : m.start()]
-                not in (
-                    b"",
-                    b"\n",
-                )
+                and data[max(0, m.start() - 1) : m.start()] not in (b"", b"\n")
             ):
                 continue  # `name(..);` is a candidate only at column 0: elsewhere it is a call
             chunks.setdefault(bisect_right(ends, m.start(1)), []).append((rx, m))
-    # functions the whole-file parse already finds: a chunk read alone may not see them
-    seen = cursor.captures(tree.root_node).get("n", [])
-    out, old = bytearray(data), tree.copy()
-    for i, candidates in chunks.items():
-        lo = ends[i - 1] if i else 0
-        hi = ends[i] if i < len(ends) else len(data)
-        known = {n.text or b"" for n in seen if lo <= n.start_byte < hi}
-        chunk = _recover_chunk(parser, cursor, data[lo:hi], lo, candidates, known)
-        if chunk != data[lo:hi]:
-            out[lo:hi] = chunk
-            start, end = _point(data, lo), _point(data, hi)  # same length, same newlines
-            old.edit(lo, hi, hi, start, end, end)
-    return tree if out == data else parser.parse(bytes(out), old)
+    faults = sorted(n.start_byte for n in broken)
+    seen = sorted(found.get("n", []), key=lambda n: n.start_byte)
+    starts = [n.start_byte for n in seen]
+    out: list[tuple[int, int, Any]] = []
+    alone = Parser(parser.language)
+    row, at = 0, 0
+    for lo, hi, i in spans:
+        candidates = chunks.get(i, [])
+        if not candidates and i not in crossed:
+            continue
+        row, at = row + data.count(b"\n", at, lo), lo
+        alone.included_ranges = [_range(data, lo, hi, row)]
+        # functions the whole-file parse finds here: none may get lost
+        known = {n.text or b"" for n in seen[bisect_left(starts, lo) : bisect_left(starts, hi)]}
+        # a whole-file parse that did not collapse already says what is wrong in this chunk
+        errors = bisect_left(faults, hi) - bisect_left(faults, lo)
+        alone_only = i in crossed or tree.root_node.type == "ERROR"
+        baseline = None if alone_only else (tree, errors)
+        better = _recover_chunk(alone, cursor, data, candidates, known, baseline, i in crossed)
+        if better is not None:
+            out.append((lo, hi, better))
+    return out
 
 
-def _point(data: bytes, offset: int) -> tuple[int, int]:
-    return data.count(b"\n", 0, offset), offset - data.rfind(b"\n", 0, offset) - 1
+def _range(data: bytes, lo: int, hi: int, row: int) -> Any:
+    """tree-sitter range of the whole lines `data[lo:hi]`, `row` being the line of `lo`."""
+    from tree_sitter import Range
+
+    last = data.rfind(b"\n", lo, hi)
+    end = (row + data.count(b"\n", lo, hi), hi - (last + 1 if last >= 0 else lo))
+    return Range((row, 0), end, lo, hi)
 
 
 def _recover_chunk(
     parser: Any,
     cursor: Any,
-    chunk: bytes,
-    offset: int,
+    data: bytes,
     candidates: list[tuple[re.Pattern[bytes], re.Match[bytes]]],
     known: set[bytes],
-) -> bytes:
-    """`chunk` with the candidates blanked that leave it with fewer errors.
+    first: tuple[Any, int] | None,
+    crossed: bool,
+) -> Any:
+    """A tree of the parser's chunk with fewer errors than it has on its own, else None.
 
-    Tried as batches and one at a time, so one bad candidate cannot veto the others.
+    Delta debugging: all candidates at once (one parse in the usual case), and only when that
+    fails, halves of them, so a bad candidate cannot veto the others.
     """
 
-    def errors(tree: Any) -> int:
-        return len(cursor.captures(tree.root_node).get("e", []))
+    def judge(tree: Any) -> tuple[int, set[bytes]]:
+        got = cursor.captures(tree.root_node)
+        return len(got.get("e", [])), {n.text or b"" for n in got.get("n", [])}
 
-    def blank(buf: bytearray, a: int, b: int) -> None:
-        buf[a:b] = re.sub(rb"[^\r\n]", b" ", bytes(buf[a:b]))
-
-    tree = parser.parse(chunk)
-    before = errors(tree)
-    if not before:
-        return chunk
-
-    def names(tree: Any) -> set[bytes]:
-        """Names of the functions the tree defines."""
-        return {n.text for n in cursor.captures(tree.root_node).get("n", [])}
-
-    found = [(rx, s) for rx, m in candidates if (s := _eligible(tree, chunk, offset, rx, m))]
-    # a `MACRO(..)` the grammar took for a definition is no function to protect
+    if first:
+        tree, before = first
+        names = known
+    else:
+        tree = parser.parse(data)
+        before, names = judge(tree)
+        if not before:
+            # fine on its own: a neighbour caused the errors, which may have hidden functions too
+            return tree if crossed or names != known else None
     macros = {m.group(1) for rx, m in candidates if rx is _C_CALL}
-    declared = (known | names(tree)) - macros - _C_WORDS
-    spans = [s for _, s in found]
-    # batches first: several macros, or an `#if` with its `#endif`, often only parse together
-    together, together_errors = chunk, before
-    for batch in ([s for rx, s in found if rx is _C_DIRECTIVE], spans):
-        if not batch:
-            continue
-        buf = bytearray(chunk)
-        for a, b in batch:
-            blank(buf, a, b)
+    declared = (known | names) - macros - _C_WORDS  # a `MACRO(..)` "definition" is no function
+    # read alone it is the better view when it finds more, or the other one runs past the chunk
+    fallback = not first and declared <= names and (crossed or bool(names - known))
+    found = [(rx, s) for rx, m in candidates if (s := _eligible(tree, data, rx, m))]
+    if not found:
+        return tree if fallback else None
+    buf = bytearray(data)
+    best, best_tree = before, tree
+
+    def attempt(batch: list[tuple[re.Pattern[bytes], tuple[int, int]]], strict: bool) -> None:
+        nonlocal best, best_tree
+        if not best or not batch:
+            return
+        saved = [(a, bytes(buf[a:b])) for _, (a, b) in batch]
+        for _, (a, b) in batch:
+            buf[a:b] = re.sub(rb"[^\r\n]", b" ", bytes(buf[a:b]))
         new = parser.parse(bytes(buf))
-        count = errors(new)
-        if any(rx is _C_DIRECTIVE for rx, _ in found) and not declared <= names(new):
-            continue  # merging the arms of an `#if` must not swallow a function
-        if count < together_errors:
-            together, together_errors = bytes(buf), count
-        if not count:
-            return together
-    best, kept, trial = before, chunk, bytearray(chunk)
-    for rx, (a, b) in found:
-        if rx is _C_DIRECTIVE:
-            continue  # an `#if` without its `#endif` never parses: batches only
-        saved = trial[a:b]
-        blank(trial, a, b)
-        old = tree.copy()
-        start, end = _point(chunk, a), _point(chunk, b)
-        old.edit(a, b, b, start, end, end)
-        new = parser.parse(bytes(trial), old)  # incremental: only the edit is re-read
-        count = errors(new)
-        if count > best:
-            trial[a:b] = saved
-            continue
-        tree = new
-        if count < best:  # an even trade stays only if a later candidate pays it off
-            best, kept = count, bytes(trial)
-    return together if together_errors < best else kept
+        errors, new_names = judge(new)
+        if errors < best + (not strict) and declared <= new_names:
+            best, best_tree = errors, new
+            return
+        for a, old in reversed(saved):
+            buf[a : a + len(old)] = old
+        if len(batch) == 1:
+            return
+        # an `#if` and its `#endif` only parse together: keep the directives in one half
+        half = [c for c in batch if c[0] is _C_DIRECTIVE]
+        rest = [c for c in batch if c[0] is not _C_DIRECTIVE]
+        if not half or not rest:
+            half, rest = batch[: len(batch) // 2], batch[len(batch) // 2 :]
+        attempt(half, False)
+        attempt(rest, False)
+
+    attempt(found, True)
+    if best < before:
+        return best_tree
+    return tree if fallback else None
 
 
 def _eligible(
-    tree: Any, chunk: bytes, offset: int, rx: re.Pattern[bytes], m: re.Match[bytes]
+    tree: Any, data: bytes, rx: re.Pattern[bytes], m: re.Match[bytes]
 ) -> tuple[int, int] | None:
-    """The chunk range candidate `m` would blank, or None if the tree says it is not ours."""
-    start, end = m.start(1) - offset, m.end(1) - offset
-    a, b = (x - offset for x in m.span(0 if rx is _C_CALL else 1))
-    if a < 0 or b > len(chunk):
-        return None
-    leaf = node = tree.root_node.descendant_for_byte_range(start, end)
+    """The range candidate `m` would blank, or None if the tree says it is not ours."""
+    a, b = m.span(0 if rx is _C_CALL else 1)
+    leaf = node = tree.root_node.descendant_for_byte_range(m.start(1), m.end(1))
     if rx is not _C_DIRECTIVE and not (leaf.type.endswith("identifier") or leaf.type == "else"):
         return None  # macro body
     if rx is _C_CALL:
@@ -767,7 +804,7 @@ def _eligible(
             node = node.parent
         if node is not None:
             return None  # real calls in bodies are never blanked
-        if _C_ANNOTATION.match(chunk, b) and _is_definition_name(leaf):
+        if _C_ANNOTATION.match(data, b) and _is_definition_name(leaf):
             return None  # nor is a real definition
     return a, b
 

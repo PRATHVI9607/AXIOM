@@ -341,6 +341,8 @@ export interface Cycle {
   edges: number;
   path: string[];
   suggestions: CycleSuggestion[];
+  /** false: the cycle was too large to minimise, so some suggested cuts may be unnecessary. */
+  minimal: boolean;
 }
 export interface Hotspot {
   id: string;
@@ -438,7 +440,7 @@ function normalizeCycle(c: Rec): Cycle {
     target: str(first(s.target, s.to)),
     hint: str(first(s.hint, s.reason, s.suggestion)) || undefined,
   }));
-  return { nodes, size: num(c.size, nodes.length), edges: num(c.edges), path, suggestions: sugg };
+  return { nodes, size: num(c.size, nodes.length), edges: num(c.edges), path, suggestions: sugg, minimal: c.minimal !== false };
 }
 
 export function normalizeCycles(raw: unknown): Cycle[] {

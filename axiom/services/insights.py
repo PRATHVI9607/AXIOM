@@ -6,11 +6,13 @@ import hashlib
 import heapq
 import os
 import re
+import sys
 import textwrap
 import zlib
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable
 from graphlib import TopologicalSorter
+from itertools import groupby
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -1039,10 +1041,31 @@ def _delegates(f: ParsedFunction) -> bool:
     return isinstance(v.value if isinstance(v, ast.Await) else v, ast.Call)
 
 
+def _without_containers(mem: list[ParsedFunction]) -> list[ParsedFunction]:
+    """Drop members that contain another member of their file (`mem` sorted by file, line).
+
+    A function is not a clone of the code nested inside it.
+    """
+    drop: set[int] = set()
+    for _, in_file in groupby(mem, key=lambda f: f.file_path):
+        inner_end = sys.maxsize  # smallest end among members starting further down
+        for _, same_line in groupby(reversed(list(in_file)), key=lambda f: f.start_line):
+            starts_here = list(same_line)
+            ends = sorted(f.end_line for f in starts_here)
+            for f in starts_here:
+                if inner_end <= f.end_line or (len(ends) > 1 and ends[1] <= f.end_line):
+                    drop.add(id(f))
+            inner_end = min(inner_end, ends[0])
+    return [f for f in mem if id(f) not in drop]
+
+
 def clones(
     functions: list[ParsedFunction], *, min_tokens: int = 40, min_lines: int = 5
 ) -> list[dict[str, Any]]:
-    """Type-1/2 clone groups (exact hash) and near clones (5-shingle MinHash + LSH, J >= 0.85)."""
+    """Type-1/2 clone groups (exact hash) and near clones (5-shingle MinHash + LSH).
+
+    Every body of a near group has J >= 0.85 with the group leader; `similarity` is the lowest.
+    """
     cand: list[tuple[ParsedFunction, list[str]]] = []
     for f in functions:
         if (f.end_line - f.start_line + 1) < min_lines or not f.source_text:
@@ -1080,15 +1103,6 @@ def clones(
     for b in range(16):  # LSH: 16 bands x 4 rows
         for ri, row in enumerate(sig[:, 4 * b : 4 * b + 4].tolist()):
             buckets[(b, tuple(row))].append(ri)
-    parent = {r: r for r in reps}
-
-    def find(x: int) -> int:
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    sim: dict[int, float] = {}
     # distinct shingles of every body as dense ids, concatenated: body i is flat[ptr[i]:ptr[i + 1]]
     distinct = [np.unique(sets[r]) for r in reps]
     size = np.array([len(x) for x in distinct], np.int64)
@@ -1110,17 +1124,21 @@ def clones(
         mark[mine] = 0
         return np.asarray(inter / (size[i] + lens - inter))
 
-    # Single linkage over every pair sharing a bucket, with no size cap. Each body is compared once
-    # with the later bodies of its buckets that are not already in its family.
-    shared: dict[int, list[np.ndarray]] = defaultdict(list)
+    # Leader clustering: a body joins a group only if its Jaccard with that group's leader reaches
+    # 0.85, so chains of small edits cannot connect unrelated code. Only leaders compare.
+    shared: list[list[np.ndarray]] = [[] for _ in reps]
     for members in dict.fromkeys(tuple(m) for m in buckets.values() if len(m) > 1):  # bands repeat
-        arr = np.array(members, np.int64)  # ascending: bodies were bucketed in order
-        for at, i in enumerate(members[:-1]):
-            shared[i].append(arr[at + 1 :])
-    family = np.arange(len(reps))
-    for i in sorted(shared):
-        apart = [later[family[later] != family[i]] for later in shared[i]]
-        others = np.concatenate(apart)
+        arr = np.array(members, np.int64)
+        for i in members:
+            shared[i].append(arr)
+    free = np.ones(len(reps), bool)
+    near: list[tuple[list[int], float]] = []  # (bodies, lowest Jaccard with the leader)
+    # most bucket neighbours first: the centre of a family leads it, not one of its outliers
+    for i in sorted(range(len(reps)), key=lambda i: (-sum(map(len, shared[i])), i)):
+        if not free[i] or not shared[i]:
+            continue
+        free[i] = False
+        others = np.concatenate([arr[free[arr]] for arr in shared[i]])
         # Jaccard cannot reach 0.85 when the set sizes differ by more than that
         others = others[(size[others] >= 0.85 * size[i]) & (0.85 * size[others] <= size[i])]
         others.sort()  # then drop repeats (np.unique hashes, which is far slower here)
@@ -1130,34 +1148,17 @@ def clones(
         if not len(others):
             continue
         j = jaccard(i, others)
-        x = reps[i]
-        for k, score in zip(others[j >= 0.85].tolist(), j[j >= 0.85].tolist(), strict=True):
-            if family[k] != family[i]:
-                y = reps[k]
-                parent[find(y)] = find(x)
-                family[family == family[k]] = family[i]
-                sim[x] = min(sim.get(x, 1.0), score)
-                sim[y] = min(sim.get(y, 1.0), score)
-    comp_reps: dict[int, list[int]] = defaultdict(list)
-    for r in reps:
-        comp_reps[find(r)].append(r)
+        joined = others[j >= 0.85]
+        if len(joined):
+            free[joined] = False
+            bodies = sorted([reps[i], *(reps[k] for k in joined.tolist())])
+            near.append((bodies, float(j[j >= 0.85].min())))
 
     def group(kind: str, idxs: list[int], similarity: float) -> dict[str, Any]:
         mem = sorted(
             (cand[i][0] for i in idxs), key=lambda f: (f.file_path, f.start_line, f.function_name)
         )
-        # a function that contains another member of its own file is not a clone of it
-        mem = [
-            f
-            for f in mem
-            if not any(
-                g is not f
-                and g.file_path == f.file_path
-                and f.start_line <= g.start_line
-                and g.end_line <= f.end_line
-                for g in mem
-            )
-        ]
+        mem = _without_containers(mem)
         return {
             "kind": kind,
             "similarity": round(similarity, 4),
@@ -1177,12 +1178,7 @@ def clones(
     res = [group("exact", m, 1.0) for m in exact.values() if len(m) > 1]
     res = [g for g in res if len(g["members"]) > 1]
     # near groups list one representative per distinct body (exact twins are in exact groups)
-    res += [
-        g
-        for rs in comp_reps.values()
-        if len(rs) > 1
-        and len((g := group("near", rs, min(sim.get(x, 1.0) for x in rs)))["members"]) > 1
-    ]
+    res += [g for rs, low in near if len((g := group("near", rs, low))["members"]) > 1]
     res.sort(
         key=lambda g: (
             -g["tokens"] * len(g["members"]),

@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
+import random
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -290,3 +293,153 @@ def test_truncated_cycle_minimisation_is_reported(monkeypatch) -> None:
     assert "too large to minimise" in cli._cycle_text(
         {"example_path": ["a", "b", "a"], "break_suggestions": [], "minimal": False}
     )
+
+
+def test_partial_clone_diff_fetches_nothing_and_runs_no_remote_command(tmp_path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _repo(repo, {"a.py": "x = 1\n"})
+    write_files(repo, {"a.py": "x = 2\n"})
+    _commit(repo)
+    blob = subprocess.run(
+        ["git", "rev-parse", "HEAD~1:a.py"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+    (repo / ".git/objects" / blob[:2] / blob[2:]).unlink()  # missing, as in a blobless clone
+    marker = tmp_path / "MARKER"
+    for key, value in [
+        ("core.repositoryformatversion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.url", "ssh://example.invalid/r"),
+        ("remote.origin.promisor", "true"),
+        ("core.sshCommand", f"touch '{marker}'; false"),
+        ("protocol.ssh.allow", "always"),
+    ]:
+        _git(repo, "config", key, value)
+    with pytest.raises(RuntimeError):
+        cli.changed_hunks(repo, "HEAD~1")
+    assert not marker.exists()
+
+
+def test_changed_hunks_runs_no_smudge_filter_or_hook(tmp_path) -> None:
+    _repo(tmp_path, {"a.py": "x = 1\n"})
+    write_files(tmp_path, {"a.py": "x = 2\n"})
+    _commit(tmp_path)
+    env = cli._inert_env(tmp_path)
+    for key, value in [("core.hooksPath", os.devnull), ("protocol.allow", "never")]:
+        got = subprocess.run(
+            ["git", "config", "--get", key], cwd=tmp_path, env=env, capture_output=True, text=True
+        )
+        assert got.stdout.strip() == value
+    _git(tmp_path, "config", "filter.e.smudge", "touch MARKER")
+    env = cli._inert_env(tmp_path)
+    got = subprocess.run(
+        ["git", "config", "--get", "filter.e.smudge"], cwd=tmp_path, env=env, capture_output=True
+    )
+    assert got.stdout.strip() == b"" and env["GIT_NO_LAZY_FETCH"] == "1"
+
+
+APP_IMPORTS = [
+    ("app.py", "from conf import CMD\n\ndef f():\n    os.system(CMD)\n"),
+    ("app.py", "from conf import CMD as C\n\ndef f():\n    os.system(C)\n"),
+    ("app.py", "import conf\n\ndef f():\n    os.system(conf.CMD)\n"),
+    ("app.py", "from conf import *\n\ndef f():\n    os.system(CMD)\n"),
+    ("app.py", "from conf import CMD\nFULL = CMD + ' -l'\n\ndef f():\n    os.system(FULL)\n"),
+]
+
+
+@pytest.mark.parametrize(
+    ("app", "code"), APP_IMPORTS, ids=["name", "alias", "module", "wildcard", "derived"]
+)
+def test_base_gates_cross_file_readers_of_a_changed_constant(tmp_path, capsys, app, code) -> None:
+    other = "\n\ndef g():\n    return 1\n"
+    _repo(tmp_path, {"conf.py": "CMD = 'ls'\nOK = 1\n", app: "import os\n" + code + other})
+    write_files(tmp_path, {"conf.py": "CMD = 'rm'\nOK = 1\n"})
+    assert _gated(tmp_path, capsys) == {("app.py", "f")}
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"conf.js": "export const CMD = 'ls';\n",
+         "app.js": "import { CMD } from './conf';\nfunction f() { exec(CMD); }\nfunction g() {}\n"},
+        {"conf.go": "package a\nconst CMD = \"ls\"\n",
+         "app.go": "package a\nfunc f() { run(CMD) }\nfunc g() {}\n"},
+        {"conf.h": "#define CMD \"ls\"\n",
+         "app.c": "#include \"conf.h\"\nvoid f() { system(CMD); }\nvoid g() {}\n"},
+        {"conf.py": "CMD = 'ls'\n", "mid.py": "from conf import CMD\n\ndef h():\n    pass\n",
+         "app.py": "from mid import CMD\n\ndef f():\n    os.system(CMD)\n\ndef g():\n    pass\n"},
+    ],
+    ids=["js", "go-package", "c-include", "re-export"],
+)  # fmt: skip
+def test_base_gates_imported_constants_in_other_languages(tmp_path, capsys, files) -> None:
+    _repo(tmp_path, files)
+    conf = next(iter(files))
+    write_files(tmp_path, {conf: files[conf].replace("ls", "rm")})
+    assert {f for _, f in _gated(tmp_path, capsys)} - {"<module>"} == {"f"}
+
+
+# ── clone groups ──────────────────────────────────────────────────────────
+def _body(name: str, lines: list[str]) -> ParsedFunction:
+    src = f"def {name}(a, b, c):\n" + "".join(f"    {ln}\n" for ln in lines)
+    return ParsedFunction(name, f"{name}.py", "python", name, 1, len(lines) + 1, src)
+
+
+def _jaccard(a: ParsedFunction, b: ParsedFunction) -> float:
+    def shingles(f: ParsedFunction) -> set[tuple[str, ...]]:
+        t = ins._tokens(f.source_text)
+        return {tuple(t[i : i + 5]) for i in range(len(t) - 4)}
+
+    x, y = shingles(a), shingles(b)
+    return len(x & y) / len(x | y)
+
+
+def _line(rnd: random.Random) -> str:
+    return " ".join(rnd.choice("+-*/%&|^<>.,:;?@") for _ in range(10))
+
+
+def test_drifting_edits_do_not_chain_into_one_clone_group() -> None:
+    rnd = random.Random(2)
+    lines = [_line(rnd) for _ in range(60)]
+    fns = []
+    for k in range(60):  # each body is one edit away from the previous one, far from the first
+        lines = list(lines)
+        lines[k] = _line(rnd)
+        fns.append(_body(f"f{k}", lines))
+    assert _jaccard(fns[0], fns[1]) > 0.85 > 0.2 > _jaccard(fns[0], fns[-1])
+    by_id = {f.id: f for f in fns}
+    groups = ins.clones(fns)
+    assert len(groups) > 1
+    for g in groups:
+        members = [by_id[m["function_id"]] for m in g["members"]]
+        leader_scores = [min(_jaccard(a, b) for b in members if b is not a) for a in members]
+        # the reported figure is the leader's lowest score, and it is a real one of at least 0.85
+        assert g["similarity"] >= 0.85
+        assert any(g["similarity"] == pytest.approx(x, abs=1e-4) for x in leader_scores)
+
+
+def test_star_of_variants_is_one_group_led_by_its_centre() -> None:
+    rnd = random.Random(3)
+    centre = [_line(rnd) for _ in range(40)]
+    spokes = []
+    for k in range(6):
+        lines = list(centre)
+        for at in (6 * k + 1, 6 * k + 3):  # spokes differ from each other in four lines
+            lines[at] = _line(rnd)
+        spokes.append(_body(f"s{k}", lines))
+    fns = [*spokes, _body("centre", centre)]  # the centre comes last on purpose
+    assert all(_jaccard(fns[-1], s) >= 0.85 > _jaccard(spokes[0], spokes[1]) for s in spokes)
+    (group,) = ins.clones(fns)
+    assert len(group["members"]) == 7
+    assert group["similarity"] == pytest.approx(min(_jaccard(fns[-1], s) for s in spokes), abs=1e-4)
+
+
+def test_nested_member_filter_handles_many_members_of_one_file() -> None:
+    def fn(name: str, start: int, end: int) -> ParsedFunction:
+        return ParsedFunction(name, "a.py", "python", name, start, end, "")
+
+    outer, inner, twin, other = fn("o", 1, 9), fn("i", 2, 5), fn("t", 10, 12), fn("u", 10, 12)
+    assert ins._without_containers([outer, inner, twin, other]) == [inner]
+    many = [fn(str(i), 3 * i + 1, 3 * i + 2) for i in range(30_000)]
+    started = time.process_time()
+    assert len(ins._without_containers(many)) == 30_000
+    assert time.process_time() - started < 2  # the pairwise version takes minutes

@@ -73,7 +73,7 @@ def test_insights_perf_10k_functions_30k_edges():
 
 
 def family_cost() -> tuple[float, int]:
-    """(time of clones on 6000 near clones / time on 6000 identical ones, biggest group).
+    """(time of clones on 6000 near clones / time on 6000 identical ones, bodies grouped).
 
     Identical bodies only cost the per-function work, so the ratio is the price of comparing them
     and does not depend on how fast or loaded the machine is.
@@ -97,7 +97,7 @@ def family_cost() -> tuple[float, int]:
     t1 = time.process_time()
     groups = ins.clones(near)
     ratio = (time.process_time() - t1) / (t1 - t0)
-    return ratio, max(len(g["members"]) for g in groups)
+    return ratio, sum(len(g["members"]) for g in groups)
 
 
 def test_clones_perf_large_near_clone_family() -> None:
@@ -112,10 +112,10 @@ def test_clones_perf_large_near_clone_family() -> None:
         check=True,
         timeout=600,
     )
-    ratio, biggest = out.stdout.split()
+    ratio, grouped = out.stdout.split()
     print(f"insights clones(family): {float(ratio):.1f}x the identical-bodies cost (limit 4)")
     assert float(ratio) < 4  # ~2 now; ~7 when each pair was re-examined per LSH band
-    assert int(biggest) > 5000
+    assert int(grouped) > 5000  # no bucket cap: (nearly) every body finds a group
 
 
 def test_cycles_perf_40k_node_component() -> None:

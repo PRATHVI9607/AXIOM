@@ -33,8 +33,12 @@ axiom check . --base origin/main --format sarif > axiom.sarif
 axiom check . --format github                                # ::warning annotations
 ```
 
-With `--base`, only changed lines (functions or module statements) are gated; a function also counts
-as changed when a module-level value it reads changes. Callers' blast radius is computed on the full
+With `--base`, only changed lines (functions or module statements) are gated. A function also counts
+as changed when it reads a module-level value the change affected: one defined in its own file, or
+imported from the changed file (`from conf import CMD`, `import conf` + `conf.CMD`, wildcard imports,
+C includes, same-package Go and Java), including values derived from it and re-exports through files
+that contain functions. Values reached any other way (a re-export through a file with no functions,
+`getattr`, runtime configuration) are not followed. Callers' blast radius is computed on the full
 repo graph. `--fail-on-new` also fails on new vulnerabilities that have a verified patch.
 Test/fixture code is skipped by default; `--include-tests` opts back in, `--exclude GLOB` (repeatable) and a root `.axiomignore` skip more.
 Exit codes: 0 pass, 1 gate tripped, 2 error. GitHub Action:

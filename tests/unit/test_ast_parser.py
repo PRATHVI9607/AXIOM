@@ -222,7 +222,7 @@ def test_c_macro_call_before_function_keeps_the_real_name(tmp_path: Path) -> Non
         "static inline u32 category(long nr) {\n  switch (nr) { case 1: return 1; }\n"
         "  return 0;\n}\n"
     )
-    for name, start in (("t.bpf.c", 3), ("t.h", 1)):  # the C++ grammar (.h) keeps a workaround
+    for name, start in (("t.bpf.c", 3), ("t.h", 3)):
         (tmp_path / name).write_text(src)
         fns = get_parser().parse_file(str(tmp_path / name))
         assert [(f.function_name, f.start_line) for f in fns] == [("category", start)]
@@ -249,23 +249,55 @@ def test_c_macro_definition_bodies_are_units() -> None:
     path = Path(__file__).parents[2] / "axiom/ebpf/syscall_tracer.bpf.c"
     fns = get_parser().parse_file(str(path))
     lines = path.read_text().splitlines()
+    probes = [f"TRACEPOINT_PROBE(syscalls, sys_enter_{n})" for n in ("openat", "execve")]
+    probes += [f"TRACEPOINT_PROBE(syscalls, sys_enter_{n})" for n in ("connect", "setuid")]
     assert [f.function_name for f in fns] == [
         "in_scope",
         "fill_common",
-        *["TRACEPOINT_PROBE"] * 4,
+        *probes,
         "syscall_category",
-        "TRACEPOINT_PROBE",
+        "TRACEPOINT_PROBE(raw_syscalls, sys_enter)",
     ]
     for f in fns:  # every unit starts on its real header line
-        assert f"{f.function_name}(" in lines[f.start_line - 1]
+        assert f.function_name.split("(")[0] + "(" in lines[f.start_line - 1]
         assert f.source_text.startswith(lines[f.start_line - 1])
     assert "fill_common" in fns[2].calls
-    assert "TRACEPOINT_PROBE" not in fns[2].calls
+    assert not any(c.startswith("TRACEPOINT_PROBE") for c in fns[2].calls)
 
 
-def test_c_projects_saved_as_cpp_still_scan_c_files(tmp_path: Path) -> None:
-    (tmp_path / "a.c").write_text("int f(void) { return 0; }\n")
-    assert collect_source_files(str(tmp_path), ["cpp"]) == [str(tmp_path / "a.c")]
+@pytest.mark.parametrize(
+    ("fixture", "expected"),
+    [
+        ("macro_before.c", [("get_name", 3)]),
+        ("macro_before_two.c", [("get_name", 4)]),
+        ("macro_before.h", [("get_name", 3)]),
+        ("attr_macro.c", [("check_msg", 1)]),
+        ("define_between_else.c", [("g", 1)]),
+        ("define_split_blocks.c", [("g", 1), ("h", 14)]),
+        ("ifdef_braces.c", []),  # unbalanced braces: nothing, but no `if` unit
+        ("pp_else_if.c", [("g", 1)]),
+        ("knr.c", [("MAIN", 1)]),
+    ],
+)
+def test_c_real_world_recovery(fixture: str, expected: list[tuple[str, int]]) -> None:
+    fns = get_parser().parse_file(str(FIX / "c" / fixture))
+    assert [(f.function_name, f.start_line) for f in fns] == expected
+    if fixture == "define_between_else.c":
+        assert fns[0].calls == ["x", "strncmp", "y"]
+
+
+def test_c_family_language_filter_and_stable_macro_ids(tmp_path: Path) -> None:
+    for name in ("a.c", "b.h", "c.py"):
+        (tmp_path / name).write_text("int f(void) { return 0; }\n")
+    both = [str(tmp_path / "a.c"), str(tmp_path / "b.h")]
+    for lang in ("c", "cpp"):
+        assert collect_source_files(str(tmp_path), [lang]) == both
+    one, two = "P(a, x) {\n  f();\n}\n", "P(a, y)\n{\n  g();\n}\n"
+    ids = [
+        {f.function_name: f.id for f in get_parser().parse_file("m.c", src)}
+        for src in (one + two, two + one)
+    ]
+    assert ids[0] == ids[1] and sorted(ids[0]) == ["P(a, x)", "P(a, y)"]
 
 
 def test_internal_parser_failure_raises_and_worker_keeps_what_it_had(tmp_path, monkeypatch):

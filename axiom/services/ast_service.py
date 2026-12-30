@@ -18,7 +18,7 @@ from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 logger = logging.getLogger(__name__)
 
@@ -337,6 +337,8 @@ class ASTParser:
 
         data = source.encode("utf-8", "replace")
         tree = parser.parse(data)
+        if language in ("c", "cpp") and tree.root_node.has_error:
+            tree = parser.parse(_mask_c_macros(data))  # same offsets: text still comes from data
         imports: dict[str, str] = {}
 
         def text(n: Any) -> str:
@@ -543,15 +545,55 @@ class ASTParser:
         return len(lines)
 
 
+# `#define` / `#undef` with its continuation lines: between `}` and `else` it breaks the parse.
+_C_DEFINE = re.compile(rb"^[ \t]*#[ \t]*(?:define|undef)\b(?:[^\n]*\\\r?\n)*[^\n]*", re.M)
+_C_ARGS = rb"\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"
+# the header of a macro-defined function body: `NAME(..)` at column 0, right before its `{`
+_C_HEAD = re.compile(rb"^([A-Za-z_]\w*)[ \t]*" + _C_ARGS + rb"\s*\Z", re.M)
+# A file-scope `MACRO(..)` line: after a finished construct, not followed by a body or by
+# indented (K&R parameter / continuation) lines.
+_C_FILE_MACRO = re.compile(
+    rb"^[A-Z_][A-Z0-9_]+[ \t]*" + _C_ARGS + rb"[ \t]*;?[ \t]*(?=\r?$)(?!\s*\{)(?!(?:\r?\n)+[ \t])",
+    re.M,
+)
+# `static void PRINTF(5, 6) name(`: an attribute macro between the specifiers and the name.
+_C_ATTR_MACRO = re.compile(
+    rb"^(?:[A-Za-z_]\w*[ \t*]+)+?([A-Z_][A-Z0-9_]+" + _C_ARGS + rb")(?=\s*\**\s*[A-Za-z_]\w*\s*\()",
+    re.M,
+)
+
+
+def _mask_c_macros(data: bytes) -> bytes:
+    """Blank the macros neither C grammar can parse, keeping every byte offset and newline."""
+    out = bytearray(data)
+
+    def blank(a: int, b: int) -> None:
+        out[a:b] = re.sub(rb"[^\r\n]", b" ", data[a:b])
+
+    for m in _C_DEFINE.finditer(data):
+        blank(*m.span())
+    for m in _C_ATTR_MACRO.finditer(data):
+        blank(*m.span(1))
+    for m in _C_FILE_MACRO.finditer(data):
+        if _finished(data[max(0, m.start() - 400) : m.start()]):
+            blank(*m.span())
+    return bytes(out)
+
+
+def _finished(before: bytes) -> bool:
+    """Does the code before a column-0 macro end a construct (so it is not a name after a type)?"""
+    last = before.rstrip().rsplit(b"\n", 1)[-1].lstrip()
+    return not last or last.endswith((b";", b"}", b")", b"*/")) or last.startswith((b"#", b"//"))
+
+
 # ── tree-sitter helpers (module level: pure functions of node + text getter) ──
 def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
     """Return (function name, receiver/qualifier or "") or None if node is not a named unit."""
     t = node.type
     if language == "c" and t == "compound_statement":
         head = _c_macro_head(node)
-        if head is None:
-            return None
-        return text(head.named_children[0].child_by_field_name("function")), ""
+        # the arguments tell `TRACEPOINT_PROBE(a, b)` units apart, so ids ignore their order
+        return (head.text, "") if head else None
     if language in ("c", "cpp"):
         d = node.child_by_field_name("declarator")
         while d is not None and d.type != "function_declarator":
@@ -568,21 +610,8 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
             d = nxt
         if d is None:
             return None
-        ps = d.child_by_field_name("parameters")
-        if language == "cpp" and ps is not None and any(c.type == "ERROR" for c in ps.children):
-            # `MACRO(a, 1);` with no return type swallows the next function's header into its
-            # "parameters": the real function is the declarator inside the last one.
-            stack = ps.named_children[-1:]
-            inner = None
-            while stack and inner is None:
-                n = stack.pop()
-                inner = n if n.type == "function_declarator" else None
-                stack.extend(n.named_children)
-            if inner is None:
-                return None
-            d = inner
         nm = d.child_by_field_name("declarator")
-        if nm is None:
+        if nm is None or text(nm) in _C_KEYWORDS:  # `#if .. else if (x) {` recovery debris
             return None
         full = text(nm).replace("::", ".")
         if nm.type == "template_function" or "<" in full and nm.type != "operator_name":
@@ -621,27 +650,43 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
     return None
 
 
-def _c_macro_head(node: Any) -> Any:
-    """The `MACRO(a, b)` header of a top-level C macro definition body, else None.
+_C_KEYWORDS = frozenset({"if", "else", "for", "while", "do", "switch", "return", "sizeof"})
+
+
+class _MacroHead(NamedTuple):
+    start_byte: int
+    start_point: tuple[int, int]
+    text: str
+
+
+def _c_macro_head(node: Any) -> _MacroHead | None:
+    """The `MACRO(a, b)` header of a file-scope C macro definition body, else None.
 
     The C grammar has no implicit-type functions, so `TRACEPOINT_PROBE(a, b) { .. }` parses as a
-    call missing its `;` followed by a bare block.
+    bare block after a call (or after recovery debris): the header is read from the source.
     """
     if node.type != "compound_statement":
         return None
-    p = node.parent
-    while p is not None and p.type.startswith("preproc_"):
-        p = p.parent
-    if p is None or p.type != "translation_unit":
+    root, p = node, node.parent
+    while p is not None:
+        if p.type not in ("translation_unit", "ERROR") and not p.type.startswith("preproc_"):
+            return None  # inside a (possibly broken) function or type
+        root, p = p, p.parent
+    start = node.start_byte - root.start_byte
+    lo = max(0, start - 600)
+    window = root.text[lo:start]
+    m = _C_HEAD.search(window)
+    if m is None or m.group(1).decode("ascii", "replace") in _C_KEYWORDS:
         return None
-    prev = node.prev_named_sibling
-    while prev is not None and prev.type == "comment":
-        prev = prev.prev_named_sibling
-    if prev is None or prev.type != "expression_statement" or not prev.children[-1].is_missing:
+    if not _finished(window[: m.start()]):
         return None
-    call = prev.named_children[0]
-    fn = call.child_by_field_name("function") if call.type == "call_expression" else None
-    return prev if fn is not None and fn.type == "identifier" else None
+    header = window[m.start() :].rstrip()
+    line = node.start_point[0] - window[m.start() :].count(b"\n")
+    return _MacroHead(
+        root.start_byte + lo + m.start(),
+        (line, 0),
+        " ".join(header.decode("utf-8", "replace").split())[:120],
+    )
 
 
 def _module_lambda_name(node: Any, text: Any) -> str:
@@ -1156,8 +1201,8 @@ def collect_source_files(
     if not os.path.isdir(root):
         return []
     wanted = {lang.lower() for lang in languages} if languages else None
-    if wanted and "cpp" in wanted:
-        wanted.add("c")  # projects saved as "cpp" keep scanning their C files
+    if wanted and wanted & {"c", "cpp"}:
+        wanted |= {"c", "cpp"}  # one family: `.h` is tagged cpp, older projects saved `.c` as cpp
     files: list[str] = []
     root_real = Path(root).resolve()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):

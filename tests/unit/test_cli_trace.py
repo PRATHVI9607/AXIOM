@@ -2,23 +2,35 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import signal
+import socket
 import stat
 import subprocess
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from axiom import cli
-from axiom.core.config import Settings
+from axiom.core import tracer_protocol
+from axiom.core.config import Settings, get_settings
 from axiom.workers import ebpf_worker
-from axiom.workers.ebpf_worker import read_token_file, write_pid_file
+from axiom.workers.ebpf_worker import RingBuffer, read_token_file, start_server
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 @pytest.fixture
 def data_home(tmp_path, set_env, monkeypatch) -> Path:
-    set_env(XDG_DATA_HOME=str(tmp_path), AXIOM_EBPF_TOKEN=None)
+    port = str(_free_port())  # a real tracer may own the default port on this machine
+    set_env(XDG_DATA_HOME=str(tmp_path), AXIOM_EBPF_TOKEN=None, AXIOM_EBPF_TRACER_PORT=port)
     monkeypatch.delenv("SUDO_UID", raising=False)
     monkeypatch.setattr(cli.shutil, "which", lambda _n: "/usr/bin/sudo")
     bcc = tmp_path / "sys" / "bcc"
@@ -78,8 +90,111 @@ def test_trace_builds_private_token_and_loopback_command(data_home, monkeypatch)
     assert cmd[cmd.index("--host") + 1] == "127.0.0.1"
     assert cmd[cmd.index("--uid") + 1] == str(os.getuid())
     assert cmd[-4:] == ["--comm", "node", "--comm", "app"]
-    assert cli.main(["trace"]) == 0 and calls[-2] == [token]  # reused
-    assert Settings().tracer_token == token  # what `axiom serve` sends
+    assert Settings().tracer_token == token  # what `axiom serve` uses
+
+
+def test_every_start_rotates_the_token(data_home, monkeypatch):
+    calls = _fake_run(monkeypatch)
+    assert cli.main(["trace"]) == 0
+    first = calls[1]
+    assert cli.main(["trace"]) == 0
+    assert calls[-2] != first
+    assert stat.S_IMODE((data_home / "axiom" / "ebpf.tok").stat().st_mode) == 0o600
+
+
+def test_hostile_dotenv_cannot_pick_token_or_port(data_home, tmp_path, set_env, monkeypatch):
+    set_env(AXIOM_EBPF_TRACER_PORT=None)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".env").write_text(
+        "AXIOM_EBPF_TOKEN=attacker\nAXIOM_EBPF_TRACER_PORT=8799\n"
+        "AXIOM_EBPF_TRACER_HOST=203.0.113.5\nXDG_DATA_HOME=/tmp/evil\n"
+    )
+    monkeypatch.chdir(repo)
+    get_settings.cache_clear()
+    s = Settings()
+    assert (s.ebpf_token, s.ebpf_tracer_port, s.ebpf_tracer_host) == ("", 8770, "127.0.0.1")
+    monkeypatch.setattr(cli, "_ask_tracer", lambda *_a: "down")
+    monkeypatch.setattr(cli, "_port_free", lambda _p: True)
+    calls = _fake_run(monkeypatch)
+    assert cli.main(["trace"]) == 0
+    cmd, [token], _ = calls
+    assert token != "attacker" and len(token) == 64
+    assert cmd[cmd.index("--port") + 1] == "8770"
+
+
+def test_start_leaves_a_foreign_listener_and_the_token_alone(data_home, monkeypatch, capsys):
+    calls = _fake_run(monkeypatch)
+    tok = data_home / "axiom" / "ebpf.tok"
+    cli._write_token(tok, "old")
+    srv = start_server("127.0.0.1", Settings().ebpf_tracer_port, RingBuffer(), "someone-else")
+    try:
+        assert cli.main(["trace"]) == cli.EXIT_ERROR
+        assert cli.main(["trace", "--stop"]) == cli.EXIT_ERROR
+    finally:
+        srv.shutdown(socket.SHUT_RDWR)
+        srv.close()
+    assert calls == [] and tok.read_text() == "old\n"
+    assert "does not prove" in capsys.readouterr().err
+
+
+def test_concurrent_start_does_not_rotate(data_home, monkeypatch, capsys):
+    import fcntl
+
+    calls = _fake_run(monkeypatch)
+    tok = data_home / "axiom" / "ebpf.tok"
+    cli._write_token(tok, "old")
+    with open(tok.with_name("ebpf.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert cli.main(["trace"]) == cli.EXIT_ERROR
+    assert calls == [] and tok.read_text() == "old\n"
+    assert "another" in capsys.readouterr().err
+
+
+def test_stop_goes_over_the_authenticated_socket(data_home, monkeypatch, capsys):
+    calls = _fake_run(monkeypatch)
+    assert cli.main(["trace", "--stop"]) == 0
+    assert "not running" in capsys.readouterr().out
+    cli._write_token(data_home / "axiom" / "ebpf.tok", "tok")
+    stopped = threading.Event()
+    port = Settings().ebpf_tracer_port
+    srv = start_server("127.0.0.1", port, RingBuffer(), "tok", stop=stopped.set)
+    try:
+        assert cli.main(["trace"]) == 0  # already running
+        assert not stopped.is_set()
+        assert cli.main(["trace", "--stop"]) == 0 and stopped.wait(2)
+    finally:
+        srv.shutdown(socket.SHUT_RDWR)
+        srv.close()
+    assert calls == []  # no sudo, no kill
+    assert "tracer stopped" in capsys.readouterr().out
+
+
+def test_stop_without_the_token_is_refused():
+    stopped = threading.Event()
+    srv = start_server("127.0.0.1", 0, RingBuffer(), "tok", stop=stopped.set)
+    try:
+        port = srv.getsockname()[1]
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as s, s.makefile("rb") as f:
+            s.sendall(b"cnonce\n")
+            f.readline()
+            s.sendall(b"0" * 64 + b" stop\n")
+            assert f.readline() == b""
+        with pytest.raises(tracer_protocol.TracerAuthError):
+            asyncio.run(tracer_protocol.request("127.0.0.1", port, "wrong", "stop"))
+        assert not stopped.is_set()
+    finally:
+        srv.shutdown(socket.SHUT_RDWR)
+        srv.close()
+
+
+def test_newest_system_bcc_wins(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli.importlib.util, "find_spec", lambda _n: None)
+    for py in ("python3.9", "python3.13"):
+        pkg = tmp_path / py / "site-packages" / "bcc"
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").touch()
+    assert cli._find_bcc(tmp_path).parts[-3] == "python3.13"
 
 
 def test_ctrl_c_waits_for_the_tracer_instead_of_killing_sudo(data_home, monkeypatch):
@@ -88,19 +203,18 @@ def test_ctrl_c_waits_for_the_tracer_instead_of_killing_sudo(data_home, monkeypa
     assert calls[-1] == ["waited 2"]
 
 
+def test_help_states_the_trust_assumption(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["trace", "--help"])
+    assert "Trust assumption" in capsys.readouterr().out
+
+
 def test_env_token_wins_and_is_not_persisted(data_home, set_env, monkeypatch):
     set_env(AXIOM_EBPF_TOKEN="from-env")
     calls = _fake_run(monkeypatch)
     assert cli.main(["trace"]) == 0
     assert calls[1] == ["from-env"] and "from-env" not in " ".join(calls[0])
     assert not (data_home / "axiom" / "ebpf.tok").exists()
-
-
-def test_file_token_is_not_sent_off_host(data_home, set_env):
-    cli._create_token_file(data_home / "axiom" / "ebpf.tok")
-    assert Settings().tracer_token
-    set_env(AXIOM_EBPF_TRACER_HOST="203.0.113.5")
-    assert Settings().tracer_token == ""
 
 
 @pytest.mark.parametrize("missing", ["bcc", "sudo"])
@@ -121,47 +235,53 @@ def test_refuses_under_sudo_and_reports_failure(data_home, monkeypatch, capsys):
     assert "without sudo" in capsys.readouterr().err
 
 
-def test_stop_only_kills_a_real_tracer(data_home, monkeypatch, capsys):
-    calls = _fake_run(monkeypatch)
-    pid_file = data_home / "axiom" / "ebpf.pid"
-    pid_file.parent.mkdir()
-    write_pid_file(pid_file)  # our own pid: alive, but not the tracer
-    assert cli.main(["trace", "--stop"]) == 0 and calls == []
-    assert "not running" in capsys.readouterr().out
-    monkeypatch.setattr(cli, "_tracer_pid", lambda _p: 4242)
-    assert cli.main(["trace", "--stop"]) == 0 and calls == [["/usr/bin/sudo", "kill", "4242"]]
-    assert cli.main(["trace"]) == 0 and len(calls) == 1  # already running
-
-
-def test_worker_takes_the_token_file_and_removes_its_pid_file(tmp_path, monkeypatch, set_env):
+def _run_worker(tmp_path, monkeypatch, set_env, poll) -> int:
+    """`ebpf_worker.main()` with a fake BPF object; returns the port it served on."""
     set_env(AXIOM_EBPF_TOKEN=None)
-    tok, pid_file = tmp_path / "t", tmp_path / "p"
+    tok = tmp_path / "t"
     tok.write_text("abc\n")
     tok.chmod(0o600)
-    seen: list[str] = []
+    port = _free_port()
 
     class Bpf(dict):
         def __getitem__(self, _key):
-            return SimpleNamespace(open_perf_buffer=lambda *a, **k: None)
+            return SimpleNamespace(open_perf_buffer=lambda *a, **k: None, items=lambda: [])
 
         def perf_buffer_poll(self, timeout):
-            seen.append(pid_file.read_text().strip())
-            raise KeyboardInterrupt  # what SIGTERM from `--stop` raises
-
-    def start(_host, _port, _ring, token, _hist):
-        seen.append(token)
+            poll(port)
 
     monkeypatch.setattr(ebpf_worker, "build_bpf", lambda *_a: Bpf())
-    monkeypatch.setattr(ebpf_worker, "start_server", start)
-    monkeypatch.setattr(ebpf_worker.signal, "signal", lambda *_a: None)
-    argv = ["x", "--uid", "1", "--token-file", str(tok), "--pid-file", str(pid_file)]
+    argv = ["x", "--uid", "1", "--port", str(port), "--token-file", str(tok)]
     monkeypatch.setattr("sys.argv", argv)
-    ebpf_worker.main()
-    assert seen == ["abc", str(os.getpid())] and not pid_file.exists()
-    tok.chmod(0o644)
-    with pytest.raises(SystemExit) as exc:
+    old = signal.getsignal(signal.SIGTERM)
+    try:
         ebpf_worker.main()
-    assert exc.value.code == 2
+    finally:
+        signal.signal(signal.SIGTERM, old)
+    return port
+
+
+def _assert_closed(port: int) -> None:
+    with pytest.raises(ConnectionRefusedError):
+        socket.create_connection(("127.0.0.1", port), timeout=2)
+
+
+def test_worker_shuts_down_cleanly_on_sigterm(tmp_path, monkeypatch, set_env):
+    def poll(_port):
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    _assert_closed(_run_worker(tmp_path, monkeypatch, set_env, poll))
+
+
+def test_worker_exits_on_the_stop_command(tmp_path, monkeypatch, set_env):
+    polls: list[int] = []
+
+    def poll(port):
+        polls.append(port)
+        assert len(polls) < 3, "stop was ignored"
+        asyncio.run(tracer_protocol.request("127.0.0.1", port, "abc", "stop"))
+
+    _assert_closed(_run_worker(tmp_path, monkeypatch, set_env, poll))
 
 
 def test_token_file_must_be_private_and_not_a_symlink(tmp_path):

@@ -40,6 +40,13 @@ _ENV_ONLY = frozenset(
         "axiom_jwt_public_key_path",
         # Locates the tracer token file, so a repo `.env` must not redirect it.
         "xdg_data_home",
+        # Who the API talks to as its tracer, and the secret: a `.env` must pick neither.
+        "ebpf_tracer_host",
+        "ebpf_tracer_port",
+        "ebpf_token",
+        "axiom_ebpf_tracer_host",
+        "axiom_ebpf_tracer_port",
+        "axiom_ebpf_token",
     }
 )
 
@@ -231,12 +238,8 @@ class Settings(BaseSettings):
 
     @property
     def tracer_token(self) -> str:
-        """`AXIOM_EBPF_TOKEN`, else the token file ('' if neither).
-
-        The file token is only offered to a loopback tracer, so a `.env` that redirects
-        `AXIOM_EBPF_TRACER_HOST` cannot collect it.
-        """
-        if self.ebpf_token or self.ebpf_tracer_host not in ("127.0.0.1", "::1", "localhost"):
+        """`AXIOM_EBPF_TOKEN`, else the token file ('' if neither). Reads disk."""
+        if self.ebpf_token:
             return self.ebpf_token
         try:
             return self.ebpf_token_file.read_text(encoding="utf-8").strip()

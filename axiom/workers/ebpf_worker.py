@@ -18,6 +18,7 @@ import hmac
 import json
 import logging
 import os
+import secrets
 import signal
 import socket
 import stat
@@ -26,6 +27,8 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from axiom.core.tracer_protocol import MAX_LINE, proof
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [ebpf] %(message)s")
 logger = logging.getLogger(__name__)
@@ -64,14 +67,6 @@ def read_token_file(path: str, owner_uid: int) -> str:
         return fh.read(512).strip()
 
 
-def write_pid_file(path: Path) -> None:
-    """Write our pid for `axiom trace --stop`; never writes through a planted symlink."""
-    path.unlink(missing_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-    with os.fdopen(fd, "w") as fh:
-        fh.write(f"{os.getpid()}\n")
-
-
 def build_bpf(uid: int | None, comms: list[str]) -> Any:
     """Compile and load the eBPF program with the scope filter. Requires bcc + root."""
     from bcc import BPF  # lazy: module stays importable without bcc
@@ -91,17 +86,6 @@ def build_bpf(uid: int | None, comms: list[str]) -> Any:
     return bpf
 
 
-def _token_ok(conn: socket.socket, token: str) -> bool:
-    """Read the client's first line and compare it to the shared token in constant time."""
-    buf = b""
-    while b"\n" not in buf and len(buf) < 512:
-        chunk = conn.recv(256)
-        if not chunk:
-            break
-        buf += chunk
-    return hmac.compare_digest(buf.split(b"\n", 1)[0], token.encode())
-
-
 def read_histograms(bpf: Any) -> dict[str, dict[str, int]]:
     """Per-process syscall-category counts from the ``sys_hist`` map: {comm: {category: n}}."""
     out: dict[str, dict[str, int]] = {}
@@ -112,17 +96,52 @@ def read_histograms(bpf: Any) -> dict[str, dict[str, int]]:
     return out
 
 
+def _serve_client(
+    conn: socket.socket,
+    token: str,
+    ring: RingBuffer,
+    histograms: Callable[[], dict[str, dict[str, int]]] | None,
+    stop: Callable[[], object] | None,
+) -> None:
+    """One handshake and command; see ``axiom.core.tracer_protocol``."""
+    with conn.makefile("rb") as lines:
+        cnonce = lines.readline(MAX_LINE).strip()
+        if not cnonce:
+            return
+        snonce = secrets.token_hex(32).encode()
+        conn.sendall(snonce + b" " + proof(token, b"tracer", cnonce, snonce) + b"\n")
+        answer = lines.readline(MAX_LINE).split()
+    if len(answer) != 2 or not hmac.compare_digest(
+        answer[0], proof(token, b"client", cnonce, snonce, answer[1])
+    ):
+        return
+    command = answer[1]
+    reply: dict[str, Any]
+    if command == b"events":
+        reply = {"events": ring.snapshot()}
+        if histograms is not None:
+            reply["histograms"] = histograms()
+    elif command == b"ping" or (command == b"stop" and stop is not None):
+        reply = {"ok": True}
+    else:
+        return
+    conn.sendall(json.dumps(reply).encode() + b"\n")
+    if command == b"stop" and stop is not None:
+        stop()
+
+
 def start_server(
     host: str,
     port: int,
     ring: RingBuffer,
-    token: str | None = None,
+    token: str,
     histograms: Callable[[], dict[str, dict[str, int]]] | None = None,
+    stop: Callable[[], object] | None = None,
 ) -> socket.socket:
-    """Bind and serve ring snapshots in a daemon thread; returns the listening socket.
+    """Bind and serve authenticated clients in a daemon thread; returns the listening socket.
 
-    The reply is ``{"events": [...]}`` plus, when ``histograms`` is given, a
-    ``"histograms"`` key; clients that only read ``events`` are unaffected."""
+    The ``events`` reply is ``{"events": [...]}`` plus, when ``histograms`` is given, a
+    ``"histograms"`` key. ``stop`` enables the authenticated ``stop`` command."""
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind((host, port))
@@ -137,12 +156,7 @@ def start_server(
             with conn:
                 conn.settimeout(2.0)
                 try:
-                    if token and not _token_ok(conn, token):
-                        continue
-                    reply: dict[str, Any] = {"events": ring.snapshot()}
-                    if histograms is not None:
-                        reply["histograms"] = histograms()
-                    conn.sendall(json.dumps(reply).encode() + b"\n")
+                    _serve_client(conn, token, ring, histograms, stop)
                 except (OSError, ValueError) as exc:
                     logger.warning("Client send failed: %s", exc)
 
@@ -150,14 +164,7 @@ def start_server(
     return srv
 
 
-def run_tracer(
-    host: str,
-    port: int,
-    uid: int | None,
-    comms: list[str],
-    token: str | None = None,
-    pid_file: Path | None = None,
-) -> None:
+def run_tracer(host: str, port: int, uid: int | None, comms: list[str], token: str) -> None:
     """Main daemon loop: attach probes, stream perf events into the ring buffer."""
     ring = RingBuffer()
     bpf = build_bpf(uid, comms)
@@ -177,18 +184,18 @@ def run_tracer(
         )
 
     bpf["events"].open_perf_buffer(handle_event, page_cnt=64)
-    start_server(host, port, ring, token, lambda: read_histograms(bpf))
-    if pid_file:  # only after the port is ours, so a failed start keeps the running one's pid
-        write_pid_file(pid_file)
+    stopped = threading.Event()
+    srv = start_server(host, port, ring, token, lambda: read_histograms(bpf), stopped.set)
     logger.info("Tracer running on %s:%d (uid=%s comms=%s).", host, port, uid, comms or "any")
     try:
-        while True:
+        while not stopped.is_set():
             bpf.perf_buffer_poll(timeout=100)
-    except KeyboardInterrupt:
-        logger.info("Shutting down tracer.")
+    except KeyboardInterrupt:  # Ctrl-C or SIGTERM
+        pass
     finally:
-        if pid_file:
-            pid_file.unlink(missing_ok=True)
+        logger.info("Shutting down tracer.")
+        srv.shutdown(socket.SHUT_RDWR)  # wakes accept(); close() alone leaves it listening
+        srv.close()
 
 
 def main() -> None:
@@ -204,7 +211,6 @@ def main() -> None:
     ap.add_argument("--allow-remote", action="store_true", help="permit a non-loopback --host")
     ap.add_argument("--all-users", action="store_true", help="trace every process on the host")
     ap.add_argument("--token-file", help="0600 file holding the token (else AXIOM_EBPF_TOKEN)")
-    ap.add_argument("--pid-file", type=Path, help="write the daemon pid here")
     args = ap.parse_args()
 
     uid = args.uid
@@ -228,10 +234,10 @@ def main() -> None:
             ap.exit(2, f"cannot use --token-file: {exc}\n")
     if not token:
         ap.exit(2, "AXIOM_EBPF_TOKEN is required: refusing to start an unauthenticated tracer\n")
-    signal.signal(signal.SIGTERM, signal.default_int_handler)  # clean shutdown on --stop
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # clean shutdown
     try:
         scope = None if args.all_users else uid
-        run_tracer(args.host, args.port, scope, args.comm, token, args.pid_file)
+        run_tracer(args.host, args.port, scope, args.comm, token)
     except ImportError:
         logger.error("bcc not installed. In WSL run: scripts/setup_ebpf_wsl.sh")
         raise

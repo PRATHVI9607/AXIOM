@@ -12,14 +12,17 @@ axiom version
 from __future__ import annotations
 
 import argparse
+import asyncio
 import fnmatch
 import functools
 import importlib.util
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -115,41 +118,55 @@ def cmd_serve(args: argparse.Namespace) -> int:
 TRACER_MODULE = "axiom.workers.ebpf_worker"
 
 
-def _find_bcc() -> Path | None:
-    """The `bcc` package directory: importable here, else from the system Python."""
+def _find_bcc(lib: Path = Path("/usr/lib")) -> Path | None:
+    """The `bcc` package directory: importable here, else the newest system Python's."""
     spec = importlib.util.find_spec("bcc")
     if spec and spec.origin:
         return Path(spec.origin).parent
+
+    def version(found: Path) -> tuple[int, ...]:
+        return tuple(int(n) for n in re.findall(r"\d+", found.parts[-3]))  # python3.13
+
     for pattern in ("python3*/site-packages/bcc", "python3*/dist-packages/bcc"):
-        for found in sorted(Path("/usr/lib").glob(pattern), reverse=True):
+        for found in sorted(lib.glob(pattern), key=version, reverse=True):
             if (found / "__init__.py").is_file():
                 return found
     return None
 
 
-def _tracer_pid(pid_file: Path) -> int | None:
-    """Pid from the pid file, only if that process really is the tracer (guards stale files)."""
-    try:
-        pid = int(pid_file.read_text().strip())
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
-    except (OSError, ValueError):
-        return None
-    return pid if pid > 1 and TRACER_MODULE.encode() in cmdline else None
-
-
-def _create_token_file(path: Path) -> None:
-    """Create the 0600 token file if missing; tighten the mode of an existing one."""
+def _write_token(path: Path, token: str) -> None:
+    """Atomically replace ``path`` with a 0600 file holding ``token``."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}")
+    tmp.unlink(missing_ok=True)
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fh:
+        fh.write(token + "\n")
+    os.replace(tmp, path)
+
+
+def _ask_tracer(port: int, token: str, command: str) -> str:
+    """Send a command to the local tracer: "ok", "down" or "foreign" (holds the port only)."""
+    from axiom.core import tracer_protocol
+
+    if not token:  # nothing to authenticate with (never started): only the port can tell
+        return "down" if _port_free(port) else "foreign"
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        if path.stat().st_size:
-            path.chmod(0o600)
-            return
-        fd = os.open(path, os.O_WRONLY)  # empty leftover: fill it
-        os.fchmod(fd, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        fh.write(secrets.token_hex(32) + "\n")
+        asyncio.run(tracer_protocol.request("127.0.0.1", port, token, command))
+    except ConnectionRefusedError:
+        return "down"
+    except (OSError, TimeoutError, ValueError):
+        return "foreign"
+    return "ok"
+
+
+def _port_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # same as the tracer
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
 
 
 def cmd_trace(args: argparse.Namespace) -> int:
@@ -164,24 +181,27 @@ def cmd_trace(args: argparse.Namespace) -> int:
         return fail("the tracer needs Linux (or WSL2); AXIOM keeps working in static-only mode")
     if os.environ.get("SUDO_UID"):
         return fail("run `axiom trace` without sudo; it asks for sudo itself")
+    import fcntl  # not on Windows
+
     settings = get_settings()
+    port = settings.ebpf_tracer_port
     token_file = settings.ebpf_token_file
-    pid_file = token_file.with_name("ebpf.pid")
-    running = _tracer_pid(pid_file)
-    if args.stop and running is None:
-        print("tracer is not running")
+    state = _ask_tracer(port, settings.tracer_token, "stop" if args.stop else "ping")
+    foreign = (
+        f"something on port {port} does not prove it holds the tracer token; "
+        "find it with `ss -ltnp` (it was not touched)"
+    )
+    if args.stop:
+        if state == "foreign":
+            return fail(foreign)
+        print("tracer stopped" if state == "ok" else "tracer is not running")
+        return EXIT_OK
+    if state == "ok":
+        print("tracer already running; `axiom trace --stop` stops it")
         return EXIT_OK
     sudo = shutil.which("sudo")
     if sudo is None:
         return fail("sudo not found; it is needed to load eBPF probes")
-    if args.stop:
-        if subprocess.run([sudo, "kill", str(running)], check=False).returncode:
-            return fail(f"could not stop the tracer (pid {running})")
-        print("tracer stopped")
-        return EXIT_OK
-    if running is not None:
-        print(f"tracer already running (pid {running}); `axiom trace --stop` stops it")
-        return EXIT_OK
     bcc = _find_bcc()
     if bcc is None:
         return fail("bcc not found; install your distro's BCC Python bindings (python-bcc)")
@@ -191,34 +211,43 @@ def cmd_trace(args: argparse.Namespace) -> int:
         shim.mkdir()
         (shim / "bcc").symlink_to(bcc)  # expose only bcc, not the whole system site-packages
         try:
-            if settings.ebpf_token:  # the API uses the env token, so the tracer must too
-                use_file = Path(tmp, "token")
-                _create_token_file(use_file)
-                use_file.write_text(settings.ebpf_token)
-            else:
-                use_file = token_file
-                _create_token_file(use_file)
-            pid_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            token_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            lock = open(token_file.with_name("ebpf.lock"), "w")  # noqa: SIM115 - closed below
         except OSError as exc:
             return fail(f"cannot write the token file: {exc}")
-        package_root = Path(__file__).resolve().parent.parent
-        # The token travels in a 0600 file: never in argv, and no sudo env passthrough needed.
-        # -P and cwd=/ keep the caller's directory (and its .env) out of the root process.
-        cmd = [sudo, "env", f"PYTHONPATH={shim}{os.pathsep}{package_root}", sys.executable]
-        cmd += ["-P", "-m", TRACER_MODULE, "--host", "127.0.0.1"]
-        cmd += ["--port", str(settings.ebpf_tracer_port), "--uid", str(os.getuid())]
-        cmd += ["--token-file", str(use_file), "--pid-file", str(pid_file)]
-        for comm in args.comm:
-            cmd += ["--comm", comm]
-        print("starting the eBPF tracer (Ctrl-C or `axiom trace --stop` stops it)", flush=True)
-        # Not subprocess.run: it SIGKILLs the child soon after Ctrl-C, and killing sudo would
-        # orphan the root tracer mid-shutdown. It gets the same Ctrl-C, so just wait for it.
-        with subprocess.Popen(cmd, cwd="/") as proc:
+        with lock:  # held while the tracer runs, so a second start cannot rotate its token
             try:
-                code = proc.wait()
-            except KeyboardInterrupt:
-                proc.wait()
-                return EXIT_OK
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return fail("another `axiom trace` is starting or running")
+            if not _port_free(port):
+                return fail(foreign)
+            try:
+                if settings.ebpf_token:  # the API uses the env token, so the tracer must too
+                    use_file = Path(tmp, "token")
+                    _write_token(use_file, settings.ebpf_token)
+                else:  # a new token on every start
+                    use_file = token_file
+                    _write_token(use_file, secrets.token_hex(32))
+            except OSError as exc:
+                return fail(f"cannot write the token file: {exc}")
+            package_root = Path(__file__).resolve().parent.parent
+            # The token travels in a 0600 file: never in argv, no sudo env passthrough needed.
+            # -P and cwd=/ keep the caller's directory (and its .env) out of the root process.
+            cmd = [sudo, "env", f"PYTHONPATH={shim}{os.pathsep}{package_root}", sys.executable]
+            cmd += ["-P", "-m", TRACER_MODULE, "--host", "127.0.0.1", "--port", str(port)]
+            cmd += ["--uid", str(os.getuid()), "--token-file", str(use_file)]
+            for comm in args.comm:
+                cmd += ["--comm", comm]
+            print("starting the eBPF tracer (Ctrl-C or `axiom trace --stop` stops it)", flush=True)
+            # Not subprocess.run: it SIGKILLs the child soon after Ctrl-C, and killing sudo would
+            # orphan the root tracer mid-shutdown. It gets the same Ctrl-C, so just wait for it.
+            with subprocess.Popen(cmd, cwd="/") as proc:
+                try:
+                    code = proc.wait()
+                except KeyboardInterrupt:
+                    proc.wait()
+                    return EXIT_OK
     return EXIT_OK if code == 0 else fail(f"tracer exited with status {code}")
 
 
@@ -1171,7 +1200,15 @@ def main(argv: list[str] | None = None) -> int:
     p_mig = sub.add_parser("migrate", help="Apply database migrations")
     p_mig.set_defaults(func=cmd_migrate)
 
-    p_tr = sub.add_parser("trace", help="Start the eBPF runtime tracer (asks for sudo)")
+    p_tr = sub.add_parser(
+        "trace",
+        help="Start the eBPF runtime tracer (asks for sudo)",
+        description="Start the eBPF runtime tracer as root, through sudo.",
+        epilog="Trust assumption: root runs this Python environment and the AXIOM code in it. "
+        "Anything that can write to them (any process of your user, for a venv in your home) "
+        "gets root at the next `axiom trace`. Use it only on a machine where your user is "
+        "already trusted with sudo, or install AXIOM in a root-owned environment.",
+    )
     p_tr.add_argument("--comm", action="append", default=[], help="Trace only this process name")
     p_tr.add_argument("--stop", action="store_true", help="Stop the running tracer")
     p_tr.set_defaults(func=cmd_trace)

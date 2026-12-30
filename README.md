@@ -110,7 +110,8 @@ bash scripts/setup_ebpf_wsl.sh                                                  
 sudo AXIOM_EBPF_TOKEN=<token> python3 -m axiom.workers.ebpf_worker --port 8770   # separate, privileged
 ```
 
-The API reads counts from `127.0.0.1:8770` with the same `AXIOM_EBPF_TOKEN`. If the tracer is down,
+Or just run `axiom trace`, which needs no token setup. The API reads counts from `127.0.0.1:8770`
+with the same token (`AXIOM_EBPF_TOKEN` from the real environment, not `.env`). If the tracer is down,
 AXIOM runs static-only.
 
 ## Troubleshooting

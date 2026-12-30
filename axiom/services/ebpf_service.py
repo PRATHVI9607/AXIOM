@@ -13,12 +13,12 @@ static-only mode (Critical Rule #7) — a required safety net, not the happy pat
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from axiom.core import tracer_protocol
 from axiom.core.config import Settings, get_settings
 from axiom.services.gnn_service import (
     SHARES_SYSCALL_PATTERN,
@@ -29,7 +29,6 @@ from axiom.services.gnn_service import (
 logger = logging.getLogger(__name__)
 
 AVAILABILITY_TTL_S = 5.0
-MAX_REPLY_BYTES = 16 * 1024 * 1024
 
 
 @dataclass
@@ -54,6 +53,22 @@ class EbpfTracerClient:
         self.settings = settings or get_settings()
         self._last_ok = False
         self._avail: tuple[float, bool] = (0.0, False)  # (monotonic time, result)
+        # ((mtime_ns, inode, size) of the token file, token read from it)
+        self._token: tuple[tuple[int, int, int] | None, str] = (None, "")
+
+    def _load_token(self) -> str:
+        """Current token; the file is re-read only after it changes. Blocking: run off-loop."""
+        s = self.settings
+        if s.ebpf_token:
+            return s.ebpf_token
+        try:
+            st = s.ebpf_token_file.stat()
+        except OSError:
+            return ""
+        key = (st.st_mtime_ns, st.st_ino, st.st_size)
+        if key != self._token[0]:
+            self._token = (key, s.tracer_token)
+        return self._token[1]
 
     @property
     def _addr(self) -> tuple[str, int]:
@@ -72,34 +87,24 @@ class EbpfTracerClient:
         return [self._to_event(e) for e in (await self._fetch(timeout)).get("events", [])]
 
     async def _fetch(self, timeout: float) -> dict[str, Any]:  # noqa: ASYNC109
-        """The daemon's reply (``events`` plus optional ``histograms``), {} if it is down."""
+        """The daemon's reply (``events`` plus optional ``histograms``), {} if it is down.
+
+        Nothing is accepted from a listener that has not proved it holds the token."""
         if not self.enabled:
             return {}
+        token = await asyncio.get_running_loop().run_in_executor(None, self._load_token)
+        if not token:  # never started with `axiom trace` and none configured
+            self._last_ok = False
+            return {}
         try:
-            reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(*self._addr, limit=MAX_REPLY_BYTES),
-                timeout=timeout,
-            )
-            token = self.settings.tracer_token
-            if token:
-                writer.write(token.encode() + b"\n")
-                await writer.drain()
-            try:
-                data = await asyncio.wait_for(reader.readline(), timeout=timeout)
-            finally:
-                writer.close()
-                try:
-                    await writer.wait_closed()
-                except OSError:
-                    pass
-            payload = json.loads(data.decode())
-            self._last_ok = True
-            return payload if isinstance(payload, dict) else {}
-        except (TimeoutError, OSError, ValueError) as exc:  # ValueError: bad JSON / over-long line
+            payload = await tracer_protocol.request(*self._addr, token, "events", timeout)
+        except (TimeoutError, OSError, ValueError) as exc:  # ValueError: bad proof/JSON/too long
             if self._last_ok:  # only log the transition to down, avoid spam
                 logger.warning("eBPF tracer unreachable, static-only mode: %s", exc)
             self._last_ok = False
             return {}
+        self._last_ok = True
+        return payload
 
     async def is_available(self) -> bool:
         """True if the tracer daemon answered a real request within the last 5 s (cached)."""

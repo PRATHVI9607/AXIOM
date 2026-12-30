@@ -1,6 +1,7 @@
 // Settings.tsx — API token entry/clear, current project info and adding another project.
 import { useState, type FormEvent } from "react";
 import AddProject from "../components/AddProject";
+import { RuntimeCard } from "../components/Runtime";
 import { Card, PageHeader } from "../components/ui";
 import { useApp } from "../context";
 import { clearToken, getToken, setToken } from "../lib/session";
@@ -56,6 +57,7 @@ export default function Settings() {
         <Card title="Add a project" subtitle="Pick a folder; AXIOM scans it and switches to it." className="col-span-12 lg:col-span-6">
           <AddProject />
         </Card>
+        <RuntimeCard projectId={projectId} className="col-span-12 lg:col-span-6" />
       </div>
     </>
   );

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project
 from axiom.core.database import get_db
+from axiom.core.security import CurrentUser, get_current_user
 from axiom.models.api_models import (
     FunctionDetail,
     FunctionRef,
@@ -21,10 +22,14 @@ from axiom.models.api_models import (
     GraphResponse,
     HealthPoint,
     HealthScoreResponse,
+    RuntimeFunction,
+    RuntimeResponse,
     SimilarFunction,
+    TracerStatus,
 )
 from axiom.models.db_models import HealthHistory, Project
 from axiom.services import graph_store
+from axiom.services.ebpf_service import get_tracer
 from axiom.services.gnn_service import IntentGraph, prod_nodes
 from axiom.workers.analysis_worker import get_worker
 
@@ -157,6 +162,45 @@ async def graph_health(
             for r in downsample(rows)
         ],
     )
+
+
+@router.get("/{project_id}/runtime", response_model=RuntimeResponse)
+async def runtime_info(
+    function_id: str | None = Query(None, min_length=1, max_length=2000),
+    project: Project = Depends(get_owned_project),
+    user: CurrentUser = Depends(get_current_user),
+) -> RuntimeResponse:
+    """Tracer status and the runtime features the last analysis attached to functions.
+
+    Not being analyzed yet is an empty list, so the status is always readable. Opened paths
+    come from host processes matched by name only, so they are returned to admins only.
+    """
+    tracer = get_tracer()
+    status_ = TracerStatus(enabled=tracer.enabled, connected=await tracer.is_available())
+    graph = await get_worker().ensure_graph(project.id)
+    nodes = list(graph.nodes.values()) if graph is not None else []
+    if function_id is not None:
+        nodes = [n for n in nodes if n.id == function_id]
+        if not nodes:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown function")
+    functions = [
+        RuntimeFunction(
+            function_id=n.id,
+            label=n.label,
+            file_path=n.file_path,
+            syscall_count=int(n.features["syscall_count"]),
+            categories={k: int(v) for k, v in _float_map(n.features.get("syscall_hist")).items()},
+            file_access_count=int(n.features.get("file_access_count", 0)),
+            net_connect_count=int(n.features.get("net_connect_count", 0)),
+            spawn_count=int(n.features.get("spawn_count", 0)),
+            priv_esc_count=int(n.features.get("priv_esc_count", 0)),
+            top_paths=[str(p) for p in n.features.get("top_paths") or []] if user.is_admin else [],
+        )
+        for n in nodes
+        if "syscall_count" in n.features
+    ]
+    functions.sort(key=lambda f: (-f.syscall_count, f.function_id))
+    return RuntimeResponse(tracer=status_, functions=functions)
 
 
 def _float_map(raw: Any) -> dict[str, float]:

@@ -6,6 +6,8 @@ it binds 127.0.0.1 only and traces only the invoking user's processes (SUDO_UID)
 or an explicit --comm allowlist; tracing everything requires --all-users.
 This is a SEPARATE process from the API (Critical Rule #2).
 
+Normally started by `axiom trace`. By hand:
+
     sudo python3 -m axiom.workers.ebpf_worker --port 8770 [--comm python --comm node]
 """
 
@@ -16,7 +18,9 @@ import hmac
 import json
 import logging
 import os
+import signal
 import socket
+import stat
 import threading
 from collections import deque
 from collections.abc import Callable
@@ -48,6 +52,24 @@ class RingBuffer:
         """Most recent ``limit`` events."""
         with self._lock:
             return list(self._events)[-limit:]
+
+
+def read_token_file(path: str, owner_uid: int) -> str:
+    """Token from a private file: regular, not a symlink, mode 0600, owned by ``owner_uid``/root."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, encoding="utf-8") as fh:
+        st = os.fstat(fh.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid not in (0, owner_uid):
+            raise PermissionError(f"token file {path} must be a private (0600) file you own")
+        return fh.read(512).strip()
+
+
+def write_pid_file(path: Path) -> None:
+    """Write our pid for `axiom trace --stop`; never writes through a planted symlink."""
+    path.unlink(missing_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(f"{os.getpid()}\n")
 
 
 def build_bpf(uid: int | None, comms: list[str]) -> Any:
@@ -129,7 +151,12 @@ def start_server(
 
 
 def run_tracer(
-    host: str, port: int, uid: int | None, comms: list[str], token: str | None = None
+    host: str,
+    port: int,
+    uid: int | None,
+    comms: list[str],
+    token: str | None = None,
+    pid_file: Path | None = None,
 ) -> None:
     """Main daemon loop: attach probes, stream perf events into the ring buffer."""
     ring = RingBuffer()
@@ -151,12 +178,17 @@ def run_tracer(
 
     bpf["events"].open_perf_buffer(handle_event, page_cnt=64)
     start_server(host, port, ring, token, lambda: read_histograms(bpf))
+    if pid_file:  # only after the port is ours, so a failed start keeps the running one's pid
+        write_pid_file(pid_file)
     logger.info("Tracer running on %s:%d (uid=%s comms=%s).", host, port, uid, comms or "any")
     try:
         while True:
             bpf.perf_buffer_poll(timeout=100)
     except KeyboardInterrupt:
         logger.info("Shutting down tracer.")
+    finally:
+        if pid_file:
+            pid_file.unlink(missing_ok=True)
 
 
 def main() -> None:
@@ -165,12 +197,14 @@ def main() -> None:
 
     s = get_settings()
     ap = argparse.ArgumentParser(description="AXIOM eBPF tracer daemon (Linux/WSL, root)")
-    ap.add_argument("--host", default=getattr(s, "ebpf_host", None) or s.ebpf_tracer_host)
-    ap.add_argument("--port", type=int, default=getattr(s, "ebpf_port", None) or s.ebpf_tracer_port)
+    ap.add_argument("--host", default=s.ebpf_tracer_host)
+    ap.add_argument("--port", type=int, default=s.ebpf_tracer_port)
     ap.add_argument("--uid", type=int, help="trace only this uid (default: $SUDO_UID)")
     ap.add_argument("--comm", action="append", default=[], help="trace only these process names")
     ap.add_argument("--allow-remote", action="store_true", help="permit a non-loopback --host")
     ap.add_argument("--all-users", action="store_true", help="trace every process on the host")
+    ap.add_argument("--token-file", help="0600 file holding the token (else AXIOM_EBPF_TOKEN)")
+    ap.add_argument("--pid-file", type=Path, help="write the daemon pid here")
     args = ap.parse_args()
 
     uid = args.uid
@@ -184,10 +218,20 @@ def main() -> None:
             ap.error(f"refusing non-loopback --host {args.host} without --allow-remote")
         logger.warning("Binding %s exposes raw syscall events beyond loopback!", args.host)
     token = s.ebpf_token
+    if args.token_file:
+        sudo_uid = os.environ.get("SUDO_UID", "")
+        try:
+            token = read_token_file(
+                args.token_file, int(sudo_uid) if sudo_uid.isdigit() else os.getuid()
+            )
+        except (OSError, UnicodeError) as exc:
+            ap.exit(2, f"cannot use --token-file: {exc}\n")
     if not token:
         ap.exit(2, "AXIOM_EBPF_TOKEN is required: refusing to start an unauthenticated tracer\n")
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # clean shutdown on --stop
     try:
-        run_tracer(args.host, args.port, None if args.all_users else uid, args.comm, token)
+        scope = None if args.all_users else uid
+        run_tracer(args.host, args.port, scope, args.comm, token, args.pid_file)
     except ImportError:
         logger.error("bcc not installed. In WSL run: scripts/setup_ebpf_wsl.sh")
         raise

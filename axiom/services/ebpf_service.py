@@ -58,10 +58,7 @@ class EbpfTracerClient:
     @property
     def _addr(self) -> tuple[str, int]:
         s = self.settings
-        return (
-            getattr(s, "ebpf_host", None) or s.ebpf_tracer_host,
-            getattr(s, "ebpf_port", None) or s.ebpf_tracer_port,
-        )
+        return s.ebpf_tracer_host, s.ebpf_tracer_port
 
     @property
     def enabled(self) -> bool:
@@ -83,7 +80,7 @@ class EbpfTracerClient:
                 asyncio.open_connection(*self._addr, limit=MAX_REPLY_BYTES),
                 timeout=timeout,
             )
-            token = self.settings.ebpf_token
+            token = self.settings.tracer_token
             if token:
                 writer.write(token.encode() + b"\n")
                 await writer.drain()

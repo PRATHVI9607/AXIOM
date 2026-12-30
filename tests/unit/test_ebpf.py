@@ -10,7 +10,10 @@ from axiom.workers.ebpf_worker import RingBuffer, start_server
 def _client(port: int, enabled: bool = True) -> EbpfTracerClient:
     return EbpfTracerClient(
         SimpleNamespace(
-            ebpf_enabled=enabled, ebpf_tracer_host="127.0.0.1", ebpf_tracer_port=port, ebpf_token=""
+            ebpf_enabled=enabled,
+            ebpf_tracer_host="127.0.0.1",
+            ebpf_tracer_port=port,
+            tracer_token="",
         )
     )
 
@@ -93,10 +96,10 @@ async def test_token_required_and_constant_time_check():
     port = srv.getsockname()[1]
     try:
         good = _client(port)
-        good.settings.ebpf_token = "s3cret"
+        good.settings.tracer_token = "s3cret"
         assert len(await good.fetch_events()) == 3
         bad = _client(port)
-        bad.settings.ebpf_token = "wrong"
+        bad.settings.tracer_token = "wrong"
         assert await bad.fetch_events() == []
         assert await _client(port).fetch_events(timeout=0.5) == []  # no token sent
     finally:

@@ -57,7 +57,7 @@ export interface Mock {
   graphRequests: string[];
   posts: string[];
   authHeaders: (string | undefined)[];
-  state: { down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean; similar?: "none" | "error" };
+  state: { down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean; similar?: "none" | "error"; runtime?: "on" | "error" };
   ws: () => WebSocketRoute | null;
 }
 
@@ -107,6 +107,13 @@ export async function mockBackend(page: Page): Promise<Mock> {
         { id: "proj-other", name: "billing-api", root_path: "/billing" },
       ]);
     if (mock.state.noGraph && p.startsWith(`/api/v1/graph/${PID}`)) return json(route, { detail: "No graph" }, 404);
+    if (p === `/api/v1/graph/${PID}/runtime`) {
+      if (mock.state.runtime === "error") return json(route, { detail: "boom" }, 500);
+      const on = mock.state.runtime === "on";
+      const fid = url.searchParams.get("function_id");
+      const traced = { function_id: "f1", label: "process_payment", file_path: "/src/pay.py", syscall_count: 42, categories: { file: 30, net: 12 }, file_access_count: 30, net_connect_count: 12, spawn_count: 0, priv_esc_count: 0, top_paths: ["/etc/payment.conf"] };
+      return json(route, { tracer: { enabled: true, connected: on }, functions: on && (!fid || fid === "f1") ? [traced] : [] });
+    }
     if (p === `/api/v1/graph/${PID}/health`)
       return json(route, { current_score: 0.62, trend_7d: 0.04, trend_30d: -0.03, history: mock.state.noHistory ? [] : [0.6, 0.58, 0.61, 0.62].map((score, i) => ({ version: i + 1, score, created_at: "2026-11-0" + (i + 1) + "T00:00:00Z" })), ...(mock.state.noRisks ? { high_risk_count: 0, medium_risk_count: 0, low_risk_count: 6 } : { high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 }) });
     if (p === `/api/v1/graph/${PID}`) {

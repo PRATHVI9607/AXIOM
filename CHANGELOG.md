@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **`axiom trace`:** starts the eBPF tracer through `sudo` as a separate loopback process, with a
+  0600 token file (`$XDG_DATA_HOME/axiom/ebpf.tok`) that `axiom serve` picks up on its own when
+  `AXIOM_EBPF_TOKEN` is unset. Finds the distro's BCC bindings; `axiom trace --stop` stops it.
+  The worker gains `--token-file` and `--pid-file`.
+- **Runtime data in the dashboard:** `GET /api/v1/graph/{id}/runtime` (opened paths for admins
+  only), a Runtime section in the function panel and a tracer status card in Settings.
+
 ## 2.1.3 — 2026-12-11
 
 - **Detection:** stored template injection (`template_write`: Jinja source with pasted values

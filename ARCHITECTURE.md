@@ -37,7 +37,7 @@ flowchart LR
     %% ───────── AI/ML services ─────────
     subgraph ML["🧠 AI / ML Services — axiom/services/"]
         direction TB
-        AST["1 · AST Parser<br/><i>ast_service.py</i><br/>tree-sitter → regex fallback"]
+        AST["1 · AST Parser<br/><i>ast_service.py</i><br/>tree-sitter"]
         EMB["2 · Semantic Embedder<br/><i>embed_service.py</i><br/>Ollama · OpenAI · hash fallback"]
         GNN["3 · Intent Graph + Risk<br/><i>gnn_service.py</i><br/>call graph · signal scoring"]
         PRED["4 · Failure Predictor<br/><i>predict_service.py</i><br/>damped max-product over callers"]
@@ -251,8 +251,7 @@ flowchart TB
 - `tree-sitter` parses Python, JavaScript/JSX, TypeScript/TSX, Go, C++, Rust and Java, using one grammar wheel per language.
 - The parser walks the tree and collects nodes of types such as `function_definition`, `method_definition` and `arrow_function`.
 - Each function becomes a `ParsedFunction` with an ID that survives code moving: `sha256(file, qualified name, ordinal)`. Methods get qualified names.
-- Call names come from a regex over the function body. Language keywords are removed. Call resolution is receiver-aware (`self`, imports, constructors), and built-in method names such as `.get()` create no edges.
-- **Fallback:** if tree-sitter is missing, per-language regexes find function headers. Each function is then given a fixed 20-line body.
+- Call names come from the call nodes of the tree (and from the tokens of Rust macro arguments). Call resolution is receiver-aware (`self`, imports, constructors), and built-in method names such as `.get()` create no edges.
 
 ### Stage 2 — Embedding: code as a vector ([embed_service.py](axiom/services/embed_service.py))
 
@@ -399,20 +398,17 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph PRIMARY["Primary path"]
-        P1["tree-sitter"]
         P2["Ollama / OpenAI"]
         P3["ChromaDB HTTP"]
         P4["eBPF daemon"]
         P6["PostgreSQL"]
     end
     subgraph FALLBACK["Fallback path"]
-        F1["regex parser"]
         F2["SHA-256 pseudo-embedding"]
         F3["in-process EphemeralClient<br/>or disabled"]
         F4["static-only mode<br/>runtime features = 0"]
         F6["SQLite .axiom/axiom.db"]
     end
-    P1 -- "import fails" --> F1
     P2 -- "unreachable → circuit breaker" --> F2
     P3 -- "heartbeat fails" --> F3
     P4 -- "connection refused" --> F4
@@ -420,8 +416,8 @@ flowchart TB
 
     classDef p fill:#065f46,stroke:#34d399,color:#fff
     classDef f fill:#78350f,stroke:#fbbf24,color:#fff
-    class P1,P2,P3,P4,P6 p
-    class F1,F2,F3,F4,F6 f
+    class P2,P3,P4,P6 p
+    class F2,F3,F4,F6 f
 ```
 
 The goal: `pip install axiom && axiom serve` works on a laptop with none of the optional services running.

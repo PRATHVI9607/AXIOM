@@ -1837,7 +1837,7 @@ class PatchGenerator:
         if lang != "python":
             return None, [f for f in _generic_findings(code, lang) if f.pattern not in skip]
         names = _triggered(code) - skip
-        if not names:  # no trigger token: no detector (nor the regex fallback) can match
+        if not names:  # no trigger token: no detector can match
             return None, []
         try:
             tree = ast.parse(code)

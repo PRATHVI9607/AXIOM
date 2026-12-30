@@ -43,6 +43,7 @@ PROMPT_TEMPLATE = (
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
 _CAMEL_RE = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
 _PARAMS_RE = re.compile(r"\(([^)]*)\)")
+_LITERAL_RE = re.compile(r"""(["'`])(?:\\.|(?!\1).)*(?:\1|$)""")
 
 
 def is_loopback_url(url: str) -> bool:
@@ -129,8 +130,11 @@ class Embedder:
     @staticmethod
     def build_descriptor(fn: Any) -> str:
         """Source-free structural description, safe to send to external APIs."""
-        name = getattr(fn, "qualified_name", "") or fn.function_name
-        header = (fn.source_text or "").split("\n", 1)[0]
+        # `public_name`: the parser's spelling without titles, routes and string keys
+        name = (
+            getattr(fn, "public_name", "") or getattr(fn, "qualified_name", "") or fn.function_name
+        )
+        header = _LITERAL_RE.sub("", (fn.source_text or "").split("\n", 1)[0])
         m = _PARAMS_RE.search(header)
         parts = m.group(1).split(",") if m else []
         param_names = [

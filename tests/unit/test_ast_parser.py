@@ -144,25 +144,13 @@ def test_never_raises_on_bad_input(tmp_path):
     assert p.parse_file(str(big)) == []
 
 
-class _NoGrammar(ASTParser):
-    def _parser_for(self, grammar):
-        return None
+def test_missing_grammar_is_a_parse_error(monkeypatch) -> None:
+    """Every grammar is a hard dependency: a broken install must not guess units by regex."""
+    import sys
 
-
-def test_regex_fallback_accuracy():
-    p = _NoGrammar()
-    js = (
-        "function a() {\n"
-        + "  b();\n" * 40
-        + "}\nfunction c(x) {\n  if (x) { return 1 }\n  else if (x) { return 2 }\n}\n"
-    )
-    fns = {f.function_name: f for f in p.parse_file("m.js", js)}
-    assert set(fns) == {"a", "c"}  # `else if (` is not a function
-    assert fns["a"].end_line == 42 and fns["a"].source_text.count("b();") == 40  # no truncation
-    py = {
-        f.function_name for f in p.parse_file("m.py", "def f():\n    g()\n\ndef g():\n    pass\n")
-    }
-    assert py == {"f", "g"}
+    monkeypatch.setitem(sys.modules, "tree_sitter_python", None)
+    with pytest.raises(ParseError, match="tree_sitter_python"):
+        ASTParser().parse_file("m.py", "def f():\n    g()\n")
 
 
 @pytest.mark.parametrize(
@@ -382,3 +370,308 @@ def test_internal_parser_failure_raises_and_worker_keeps_what_it_had(tmp_path, m
     with pytest.raises(ParseError, match="grammar bug"):
         get_parser().parse_file(str(src))
     assert AnalysisWorker()._parse_one(str(src)) is None  # "keep previous functions"
+
+
+@pytest.mark.parametrize(
+    ("imports", "decorator"),
+    [
+        ("from typing import overload", "overload"),
+        ("import typing", "typing.overload"),
+        ("import typing as t", "t.overload"),
+        ("from typing import overload as ov", "ov"),
+        ("from typing_extensions import overload", "overload"),
+        ("from typing import *", "overload"),
+    ],
+)
+def test_python_overload_stubs_are_not_units(imports: str, decorator: str) -> None:
+    stub = f"    @{decorator}\n    def invoke(self, x): ...\n"
+    src = f"{imports}\nclass C:\n{stub}{stub}    def invoke(self, x):\n        return go(x)\n"
+    (fn,) = get_parser().parse_file("m.py", source=src)
+    assert fn.calls == ["go"] and fn.id == function_id("m.py", "C.invoke")
+
+
+def test_python_own_overload_decorator_is_kept() -> None:
+    src = "from .registry import overload\n@overload\ndef f():\n    g()\n"
+    assert [f.calls for f in get_parser().parse_file("m.py", source=src)] == [["g"]]
+
+
+# inline, not under fixtures/: the golden snapshot reads every source file there
+_RUST_MACROS = """\
+fn asserts() {
+    assert_eq!(mk(), mk::<u8>());
+    let v = vec![Foo::<u8>::new()];
+    debug_assert!(crate::m::f() < 2);
+}
+
+fn methods(&self) {
+    println!("{} {}", self.items.len(), x.get(key(1))?.unwrap());
+    write!(out, "{}", s.parse::<Vec<u8>>(), u32::from(a));
+    assert!(matches!(g(), _) && format!("{}", h()).is_empty);
+}
+
+fn inert() {
+    let a = cfg!(all(unix, not(windows)));
+    let b = stringify!(f(x));
+    macro_call!(if (x) { fn helper(y: u8) {} });
+}
+"""
+
+
+def test_rust_calls_inside_macro_arguments() -> None:
+    fns = get_parser().parse_file("m.rs", source=_RUST_MACROS)
+    found = {f.function_name: {(n, r) for n, r in f.call_refs} for f in fns}
+    assert found["asserts"] == {("mk", ""), ("new", "Foo.<u8>"), ("f", "crate.m")}
+    assert found["methods"] == {
+        ("len", "self.items"),
+        ("get", "x"),
+        ("unwrap", "x.get(key(1))?"),
+        ("key", ""),
+        ("parse", "s"),
+        ("from", "u32"),
+        ("g", ""),
+        ("h", ""),
+    }
+    assert found["inert"] == set()
+
+
+_JS_CALLBACKS = """\
+describe('list', () => {
+  seed()
+  beforeEach(() => reset())
+  it('renders empty state', async () => {
+    render()
+    const rows = items.map((x) => row(x))
+    await waitFor(() => check(rows))
+  })
+  it.each([[1, 2]])('adds %s', (a, b) => add(a, b))
+  it.skip(`skipped one`, function () {
+    later()
+  })
+})
+test.describe.skip
+test.only('playwright', async ({ page }) => {
+  await test.step('go', async () => visit(page))
+})
+test.afterEach(async () => cleanup())
+"""
+
+
+@pytest.mark.parametrize(
+    "name", ["a.test.ts", "a.spec.js", "a.test.mjs", "a.spec.cjs", "a.test.mts", "a.spec.cts"]
+)
+def test_js_test_callbacks_are_units(name: str) -> None:
+    fns = get_parser().parse_file(name, source=_JS_CALLBACKS)
+    assert [(f.function_name, f.calls) for f in fns] == [
+        ("describe: list", ["seed"]),
+        ("hook: beforeEach", ["reset"]),
+        ("test: renders empty state", ["render", "map", "row", "waitFor", "check"]),
+        ("test: adds %s", ["add"]),
+        ("test: skipped one", ["later"]),
+        ("test: playwright", ["step", "visit"]),
+        ("hook: afterEach", ["cleanup"]),
+    ]
+
+
+def test_js_test_units_only_in_test_files_and_count_as_tests() -> None:
+    from axiom.cli import is_test_path
+    from axiom.services.gnn_service import get_gnn
+    from axiom.services.insights import test_impact
+
+    src = "import {add} from './m'\nit('adds', () => { const r = [1].map(x => add(x)) })\n"
+    lib = "export function add(x) { return x }\n"
+    parser = get_parser()
+    assert parser.parse_file("src/plain.ts", source="it('x', () => f())\n") == []
+    fns = parser.parse_file("m.ts", source=lib) + parser.parse_file("m.test.ts", source=src)
+    graph = get_gnn().build_graph(fns, is_test=is_test_path)
+    res = test_impact(graph, fns, {fns[0].id}, is_test=is_test_path)
+    assert [t["name"] for t in res["tests"]] == ["test: adds"] and not res["run_all"]
+
+
+def test_js_registration_calls_are_not_edges_but_same_named_project_calls_are() -> None:
+    src = (
+        "import {describe} from './d'\n"
+        "describe.skip('s', () => {\n  it('a', () => expect(describe('x')).toBe(test(1)))\n"
+        "  it.todo('later')\n  it.each(rows)('b', () => {})\n  beforeEach(setup)\n})\n"
+    )
+    fns = get_parser().parse_file("m.test.ts", source=src)
+    assert [(f.function_name, f.calls) for f in fns] == [
+        ("describe: s", []),
+        ("test: a", ["toBe", "expect", "describe", "test"]),
+        ("test: b", []),
+    ]
+
+
+@pytest.mark.parametrize("ext", ["mjs", "cjs", "mts", "cts"])
+def test_module_suffix_test_files_count_as_tests(ext: str) -> None:
+    from axiom.cli import is_test_path
+    from axiom.services.insights import _is_test_file
+
+    for name in (f"src/a.test.{ext}", f"src/a.spec.{ext}"):
+        assert is_test_path(name) and _is_test_file(name)
+    assert not is_test_path(f"src/a.{ext}") and not _is_test_file(f"src/a.{ext}")
+    assert detect_language(f"a.{ext}") is not None
+
+
+def test_js_titles_and_routes_stay_on_the_box() -> None:
+    from axiom.services.embed_service import Embedder
+
+    src = (
+        "describe('admin password is hunter2', () => {\n"
+        "  it('login v1.2 sk-live-abc', (done = 'x, hunter2') => {\n"
+        "    function helper() { return go() }\n  })\n"
+        "  beforeEach(() => reset())\n})\n"
+        "app.get('/hunter2/secret', (req, res) => send(res))\n"
+    )
+    fns = get_parser().parse_file("a.test.js", source=src)
+    out = {f.function_name: Embedder.build_descriptor(f) for f in fns}
+    assert not any(w in d for d in out.values() for w in ("hunter2", "sk-live", "secret", "v1"))
+    assert "function: describe.test.helper\n" in out["helper"]
+    assert "function: describe.hook\n" in out["hook: beforeEach"]
+    assert "function: GET\n" in out["GET /hunter2/secret"]
+
+
+def test_js_hook_units_are_not_called_by_their_name() -> None:
+    from axiom.services.gnn_service import get_gnn
+
+    p = get_parser()
+    fns = p.parse_file("setupTests.ts", source="export function init() { beforeEach(() => x()) }\n")
+    fns += p.parse_file("a.test.ts", source="beforeEach(() => reset())\n")
+    assert [f.function_name for f in fns][-1] == "hook: beforeEach"
+    assert not get_gnn().build_graph(fns).call_edges()
+
+
+@pytest.mark.parametrize("ext", ["js", "mjs", "cjs", "mts", "cts"])
+def test_import_suffix_is_not_part_of_the_module(ext: str) -> None:
+    src = f"import {{a}} from './lib/x.{ext}'\nfunction f() {{ a() }}\n"
+    assert get_parser().parse_file("m.ts", source=src)[0].imports == {"a": "lib.x.a"}
+
+
+def test_js_mocha_spellings_and_commented_title() -> None:
+    src = (
+        "suite('s', () => {\n  context('c', () => {\n    specify('a', () => one())\n"
+        "    xit('b', () => two())\n    fit(/* why */ 'd', () => three())\n  })\n"
+        "  xit('pending')\n  xdescribe('e', () => {})\n})\n"
+    )
+    fns = get_parser().parse_file("a.spec.js", source=src)
+    assert [(f.function_name, f.calls) for f in fns] == [
+        ("describe: s", []),
+        ("describe: c", []),
+        ("test: a", ["one"]),
+        ("test: b", ["two"]),
+        ("test: d", ["three"]),
+        ("describe: e", []),
+    ]
+
+
+def _rust_refs(body: str) -> list[list[str]]:
+    return get_parser().parse_file("a.rs", source=f"fn a() {{\n{body}\n}}\n")[0].call_refs
+
+
+def test_rust_macro_attributes_quotes_and_fn_traits_are_not_calls() -> None:
+    body = (
+        "bitflags! { #[derive(Debug)] struct F: u32 {} }\n"
+        "m!(#![allow(unused)] #[cfg(test)] #name(1) #(#x),*);\n"
+        "quote! { fn f() { exit(1) } };\nquote::quote_spanned!(s=> g());\n"
+        "m!(impl Fn(u32), Box<dyn FnMut()>, T: FnOnce());"
+    )
+    assert _rust_refs(body) == []
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        '::std::env::var("X")',
+        "<T as Tr>::make(1)",
+        "<Vec<u8> as Tr>::make(1)",
+        "::make(1)",
+        "Self::new(1)",
+        "Vec::<Vec<u8>>::with_capacity(3)",
+        "a.b(1)[0].c(2)?.d(3)",
+        "x.iter().collect::<Vec<_>>().len()",
+        "(a).b()",
+        "a < ::lim()",
+    ],
+)
+def test_rust_macro_receivers_match_ordinary_code(expr: str) -> None:
+    ordinary = _rust_refs(f"let _ = {expr};")
+    macro = _rust_refs(f"dbg!(1, {expr});")
+    assert sorted(macro) == sorted(ordinary) and ordinary
+
+
+def test_python_later_local_def_shadows_typing_overload() -> None:
+    head = "from typing import overload\n"
+    local = "def overload(fn): return fn\n"
+    use = "@overload\ndef f():\n    g()\n"
+
+    def names(src: str) -> list[str]:
+        return [f.function_name for f in get_parser().parse_file("m.py", source=src)]
+
+    assert names(head + local + use) == ["overload", "f"]
+    assert names(local + head + use + "def f(): pass\n") == ["overload", "f"]
+    assert names("from typing import *\n" + local + use) == ["overload", "f"]
+    fallback = "try:\n    from typing import overload\nexcept ImportError:\n"
+    fallback += "    def overload(f): return f\n"
+    assert names(fallback + use + "def f(): pass\n") == ["overload", "f"]
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        'const o = {"some secret": () => go()}',
+        "const o = {['some secret']: function () { go() }}",
+        "const o = {[`some secret`]: () => go()}",
+        'const o = {"some secret"() { go() }}',
+        "class C { ['some secret']() { go() } }",
+        'class C { "some secret" = () => go() }',
+        'const o = {"some secret": useCallback(() => go())}',
+    ],
+)
+def test_string_keys_name_units_but_stay_on_the_box(src: str) -> None:
+    from axiom.services.embed_service import Embedder
+
+    (fn,) = get_parser().parse_file("m.ts", source=src)
+    assert "secret" in fn.function_name  # the local name is unchanged
+    for unit in (fn, ParsedFunction.from_dict(fn.to_dict())):
+        descriptor = Embedder.build_descriptor(unit)
+        assert "secret" not in descriptor and "method\n" in descriptor
+
+
+def test_units_nested_under_a_string_key_do_not_carry_it() -> None:
+    from axiom.services.embed_service import Embedder
+
+    src = 'const o = {"some secret": () => { function helper() { go() } }}\n'
+    fns = {f.function_name: f for f in get_parser().parse_file("m.js", source=src)}
+    assert "function: method.helper\n" in Embedder.build_descriptor(fns["helper"])
+    plain = get_parser().parse_file("m.js", source="const o = {run: () => go()}")[0]
+    assert not plain.public_name and "function: run\n" in Embedder.build_descriptor(plain)
+
+
+def test_js_mocha_tdd_hooks_only_directly_inside_a_suite() -> None:
+    src = (
+        "suite('s', () => {\n  setup(() => a())\n  suiteTeardown(function () { b() })\n"
+        "  test('t', () => { setup(() => c()); teardown() })\n})\n"
+        "describe('d', () => { setup(() => d()) })\nsetup(() => e())\n"
+    )
+    fns = get_parser().parse_file("a.test.js", source=src)
+    assert [(f.function_name, f.calls) for f in fns] == [
+        ("describe: s", []),
+        ("hook: setup", ["a"]),
+        ("hook: suiteTeardown", ["b"]),
+        ("test: t", ["setup", "c", "teardown"]),
+        ("describe: d", ["setup", "d"]),
+    ]
+
+
+def test_vector_metadata_carries_no_source_text_names() -> None:
+    from axiom.services.vector_store import _scalar_meta
+
+    src = 'it("secret title", () => go())\nconst o = {"secret key": () => go()}\n'
+    fns = get_parser().parse_file("a.test.js", source=src)
+    metas = [_scalar_meta(f.to_dict(), "p") for f in fns]
+    assert "secret" not in str(metas)
+    assert [(m["function_name"], m["qualified_name"]) for m in metas] == [
+        ("test", "test"),
+        ("method", "method"),
+    ]
+    plain = get_parser().parse_file("a.py", source="class A:\n    def run(self): pass\n")[0]
+    assert _scalar_meta(plain.to_dict(), "p")["qualified_name"] == "A.run"

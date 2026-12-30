@@ -785,6 +785,8 @@ _TEST_DIRS = {"tests", "test", "__tests__", "fixtures", "testdata", "spec"}
 _TEST_FILE_GLOBS = (
     "test_*.py", "*_test.py", "*_test.go", "*.test.js", "*.test.jsx", "*.test.ts",
     "*.test.tsx", "*.spec.js", "*.spec.jsx", "*.spec.ts", "*.spec.tsx", "*Test.java",
+    "*.test.mjs", "*.test.cjs", "*.test.mts", "*.test.cts",
+    "*.spec.mjs", "*.spec.cjs", "*.spec.mts", "*.spec.cts",
     "*Tests.java", "conftest.py",
 )  # fmt: skip
 

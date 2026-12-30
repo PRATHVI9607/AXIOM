@@ -1,8 +1,7 @@
 """Multi-language AST parser (tree-sitter) extracting function units, calls and imports.
 
-Supports Python, JavaScript/JSX, TypeScript/TSX, Go, C++, Rust and Java. If a
-grammar wheel is missing, that language degrades to a small regex parser so the
-rest of the pipeline still works (PRD §7.1).
+Supports Python, JavaScript/JSX, TypeScript/TSX, Go, C, C++, Rust and Java. Every grammar
+wheel is a hard dependency; a broken install fails the file with `ParseError`.
 """
 
 from __future__ import annotations
@@ -33,6 +32,8 @@ EXT_TO_LANG: dict[str, str] = {
     ".mjs": "javascript",
     ".cjs": "javascript",
     ".ts": "typescript",
+    ".mts": "typescript",
+    ".cts": "typescript",
     ".tsx": "typescript",
     ".go": "go",
     ".cpp": "cpp",
@@ -114,7 +115,7 @@ _CFGS: dict[str, _Cfg] = {
     "rust": _Cfg(
         frozenset({"function_item"}),
         frozenset({"impl_item", "trait_item"}),
-        frozenset({"call_expression"}),
+        frozenset({"call_expression", "macro_invocation"}),
         frozenset({"mod_item"}),
     ),
     "java": _Cfg(
@@ -156,6 +157,8 @@ class ParsedFunction:
     decorators: list[str] = field(default_factory=list)  # `@app.route(..)`, `#[test]`, ...
     decorator_line: int = 0  # line of the first decorator/attribute/annotation (0 = none)
     sql_consts: list[str] = field(default_factory=list)  # module-level SQL string names it uses
+    stub_words: int = 0  # times its own name is written in its skipped `@overload` stubs
+    public_name: str = ""  # qualified_name with source text reduced to its kind ("" if none)
 
     def __post_init__(self) -> None:
         if not self.qualified_name:
@@ -183,6 +186,8 @@ class ParsedFunction:
             "content_hash": self.content_hash,
             **({"sql_consts": list(self.sql_consts)} if self.sql_consts else {}),
             **({"decorator_line": self.decorator_line} if self.decorator_line else {}),
+            **({"stub_words": self.stub_words} if self.stub_words else {}),
+            **({"public_name": self.public_name} if self.public_name else {}),
         }
 
     @classmethod
@@ -214,6 +219,8 @@ class ParsedFunction:
             decorators=list(d.get("decorators", [])),
             sql_consts=list(d.get("sql_consts", [])),
             decorator_line=int(d.get("decorator_line", 0)),
+            stub_words=int(d.get("stub_words", 0)),
+            public_name=d.get("public_name", ""),
         )
 
 
@@ -247,6 +254,10 @@ class _Unit:
     calls: dict[tuple[str, str], None] = field(default_factory=dict)  # ordered set
     bases: tuple[str, ...] = ()
     head: Any = None  # first node of the unit when the header is outside `node` (C macros)
+    is_test: bool = False  # a JS/TS test, suite or hook callback
+    is_stub: bool = False  # a Python `@overload` stub
+    segment: str = ""  # how the name may leave the box: itself, or its kind if it is source text
+    public_qname: str = ""
 
 
 class ParseError(RuntimeError):
@@ -340,31 +351,21 @@ def _error_lines(root: Any) -> list[tuple[int, int]]:
 
 
 class ASTParser:
-    """Parses source files into `ParsedFunction` units (tree-sitter, regex fallback)."""
+    """Parses source files into `ParsedFunction` units (tree-sitter)."""
 
     def __init__(self) -> None:
         self._parsers: dict[str, Any] = {}
-        self._missing: set[str] = set()
         self._queries: dict[tuple[int, str], Any] = {}
 
-    def _parser_for(self, grammar: str) -> Any | None:
-        """Lazily build a tree-sitter Parser for a grammar key; None if unavailable."""
-        if grammar in self._parsers:
-            return self._parsers[grammar]
-        if grammar in self._missing:
-            return None
-        try:
+    def _parser_for(self, grammar: str) -> Any:
+        """Lazily built tree-sitter Parser for a grammar key."""
+        if grammar not in self._parsers:
             from tree_sitter import Language, Parser
 
             module_name, fn_name = _GRAMMARS[grammar]
             mod = importlib.import_module(module_name)
-            parser = Parser(Language(getattr(mod, fn_name)()))
-        except (ImportError, AttributeError, KeyError, TypeError, ValueError, OSError) as exc:
-            logger.warning("grammar %s unavailable, regex fallback: %s", grammar, exc)
-            self._missing.add(grammar)
-            return None
-        self._parsers[grammar] = parser
-        return parser
+            self._parsers[grammar] = Parser(Language(getattr(mod, fn_name)()))
+        return self._parsers[grammar]
 
     def _query(self, parser: Any, language: str) -> Any:
         """Cached tree-sitter Query selecting function, class, namespace, call and import nodes."""
@@ -423,9 +424,7 @@ class ASTParser:
                 return []
             grammar = "tsx" if file_path.lower().endswith(".tsx") else language
             parser = self._parser_for(grammar)
-            if parser is not None:
-                return self._parse_tree_sitter(parser, file_path, language, source)
-            return self._parse_regex(file_path, language, source)
+            return self._parse_tree_sitter(parser, file_path, language, source)
         except Exception as exc:  # noqa: BLE001 - one typed error, never a silent empty result
             raise ParseError(f"{type(exc).__name__}: {exc}") from exc
 
@@ -446,6 +445,7 @@ class ASTParser:
         if language in ("c", "cpp") and tree.root_node.has_error:
             chunks = _recover_c(parser, code, tree)
         imports: dict[str, str] = {}
+        shadowed: set[str] = set()  # names a module-level Python `def` has rebound so far
 
         def text(n: Any) -> str:
             return data[n.start_byte : n.end_byte].decode("utf-8", "replace")
@@ -465,6 +465,9 @@ class ASTParser:
         scopes: list[tuple[int, str, bool, tuple[str, ...], _Unit | None]] = []
         items: list[tuple[int, int, str, Any]] = []
         cursor = QueryCursor(self._query(parser, language))
+        js_tests = language in ("javascript", "typescript") and bool(
+            _JS_TEST_FILE.search(file_path)
+        )
         for kind, nodes in cursor.captures(tree.root_node).items():
             items.extend((n.start_byte, -n.end_byte, kind, n) for n in nodes)
         if chunks:  # recovered chunks replace what the whole-file parse saw there
@@ -485,17 +488,43 @@ class ASTParser:
             if kind == "f":
                 head = _c_macro_head(node, data) if language == "c" else None
                 info = (head.text, "") if head else _func_info(node, language, text)
+                test_name = _js_test_name(node, text) if js_tests else ""
+                if test_name:
+                    info = (test_name, "")
+                elif units and units[-1].is_test and node.parent.type == "arguments":
+                    info = None  # `const r = xs.map(x => f(x))` in a test: the test's calls
                 if info is not None:
                     name, recv = info
                     prefix = [s[1] for s in scopes if s[1]]
+                    public = [s[4].segment if s[4] else s[1] for s in scopes if s[1]]
                     cs = next((s for s in reversed(scopes) if s[2]), None)
                     cls, bases = (cs[1], cs[3]) if cs else ("", ())
                     if recv:
                         bases = ()
                         prefix += recv.split(".")
+                        public += recv.split(".")
                         cls = recv.split(".")[-1]
                     unit = _Unit(node, name, ".".join(prefix + [name]), cls, bases=bases)
                     unit.head = head
+                    if head:  # `MACRO(a, "x")`: only the macro's name is an identifier
+                        unit.segment = name.split("(")[0]
+                    elif test_name:
+                        unit.segment = test_name.split(":")[0]
+                    elif language in ("javascript", "typescript") and _route_call(node, text):
+                        unit.segment = name.split()[0]
+                    elif language in ("javascript", "typescript") and _has_literal_key(node):
+                        unit.segment = "method"
+                    else:
+                        unit.segment = name
+                    unit.public_qname = ".".join(public + [unit.segment])
+                    unit.is_test = bool(test_name)
+                    if language == "python":
+                        unit.is_stub = _is_overload(_decorators(node, data)[0], imports, shadowed)
+                        outer = node.parent
+                        if outer is not None and outer.type == "decorated_definition":
+                            outer = outer.parent
+                        if not unit.is_stub and outer is not None and outer.type == "module":
+                            shadowed.add(name)
                     units.append(unit)
                     done.append(unit)
                     scopes.append((-neg_end, name, False, (), unit))
@@ -507,26 +536,42 @@ class ASTParser:
             elif kind == "n":
                 scopes.append((-neg_end, field_text(node, "name"), False, (), None))
             elif kind == "call":
+                if js_tests and _js_is_registration(node, text):
+                    continue  # `it(..)` is the framework's, never a project function
                 if units:
-                    ref = _call_ref(node, language, callee)
-                    if ref is not None:
+                    if node.type == "macro_invocation":
+                        for found in _macro_calls(node, data):
+                            units[-1].calls.setdefault(found)
+                    elif (ref := _call_ref(node, language, callee)) is not None:
                         units[-1].calls.setdefault(ref)
             elif kind == "i":
                 _collect_imports(node, language, text, imports)
+                if shadowed:  # a later import takes the name back
+                    bound: dict[str, str] = {}
+                    _collect_imports(node, language, text, bound)
+                    shadowed -= bound.keys()
+                    if "*typing" in bound or "*typing_extensions" in bound:
+                        shadowed.discard("overload")
             else:  # "v": variable_declarator (JS/TS require)
                 _collect_require(node, text, imports)
 
         sql_names = _sql_constants(source) if language == "python" else []
         counts: dict[str, int] = {}
+        stub_words: dict[str, int] = {}
         functions: list[ParsedFunction] = []
         for u in sorted(done, key=lambda x: x.node.start_byte):
             head = u.head or u.node
+            if u.is_stub:
+                stub = data[u.node.start_byte : u.node.end_byte].decode("utf-8", "replace")
+                seen = len(re.findall(rf"\b{re.escape(u.name)}\b", stub))
+                stub_words[u.qname] = stub_words.get(u.qname, 0) + seen
+                continue  # a typing stub: the implementation is the unit
+            decorators, decorator_line = _decorators(u.node, data)
             ordinal = counts.get(u.qname, 0)
             counts[u.qname] = ordinal + 1
             body = data[head.start_byte : u.node.end_byte].decode("utf-8", "replace")
             refs = [[n, r] for n, r in u.calls]
             names = list(dict.fromkeys(n for n, _ in u.calls))
-            decorators, decorator_line = _decorators(u.node, data)
             functions.append(
                 ParsedFunction(
                     id=function_id(file_path, u.qname, ordinal),
@@ -546,6 +591,8 @@ class ASTParser:
                     decorators=decorators,
                     decorator_line=decorator_line,
                     sql_consts=[n for n in sql_names if n in body],
+                    stub_words=stub_words.pop(u.qname, 0),
+                    public_name=u.public_qname if u.public_qname != u.qname else "",
                 )
             )
         return functions
@@ -557,9 +604,9 @@ class ASTParser:
         """
         language = detect_language(file_path)
         grammar = "tsx" if file_path.lower().endswith(".tsx") else language
-        parser = self._parser_for(grammar) if grammar else None
-        if parser is None or language is None:
+        if grammar is None or language is None:
             return Module([], [], [], [])
+        parser = self._parser_for(grammar)
         funcs = _CFGS[language].funcs
         found: list[Binding] = []
         mentions: list[tuple[int, str]] = []
@@ -595,118 +642,6 @@ class ASTParser:
             local = local or node.type in funcs
             todo.extend((c, local, reads) for c in node.named_children)
         return Module(found, mentions, bare, _error_lines(root))
-
-    # ── regex fallback (grammar missing) ────────────────
-    _KEYWORDS = frozenset(
-        {"if", "for", "while", "switch", "catch", "return", "else", "do", "try", "sizeof",
-         "function", "def", "func", "fn", "new", "throw", "elif", "match", "with", "await"}
-    )  # fmt: skip
-    _REGEX_BY_LANG: dict[str, re.Pattern[str]] = {
-        "python": re.compile(r"^[ \t]*(?:async\s+)?def\s+(\w+)\s*\(", re.MULTILINE),
-        "javascript": re.compile(
-            r"\bfunction\s*\*?\s*(\w+)\s*\("
-            r"|\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>"
-            r"|^[ \t]*(?:async\s+|static\s+)*(\w+)\s*\([^)\n]*\)\s*\{",
-            re.MULTILINE,
-        ),
-        "go": re.compile(r"^func\s+(?:\([^)]*\)\s*)?(\w+)\s*\(", re.MULTILINE),
-        "cpp": re.compile(
-            r"^[ \t]*[\w:<>~*&][\w:<>~*&\s,]*?[\s*&]([\w:~]+|operator\s*\S+)\s*\([^;{}]*\)"
-            r"\s*(?:const\s*)?(?:noexcept\s*)?\{",
-            re.MULTILINE,
-        ),
-        "rust": re.compile(
-            r"^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)", re.MULTILINE
-        ),
-        "java": re.compile(
-            r"^[ \t]*(?:(?:public|private|protected|static|final|abstract|synchronized)\s+)+"
-            r"[\w<>\[\],\s?]*?\s*(\w+)\s*\([^;{)]*\)\s*(?:throws\s+[\w.,\s]+)?\{",
-            re.MULTILINE,
-        ),
-    }
-    _REGEX_BY_LANG["typescript"] = _REGEX_BY_LANG["javascript"]
-    _REGEX_BY_LANG["c"] = _REGEX_BY_LANG["cpp"]
-    _CALL_RE = re.compile(r"(?:\b(\w+)\s*\.\s*)?\b(\w+)\s*\(")
-
-    def _parse_regex(self, file_path: str, language: str, source: str) -> list[ParsedFunction]:
-        pattern = self._REGEX_BY_LANG.get(language)
-        if pattern is None:
-            return []
-        lines = source.splitlines()
-        found: list[tuple[str, int]] = []
-        for m in pattern.finditer(source):
-            name = next((g for g in m.groups() if g), "")
-            if not name or name in self._KEYWORDS:
-                continue
-            found.append((name, source.count("\n", 0, m.start()) + 1))
-        counts: dict[str, int] = {}
-        functions: list[ParsedFunction] = []
-        for name, start in found:
-            end = (
-                self._py_end(lines, start)
-                if language == "python"
-                else self._brace_end(lines, start, language)
-            )
-            body = "\n".join(lines[start - 1 : end])
-            ordinal = counts.get(name, 0)
-            counts[name] = ordinal + 1
-            refs: dict[tuple[str, str], None] = {}
-            skip_own = True
-            for cm in self._CALL_RE.finditer(body):
-                callee_name, recv = cm.group(2), cm.group(1) or ""
-                if callee_name in self._KEYWORDS:
-                    continue
-                if skip_own and callee_name == name and not recv:
-                    skip_own = False  # the definition itself
-                    continue
-                refs.setdefault((callee_name, recv))
-            functions.append(
-                ParsedFunction(
-                    id=function_id(file_path, name, ordinal),
-                    file_path=file_path,
-                    language=language,
-                    function_name=name,
-                    start_line=start,
-                    end_line=end,
-                    source_text=body,
-                    calls=list(dict.fromkeys(n for n, _ in refs)),
-                    content_hash=content_hash(body),
-                    qualified_name=name,
-                    call_refs=[[n, r] for n, r in refs],
-                )
-            )
-        return functions
-
-    @staticmethod
-    def _py_end(lines: list[str], start: int) -> int:
-        """Last line of an indentation-delimited block starting at 1-based `start`."""
-        head = lines[start - 1]
-        indent = len(head) - len(head.lstrip())
-        end = start
-        for i in range(start, len(lines)):
-            ln = lines[i]
-            if ln.strip() and len(ln) - len(ln.lstrip()) <= indent:
-                break
-            if ln.strip():
-                end = i + 1
-        return end
-
-    @staticmethod
-    def _brace_end(lines: list[str], start: int, language: str) -> int:
-        """Last line of a brace-delimited body; naive (ignores braces in strings)."""
-        depth, opened = 0, False
-        for i in range(start - 1, len(lines)):
-            for ch in lines[i]:
-                if ch == "{":
-                    depth += 1
-                    opened = True
-                elif ch == "}":
-                    depth -= 1
-            if opened and depth <= 0:
-                return i + 1
-            if not opened and language == "rust" and lines[i].rstrip().endswith(";"):
-                return i + 1
-        return len(lines)
 
 
 # Recovery for what neither C grammar can parse: an unexpanded macro, or an `else` cut off from its
@@ -1136,10 +1071,8 @@ def _route_call(node: Any, text: Any) -> tuple[str, str, str] | None:
     return str(text(fn)), str(text(prop)).upper(), str(text(first))[1:-1]
 
 
-def _assigned_name(node: Any, text: Any) -> str:
-    """Name a JS/TS anonymous function receives from its binding site, else ''."""
-    if route := _route_call(node, text):
-        return f"{route[1]} {route[2]}"  # inline route handler: `GET /users/:id`
+def _binding_site(node: Any) -> Any:
+    """The node that binds an anonymous function, past wrappers such as `useCallback(..)`."""
     p = node.parent
     if p is not None and p.type == "arguments":  # const f = useCallback(() => ..)
         call = p.parent
@@ -1152,6 +1085,25 @@ def _assigned_name(node: Any, text: Any) -> str:
         "non_null_expression",
     ):
         p = p.parent
+    return p
+
+
+def _has_literal_key(node: Any) -> bool:
+    """Is this JS function named by a string, number or computed key (not an identifier)?"""
+    key = node.child_by_field_name("name")
+    bound = _binding_site(node) if key is None else None
+    if bound is not None and bound.type in ("pair", "field_definition", "public_field_definition"):
+        for field_name in ("key", "property", "name"):
+            key = key or bound.child_by_field_name(field_name)
+    literal = ("string", "number", "template_string", "computed_property_name")
+    return key is not None and key.type in literal
+
+
+def _assigned_name(node: Any, text: Any) -> str:
+    """Name a JS/TS anonymous function receives from its binding site, else ''."""
+    if route := _route_call(node, text):
+        return f"{route[1]} {route[2]}"  # inline route handler: `GET /users/:id`
+    p = _binding_site(node)
     if p is None:
         return ""
     t = p.type
@@ -1175,6 +1127,101 @@ def _assigned_name(node: Any, text: Any) -> str:
         k = p.child_by_field_name("property") or p.child_by_field_name("name")
         return text(k) if k is not None else ""
     return ""
+
+
+# the names `cli.is_test_path` and `insights._is_test_file` accept, so these units count as tests
+_JS_TEST_FILE = re.compile(r"\.(test|spec)\.([cm]?[jt]s|[jt]sx)$")
+_JS_HOOKS = frozenset({"beforeEach", "afterEach", "beforeAll", "afterAll"})
+# Mocha TDD: everyday names, so hooks only when called directly in a `suite` callback
+_JS_TDD_HOOKS = frozenset({"setup", "teardown", "suiteSetup", "suiteTeardown"})
+_JS_TEST_MODIFIERS = frozenset(
+    {"each", "only", "skip", "concurrent", "sequential", "todo", "failing", "fails", "skipIf",
+     "runIf", "serial", "parallel", "fixme", "slow"}
+)  # fmt: skip
+_JS_CALLBACKS = frozenset({"arrow_function", "function_expression", "function"})
+# Jest, Vitest, Playwright and Mocha spellings
+_JS_SUITES = frozenset({"describe", "context", "suite", "xdescribe", "fdescribe"})
+_JS_CASES = frozenset({"it", "test", "specify", "xit", "fit"})
+
+
+def _js_registrar(call: Any, text: Any) -> tuple[str, list[str]] | None:
+    """(root, members without modifiers) if the callee chain names a test, suite or hook."""
+    fn = call.child_by_field_name("function")
+    words: list[str] = []
+    while fn is not None and fn.type in ("member_expression", "call_expression"):
+        if fn.type == "member_expression":
+            prop = fn.child_by_field_name("property")
+            words.append(str(text(prop)) if prop is not None else "")
+            fn = fn.child_by_field_name("object")
+        else:  # `it.each(rows)("title", fn)`
+            fn = fn.child_by_field_name("function")
+    if fn is None or fn.type != "identifier":
+        return None
+    root = str(text(fn))
+    rest = [w for w in reversed(words) if w not in _JS_TEST_MODIFIERS]
+    if root in _JS_HOOKS or root in _JS_TDD_HOOKS and _in_suite(call, text):
+        return None if rest else (root, rest)
+    # `test.step(..)` and the like are ordinary calls inside a test
+    known = not rest or len(rest) == 1 and (rest[0] in _JS_HOOKS or rest[0] == "describe")
+    return (root, rest) if root in _JS_SUITES | _JS_CASES and known else None
+
+
+def _in_suite(node: Any, text: Any) -> bool:
+    """Is the nearest enclosing function the callback of a Mocha `suite(..)`?"""
+    p = node.parent
+    while p is not None and p.type not in _JS_FUNCS:
+        p = p.parent
+    args = p.parent if p is not None else None
+    call = args.parent if args is not None and args.type == "arguments" else None
+    if call is None or call.type != "call_expression":
+        return False
+    found = _js_registrar(call, text)
+    return found is not None and found[0] == "suite"
+
+
+def _js_is_registration(call: Any, text: Any) -> bool:
+    """Is this call the framework registering a test (not a project function named `test`)?"""
+    if call.type != "call_expression" or (found := _js_registrar(call, text)) is None:
+        return False
+    if found[0] in _JS_HOOKS | _JS_TDD_HOOKS:
+        return True
+    args = call.child_by_field_name("arguments")
+    if args is not None and any(a.type in _JS_CALLBACKS for a in args.named_children):
+        return True
+    outer = call.parent
+    if outer is not None and outer.type == "call_expression":  # the `it.each(rows)` of a test
+        callee = outer.child_by_field_name("function")
+        if callee is not None and callee.id == call.id:
+            return _js_is_registration(outer, text)
+    fn = call.child_by_field_name("function")
+    prop = fn.child_by_field_name("property") if fn is not None else None
+    if found[0].startswith("x"):  # a pending `xit("title")`
+        return True
+    return prop is not None and str(text(prop)) == "todo"  # `it.todo("title")`
+
+
+def _js_test_name(node: Any, text: Any) -> str:
+    """Unit name of a callback passed to `it`/`test`/`describe` or a hook, else ''."""
+    args = node.parent
+    call = args.parent if args is not None and args.type == "arguments" else None
+    if call is None or call.type != "call_expression":
+        return ""
+    found = _js_registrar(call, text)
+    if found is None:
+        return ""
+    root, rest = found
+    if root in _JS_HOOKS | _JS_TDD_HOOKS:
+        return f"hook: {root}"
+    if rest and rest[0] in _JS_HOOKS:  # Playwright `test.beforeEach`
+        return f"hook: {rest[0]}"
+    title = next(a for a in args.named_children if a.type != "comment")
+    if title.id == node.id:
+        return ""
+    label = str(text(title))
+    if title.type in ("string", "template_string"):
+        label = label[1:-1]
+    kind = "describe" if root in _JS_SUITES or "describe" in rest else "test"
+    return f"{kind}: {' '.join(label.split())[:120]}"
 
 
 def _class_name(node: Any, language: str, text: Any) -> str | None:
@@ -1299,6 +1346,109 @@ def _call_ref(node: Any, language: str, callee: Any) -> tuple[str, str] | None:
     return ref  # type: ignore[no-any-return]
 
 
+# Rust macros whose arguments are never evaluated (`all(..)` in `cfg!` is not a call)
+_INERT_MACROS = frozenset({b"cfg", b"stringify", b"quote", b"quote_spanned"})
+_RUST_FN_TRAITS = frozenset({"Fn", "FnMut", "FnOnce"})  # `impl Fn(u32)` is a type, not a call
+_RUST_ATOMS = frozenset(
+    {"identifier", "self", "super", "crate", "metavariable", "primitive_type",
+     "integer_literal", "string_literal"}
+)  # fmt: skip
+_RUST_DEFINERS = frozenset({"fn", "struct", "enum", "union", "mod"})
+
+
+def _macro_calls(node: Any, data: bytes) -> list[tuple[str, str]]:
+    """(name, receiver) of each call shape in a Rust macro's arguments, in source order.
+
+    The grammar leaves macro arguments as a flat `token_tree`: `ident(`, `path::ident(` and
+    `.name(` (turbofish included) are read from the tokens, like the calls of ordinary code.
+    """
+    name = node.child_by_field_name("macro")
+    if name is None or _inert(data[name.start_byte : name.end_byte]):
+        return []
+    out: list[tuple[int, str, str]] = []
+    stack = [c for c in node.children if c.type == "token_tree"]
+    while stack:
+        kids = stack.pop().children
+        for i, tree in enumerate(kids):
+            if tree.type != "token_tree":
+                continue
+            prev = kids[i - 1] if i else None
+            bang = kids[i - 2] if i > 1 and prev is not None and prev.type == "!" else None
+            if bang is not None and _inert(data[bang.start_byte : bang.end_byte]):
+                continue
+            marker = kids[i - 2] if i > 1 and prev is not None and prev.type == "!" else prev
+            if marker is not None and marker.type == "#" and tree.children[0].type == "[":
+                continue  # `#[attr(..)]` / `#![attr(..)]`
+            stack.append(tree)
+            if tree.children[0].type != "(":
+                continue
+            j = i - 1
+            if j >= 0 and kids[j].type in (">", ">>"):  # `name::<T>(`
+                j = _skip_generics(kids, j) - 1
+                if j < 0 or kids[j + 1].type != "<" or kids[j].type != "::":
+                    continue
+                j -= 1
+            if j < 0 or kids[j].type != "identifier":
+                continue
+            if j and kids[j - 1].type in _RUST_DEFINERS | {"#"}:  # `#name(..)` interpolates
+                continue
+            ident = data[kids[j].start_byte : kids[j].end_byte].decode("utf-8", "replace")
+            if ident in _RUST_FN_TRAITS:
+                continue
+            recv = ""
+            if j > 1 and kids[j - 1].type in (".", "::") and _is_operand(kids[j - 2]):
+                lo = kids[_chain_start(kids, j - 2)].start_byte
+                raw = data[lo : kids[j - 1].start_byte].decode("utf-8", "replace").strip()
+                recv = raw[:80].replace("::", ".")
+            out.append((tree.start_byte, ident, recv))
+    return [(n, r) for _, n, r in sorted(out)]
+
+
+def _inert(macro: bytes) -> bool:
+    """Are this macro's arguments not evaluated here (`quote::quote` counts as `quote`)?"""
+    return macro.rsplit(b"::", 1)[-1] in _INERT_MACROS
+
+
+def _is_operand(tok: Any) -> bool:
+    """Can a `.` or `::` follow this token? (If not, the `::` is a leading one.)"""
+    return tok.type in _RUST_ATOMS or tok.type in ("token_tree", "?", ">", ">>")
+
+
+def _skip_generics(kids: list[Any], j: int) -> int:
+    """Index of the `<` that opens the generic list closing at `kids[j]` (-1 if none)."""
+    depth = 0
+    while j >= 0:
+        t = kids[j].type
+        depth += {">": 1, ">>": 2, "<": -1, "<<": -2}.get(t, 0)
+        if depth <= 0:
+            return j
+        j -= 1
+    return -1
+
+
+def _chain_start(kids: list[Any], j: int) -> int:
+    """First token of the receiver chain that ends at `kids[j]` (`a.b(1)[0]?` , `x::Y::<T>`)."""
+    while True:
+        while j > 0 and (
+            kids[j].type == "?"
+            or kids[j].type == "token_tree"
+            and kids[j].children[0].type in ("(", "[")
+            and _is_operand(kids[j - 1])
+        ):
+            j -= 1
+        if kids[j].type in (">", ">>"):
+            lt = _skip_generics(kids, j)
+            if lt < 0:
+                return j + 1  # a comparison, then a leading `::`
+            if not (lt > 1 and kids[lt - 1].type == "::" and _is_operand(kids[lt - 2])):
+                return lt  # `<T as Tr>::make`
+            j = lt - 2
+        if j > 1 and kids[j - 1].type in (".", "::") and _is_operand(kids[j - 2]):
+            j -= 2
+        else:
+            return j - 1 if j and kids[j - 1].type == "::" else j
+
+
 def _node_text(n: Any) -> str:
     """Text of a node via tree-sitter's own buffer (used where no source getter is threaded)."""
     raw = n.text
@@ -1319,7 +1469,7 @@ _IMPORT_NODES: dict[str, frozenset[str]] = {
 
 def _norm_module(path: str) -> str:
     """Normalise a path-like module spec ('../utils/x.js') to dotted form ('utils.x')."""
-    p = re.sub(r"\.(?:js|jsx|ts|tsx|mjs|cjs|h|hpp)$", "", path.strip("'\"<> "))
+    p = re.sub(r"\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts|h|hpp)$", "", path.strip("'\"<> "))
     segs = [s for s in re.split(r"[/\\]", p) if s and s not in (".", "..")]
     return ".".join(segs)
 
@@ -1488,7 +1638,7 @@ IGNORE_DIRS = frozenset(
 )
 
 
-_JS_TS_EXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx")
+_JS_TS_EXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 
 
 def _read_head(path: Path | str) -> str:
@@ -1596,6 +1746,20 @@ def _bound_names(n: Any) -> list[str]:
         if child is not None:
             return _bound_names(child)
     return [x for c in n.named_children for x in _bound_names(c)]
+
+
+def _is_overload(decorators: list[str], imports: dict[str, str], shadowed: set[str]) -> bool:
+    """Does a decorator resolve to `typing.overload`, however it was imported?"""
+    for line in decorators:
+        head, dot, tail = line[1:].split("#")[0].strip().partition(".")
+        if head in shadowed:
+            continue
+        target = imports.get(head, head) + dot + tail
+        if target in ("typing.overload", "typing_extensions.overload"):
+            return True
+        if target == "overload" and {"*typing", "*typing_extensions"} & imports.keys():
+            return True
+    return False
 
 
 _VENDOR_DIRS = ("vendor/", "third_party/", "static/lib/", "bower_components/")

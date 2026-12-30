@@ -287,6 +287,10 @@ def test_c_real_world_recovery(fixture: str, expected: list[tuple[str, int]]) ->
 
 # name, start line and calls of every unit; each file is a reviewer repro against real C
 _C_REPROS: dict[str, list[tuple[str, int, list[str]]]] = {
+    "macro_without_semicolon.c": [
+        ("set", 1, ["GET_NUMERIC_TYPE", "apply"]),
+        ("get", 13, ["GET_NUMERIC_TYPE", "format", "memory", "plain", "make"]),
+    ],
     "brace_at_column0.c": [("destroy", 1, ["release", "finish"])],
     "neighbour_swallowed.c": [
         ("get_flag", 1, ["one"]),

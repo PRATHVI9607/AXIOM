@@ -601,6 +601,14 @@ _C_CPLUSPLUS = re.compile(
     rb"(?:(?![ \t]*#)[^\n]*\n)*?(?=[ \t]*#[ \t]*(?:else|endif)\b)",
     re.M,
 )
+# `MACRO(x)\n if (..)` in a body lacks its `;` (read as a function `if`): one goes into a space
+_C_SEMI = re.compile(
+    rb"\b([A-Za-z_]\w*)[ \t]*"
+    + _C_ARGS
+    + rb"(?="
+    + _C_GAP
+    + rb"(?:if|switch|for|while|return|do)\b)"
+)
 _C_WORDS = frozenset(
     {b"if", b"else", b"for", b"while", b"do", b"switch", b"return", b"case", b"goto", b"sizeof"}
 )
@@ -677,9 +685,9 @@ def _recover_c(parser: Any, data: bytes, tree: Any) -> list[tuple[int, int, Any]
     for lo, hi, _ in spans:
         code[lo:hi] = _C_NOISE.sub(_spaces, data[lo:hi])
     chunks: dict[int, list[tuple[re.Pattern[bytes], re.Match[bytes]]]] = {}
-    for rx in (_C_DIRECTIVE, _C_ORPHAN_ELSE, _C_CALL, _C_BARE):
+    for rx in (_C_DIRECTIVE, _C_ORPHAN_ELSE, _C_SEMI, _C_CALL, _C_BARE):
         for m in (m for lo, hi, _ in spans for m in rx.finditer(code, lo, hi)):
-            if rx is _C_CALL or rx is _C_BARE:
+            if rx in (_C_SEMI, _C_CALL, _C_BARE):
                 line = data.rfind(b"\n", 0, m.start(1)) + 1
                 if m.group(1) in _C_WORDS or data[line : m.start(1)].lstrip().startswith(b"#"):
                     continue
@@ -766,8 +774,8 @@ def _recover_chunk(
         if not best or not batch:
             return
         saved = [(a, bytes(buf[a:b])) for _, (a, b) in batch]
-        for _, (a, b) in batch:
-            buf[a:b] = re.sub(rb"[^\r\n]", b" ", bytes(buf[a:b]))
+        for rx, (a, b) in batch:
+            buf[a:b] = b";" if rx is _C_SEMI else re.sub(rb"[^\r\n]", b" ", bytes(buf[a:b]))
         new = parser.parse(bytes(buf))
         errors, new_names = judge(new)
         if errors < best + (not strict) and declared <= new_names:
@@ -799,6 +807,11 @@ def _eligible(
     leaf = node = tree.root_node.descendant_for_byte_range(m.start(1), m.end(1))
     if rx is not _C_DIRECTIVE and not (leaf.type.endswith("identifier") or leaf.type == "else"):
         return None  # macro body
+    if rx is _C_SEMI:
+        gap = re.compile(rb"[ \t]").search(data, b)  # a space: line numbers stay
+        while node is not None and node.type != "compound_statement":
+            node = node.parent
+        return (gap.start(), gap.end()) if node is not None and gap else None
     if rx is _C_CALL:
         while node is not None and node.type != "compound_statement":
             node = node.parent

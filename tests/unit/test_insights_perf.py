@@ -66,3 +66,31 @@ def test_insights_perf_10k_functions_30k_edges():
     # 11 s: the fixture now carries 30k imports (import-aware coupling), like real code
     s = timed("summary", lambda: ins.summary(g, fns), 11)
     print(f"insights summary result: {s['dead']} cycles={s['cycles']} clones={s['clones']}")
+
+
+def test_clones_perf_large_near_clone_family() -> None:
+    shapes = [
+        "x = a.f(b, 1)", "if a > 1: b = c", "for q in a: q()", "y = [i for i in a if i]",
+        "z = {1: a, 2: -b}", "with a as w: w.x += 1", "v = not a or b and c", "del a.b[c]",
+        "assert a is None, b % 2", "d = a[1:2] ** 3", "t = lambda u: u or ~u", "raise E(a) from b",
+    ]  # fmt: skip
+    rnd = random.Random(1)
+    base = ["    " + rnd.choice(shapes) for _ in range(30)]
+    fns = []
+    for i in range(6000):
+        body = list(base)
+        body[rnd.randrange(30)] = "    " + " ".join(rnd.choice("+-*/.,") for _ in range(9))
+        src = f"def fn{i}(a, b, c):\n" + "\n".join(body)
+        fns.append(ParsedFunction(str(i), f"m{i}.py", "python", f"fn{i}", 1, 31, src))
+    groups = timed("clones(family)", lambda: ins.clones(fns), 40)  # ~9 s alone, more under coverage
+    assert max(len(g["members"]) for g in groups) > 5000
+
+
+def test_cycles_perf_40k_node_component() -> None:
+    n = 40_000
+    ring = [(i, (i + step) % n, 1.0) for step in (1, 2) for i in range(n)]
+    chords = [((i * 7919) % n, (i * 104729 + 1) % n, 1.0) for i in range(n)]
+    edges = list({e[:2]: e for e in ring + chords if e[0] != e[1]}.values())
+    fas = ins._els_back_edges(n, edges)
+    out, minimal = timed("prune_fas(40k)", lambda: ins._prune_fas(n, edges, fas), 10)
+    assert not minimal and 0 < len(out) <= len(fas)

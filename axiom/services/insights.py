@@ -182,25 +182,6 @@ def _is_test_file(path: str) -> bool:
     return any(d in _TEST_DIRS for d in parts[:-1]) or bool(_TEST_FILE.search(parts[-1]))
 
 
-def _decorators(lines: list[str], start: int) -> list[str]:
-    """Decorator/annotation names above 1-based `start` (the parser's start_line excludes them)."""
-    out: list[str] = []
-    i = start - 2
-    while i >= 0 and start - 2 - i < 15:
-        s = lines[i].strip()
-        if (
-            not s
-            or s.startswith(("def ", "class ", "async def ", "fn ", "func "))
-            or s.endswith(":")
-        ):
-            break
-        m = _DECO.match(lines[i])
-        if m:
-            out.append(m.group(1))
-        i -= 1
-    return out
-
-
 _DYN_PREFIX = re.compile(r"""["']([A-Za-z_]\w*)(?:%[sd]|\{)|["']([A-Za-z_]\w*)["']\s*\+""")
 
 
@@ -217,8 +198,7 @@ def dead_code(
 ) -> list[dict[str, Any]]:
     """Unreferenced functions with confidence (high only when private and truly unreferenced).
 
-    `export` (and Rust/TS decorators, which the parser does not record) live outside the parsed
-    function text, so they are read from the file lines above/at start_line.
+    `export` lives outside the parsed function text, so it is read from the line at start_line.
     """
     files = _files or _Files(root)
     called = {e.target for e in graph.call_edges() if e.source != e.target}
@@ -303,10 +283,7 @@ def dead_code(
         lines = files.lines(fn.file_path)
         here = lines[fn.start_line - 1] if 0 < fn.start_line <= len(lines) else ""
         here = here or (fn.source_text or "").split("\n", 1)[0]
-        if fn.decorators:
-            decos = [m.group(1) for d in fn.decorators if (m := _DECO.match(d))]
-        else:
-            decos = _decorators(lines, fn.start_line) if lines else []
+        decos = [m.group(1) for d in fn.decorators if (m := _DECO.match(d))]
         tails = {d.split(".")[-1] for d in decos}
         if any(
             d.startswith(("pytest.", "click.")) or d.split(".")[-1] in _ENTRY_DECO_TAILS
@@ -576,40 +553,62 @@ def _els_back_edges(m: int, edges: list[tuple[int, int, float]]) -> list[tuple[i
     return [(u, v, w) for u, v, w in edges if order[u] >= order[v]]
 
 
+# Edge visits the minimality pass may spend per component (about a second of work).
+_PRUNE_BUDGET = 2_000_000
+
+
 def _prune_fas(
     m: int, edges: list[tuple[int, int, float]], fas: list[tuple[int, int, float]]
-) -> list[tuple[int, int, float]]:
+) -> tuple[list[tuple[int, int, float]], bool]:
     """Put back every feedback edge that does not re-create a cycle (heaviest first).
 
-    Reachability is kept as one bitset per node and updated per restored edge (Italiano), so the
-    pass stays cheap on huge SCCs.
+    Keeps a topological order of the kept graph up to date (Pearce-Kelly), so each edge only
+    searches the region of the order it disturbs. Exact minimisation is superlinear in the worst
+    case, so it stops after `_PRUNE_BUDGET` edge visits. Returns (feedback edges, minimal);
+    minimal is False when the budget ran out and the remaining edges were left unexamined.
     """
     drop = {(u, v) for u, v, _ in fas}
-    kept: list[set[int]] = [set() for _ in range(m)]
+    succ: list[list[int]] = [[] for _ in range(m)]
+    pred: list[list[int]] = [[] for _ in range(m)]
     for u, v, _ in edges:
         if (u, v) not in drop:
-            kept[u].add(v)
-    preds: list[list[int]] = [[] for _ in range(m)]
-    reach = [0] * m  # bit y of reach[x]: x reaches y in the kept (acyclic) graph
-    for x in TopologicalSorter(dict(enumerate(kept))).static_order():  # successors first
-        reach[x] = 1 << x
-        for y in kept[x]:
-            reach[x] |= reach[y]
-            preds[y].append(x)
-    result = []
-    for u, v, w in sorted(fas, key=lambda e: (-e[2], e[0], e[1])):
-        if reach[v] >> u & 1:
-            result.append((u, v, w))
-            continue
-        preds[v].append(u)
-        todo = [u]
-        while todo:  # u and its ancestors now reach everything v does
-            x = todo.pop()
-            merged = reach[x] | reach[v]
-            if merged != reach[x]:
-                reach[x] = merged
-                todo.extend(preds[x])
-    return result
+            succ[u].append(v)
+            pred[v].append(u)
+    order = [0] * m
+    successors_first = list(TopologicalSorter(dict(enumerate(succ))).static_order())
+    for i, x in enumerate(reversed(successors_first)):
+        order[x] = i
+    budget = _PRUNE_BUDGET
+
+    def region(start: int, adj: list[list[int]], low: int, high: int) -> set[int]:
+        nonlocal budget
+        seen = {start}
+        todo = [start]
+        while todo and budget >= 0:
+            for y in adj[todo.pop()]:
+                budget -= 1
+                if y not in seen and low <= order[y] <= high:
+                    seen.add(y)
+                    todo.append(y)
+        return seen
+
+    result: list[tuple[int, int, float]] = []
+    queue = sorted(fas, key=lambda e: (-e[2], e[0], e[1]))
+    for at, (u, v, w) in enumerate(queue):
+        if order[u] >= order[v]:  # else the order already allows the edge
+            after = region(v, succ, order[v], order[u])
+            before = set() if u in after else region(u, pred, order[v], order[u])
+            if budget < 0:
+                return result + queue[at:], False
+            if u in after:
+                result.append((u, v, w))
+                continue
+            moved = sorted(before, key=order.__getitem__) + sorted(after, key=order.__getitem__)
+            for x, slot in zip(moved, sorted(order[x] for x in moved), strict=True):
+                order[x] = slot
+        succ[u].append(v)
+        pred[v].append(u)
+    return result, True
 
 
 def _shortest_cycle(start: int, comp: set[int], adj: dict[int, list[int]]) -> list[int]:
@@ -676,7 +675,7 @@ def cycles(graph: IntentGraph, *, level: str = "file", limit: int = 50) -> list[
         loc = {g: i for i, g in enumerate(comp)}
         cedges = [(a, b, x) for (a, b), x in wedge.items() if a in cs and b in cs]
         local = [(loc[a], loc[b], x) for a, b, x in cedges]
-        fas = _prune_fas(len(comp), local, _els_back_edges(len(comp), local))
+        fas, minimal = _prune_fas(len(comp), local, _els_back_edges(len(comp), local))
         adj_c: dict[int, list[int]] = defaultdict(list)
         for a, b, _ in cedges:
             adj_c[a].append(b)
@@ -707,6 +706,7 @@ def cycles(graph: IntentGraph, *, level: str = "file", limit: int = 50) -> list[
                 "edges": len(cedges),
                 "example_path": [label(g) for g in path],
                 "break_suggestions": sugg,
+                **({} if minimal else {"minimal": False}),  # cut list could not be minimised
             }
         )
     return out
@@ -1068,11 +1068,11 @@ def clones(
         sh = (h ^ (h >> np.uint64(32))) & np.uint64(0xFFFFFFFF)
         sets[r] = sh
         sigs.append(sh)
-    sig = np.zeros((0, 64), np.uint64)
+    sig = np.zeros((0, 64), np.uint32)  # minima are 32-bit: half the bytes to compare
     if sigs:  # one pass per hash function over all shingles, min per body via reduceat
         allsh = np.concatenate(sigs)
         starts = np.cumsum([0] + [len(x) for x in sigs[:-1]])
-        sig = np.empty((len(sigs), 64), np.uint64)
+        sig = np.empty((len(sigs), 64), np.uint32)
         for k in range(64):
             hv = (_MH_A[k] * allsh + _MH_B[k]) >> np.uint64(32)
             sig[:, k] = np.minimum.reduceat(hv, starts)
@@ -1089,50 +1089,55 @@ def clones(
         return x
 
     sim: dict[int, float] = {}
-    shingles: dict[int, np.ndarray] = {}
-    rejected: set[tuple[int, int]] = set()
+    # distinct shingles of every body as dense ids, concatenated: body i is flat[ptr[i]:ptr[i + 1]]
+    distinct = [np.unique(sets[r]) for r in reps]
+    size = np.array([len(x) for x in distinct], np.int64)
+    ptr = np.concatenate([[0], np.cumsum(size)])
+    vocab, flat = np.unique(
+        np.concatenate(distinct or [np.zeros(0, np.uint64)]), return_inverse=True
+    )
+    flat = flat.astype(np.int32)
+    mark = np.zeros(len(vocab), np.uint8)
 
-    def join(i: int, k: int) -> None:
-        """Union the two bodies if their exact shingle Jaccard reaches 0.85."""
-        x, y = reps[i], reps[k]
-        key = (i, k) if i < k else (k, i)
-        if find(x) == find(y) or key in rejected:
-            return
-        for r in (x, y):
-            if r not in shingles:
-                shingles[r] = np.unique(sets[r])
-        sx, sy = shingles[x], shingles[y]
-        inter = len(np.intersect1d(sx, sy, assume_unique=True))
-        j = inter / (len(sx) + len(sy) - inter)
-        if j < 0.85:
-            rejected.add(key)
-            return
-        parent[find(y)] = find(x)
-        sim[x] = min(sim.get(x, 1.0), j)
-        sim[y] = min(sim.get(y, 1.0), j)
+    def jaccard(i: int, others: np.ndarray) -> np.ndarray:
+        """Exact shingle Jaccard of body i with each of `others`, in one vectorised pass."""
+        mine = flat[ptr[i] : ptr[i + 1]]
+        lens = size[others]
+        starts = np.cumsum(lens) - lens
+        at = np.arange(starts[-1] + lens[-1]) + np.repeat(ptr[others] - starts, lens)
+        mark[mine] = 1
+        inter = np.add.reduceat(mark.take(flat.take(at)), starts, dtype=np.int32)
+        mark[mine] = 0
+        return np.asarray(inter / (size[i] + lens - inter))
 
-    # Single linkage inside each bucket, with no size cap: grow one family at a time and compare
-    # its members only with what is still outside it, so a large family costs O(members).
-    for bucket in dict.fromkeys(tuple(m) for m in buckets.values() if len(m) > 1):  # bands repeat
-        rest = list(bucket)
-        root = find(reps[rest[0]])
-        if all(find(reps[k]) == root for k in rest):
+    # Single linkage over every pair sharing a bucket, with no size cap. Each body is compared once
+    # with the later bodies of its buckets that are not already in its family.
+    shared: dict[int, list[np.ndarray]] = defaultdict(list)
+    for members in dict.fromkeys(tuple(m) for m in buckets.values() if len(m) > 1):  # bands repeat
+        arr = np.array(members, np.int64)  # ascending: bodies were bucketed in order
+        for at, i in enumerate(members[:-1]):
+            shared[i].append(arr[at + 1 :])
+    family = np.arange(len(reps))
+    for i in sorted(shared):
+        apart = [later[family[later] != family[i]] for later in shared[i]]
+        others = np.concatenate(apart)
+        # Jaccard cannot reach 0.85 when the set sizes differ by more than that
+        others = others[(size[others] >= 0.85 * size[i]) & (0.85 * size[others] <= size[i])]
+        others.sort()  # then drop repeats (np.unique hashes, which is far slower here)
+        others = others[np.diff(others, prepend=-1) != 0]
+        # J=0.85 gives ~54/64 matching minima; 51 is ~1 sigma lower, exact Jaccard decides
+        others = others[np.count_nonzero(sig.take(others, axis=0) == sig[i], axis=1) >= 51]
+        if not len(others):
             continue
-        frontier: list[int] = []
-        while rest:
-            if not frontier:
-                frontier.append(rest.pop(0))
-            i = frontier.pop()
-            # J=0.85 gives ~54/64 matching minima; 51 is ~1 sigma lower, join() decides
-            near = np.count_nonzero(sig[rest] == sig[i], axis=1) >= 51
-            for n in near.nonzero()[0].tolist():
-                join(i, rest[n])
-            root = find(reps[i])
-            outside = [k for k in rest if find(reps[k]) != root]
-            if len(outside) < len(rest):
-                left = set(outside)
-                frontier += [k for k in rest if k not in left]
-                rest = outside
+        j = jaccard(i, others)
+        x = reps[i]
+        for k, score in zip(others[j >= 0.85].tolist(), j[j >= 0.85].tolist(), strict=True):
+            if family[k] != family[i]:
+                y = reps[k]
+                parent[find(y)] = find(x)
+                family[family == family[k]] = family[i]
+                sim[x] = min(sim.get(x, 1.0), score)
+                sim[y] = min(sim.get(y, 1.0), score)
     comp_reps: dict[int, list[int]] = defaultdict(list)
     for r in reps:
         comp_reps[find(r)].append(r)

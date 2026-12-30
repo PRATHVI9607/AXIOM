@@ -12,7 +12,6 @@ axiom version
 from __future__ import annotations
 
 import argparse
-import ast
 import asyncio
 import fnmatch
 import functools
@@ -27,7 +26,7 @@ import socket
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -291,14 +290,19 @@ class Finding:
         }
 
 
-def _git(root: Path, *args: str, raw: bool = False) -> str:
+def _git(root: Path, *args: str, raw: bool = False, env: dict[str, str] | None = None) -> str:
     """Run a git command in `root`, raising RuntimeError with its stderr on failure.
 
     Output is decoded like a filesystem path (os.fsdecode), so non-UTF-8 file names match the
     paths os.walk returns. `raw` keeps the output unstripped (for NUL-separated -z listings).
     """
     try:
-        proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
+        proc = subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            check=False,
+            env={**os.environ, **env} if env else None,
+        )
     except OSError as exc:
         raise RuntimeError(f"git is not available: {exc}") from exc
     if proc.returncode != 0:
@@ -308,78 +312,162 @@ def _git(root: Path, *args: str, raw: bool = False) -> str:
     return out if raw else out.strip()
 
 
-def _changed_files(root: Path, base: str) -> tuple[set[Path], Path]:
+Record = tuple[str, str, str, str]  # (new file mode, status letter, old path, new path)
+_DIFF = (
+    *("-c", "core.quotePath=false", "diff", "-z", "--raw", "--no-relative", "--find-renames"),
+    *("--no-ext-diff", "--no-textconv"),  # repo config must never make git run a command
+)
+_SYMLINK = "120000"
+_PATHSPEC_BYTES = 60_000  # per git call, far below the argv limit
+
+
+def _inert_config(root: Path) -> dict[str, str]:
+    """Environment that switches off the commands a repo's config can attach to a worktree diff.
+
+    Reading working-tree files makes git run their `clean`/`process` filters (and fsmonitor), which
+    no diff flag disables. GIT_CONFIG_KEY_n is used because a driver name may contain `=`.
+    """
+    names = _git(root, "config", "--list", "--name-only", "-z", raw=True).split("\0")
+    drivers = dict.fromkeys(
+        n[len("filter.") : n.rfind(".")]
+        for n in names
+        if n.startswith("filter.") and n.count(".") > 1
+    )
+    pairs = [("core.fsmonitor", "false")]
+    for d in drivers:
+        pairs += [(f"filter.{d}.clean", ""), (f"filter.{d}.process", "")]
+        pairs += [(f"filter.{d}.required", "false")]
+    first = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+    env = {"GIT_CONFIG_COUNT": str(first + len(pairs))}
+    for i, (key, value) in enumerate(pairs, first):
+        env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"] = key, value
+    return env
+
+
+def _parse_raw(out: str) -> tuple[list[Record], str]:
+    """Split `git diff -z --raw [--patch]` output into its records and the patch text."""
+    listing, _, patch = out.partition("\0\0")
+    fields = iter(listing.rstrip("\0").split("\0") if listing else [])
+    records: list[Record] = []
+    for meta in fields:
+        parts, old = meta.split(), next(fields)
+        status = parts[-1][0]
+        records.append((parts[1], status, old, next(fields) if status in "RC" else old))
+    return records, patch
+
+
+def _diff_records(root: Path, base: str) -> tuple[list[Record], Path]:
     """Files added/changed/modified/renamed vs `base` (merge-base diff), plus the repo toplevel."""
     top = Path(_git(root, "rev-parse", "--show-toplevel"))
     try:
         # --end-of-options: a hostile base like "--output=/x" must never be parsed as a flag.
         _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}")
         # -z + quotePath=false: non-ASCII paths come back verbatim, not as "\303\251" quoted text.
+        # T: a symlink replaced by a regular file is new code.
         out = _git(
             root,
-            *("-c", "core.quotePath=false", "diff", "-z", "--name-only", "--diff-filter=ACMR"),
-            *("--end-of-options", f"{base}...HEAD"),
+            *_DIFF,
+            "--diff-filter=ACMRT",
+            "--end-of-options",
+            f"{base}...HEAD",
             raw=True,
         )
     except RuntimeError as exc:
         raise RuntimeError(
             f"{exc}\nIs '{base}' fetched? In CI use `fetch-depth: 0` on actions/checkout."
         ) from exc
-    return {(top / line).resolve() for line in out.split("\0") if line}, top
+    return _parse_raw(out)[0], top
+
+
+def _changed_files(root: Path, base: str) -> tuple[set[Path], Path]:
+    """Resolved paths of the files changed vs `base`, plus the repo toplevel."""
+    records, top = _diff_records(root, base)
+    return {(top / new).resolve() for *_, new in records}, top
 
 
 _HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+Changes = dict[Path, list[tuple[int, int]] | None]
 
 
-def changed_hunks(
-    root: Path, base: str, *, unseen: Callable[[str], bool] | None = None
-) -> dict[Path, list[tuple[int, int]] | None]:
-    """What `base...HEAD` changed: resolved path -> changed 1-based inclusive line ranges.
+def _mark(changed: Changes, path: Path, ranges: list[tuple[int, int]] | None) -> None:
+    """Merge `ranges` into the entry of `path`; None (the whole file) absorbs everything."""
+    known = changed.get(path, [])
+    changed[path] = None if known is None or ranges is None else known + ranges
 
-    The files are those of `_changed_files` (deleted ones omitted). Ranges are numbered in the
-    working-tree file, i.e. the one that gets scanned, so uncommitted edits to those files count.
-    A pure deletion after line n is `(n, n + 1)`; a rename without edits is `[]`. None means the
-    whole file is new code: added, renamed from another file type, or renamed from a path (given
-    relative to the repo toplevel) for which `unseen` is true. Raises RuntimeError on git errors.
+
+def _hunk_ranges(section: str) -> list[tuple[int, int]]:
+    ranges = []
+    for m in _HUNK.finditer(section):
+        start, count = int(m[1]), int(m[2] or 1)
+        ranges.append((start, start + count - 1) if count else (start, start + 1))
+    return ranges
+
+
+def _batches(pairs: list[tuple[str, str]]) -> Iterator[list[str]]:
+    """Literal pathspecs of (old, new) path pairs, in argv-sized batches that keep pairs whole."""
+    batch: list[str] = []
+    size = 0
+    for pair in pairs:
+        specs = [f":(top,literal){p}" for p in dict.fromkeys(pair)]
+        batch += specs
+        size += sum(len(os.fsencode(p)) + 1 for p in specs)
+        if size >= _PATHSPEC_BYTES:
+            yield batch
+            batch, size = [], 0
+    if batch:
+        yield batch
+
+
+def changed_hunks(root: Path, base: str, *, unseen: Callable[[str], bool] | None = None) -> Changes:
+    """What `base...HEAD` changed: file path -> changed 1-based inclusive line ranges.
+
+    Keys are repo toplevel / repo path (symlinks are not followed); deleted files and symlinks are
+    omitted. Ranges are numbered in the working-tree file, i.e. the one that gets scanned, so
+    uncommitted edits to those files count. A pure deletion after line n is `(n, n + 1)`; a rename
+    without edits is `[]`. None means the whole file is new code: added, type-changed, renamed from
+    another language, or renamed (or newly symlinked) from a path, relative to the repo toplevel,
+    for which `unseen` is true. Raises RuntimeError on git errors.
     """
-    scope, top = _changed_files(root, base)
-    out = _git(
-        root,
-        *("-c", "core.quotePath=false", "diff", "--merge-base", "-z", "--raw", "--patch"),
-        # --text: a PR must not hide its hunks by marking sources binary in .gitattributes
-        *("--unified=0", "--text", "--find-renames", "--submodule=short"),
-        *("--no-color", "--no-ext-diff", "--no-textconv", "--diff-filter=ACMR"),
-        *("--end-of-options", base),
-        raw=True,
-    )
-    changed: dict[Path, list[tuple[int, int]] | None] = {path: [] for path in scope}
-    if not out:
-        return changed
-    # "<:meta>\0path\0[newpath\0]...\0<patch>": patch sections follow the raw records' order, so
-    # no path is ever parsed out of a (possibly quoted) patch header.
-    listing, _, patch = out.partition("\0\0")
-    fields = iter(listing.split("\0"))
-    records: list[tuple[str, str, str]] = []  # (status, old path, new path)
-    for meta in fields:
-        status, old = meta.split()[-1][0], next(fields)
-        records.append((status, old, next(fields) if status in "RC" else old))
-    sections = re.split(r"^diff --git ", patch, flags=re.MULTILINE)[1:]
-    for (status, old, new), section in zip(records, sections, strict=True):
-        path = (top / new).resolve()
-        if path not in changed:
-            continue  # only edited locally: not part of base...HEAD
-        renamed_in = old != new and (
-            Path(old).suffix.lower() != Path(new).suffix.lower()
-            or (unseen is not None and unseen(old))
+    from axiom.services.ast_service import detect_language
+
+    records, top = _diff_records(root, base)
+
+    def unscanned(old: str, new: str) -> bool:
+        return detect_language(old) != detect_language(new) or (unseen is not None and unseen(old))
+
+    changed: Changes = {}
+    edited: list[tuple[str, str]] = []  # (old, new) of the sources whose hunks are needed
+    for mode, status, old, new in records:
+        if mode == _SYMLINK:  # no code of its own, unless it exposes a file nothing else scans
+            target = (top / new).resolve()
+            inside = target.is_file() and target.is_relative_to(top)
+            if inside and unscanned(target.relative_to(top).as_posix(), new):
+                _mark(changed, target, None)
+        elif status in "AT" or (old != new and unscanned(old, new)):
+            _mark(changed, top / new, None)
+        else:
+            _mark(changed, top / new, [])
+            if detect_language(new):  # never load the blobs of files that are not scanned
+                edited.append((old, new))
+    env = _inert_config(root) if edited else {}
+    for specs in _batches(edited):
+        out = _git(
+            root,
+            *_DIFF,
+            # --text: a PR must not hide its hunks by marking sources binary in .gitattributes
+            *("--patch", "--merge-base", "--text", "--unified=0", "--submodule=short"),
+            *("--no-color", "--diff-filter=AMR"),
+            *("--end-of-options", base, "--", *specs),
+            raw=True,
+            env=env,
         )
-        if status == "A" or renamed_in:
-            changed[path] = None
-            continue
-        ranges = []
-        for m in _HUNK.finditer(section):
-            start, count = int(m[1]), int(m[2] or 1)
-            ranges.append((start, start + count - 1) if count else (start, start + 1))
-        changed[path] = ranges
+        # patch sections follow the raw records' order, so no path is ever parsed out of a
+        # (possibly quoted) patch header
+        found, patch = _parse_raw(out)
+        sections = re.split(r"^diff --git ", patch, flags=re.MULTILINE)[1:]
+        for (*_, new), section in zip(found, sections, strict=True):
+            if top / new in changed:  # else only edited locally: not part of base...HEAD
+                _mark(changed, top / new, _hunk_ranges(section))
     return changed
 
 
@@ -388,19 +476,29 @@ def _overlaps(ranges: list[tuple[int, int]] | None, start: int, end: int) -> boo
     return ranges is None or any(a <= end and start <= b for a, b in ranges)
 
 
-def _module_assignments(path: Path) -> list[tuple[str, int, int]]:
-    """(name, first line, last line) of every module-level assignment in a Python file."""
+def _affected_names(path: Path, ranges: list[tuple[int, int]] | None) -> dict[str, list[int]]:
+    """Name -> lines mentioning it, for module-level bindings the change reached.
+
+    A binding is reached when its lines changed, or when it reads a reached binding.
+    """
+    from axiom.services.ast_service import get_parser
+
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-    except (OSError, SyntaxError, ValueError, RecursionError):
-        return []
-    return [
-        (t.id, n.lineno, n.end_lineno or n.lineno)
-        for n in tree.body
-        if isinstance(n, ast.Assign | ast.AnnAssign)
-        for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
-        if isinstance(t, ast.Name)
-    ]
+        source = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    bindings, mentions = get_parser().module_bindings(str(path), source)
+    reached: set[str] = set()
+    todo = [b for b in bindings if _overlaps(ranges, b[1], b[2])]
+    while todo:
+        fresh = {n for names, *_ in todo for n in names} - reached
+        reached |= fresh
+        todo = [b for b in bindings if fresh & b[3] and not reached.issuperset(b[0])]
+    lines: dict[str, list[int]] = {}
+    for line, name in mentions:
+        if name in reached:
+            lines.setdefault(name, []).append(line)
+    return lines
 
 
 def _signals(features: dict[str, Any]) -> list[str]:
@@ -491,7 +589,7 @@ def run_check(
     rel_base = root
     scope: set[Path] | None = None
     if base:
-        _, rel_base = _changed_files(root, base)
+        rel_base = Path(_git(root, "rev-parse", "--show-toplevel"))
 
     cli_globs = exclude or []
     ignore_globs = load_ignore_globs(root, base)
@@ -506,7 +604,7 @@ def run_check(
             or looks_vendored(before, old_rel, 0, head="")
         )
 
-    hunks: dict[Path, list[tuple[int, int]] | None] = {}
+    hunks: Changes = {}
     if base:
         hunks = changed_hunks(root, base, unseen=unscanned)
         scope = set(hunks)
@@ -560,19 +658,18 @@ def run_check(
     by_id = {fn.id: fn for fn in functions} if base else {}
 
     @functools.cache
-    def constant_lines(p: str) -> list[tuple[str, int, int]]:
-        return _module_assignments(Path(p))
+    def affected(p: str) -> list[list[int]]:
+        """Line numbers, per name, that mention a module-level binding the diff reached."""
+        return list(_affected_names(Path(p), hunks[real(p)]).values())
 
     def touched(fn_id: str, path: str) -> bool:
-        """Whether the diff changed the function, or a module-level SQL string it uses."""
+        """Whether the diff changed the function, or a module-level value it reads."""
         if real(path) not in (scope or ()):
             return False
-        ranges, fn = hunks[real(path)], by_id[fn_id]
-        above = sum(d.count("\n") + 1 for d in fn.decorators)  # decorators are outside the span
-        if _overlaps(ranges, fn.start_line - above, fn.end_line):
-            return True
-        return bool(fn.sql_consts) and any(
-            name in fn.sql_consts and _overlaps(ranges, a, b) for name, a, b in constant_lines(path)
+        fn = by_id[fn_id]
+        first = fn.decorator_line or fn.start_line
+        return _overlaps(hunks[real(path)], first, fn.end_line) or any(
+            first <= line <= fn.end_line for lines in affected(path) for line in lines
         )
 
     in_scope = [n for n in graph.nodes.values() if scope is None or touched(n.id, n.file_path)]
@@ -1089,6 +1186,8 @@ def _cycle_text(c: dict[str, Any]) -> str:
     if sug:
         more = f" (+{len(sug) - 1} more cut points)" if len(sug) > 1 else ""
         txt += f" Cut {sug[0]['source']} → {sug[0]['target']}: {sug[0]['hint']}{more}"
+    if not c.get("minimal", True):
+        txt += " (Cycle too large to minimise: some suggested cuts may be unnecessary.)"
     return txt
 
 

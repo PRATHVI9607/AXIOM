@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from axiom.services import graph_store, scan_cache
+from axiom.services import graph_store, scan_cache, vector_store
 from axiom.services.ast_service import ParsedFunction
 from tests.integration.test_multi_replica import add_project, make_worker
 
@@ -66,3 +66,39 @@ def test_cli_scan_cache_is_keyed_by_the_parser(tmp_path, monkeypatch):
         m.setattr(scan_cache, "rules_hash", lambda: "previous release")
         assert names() == [""]
     assert names() == ["method"]
+
+
+def meta_old(meta: dict) -> dict:
+    """Vector metadata as the previous release wrote it."""
+    return {k: meta[k] for k in ("function_name", "qualified_name")}
+
+
+async def test_parser_upgrade_overwrites_every_stored_vector_name(tmp_path, monkeypatch):
+    """A Chroma filled by the previous release holds raw names: the next analysis replaces them."""
+    pid = "parser-upgrade-vectors"
+    await add_project(pid)
+    paths = [tmp_path / "a.js", tmp_path / "b.js"]
+    for path in paths:
+        path.write_text(SRC)
+
+    old = make_worker()
+    old._rules = b"rules of the previous release"
+    with monkeypatch.context() as m:
+        m.setattr(old.parser, "parse_file", _old_parser(old.parser.parse_file))
+        m.setattr(vector_store, "_scalar_meta", lambda meta, project: dict(meta_old(meta)))
+        await old.analyze_paths(pid, [str(p) for p in paths], full=True)
+
+    def names(store) -> list[str]:
+        return sorted(
+            meta[key]
+            for collection in store._mem.values()
+            for k, (_, meta) in collection.items()
+            if k.startswith(f"{pid}:")
+            for key in ("function_name", "qualified_name")
+        )
+
+    assert names(old.store) == ["some secret"] * 4
+    new = make_worker()
+    new.store = old.store  # the same remote collections
+    await new.analyze_paths(pid, [str(p) for p in paths], full=True)
+    assert names(new.store) == ["method"] * 4

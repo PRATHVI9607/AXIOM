@@ -644,3 +644,34 @@ def test_units_nested_under_a_string_key_do_not_carry_it() -> None:
     assert "function: method.helper\n" in Embedder.build_descriptor(fns["helper"])
     plain = get_parser().parse_file("m.js", source="const o = {run: () => go()}")[0]
     assert not plain.public_name and "function: run\n" in Embedder.build_descriptor(plain)
+
+
+def test_js_mocha_tdd_hooks_only_directly_inside_a_suite() -> None:
+    src = (
+        "suite('s', () => {\n  setup(() => a())\n  suiteTeardown(function () { b() })\n"
+        "  test('t', () => { setup(() => c()); teardown() })\n})\n"
+        "describe('d', () => { setup(() => d()) })\nsetup(() => e())\n"
+    )
+    fns = get_parser().parse_file("a.test.js", source=src)
+    assert [(f.function_name, f.calls) for f in fns] == [
+        ("describe: s", []),
+        ("hook: setup", ["a"]),
+        ("hook: suiteTeardown", ["b"]),
+        ("test: t", ["setup", "c", "teardown"]),
+        ("describe: d", ["setup", "d"]),
+    ]
+
+
+def test_vector_metadata_carries_no_source_text_names() -> None:
+    from axiom.services.vector_store import _scalar_meta
+
+    src = 'it("secret title", () => go())\nconst o = {"secret key": () => go()}\n'
+    fns = get_parser().parse_file("a.test.js", source=src)
+    metas = [_scalar_meta(f.to_dict(), "p") for f in fns]
+    assert "secret" not in str(metas)
+    assert [(m["function_name"], m["qualified_name"]) for m in metas] == [
+        ("test", "test"),
+        ("method", "method"),
+    ]
+    plain = get_parser().parse_file("a.py", source="class A:\n    def run(self): pass\n")[0]
+    assert _scalar_meta(plain.to_dict(), "p")["qualified_name"] == "A.run"

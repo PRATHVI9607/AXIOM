@@ -35,6 +35,11 @@ META_KEYS = (
 def _scalar_meta(meta: dict[str, Any], project_id: str) -> dict[str, Any]:
     """Whitelisted scalar metadata only: never source text (Chroma may be remote)."""
     clean = {k: meta[k] for k in META_KEYS if isinstance(meta.get(k), (str, int, float, bool))}
+    # Names can be source text (test titles, string keys, routes): only the parser's public spelling
+    # leaves. Both keys stay, because Chroma merges metadata: dropping one would keep its old value.
+    name = meta.get("public_name") or meta.get("qualified_name") or meta.get("function_name")
+    if name:
+        clean["function_name"] = clean["qualified_name"] = str(name)
     clean["project_id"] = project_id
     return clean
 

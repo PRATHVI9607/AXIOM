@@ -1132,6 +1132,8 @@ def _assigned_name(node: Any, text: Any) -> str:
 # the names `cli.is_test_path` and `insights._is_test_file` accept, so these units count as tests
 _JS_TEST_FILE = re.compile(r"\.(test|spec)\.([cm]?[jt]s|[jt]sx)$")
 _JS_HOOKS = frozenset({"beforeEach", "afterEach", "beforeAll", "afterAll"})
+# Mocha TDD: everyday names, so hooks only when called directly in a `suite` callback
+_JS_TDD_HOOKS = frozenset({"setup", "teardown", "suiteSetup", "suiteTeardown"})
 _JS_TEST_MODIFIERS = frozenset(
     {"each", "only", "skip", "concurrent", "sequential", "todo", "failing", "fails", "skipIf",
      "runIf", "serial", "parallel", "fixme", "slow"}
@@ -1157,18 +1159,31 @@ def _js_registrar(call: Any, text: Any) -> tuple[str, list[str]] | None:
         return None
     root = str(text(fn))
     rest = [w for w in reversed(words) if w not in _JS_TEST_MODIFIERS]
-    if root in _JS_HOOKS:
+    if root in _JS_HOOKS or root in _JS_TDD_HOOKS and _in_suite(call, text):
         return None if rest else (root, rest)
     # `test.step(..)` and the like are ordinary calls inside a test
     known = not rest or len(rest) == 1 and (rest[0] in _JS_HOOKS or rest[0] == "describe")
     return (root, rest) if root in _JS_SUITES | _JS_CASES and known else None
 
 
+def _in_suite(node: Any, text: Any) -> bool:
+    """Is the nearest enclosing function the callback of a Mocha `suite(..)`?"""
+    p = node.parent
+    while p is not None and p.type not in _JS_FUNCS:
+        p = p.parent
+    args = p.parent if p is not None else None
+    call = args.parent if args is not None and args.type == "arguments" else None
+    if call is None or call.type != "call_expression":
+        return False
+    found = _js_registrar(call, text)
+    return found is not None and found[0] == "suite"
+
+
 def _js_is_registration(call: Any, text: Any) -> bool:
     """Is this call the framework registering a test (not a project function named `test`)?"""
     if call.type != "call_expression" or (found := _js_registrar(call, text)) is None:
         return False
-    if found[0] in _JS_HOOKS:
+    if found[0] in _JS_HOOKS | _JS_TDD_HOOKS:
         return True
     args = call.child_by_field_name("arguments")
     if args is not None and any(a.type in _JS_CALLBACKS for a in args.named_children):
@@ -1195,7 +1210,7 @@ def _js_test_name(node: Any, text: Any) -> str:
     if found is None:
         return ""
     root, rest = found
-    if root in _JS_HOOKS:
+    if root in _JS_HOOKS | _JS_TDD_HOOKS:
         return f"hook: {root}"
     if rest and rest[0] in _JS_HOOKS:  # Playwright `test.beforeEach`
         return f"hook: {rest[0]}"

@@ -37,5 +37,6 @@ PY
 
 echo
 echo "==> Done. Start the tracer with:"
-echo "    cd \$(wslpath 'c:\\Workspace\\AXIOM') && sudo python3 -m axiom.workers.ebpf_worker --port 8770"
-echo "    The API (Windows or WSL) reaches it at 127.0.0.1:8770 automatically."
+echo "    cd \$(wslpath 'c:\\Workspace\\AXIOM') && python3 -m axiom.cli trace     # asks for sudo"
+echo "    An API in WSL (same user) picks the token up by itself. For an API on Windows, set the"
+echo "    same AXIOM_EBPF_TOKEN on both sides (forward it into WSL with WSLENV=AXIOM_EBPF_TOKEN/u)."

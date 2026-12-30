@@ -6,25 +6,36 @@ it binds 127.0.0.1 only and traces only the invoking user's processes (SUDO_UID)
 or an explicit --comm allowlist; tracing everything requires --all-users.
 This is a SEPARATE process from the API (Critical Rule #2).
 
+Normally started by `axiom trace`. By hand:
+
     sudo python3 -m axiom.workers.ebpf_worker --port 8770 [--comm python --comm node]
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hmac
 import json
 import logging
 import os
+import secrets
+import signal
 import socket
+import stat
 import threading
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from axiom.core.tracer_protocol import MAX_LINE, is_nonce, proof
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [ebpf] %(message)s")
 logger = logging.getLogger(__name__)
+
+CLIENT_DEADLINE_S = 2.0  # whole handshake + reply, however slowly the bytes arrive
+MAX_CLIENTS = 64  # concurrent connections; a new one evicts the oldest unauthenticated one
 
 BPF_SOURCE = Path(__file__).resolve().parent.parent / "ebpf" / "syscall_tracer.bpf.c"
 
@@ -50,6 +61,16 @@ class RingBuffer:
             return list(self._events)[-limit:]
 
 
+def read_token_file(path: str, owner_uid: int) -> str:
+    """Token from a private file: regular, not a symlink, mode 0600, owned by ``owner_uid``/root."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, encoding="utf-8") as fh:
+        st = os.fstat(fh.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_uid not in (0, owner_uid):
+            raise PermissionError(f"token file {path} must be a private (0600) file you own")
+        return fh.read(512).strip()
+
+
 def build_bpf(uid: int | None, comms: list[str]) -> Any:
     """Compile and load the eBPF program with the scope filter. Requires bcc + root."""
     from bcc import BPF  # lazy: module stays importable without bcc
@@ -69,17 +90,6 @@ def build_bpf(uid: int | None, comms: list[str]) -> Any:
     return bpf
 
 
-def _token_ok(conn: socket.socket, token: str) -> bool:
-    """Read the client's first line and compare it to the shared token in constant time."""
-    buf = b""
-    while b"\n" not in buf and len(buf) < 512:
-        chunk = conn.recv(256)
-        if not chunk:
-            break
-        buf += chunk
-    return hmac.compare_digest(buf.split(b"\n", 1)[0], token.encode())
-
-
 def read_histograms(bpf: Any) -> dict[str, dict[str, int]]:
     """Per-process syscall-category counts from the ``sys_hist`` map: {comm: {category: n}}."""
     out: dict[str, dict[str, int]] = {}
@@ -90,47 +100,147 @@ def read_histograms(bpf: Any) -> dict[str, dict[str, int]]:
     return out
 
 
+async def _serve_client(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    token: str,
+    ring: RingBuffer,
+    histograms: Callable[[], dict[str, dict[str, int]]] | None,
+    stop: Callable[[], object] | None,
+    authenticated: Callable[[], bool],
+) -> None:
+    """One handshake and command; see ``axiom.core.tracer_protocol``."""
+    cnonce = (await reader.readline()).rstrip(b"\n")
+    if not is_nonce(cnonce):
+        return
+    snonce = secrets.token_hex(32).encode()
+    writer.write(snonce + b" " + proof(token, b"tracer", cnonce, snonce) + b"\n")
+    answer = (await reader.readline()).split()
+    if len(answer) != 2 or not hmac.compare_digest(
+        answer[0], proof(token, b"client", cnonce, snonce, answer[1])
+    ):
+        return
+    if not authenticated():  # evicted while its answer was still buffered
+        return
+    command = answer[1]
+    reply: dict[str, Any]
+    if command == b"events":
+        reply = {"events": ring.snapshot()}
+        if histograms is not None:
+            reply["histograms"] = histograms()
+    elif command == b"ping" or (command == b"stop" and stop is not None):
+        reply = {"ok": True}
+    else:
+        return
+    writer.write(json.dumps(reply).encode() + b"\n")
+    await writer.drain()
+    if command == b"stop" and stop is not None:
+        writer.close()
+        await writer.wait_closed()  # the reply is out before the tracer exits
+        stop()
+
+
+class TracerServer:
+    """Listening socket plus the thread running its asyncio loop."""
+
+    def __init__(
+        self,
+        sock: socket.socket,
+        token: str,
+        ring: RingBuffer,
+        histograms: Callable[[], dict[str, dict[str, int]]] | None,
+        stop: Callable[[], object] | None,
+    ) -> None:
+        self._sock = sock
+        self._address: tuple[str, int] = sock.getsockname()
+        self._args = (token, ring, histograms, stop)
+        self._loop = asyncio.new_event_loop()
+        self._closing = asyncio.Event()
+        self._pending: dict[asyncio.StreamWriter, None] = {}  # unauthenticated, oldest first
+        self._authenticated = 0
+        self._thread = threading.Thread(
+            target=self._loop.run_until_complete, args=(self._serve(),), daemon=True
+        )
+        self._thread.start()
+
+    def getsockname(self) -> tuple[str, int]:
+        """The bound address."""
+        return self._address
+
+    def close(self) -> None:
+        """Stop listening, drop open connections and end the thread."""
+        if self._loop.is_closed():
+            return
+        self._loop.call_soon_threadsafe(self._closing.set)
+        self._thread.join()
+        self._loop.close()
+
+    async def _serve(self) -> None:
+        server = await asyncio.start_server(self._handle, sock=self._sock, limit=MAX_LINE)
+        await self._closing.wait()
+        server.close()
+        tasks = asyncio.all_tasks() - {asyncio.current_task()}
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if len(self._pending) + self._authenticated >= MAX_CLIENTS:
+            oldest = next(iter(self._pending), None)
+            if oldest is None:  # all slots are token holders: never evict those
+                writer.close()
+                return
+            del self._pending[oldest]
+            oldest.transport.abort()  # its handler reads EOF and returns
+        self._pending[writer] = None
+        proven = False
+
+        def authenticated() -> bool:
+            nonlocal proven
+            if writer not in self._pending:
+                return False
+            del self._pending[writer]
+            self._authenticated += 1
+            proven = True
+            return True
+
+        try:
+            await asyncio.wait_for(
+                _serve_client(reader, writer, *self._args, authenticated), CLIENT_DEADLINE_S
+            )
+        except (TimeoutError, OSError, ValueError) as exc:  # ValueError: over-long line
+            logger.warning("Client dropped: %r", exc)
+        finally:
+            self._pending.pop(writer, None)
+            self._authenticated -= proven
+            writer.close()
+
+
 def start_server(
     host: str,
     port: int,
     ring: RingBuffer,
-    token: str | None = None,
+    token: str,
     histograms: Callable[[], dict[str, dict[str, int]]] | None = None,
-) -> socket.socket:
-    """Bind and serve ring snapshots in a daemon thread; returns the listening socket.
+    stop: Callable[[], object] | None = None,
+) -> TracerServer:
+    """Bind (errors raise here) and serve authenticated clients in a daemon thread.
 
-    The reply is ``{"events": [...]}`` plus, when ``histograms`` is given, a
-    ``"histograms"`` key; clients that only read ``events`` are unaffected."""
-    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind((host, port))
-    srv.listen(8)
-
-    def serve() -> None:
-        while True:
-            try:
-                conn, _ = srv.accept()
-            except OSError:  # socket closed
-                return
-            with conn:
-                conn.settimeout(2.0)
-                try:
-                    if token and not _token_ok(conn, token):
-                        continue
-                    reply: dict[str, Any] = {"events": ring.snapshot()}
-                    if histograms is not None:
-                        reply["histograms"] = histograms()
-                    conn.sendall(json.dumps(reply).encode() + b"\n")
-                except (OSError, ValueError) as exc:
-                    logger.warning("Client send failed: %s", exc)
-
-    threading.Thread(target=serve, daemon=True).start()
-    return srv
+    The ``events`` reply is ``{"events": [...]}`` plus, when ``histograms`` is given, a
+    ``"histograms"`` key. ``stop`` enables the authenticated ``stop`` command."""
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        sock.listen(MAX_CLIENTS)
+    except OSError:
+        sock.close()
+        raise
+    return TracerServer(sock, token, ring, histograms, stop)
 
 
-def run_tracer(
-    host: str, port: int, uid: int | None, comms: list[str], token: str | None = None
-) -> None:
+def run_tracer(host: str, port: int, uid: int | None, comms: list[str], token: str) -> None:
     """Main daemon loop: attach probes, stream perf events into the ring buffer."""
     ring = RingBuffer()
     bpf = build_bpf(uid, comms)
@@ -150,13 +260,17 @@ def run_tracer(
         )
 
     bpf["events"].open_perf_buffer(handle_event, page_cnt=64)
-    start_server(host, port, ring, token, lambda: read_histograms(bpf))
+    stopped = threading.Event()
+    srv = start_server(host, port, ring, token, lambda: read_histograms(bpf), stopped.set)
     logger.info("Tracer running on %s:%d (uid=%s comms=%s).", host, port, uid, comms or "any")
     try:
-        while True:
+        while not stopped.is_set():
             bpf.perf_buffer_poll(timeout=100)
-    except KeyboardInterrupt:
+    except KeyboardInterrupt:  # Ctrl-C or SIGTERM
+        pass
+    finally:
         logger.info("Shutting down tracer.")
+        srv.close()
 
 
 def main() -> None:
@@ -165,12 +279,13 @@ def main() -> None:
 
     s = get_settings()
     ap = argparse.ArgumentParser(description="AXIOM eBPF tracer daemon (Linux/WSL, root)")
-    ap.add_argument("--host", default=getattr(s, "ebpf_host", None) or s.ebpf_tracer_host)
-    ap.add_argument("--port", type=int, default=getattr(s, "ebpf_port", None) or s.ebpf_tracer_port)
+    ap.add_argument("--host", default=s.ebpf_tracer_host)
+    ap.add_argument("--port", type=int, default=s.ebpf_tracer_port)
     ap.add_argument("--uid", type=int, help="trace only this uid (default: $SUDO_UID)")
     ap.add_argument("--comm", action="append", default=[], help="trace only these process names")
     ap.add_argument("--allow-remote", action="store_true", help="permit a non-loopback --host")
     ap.add_argument("--all-users", action="store_true", help="trace every process on the host")
+    ap.add_argument("--token-file", help="0600 file holding the token (else AXIOM_EBPF_TOKEN)")
     args = ap.parse_args()
 
     uid = args.uid
@@ -184,10 +299,20 @@ def main() -> None:
             ap.error(f"refusing non-loopback --host {args.host} without --allow-remote")
         logger.warning("Binding %s exposes raw syscall events beyond loopback!", args.host)
     token = s.ebpf_token
+    if args.token_file:
+        sudo_uid = os.environ.get("SUDO_UID", "")
+        try:
+            token = read_token_file(
+                args.token_file, int(sudo_uid) if sudo_uid.isdigit() else os.getuid()
+            )
+        except (OSError, UnicodeError) as exc:
+            ap.exit(2, f"cannot use --token-file: {exc}\n")
     if not token:
         ap.exit(2, "AXIOM_EBPF_TOKEN is required: refusing to start an unauthenticated tracer\n")
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # clean shutdown
     try:
-        run_tracer(args.host, args.port, None if args.all_users else uid, args.comm, token)
+        scope = None if args.all_users else uid
+        run_tracer(args.host, args.port, scope, args.comm, token)
     except ImportError:
         logger.error("bcc not installed. In WSL run: scripts/setup_ebpf_wsl.sh")
         raise

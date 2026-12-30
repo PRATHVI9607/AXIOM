@@ -106,11 +106,12 @@ Django (3k files): about 8 s cold on one core, about 3.5 s with a warm cache.
 ## Optional: eBPF runtime tracing (Linux/WSL2)
 
 ```bash
-bash scripts/setup_ebpf_wsl.sh                                                   # installs BCC (once)
-sudo AXIOM_EBPF_TOKEN=<token> python3 -m axiom.workers.ebpf_worker --port 8770   # separate, privileged
+bash scripts/setup_ebpf_wsl.sh   # installs BCC (once)
+axiom trace                      # separate, privileged process; asks for sudo
 ```
 
-The API reads counts from `127.0.0.1:8770` with the same `AXIOM_EBPF_TOKEN`. If the tracer is down,
+`axiom trace` needs no token setup when the API runs as the same user. Otherwise set the same
+`AXIOM_EBPF_TOKEN` on both sides (real environment, not `.env`). If the tracer is down,
 AXIOM runs static-only.
 
 ## Troubleshooting

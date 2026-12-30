@@ -64,5 +64,6 @@ build-dash:  ## Build React dashboard
 setup-ebpf:  ## Install BCC in WSL for the real eBPF tracer (run once)
 	wsl.exe -e bash -lc "cd \$$(wslpath '$(CURDIR)') && bash scripts/setup_ebpf_wsl.sh"
 
-trace:  ## Start the privileged eBPF tracer daemon inside WSL
-	wsl.exe -e bash -lc "cd \$$(wslpath '$(CURDIR)') && sudo python3 -m axiom.workers.ebpf_worker --port 8770"
+trace: export WSLENV := AXIOM_EBPF_TOKEN/u
+trace:  ## Start the eBPF tracer inside WSL (set AXIOM_EBPF_TOKEN so a Windows API shares it)
+	wsl.exe -e bash -lc "cd \$$(wslpath '$(CURDIR)') && python3 -m axiom.cli trace"

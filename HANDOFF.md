@@ -49,7 +49,10 @@ Verified live on this laptop:
 .venv/bin/axiom serve                         # API on 127.0.0.1:8000 (migrates first)
 cd dashboard && npm run dev                   # http://localhost:5173 → "Add project"
 .venv/bin/axiom check PATH [--base origin/main]   # CI gate, exit 1 on risk >= 0.7
+.venv/bin/axiom trace [--comm python]         # optional eBPF tracer (asks for sudo); --stop ends it
 ```
+`axiom trace` trust assumption: root runs the user's (user-writable) venv and checkout, so
+user-level malware would gain root at the next start. Accepted and documented, not mitigated.
 Demo script: `docs/DEMO.md`.
 
 ## Tests (all green on 2026-12-10)

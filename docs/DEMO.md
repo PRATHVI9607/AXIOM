@@ -28,6 +28,25 @@ axiom-down                                     # stop both after the demo
   (marketplace.visualstudio.com/items?itemName=LokiPrathvi.axiom-intelligence).
 - Do a full dry run once.
 
+## Runtime tracing (optional, Linux)
+
+```bash
+.venv/bin/axiom trace          # asks for sudo; leave it running (Ctrl-C to stop)
+.venv/bin/axiom trace --stop   # or stop it from another terminal
+```
+
+Needs the distro's BCC Python bindings and `sudo`; without them AXIOM stays static-only. Run your
+code, then analyze the project. Settings shows the tracer status and the function panel shows a
+Runtime section. Every start issues a new token; the API picks it up by itself.
+
+**Trust assumption:** root runs your Python environment and the AXIOM code in it. Anything that can
+write to them (any process of your user, for a venv in your home) gets root at the next
+`axiom trace`. Use it only where your user is already trusted with sudo, or install AXIOM in a
+root-owned environment.
+
+Data is matched to functions by process name equal to the file stem, so a script
+`pay.py` must run as process `pay` to show up (experimental). Run `axiom serve` as the same user.
+
 ## The 10-minute flow
 
 | Time | Show | Say |

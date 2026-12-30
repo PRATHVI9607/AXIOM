@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, describeError, type FnRef, type FunctionAnalysis, type FunctionDetail, type PatchOut, type SimilarFn, ApiError } from "../api";
 import PatchCard from "./PatchCard";
+import { RuntimeSection } from "./Runtime";
 import { breakdownRows } from "../lib/explain";
 import { TAINT_TEXT, TIP } from "../lib/glossary";
 import { RISK_LABEL, RISK_NOTE, RISK_RANGE, riskBand } from "../lib/risk";
@@ -211,6 +212,7 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
       )}
 
       {detail && <WhyScore detail={detail} />}
+      {detail && <RuntimeSection projectId={projectId} fid={detail.id} />}
       {detail && <SimilarFunctions projectId={projectId} fid={detail.id} onSelect={onSelect} />}
 
       <section aria-label="Blast radius">

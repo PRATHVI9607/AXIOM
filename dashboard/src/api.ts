@@ -98,6 +98,22 @@ export interface SimilarFn {
   similarity: number;
   risk_score: number;
 }
+export interface RuntimeFunction {
+  function_id: string;
+  label: string;
+  file_path: string;
+  syscall_count: number;
+  categories: Record<string, number>;
+  file_access_count: number;
+  net_connect_count: number;
+  spawn_count: number;
+  priv_esc_count: number;
+  top_paths: string[];
+}
+export interface RuntimeInfo {
+  tracer: { enabled: boolean; connected: boolean };
+  functions: RuntimeFunction[];
+}
 export interface FsDirs {
   path: string;
   parent: string | null;
@@ -505,6 +521,8 @@ export const api = {
     normalizeDetail(await request<Record<string, unknown>>(`/graph/${enc(pid)}/function/${enc(fid)}`)),
   similarFunctions: async (pid: string, fid: string) =>
     normalizeSimilar(await request<unknown>(`/graph/${enc(pid)}/function/${enc(fid)}/similar?k=5`)),
+  runtime: (pid: string, fid?: string) =>
+    request<RuntimeInfo>(`/graph/${enc(pid)}/runtime${fid ? `?function_id=${enc(fid)}` : ""}`),
   analyzeFunction: (pid: string, fid: string) =>
     request<FunctionAnalysis>("/analyze/function", {
       method: "POST",

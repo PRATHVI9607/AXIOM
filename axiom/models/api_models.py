@@ -26,6 +26,30 @@ class HealthResponse(BaseModel):
     air_gapped: bool
 
 
+# ── Runtime (eBPF) ───────────────────────────────────────
+class TracerStatus(BaseModel):
+    enabled: bool  # AXIOM_EBPF_ENABLED
+    connected: bool  # the tracer answered a real request
+
+
+class RuntimeFunction(BaseModel):
+    function_id: str
+    label: str
+    file_path: str
+    syscall_count: int
+    categories: dict[str, int] = Field(default_factory=dict)  # syscall histogram
+    file_access_count: int
+    net_connect_count: int
+    spawn_count: int
+    priv_esc_count: int
+    top_paths: list[str] = Field(default_factory=list)  # admins only
+
+
+class RuntimeResponse(BaseModel):
+    tracer: TracerStatus
+    functions: list[RuntimeFunction]
+
+
 # ── Auth ─────────────────────────────────────────────────
 class TokenResponse(BaseModel):
     access_token: str

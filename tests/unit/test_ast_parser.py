@@ -274,7 +274,6 @@ def test_c_macro_definition_bodies_are_units() -> None:
         ("attr_macro.c", [("check_msg", 1)]),
         ("define_between_else.c", [("g", 1)]),
         ("define_split_blocks.c", [("g", 1), ("h", 14)]),
-        ("ifdef_braces.c", []),  # unbalanced braces: nothing, but no `if` unit
         ("pp_else_if.c", [("g", 1)]),
         ("knr.c", [("MAIN", 1)]),
     ],
@@ -284,6 +283,62 @@ def test_c_real_world_recovery(fixture: str, expected: list[tuple[str, int]]) ->
     assert [(f.function_name, f.start_line) for f in fns] == expected
     if fixture == "define_between_else.c":
         assert fns[0].calls == ["x", "strncmp", "y"]
+
+
+# name, start line and calls of every unit; each file is a reviewer repro against real C
+_C_REPROS: dict[str, list[tuple[str, int, list[str]]]] = {
+    "adj.cpp": [("get_name", 2, ["h"])],
+    "after_brace_nosemi.c": [("get_name", 1, ["h"])],
+    "attr_newline.c": [("check_msg", 1, ["h"])],
+    "bare_macro_switch.c": [("destroy", 1, ["release"])],
+    "camel.c": [("get_name", 5, ["h"])],
+    "cls.cpp": [("get_name", 3, ["h"])],
+    "col0_in_body.c": [("foo", 2, ["b", "LOG_CALL", "c"]), ("get_name", 8, ["h"])],
+    "col0call.c": [("TRACEPOINT_PROBE(sched, sched_switch)", 1, []), ("f", 3, ["a", "DEBUG"])],
+    "col0call_noerr.c": [("f", 1, ["a", "DEBUG"])],
+    "comment_hdr.c": [("TRACEPOINT_PROBE(sched, sched_switch)", 2, ["helper"])],
+    "dupname.c": [
+        ("TRACEPOINT_PROBE(sched, sched_switch)", 1, ["h"]),
+        ("TRACEPOINT_PROBE(sched, sched_switch)", 5, ["h"]),
+    ],
+    "externc.h": [("get_name", 3, ["h"])],
+    "gnu_attr.c": [("check_msg", 1, ["h"])],
+    "ifdef_ind.c": [("f", 4, ["g"])],
+    "ind_ifdef.c": [("get_name", 5, ["h"])],
+    "indented_comment.c": [("get_name", 3, ["h"])],
+    "lower.c": [("get_name", 2, ["h"])],
+    "lower.cpp": [("get_name", 2, ["h"])],
+    "ns.cpp": [("f", 3, ["g"])],
+    "ns_col0.cpp": [("get_name", 3, ["h"])],
+    "ns_main.cpp": [("f", 2, ["g"])],
+    "split_expr.c": [("canonicalize_path", 1, ["keep"])],
+    "stack.c": [("load_certs", 2, ["parse"])],
+    "tc2.c": [("get_name", 2, ["h"])],
+    "trailing_comment.c": [("get_name", 3, ["h"])],
+    "xmacro.c": [("f", 6, ["g"])],
+}
+
+
+@pytest.mark.parametrize("fixture", sorted(_C_REPROS))
+def test_c_recovery_repros(fixture: str) -> None:
+    fns = get_parser().parse_file(str(FIX / "c" / fixture))
+    assert [(f.function_name, f.start_line, f.calls) for f in fns] == _C_REPROS[fixture]
+
+
+@pytest.mark.xfail(
+    strict=True, reason="tree-sitter does not preprocess: both #if arms open a brace"
+)
+def test_c_braces_split_across_ifdef_arms() -> None:
+    assert [f.function_name for f in get_parser().parse_file(str(FIX / "c/ifdef_braces.c"))] == [
+        "g"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="K&R definition with implicit int: neither grammar reads it")
+def test_c_knr_implicit_int_definition() -> None:
+    assert [f.function_name for f in get_parser().parse_file(str(FIX / "c/knr_upper.c"))] == [
+        "MAIN"
+    ]
 
 
 def test_c_family_language_filter_and_stable_macro_ids(tmp_path: Path) -> None:

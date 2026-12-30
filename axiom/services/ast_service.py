@@ -14,6 +14,7 @@ import operator
 import os
 import re
 import stat
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -97,8 +98,7 @@ _CFGS: dict[str, _Cfg] = {
         frozenset({"call_expression"}),
     ),
     "c": _Cfg(
-        # compound_statement: the body of a `MACRO(a, b) { .. }` definition (see _c_macro_head)
-        frozenset({"function_definition", "compound_statement"}),
+        frozenset({"function_definition"}),
         frozenset(),
         frozenset({"call_expression"}),
     ),
@@ -293,6 +293,9 @@ class ASTParser:
             if language in ("javascript", "typescript"):
                 groups.append(("v", frozenset({"variable_declarator"})))
             parts = []
+            if language == "c":  # bodies of `MACRO(a, b) { .. }` definitions (_c_macro_head)
+                scopes = "translation_unit ERROR preproc_if preproc_ifdef preproc_else preproc_elif"
+                parts += [f"({p} (compound_statement) @f)" for p in scopes.split()]
             for cap, kinds in groups:
                 # node kinds absent as *named* nodes in this grammar can never match
                 ok = sorted(k for k in kinds if lang.id_for_node_kind(k, True) is not None)
@@ -338,7 +341,7 @@ class ASTParser:
         data = source.encode("utf-8", "replace")
         tree = parser.parse(data)
         if language in ("c", "cpp") and tree.root_node.has_error:
-            tree = parser.parse(_mask_c_macros(data))  # same offsets: text still comes from data
+            tree = _recover_c(parser, data, tree)  # text still comes from data
         imports: dict[str, str] = {}
 
         def text(n: Any) -> str:
@@ -367,7 +370,8 @@ class ASTParser:
                 if scopes.pop()[4] is not None:
                     units.pop()
             if kind == "f":
-                info = _func_info(node, language, text)
+                head = _c_macro_head(node, data) if language == "c" else None
+                info = (head.text, "") if head else _func_info(node, language, text)
                 if info is not None:
                     name, recv = info
                     prefix = [s[1] for s in scopes if s[1]]
@@ -378,8 +382,7 @@ class ASTParser:
                         prefix += recv.split(".")
                         cls = recv.split(".")[-1]
                     unit = _Unit(node, name, ".".join(prefix + [name]), cls, bases=bases)
-                    if language == "c":
-                        unit.head = _c_macro_head(node)
+                    unit.head = head
                     units.append(unit)
                     done.append(unit)
                     scopes.append((-neg_end, name, False, (), unit))
@@ -545,45 +548,147 @@ class ASTParser:
         return len(lines)
 
 
-# `#define` / `#undef` with its continuation lines: between `}` and `else` it breaks the parse.
-_C_DEFINE = re.compile(rb"^[ \t]*#[ \t]*(?:define|undef)\b(?:[^\n]*\\\r?\n)*[^\n]*", re.M)
+# Recovery for what neither C grammar can parse: an unexpanded macro, or an `else` cut off from its
+# `if` by a directive. Candidates are lexical; the tree decides which of them sit in broken code.
 _C_ARGS = rb"\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"
+_C_GAP = rb"(?>\s|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/)*"
+# `name(..)` directly followed by another word (never valid C), or a column-0 `name(..);`
+_C_CALL = re.compile(
+    rb"\b([A-Za-z_]\w*)[ \t]*"
+    + _C_ARGS
+    + rb"(?:(?="
+    + _C_GAP
+    + rb"(?!(?:override|final|noexcept|__attribute__|const\s*[{;=])\b)[A-Za-z_])"
+    + rb"|(?P<semi>[ \t]*;)(?="
+    + _C_GAP
+    + rb"[A-Za-z_]))"
+)
+# `MACRO switch (..)`: a bare macro in front of a statement
+_C_BARE = re.compile(rb"\b([A-Za-z_]\w*)\b(?=" + _C_GAP + rb"(?:if|switch|for|while|return)\b)")
+_C_ORPHAN_ELSE = re.compile(rb"^[ \t]*#(?:[^\n]*\\\r?\n)*[^\n]*\n" + _C_GAP + rb"(else)\b", re.M)
+# `f(x) __releases(l) {`: an annotation between a real definition and its body
+_C_ANNOTATION = re.compile(_C_GAP + rb"[A-Za-z_]\w*(?:[ \t]*" + _C_ARGS + rb")?" + _C_GAP + rb"\{")
+# a conditional directive in the middle of an expression: `a)\n#if X\n && (b)\n#endif\n )`
+_C_SPLIT_EXPR = re.compile(
+    rb"^[ \t]*(#[ \t]*(?:if|ifdef|ifndef|endif)\b[^\n]*)\n(?=" + _C_GAP + rb"(?:&&|\|\||\)))", re.M
+)
+_C_WORDS = frozenset(
+    {b"if", b"else", b"for", b"while", b"do", b"switch", b"return", b"case", b"goto", b"sizeof"}
+)
+_C_COMMENT = re.compile(rb"//[^\n]*|/\*.*?\*/", re.S)
 # the header of a macro-defined function body: `NAME(..)` at column 0, right before its `{`
 _C_HEAD = re.compile(rb"^([A-Za-z_]\w*)[ \t]*" + _C_ARGS + rb"\s*\Z", re.M)
-# A file-scope `MACRO(..)` line: after a finished construct, not followed by a body or by
-# indented (K&R parameter / continuation) lines.
-_C_FILE_MACRO = re.compile(
-    rb"^[A-Z_][A-Z0-9_]+[ \t]*" + _C_ARGS + rb"[ \t]*;?[ \t]*(?=\r?$)(?!\s*\{)(?!(?:\r?\n)+[ \t])",
-    re.M,
-)
-# `static void PRINTF(5, 6) name(`: an attribute macro between the specifiers and the name.
-_C_ATTR_MACRO = re.compile(
-    rb"^(?:[A-Za-z_]\w*[ \t*]+)+?([A-Z_][A-Z0-9_]+" + _C_ARGS + rb")(?=\s*\**\s*[A-Za-z_]\w*\s*\()",
-    re.M,
+
+
+# One walk per tree. `e` = ERROR / MISSING nodes and two error-free misparses (`MACRO(a) type
+# name(b)`, and a function inside a block). `x` = text that is not code; `b` = blocks.
+_C_QUERY = (
+    "[(ERROR) (MISSING) (function_declarator (call_expression))] @e "
+    "(compound_statement (function_definition) @e) "
+    "[(comment) (string_literal) (char_literal) (preproc_arg)] @x (compound_statement) @b"
 )
 
 
-def _mask_c_macros(data: bytes) -> bytes:
-    """Blank the macros neither C grammar can parse, keeping every byte offset and newline."""
+def _scan(language: Any, tree: Any) -> dict[str, list[Any]]:
+    from tree_sitter import Query, QueryCursor
+
+    return QueryCursor(Query(language, _C_QUERY)).captures(tree.root_node)
+
+
+class _Spans:
+    """Union of byte ranges with an O(log n) membership test."""
+
+    def __init__(self, nodes: list[Any]) -> None:
+        self.starts: list[int] = []
+        self.ends: list[int] = []
+        for a, b in sorted((n.start_byte, n.end_byte) for n in nodes):
+            if self.ends and a <= self.ends[-1]:
+                self.ends[-1] = max(self.ends[-1], b)
+            else:
+                self.starts.append(a)
+                self.ends.append(b)
+
+    def __contains__(self, offset: int) -> bool:
+        i = bisect_right(self.starts, offset) - 1
+        return i >= 0 and offset < self.ends[i]
+
+
+def _is_definition_name(root: Any, start: int, end: int) -> bool:
+    """Is this the name of a function the parser already found (`f(x) __releases(l) {`)?"""
+    node = root.descendant_for_byte_range(start, end).parent
+    if node is None or node.type != "function_declarator":
+        return False
+    params = node.child_by_field_name("parameters")
+    if params is not None and params.has_error:  # `PRINTF(5, 6) name(..)`: not a parameter list
+        return False
+    while node is not None and node.type.endswith("declarator"):
+        node = node.parent
+    return node is not None and node.type == "function_definition"
+
+
+def _recover_pass(
+    parser: Any, data: bytes, tree: Any, caps: dict[str, list[Any]], rx: re.Pattern[bytes]
+) -> tuple[bytes, Any, dict[str, list[Any]]]:
+    """Blank one kind of offending word where the tree is broken; keep it only if it helps."""
+    # shortcut: one kind is kept or dropped as a whole, so a bad candidate can veto good ones
+    # in the same file; bisect the batch if a real repository shows it.
+    unchanged = data, tree, caps
+    matches = []
+    for m in rx.finditer(data):
+        if rx is _C_CALL or rx is _C_BARE:
+            line = data.rfind(b"\n", 0, m.start(1)) + 1
+            if m.group(1) in _C_WORDS or data[line : m.start(1)].lstrip().startswith(b"#"):
+                continue
+        matches.append(m)
+    if not matches:
+        return unchanged
+    root, found = tree.root_node, caps.get("e", [])
+    starts = sorted(n.start_byte for n in found)
+
+    def holds_error(c: Any) -> bool:
+        i = bisect_left(starts, c.start_byte)
+        return bool(c.has_error or i < len(starts) and starts[i] < c.end_byte)
+
+    # the top-level constructs that hold an error
+    broken = _Spans(
+        [root] if root.type == "ERROR" else [c for c in root.children if holds_error(c)]
+    )
+    opaque, bodies = _Spans(caps.get("x", [])), _Spans(caps.get("b", []))
     out = bytearray(data)
-
-    def blank(a: int, b: int) -> None:
+    spans: list[tuple[int, int, int]] = []
+    for m in matches:
+        start = m.start(1)
+        if start not in broken or start in opaque:
+            continue
+        if rx is _C_CALL:
+            column0 = m.start() == 0 or data[m.start() - 1 : m.start()] == b"\n"
+            if start in bodies or (m.group("semi") and not column0):
+                continue  # real calls in bodies are never blanked
+            if _C_ANNOTATION.match(data, m.end()) and _is_definition_name(root, start, m.end(1)):
+                continue  # nor is a real definition
+        a, b = m.span(0 if rx is _C_CALL else 1)
         out[a:b] = re.sub(rb"[^\r\n]", b" ", data[a:b])
+        spans.append((a, b, data.count(b"\n", 0, a)))
+    if out == data:
+        return unchanged
+    old = tree.copy()
+    for a, b, row in spans:
+        col = a - data.rfind(b"\n", 0, a) - 1
+        old.edit(a, b, b, (row, col), (row, col + b - a), (row, col + b - a))
+    new = parser.parse(bytes(out), old)
+    new_caps = _scan(parser.language, new)
+    count = len(new_caps.get("e", []))
+    if count < len(found):
+        return bytes(out), new, new_caps
+    return unchanged
 
-    for m in _C_DEFINE.finditer(data):
-        blank(*m.span())
-    for m in _C_ATTR_MACRO.finditer(data):
-        blank(*m.span(1))
-    for m in _C_FILE_MACRO.finditer(data):
-        if _finished(data[max(0, m.start() - 400) : m.start()]):
-            blank(*m.span())
-    return bytes(out)
 
-
-def _finished(before: bytes) -> bool:
-    """Does the code before a column-0 macro end a construct (so it is not a name after a type)?"""
-    last = before.rstrip().rsplit(b"\n", 1)[-1].lstrip()
-    return not last or last.endswith((b";", b"}", b")", b"*/")) or last.startswith((b"#", b"//"))
+def _recover_c(parser: Any, data: bytes, tree: Any) -> Any:
+    """Re-parse with what the grammar cannot read blanked (same offsets, so text is unchanged)."""
+    state = data, tree, _scan(parser.language, tree)
+    for rx in (_C_SPLIT_EXPR, _C_ORPHAN_ELSE, _C_CALL, _C_BARE):
+        state = _recover_pass(parser, *state, rx)
+    return state[1]
 
 
 # ── tree-sitter helpers (module level: pure functions of node + text getter) ──
@@ -591,9 +696,7 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
     """Return (function name, receiver/qualifier or "") or None if node is not a named unit."""
     t = node.type
     if language == "c" and t == "compound_statement":
-        head = _c_macro_head(node)
-        # the arguments tell `TRACEPOINT_PROBE(a, b)` units apart, so ids ignore their order
-        return (head.text, "") if head else None
+        return None  # a macro body without a recognisable header (see _c_macro_head)
     if language in ("c", "cpp"):
         d = node.child_by_field_name("declarator")
         while d is not None and d.type != "function_declarator":
@@ -611,7 +714,7 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
         if d is None:
             return None
         nm = d.child_by_field_name("declarator")
-        if nm is None or text(nm) in _C_KEYWORDS:  # `#if .. else if (x) {` recovery debris
+        if nm is None:
             return None
         full = text(nm).replace("::", ".")
         if nm.type == "template_function" or "<" in full and nm.type != "operator_name":
@@ -650,16 +753,13 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
     return None
 
 
-_C_KEYWORDS = frozenset({"if", "else", "for", "while", "do", "switch", "return", "sizeof"})
-
-
 class _MacroHead(NamedTuple):
     start_byte: int
     start_point: tuple[int, int]
     text: str
 
 
-def _c_macro_head(node: Any) -> _MacroHead | None:
+def _c_macro_head(node: Any, data: bytes) -> _MacroHead | None:
     """The `MACRO(a, b)` header of a file-scope C macro definition body, else None.
 
     The C grammar has no implicit-type functions, so `TRACEPOINT_PROBE(a, b) { .. }` parses as a
@@ -667,26 +767,19 @@ def _c_macro_head(node: Any) -> _MacroHead | None:
     """
     if node.type != "compound_statement":
         return None
-    root, p = node, node.parent
-    while p is not None:
-        if p.type not in ("translation_unit", "ERROR") and not p.type.startswith("preproc_"):
-            return None  # inside a (possibly broken) function or type
-        root, p = p, p.parent
-    start = node.start_byte - root.start_byte
-    lo = max(0, start - 600)
-    window = root.text[lo:start]
+    lo = max(0, node.start_byte - 600)
+    raw = data[lo : node.start_byte]
+    window = _C_COMMENT.sub(lambda c: re.sub(rb"[^\r\n]", b" ", c.group()), raw)
     m = _C_HEAD.search(window)
-    if m is None or m.group(1).decode("ascii", "replace") in _C_KEYWORDS:
+    if m is None or m.group(1) in _C_WORDS:
         return None
-    if not _finished(window[: m.start()]):
-        return None
-    header = window[m.start() :].rstrip()
-    line = node.start_point[0] - window[m.start() :].count(b"\n")
-    return _MacroHead(
-        root.start_byte + lo + m.start(),
-        (line, 0),
-        " ".join(header.decode("utf-8", "replace").split())[:120],
-    )
+    before = window[: m.start()].rstrip()
+    last = before.rsplit(b"\n", 1)[-1].lstrip()
+    if before and not before.endswith((b";", b"}", b")")) and not last.startswith(b"#"):
+        return None  # a name after its return type, or K&R parameters
+    line = node.start_point[0] - raw[m.start() :].count(b"\n")
+    header = window[m.start() :].decode("utf-8", "replace")
+    return _MacroHead(lo + m.start(), (line, 0), " ".join(header.split())[:120])
 
 
 def _module_lambda_name(node: Any, text: Any) -> str:

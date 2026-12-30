@@ -12,6 +12,7 @@ import pytest
 from axiom.api.deps import resolve_in_project
 from axiom.core import safe_open
 from axiom.core.safe_open import ProjectDir, read_beneath
+from axiom.services import ast_service
 from axiom.services.ast_service import MAX_FILE_BYTES, collect_source_files
 from axiom.workers.analysis_worker import AnalysisWorker
 
@@ -116,3 +117,37 @@ def test_root_descriptor_is_closed(tree):
         fd = project._fd
     with pytest.raises(OSError):
         os.fstat(fd)
+
+
+def test_workspace_scan_of_a_swapped_root_lists_nothing(tree):
+    assert AnalysisWorker.collect_source_files(str(tree.root))
+    tree.root.rename(tree.root.with_name("moved"))
+    tree.root.symlink_to(tree.victim.parent)
+    assert AnalysisWorker.collect_source_files(str(tree.root)) == []
+    assert collect_source_files(str(tree.root))  # the CLI may be pointed at a linked checkout
+
+
+async def test_root_swapped_mid_walk_brings_in_no_outside_names(tree, monkeypatch):
+    other = tree.victim.parent  # same layout as the project, different names
+    (other / "pkg").mkdir()
+    (other / "pkg" / "victim_name.py").write_text(SECRET)
+    (other / "pkg" / "victim_name.min.js").write_text("var k;\n")
+    (tree.root / "pkg" / "mine.min.js").write_text("var m;\n")
+    real = ast_service._read_head
+
+    def swap_after_first_directory(*args):
+        if not tree.root.is_symlink():
+            tree.root.rename(tree.root.with_name("moved"))
+            tree.root.symlink_to(other)
+        return real(*args)
+
+    monkeypatch.setattr(ast_service, "_read_head", swap_after_first_directory)
+    skipped: list[str] = []
+    files = collect_source_files(str(tree.root), skipped=skipped, canonical_root=True)
+    assert files == [str(tree.root / "a.py"), str(tree.root / "pkg" / "b.py")]
+    assert skipped == ["pkg/mine.min.js"]
+    failed: list[str] = []
+    await AnalysisWorker().analyze_paths(
+        "swap-mid-walk", files, root=str(tree.root), full=True, failed=failed
+    )
+    assert failed and set(failed) <= {"a.py", "pkg/b.py"}  # refused, and only our own names

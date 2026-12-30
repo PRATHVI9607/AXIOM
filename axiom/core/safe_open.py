@@ -13,6 +13,7 @@ import errno
 import os
 import stat
 import sys
+from collections.abc import Iterator
 from types import TracebackType
 
 _SYS_OPENAT2 = 437  # the same number on every Linux architecture
@@ -126,6 +127,20 @@ class ProjectDir:
     ) -> None:
         if self._fd >= 0:
             os.close(self._fd)
+
+    def walk(self) -> Iterator[tuple[str, list[str], list[str], int | None]]:
+        """`os.walk` of the held root, following no links, as (dir, dirs, files, dir fd).
+
+        `dir` is relative to the root ('' for the root itself). The fd is valid until the next
+        step; it is None on Windows, which walks by path.
+        """
+        if sys.platform == "win32":
+            for path, dirs, files in os.walk(self.root):
+                rel = os.path.relpath(path, self.root).replace(os.sep, "/")
+                yield "" if rel == "." else rel, dirs, files, None
+        else:
+            for path, dirs, files, fd in os.fwalk(".", dir_fd=self._fd):
+                yield path[2:], dirs, files, fd
 
     def open(self, rel: str) -> int:
         """Read-only descriptor for the regular file `rel`; OSError for anything else."""

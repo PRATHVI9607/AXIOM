@@ -638,7 +638,7 @@ class AnalysisWorker:
     @staticmethod
     def collect_source_files(root: str, languages: list[str] | None = None) -> list[str]:
         """Walk a project root for supported source files (see ast_service.collect_source_files)."""
-        return collect_source_files(root, languages)
+        return collect_source_files(root, languages, canonical_root=True)
 
 
 _worker: AnalysisWorker | None = None

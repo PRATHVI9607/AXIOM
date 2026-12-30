@@ -144,25 +144,13 @@ def test_never_raises_on_bad_input(tmp_path):
     assert p.parse_file(str(big)) == []
 
 
-class _NoGrammar(ASTParser):
-    def _parser_for(self, grammar):
-        return None
+def test_missing_grammar_is_a_parse_error(monkeypatch) -> None:
+    """Every grammar is a hard dependency: a broken install must not guess units by regex."""
+    import sys
 
-
-def test_regex_fallback_accuracy():
-    p = _NoGrammar()
-    js = (
-        "function a() {\n"
-        + "  b();\n" * 40
-        + "}\nfunction c(x) {\n  if (x) { return 1 }\n  else if (x) { return 2 }\n}\n"
-    )
-    fns = {f.function_name: f for f in p.parse_file("m.js", js)}
-    assert set(fns) == {"a", "c"}  # `else if (` is not a function
-    assert fns["a"].end_line == 42 and fns["a"].source_text.count("b();") == 40  # no truncation
-    py = {
-        f.function_name for f in p.parse_file("m.py", "def f():\n    g()\n\ndef g():\n    pass\n")
-    }
-    assert py == {"f", "g"}
+    monkeypatch.setitem(sys.modules, "tree_sitter_python", None)
+    with pytest.raises(ParseError, match="tree_sitter_python"):
+        ASTParser().parse_file("m.py", "def f():\n    g()\n")
 
 
 @pytest.mark.parametrize(
@@ -382,3 +370,116 @@ def test_internal_parser_failure_raises_and_worker_keeps_what_it_had(tmp_path, m
     with pytest.raises(ParseError, match="grammar bug"):
         get_parser().parse_file(str(src))
     assert AnalysisWorker()._parse_one(str(src)) is None  # "keep previous functions"
+
+
+@pytest.mark.parametrize(
+    ("imports", "decorator"),
+    [
+        ("from typing import overload", "overload"),
+        ("import typing", "typing.overload"),
+        ("import typing as t", "t.overload"),
+        ("from typing import overload as ov", "ov"),
+        ("from typing_extensions import overload", "overload"),
+        ("from typing import *", "overload"),
+    ],
+)
+def test_python_overload_stubs_are_not_units(imports: str, decorator: str) -> None:
+    stub = f"    @{decorator}\n    def invoke(self, x): ...\n"
+    src = f"{imports}\nclass C:\n{stub}{stub}    def invoke(self, x):\n        return go(x)\n"
+    (fn,) = get_parser().parse_file("m.py", source=src)
+    assert fn.calls == ["go"] and fn.id == function_id("m.py", "C.invoke")
+
+
+def test_python_own_overload_decorator_is_kept() -> None:
+    src = "from .registry import overload\n@overload\ndef f():\n    g()\n"
+    assert [f.calls for f in get_parser().parse_file("m.py", source=src)] == [["g"]]
+
+
+# inline, not under fixtures/: the golden snapshot reads every source file there
+_RUST_MACROS = """\
+fn asserts() {
+    assert_eq!(mk(), mk::<u8>());
+    let v = vec![Foo::<u8>::new()];
+    debug_assert!(crate::m::f() < 2);
+}
+
+fn methods(&self) {
+    println!("{} {}", self.items.len(), x.get(key(1))?.unwrap());
+    write!(out, "{}", s.parse::<Vec<u8>>(), u32::from(a));
+    assert!(matches!(g(), _) && format!("{}", h()).is_empty);
+}
+
+fn inert() {
+    let a = cfg!(all(unix, not(windows)));
+    let b = stringify!(f(x));
+    macro_call!(if (x) { fn helper(y: u8) {} });
+}
+"""
+
+
+def test_rust_calls_inside_macro_arguments() -> None:
+    fns = get_parser().parse_file("m.rs", source=_RUST_MACROS)
+    found = {f.function_name: {(n, r) for n, r in f.call_refs} for f in fns}
+    assert found["asserts"] == {("mk", ""), ("new", "Foo.<u8>"), ("f", "crate.m")}
+    assert found["methods"] == {
+        ("len", "self.items"),
+        ("get", "x"),
+        ("unwrap", "x.get(key(1))?"),
+        ("key", ""),
+        ("parse", "s"),
+        ("from", "u32"),
+        ("g", ""),
+        ("h", ""),
+    }
+    assert found["inert"] == set()
+
+
+_JS_CALLBACKS = """\
+describe('list', () => {
+  seed()
+  beforeEach(() => reset())
+  it('renders empty state', async () => {
+    render()
+    const rows = items.map((x) => row(x))
+    await waitFor(() => check(rows))
+  })
+  it.each([[1, 2]])('adds %s', (a, b) => add(a, b))
+  it.skip(`skipped one`, function () {
+    later()
+  })
+})
+test.describe.skip
+test.only('playwright', async ({ page }) => {
+  await test.step('go', async () => visit(page))
+})
+test.afterEach(async () => cleanup())
+"""
+
+
+@pytest.mark.parametrize("name", ["a.test.ts", "a.spec.js"])
+def test_js_test_callbacks_are_units(name: str) -> None:
+    fns = get_parser().parse_file(name, source=_JS_CALLBACKS)
+    assert [(f.function_name, f.calls) for f in fns] == [
+        ("describe: list", ["seed", "beforeEach", "it", "each", "skip"]),
+        ("beforeEach", ["reset"]),
+        ("test: renders empty state", ["render", "map", "row", "waitFor", "check"]),
+        ("test: adds %s", ["add"]),
+        ("test: skipped one", ["later"]),
+        ("test: playwright", ["step", "visit"]),
+        ("afterEach", ["cleanup"]),
+    ]
+
+
+def test_js_test_units_only_in_test_files_and_count_as_tests() -> None:
+    from axiom.cli import is_test_path
+    from axiom.services.gnn_service import get_gnn
+    from axiom.services.insights import test_impact
+
+    src = "import {add} from './m'\nit('adds', () => { const r = [1].map(x => add(x)) })\n"
+    lib = "export function add(x) { return x }\n"
+    parser = get_parser()
+    assert parser.parse_file("src/plain.ts", source="it('x', () => f())\n") == []
+    fns = parser.parse_file("m.ts", source=lib) + parser.parse_file("m.test.ts", source=src)
+    graph = get_gnn().build_graph(fns, is_test=is_test_path)
+    res = test_impact(graph, fns, {fns[0].id}, is_test=is_test_path)
+    assert [t["name"] for t in res["tests"]] == ["test: adds"] and not res["run_all"]

@@ -229,12 +229,6 @@
 1.0
 ],
 [
-"sha256:34d4d481759a613963f8fad6bb48f98d",
-"sha256:2d4325c5e383184cf4e8fc20e6a72618",
-"CALLS",
-0.5
-],
-[
 "sha256:361b1e9e3618303f8c1e76e6a8065530",
 "sha256:1a8fac27829ec6c226bb40a4e5f2c496",
 "CALLS",
@@ -242,21 +236,9 @@
 ],
 [
 "sha256:370c30881accfef19c4960aae1b3d9e4",
-"sha256:443fa33376be56464f245b2a21dadfab",
-"CALLS",
-0.3333333333333333
-],
-[
-"sha256:370c30881accfef19c4960aae1b3d9e4",
-"sha256:cc68ceae4b2a09c2f76e69cca67bf760",
-"CALLS",
-0.3333333333333333
-],
-[
-"sha256:370c30881accfef19c4960aae1b3d9e4",
 "sha256:d66d5c92905a3c312bb21542013fade8",
 "CALLS",
-0.3333333333333333
+1.0
 ],
 [
 "sha256:37623e7fdae5c38b450ff94c225a6dd5",
@@ -452,21 +434,15 @@
 ],
 [
 "sha256:5cc1467fed690b1f6790933830ad4c81",
-"sha256:34d4d481759a613963f8fad6bb48f98d",
+"sha256:87e583c7c420eef41676d1ca22c2b9fd",
 "CALLS",
-0.3333333333333333
-],
-[
-"sha256:5cc1467fed690b1f6790933830ad4c81",
-"sha256:3c8c5899009acbae544fe3d679d7132e",
-"CALLS",
-0.3333333333333333
+0.5
 ],
 [
 "sha256:5cc1467fed690b1f6790933830ad4c81",
 "sha256:9f849515d44a8e6de568794982f9f564",
 "CALLS",
-0.3333333333333333
+1.0
 ],
 [
 "sha256:5cc1467fed690b1f6790933830ad4c81",
@@ -476,21 +452,9 @@
 ],
 [
 "sha256:5f0d841d35ec183de2a5632104ebe399",
-"sha256:96fa83fc0814431fa348ac5bed1bd461",
-"CALLS",
-0.3333333333333333
-],
-[
-"sha256:5f0d841d35ec183de2a5632104ebe399",
 "sha256:a9979fd74aa37aa19bb7081c7741a9c7",
 "CALLS",
-0.3333333333333333
-],
-[
-"sha256:5f0d841d35ec183de2a5632104ebe399",
-"sha256:d8586f0b54ecb29b5ba4a7d9369d0325",
-"CALLS",
-0.3333333333333333
+1.0
 ],
 [
 "sha256:618461144d7a6f5c63a9ce49e069a79d",
@@ -583,12 +547,6 @@
 1.0
 ],
 [
-"sha256:7a8154454f43d122eb35922fd742bf02",
-"sha256:2d4325c5e383184cf4e8fc20e6a72618",
-"CALLS",
-1.0
-],
-[
 "sha256:7acd9dab3b7d0cb494b87db7798fd6ae",
 "sha256:694e92e0355ec9e33cffd7c41b52a8ba",
 "CALLS",
@@ -627,6 +585,12 @@
 [
 "sha256:85f7f6d58b11b95f0ad804efbc51df61",
 "sha256:c2ceb7d8acbdd3ccb1f2d748ce1732df",
+"CALLS",
+1.0
+],
+[
+"sha256:87e583c7c420eef41676d1ca22c2b9fd",
+"sha256:2d4325c5e383184cf4e8fc20e6a72618",
 "CALLS",
 1.0
 ],
@@ -673,6 +637,18 @@
 1.0
 ],
 [
+"sha256:9f849515d44a8e6de568794982f9f564",
+"sha256:2d4325c5e383184cf4e8fc20e6a72618",
+"CALLS",
+0.5
+],
+[
+"sha256:9f849515d44a8e6de568794982f9f564",
+"sha256:87e583c7c420eef41676d1ca22c2b9fd",
+"CALLS",
+0.5
+],
+[
 "sha256:a113fc89fc35fb21614bd90678d1836f",
 "sha256:f986c6386463e5b2fc33326985fac1b8",
 "CALLS",
@@ -713,6 +689,24 @@
 "sha256:d805a48a9a3f88655a14db88b94b5a80",
 "CALLS",
 0.5
+],
+[
+"sha256:a9979fd74aa37aa19bb7081c7741a9c7",
+"sha256:147eb3e1017852d9060027d8bd8285bb",
+"CALLS",
+0.5
+],
+[
+"sha256:a9979fd74aa37aa19bb7081c7741a9c7",
+"sha256:5f283dbd3a8f4445138c7a4c4db84cc0",
+"CALLS",
+1.0
+],
+[
+"sha256:a9979fd74aa37aa19bb7081c7741a9c7",
+"sha256:755d6c60a3c0d8587592b628906dd4e1",
+"CALLS",
+1.0
 ],
 [
 "sha256:aab077add36b0a5824ee5870121e788a",
@@ -800,6 +794,12 @@
 ],
 [
 "sha256:bea30c831ffbe2c00942a124f44ea1aa",
+"sha256:14b1b6671d1caeabe77aa1fd4c3e4837",
+"CALLS",
+0.5
+],
+[
+"sha256:bea30c831ffbe2c00942a124f44ea1aa",
 "sha256:d4f8a305b7f8f66cac1e355ac86876a9",
 "CALLS",
 1.0
@@ -842,21 +842,9 @@
 ],
 [
 "sha256:c0f57f2e10c96003a3762d5156309bde",
-"sha256:34d4d481759a613963f8fad6bb48f98d",
-"CALLS",
-0.3333333333333333
-],
-[
-"sha256:c0f57f2e10c96003a3762d5156309bde",
-"sha256:3c8c5899009acbae544fe3d679d7132e",
-"CALLS",
-0.3333333333333333
-],
-[
-"sha256:c0f57f2e10c96003a3762d5156309bde",
 "sha256:9f849515d44a8e6de568794982f9f564",
 "CALLS",
-0.3333333333333333
+1.0
 ],
 [
 "sha256:c480d522e4f84e99e9133fa5d89ae0c5",
@@ -931,30 +919,6 @@
 1.0
 ],
 [
-"sha256:cc68ceae4b2a09c2f76e69cca67bf760",
-"sha256:1aa0ff9fb38b706b5f99b1ded78786a1",
-"CALLS",
-0.5
-],
-[
-"sha256:cc68ceae4b2a09c2f76e69cca67bf760",
-"sha256:2a899dc3a62ea48d2ae3c007ebe8b269",
-"CALLS",
-1.0
-],
-[
-"sha256:cc68ceae4b2a09c2f76e69cca67bf760",
-"sha256:93e49ee65144ca006814cccdaa7837af",
-"CALLS",
-1.0
-],
-[
-"sha256:cc68ceae4b2a09c2f76e69cca67bf760",
-"sha256:aab077add36b0a5824ee5870121e788a",
-"CALLS",
-1.0
-],
-[
 "sha256:cd1694934c5ee82c0b1d92b22b0d930a",
 "sha256:a8b4f2a5a28ed4f4c9e885ad55841a74",
 "CALLS",
@@ -963,6 +927,30 @@
 [
 "sha256:d6297dfc0ca9fbcb0aa6512f13a42d6d",
 "sha256:694e92e0355ec9e33cffd7c41b52a8ba",
+"CALLS",
+1.0
+],
+[
+"sha256:d66d5c92905a3c312bb21542013fade8",
+"sha256:1aa0ff9fb38b706b5f99b1ded78786a1",
+"CALLS",
+0.5
+],
+[
+"sha256:d66d5c92905a3c312bb21542013fade8",
+"sha256:2a899dc3a62ea48d2ae3c007ebe8b269",
+"CALLS",
+1.0
+],
+[
+"sha256:d66d5c92905a3c312bb21542013fade8",
+"sha256:93e49ee65144ca006814cccdaa7837af",
+"CALLS",
+1.0
+],
+[
+"sha256:d66d5c92905a3c312bb21542013fade8",
+"sha256:aab077add36b0a5824ee5870121e788a",
 "CALLS",
 1.0
 ],
@@ -993,24 +981,6 @@
 [
 "sha256:d805a48a9a3f88655a14db88b94b5a80",
 "sha256:e2b5966203dc4ba3c1712d6ec2f46bf6",
-"CALLS",
-1.0
-],
-[
-"sha256:d8586f0b54ecb29b5ba4a7d9369d0325",
-"sha256:147eb3e1017852d9060027d8bd8285bb",
-"CALLS",
-0.5
-],
-[
-"sha256:d8586f0b54ecb29b5ba4a7d9369d0325",
-"sha256:5f283dbd3a8f4445138c7a4c4db84cc0",
-"CALLS",
-1.0
-],
-[
-"sha256:d8586f0b54ecb29b5ba4a7d9369d0325",
-"sha256:755d6c60a3c0d8587592b628906dd4e1",
 "CALLS",
 1.0
 ],
@@ -3017,13 +2987,12 @@
 "call_refs": [],
 "called_by": [
 "sha256:599372975d354294a9cf8b3f062f9cb8",
-"sha256:d8586f0b54ecb29b5ba4a7d9369d0325"
+"sha256:a9979fd74aa37aa19bb7081c7741a9c7"
 ],
 "calls": [],
 "class_bases": [],
 "class_name": "",
 "content_hash": "734015fb58d6ee02a5c51a25adce70d1e744cb20f4a1b76f727fbf508c1b60f8",
-"decorator_line": 151,
 "decorators": [
 "@contextmanager"
 ],
@@ -3394,7 +3363,6 @@
 "class_bases": [],
 "class_name": "Context",
 "content_hash": "707b2e75b312f1cdfd86d2b8c6a1fef4a5dccacb94f5435a6f0d40e11d20beb6",
-"decorator_line": 543,
 "decorators": [
 "@property"
 ],
@@ -3732,7 +3700,6 @@
 "class_bases": [],
 "class_name": "Context",
 "content_hash": "44746d39076710bf2df27c649495ff628b93d64b47b282dace507e02ae4ba0fa",
-"decorator_line": 595,
 "decorators": [
 "@contextmanager"
 ],
@@ -3811,7 +3778,6 @@
 "class_bases": [],
 "class_name": "Context",
 "content_hash": "79be2207a900987c6482f1f8fcd1ecf8bfa029be8c8a37ade5ecc0580bf12306",
-"decorator_line": 633,
 "decorators": [
 "@property"
 ],
@@ -4350,7 +4316,6 @@
 "class_bases": [],
 "class_name": "Context",
 "content_hash": "e978198fa2b2e76eab2eb15fdad23e63e94fbc11024c44723209a0ce4d24a087",
-"decorator_line": 741,
 "decorators": [
 "@property"
 ],
@@ -4674,9 +4639,9 @@
 {
 "call_refs": [],
 "called_by": [
-"sha256:34d4d481759a613963f8fad6bb48f98d",
 "sha256:5cc1467fed690b1f6790933830ad4c81",
-"sha256:7a8154454f43d122eb35922fd742bf02"
+"sha256:87e583c7c420eef41676d1ca22c2b9fd",
+"sha256:9f849515d44a8e6de568794982f9f564"
 ],
 "calls": [],
 "class_bases": [],
@@ -4752,164 +4717,6 @@
 "start_line": 788
 },
 {
-"call_refs": [],
-"called_by": [],
-"calls": [],
-"class_bases": [],
-"class_name": "Context",
-"content_hash": "946a202979960d5212a4b55860c0ed013bd0e8216de9041e7ba6388781325ea9",
-"decorator_line": 802,
-"decorators": [
-"@t.overload"
-],
-"end_line": 805,
-"file_path": "equiv/click_core.py",
-"function_name": "lookup_default",
-"id": "sha256:87e583c7c420eef41676d1ca22c2b9fd",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"fbe5d2f0b00d71ff0b0fdd75fb302aee",
-"fbe5d2f0b00d71ff0b0fdd75fb302aee"
-],
-"qualified_name": "Context.lookup_default",
-"source_text": "fbe5d2f0b00d71ff0b0fdd75fb302aee",
-"start_line": 803
-},
-{
-"call_refs": [],
-"called_by": [],
-"calls": [],
-"class_bases": [],
-"class_name": "Context",
-"content_hash": "dd6c3d1728ebc0534c5809db2d664169a356814c3ede96c7dd5c1a4953ece17c",
-"decorator_line": 807,
-"decorators": [
-"@t.overload"
-],
-"end_line": 810,
-"file_path": "equiv/click_core.py",
-"function_name": "lookup_default",
-"id": "sha256:0928954a77a542ca4937cb23e5afdb25",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"da9723291514103a1748ba0a64bac9c3",
-"da9723291514103a1748ba0a64bac9c3"
-],
-"qualified_name": "Context.lookup_default",
-"source_text": "da9723291514103a1748ba0a64bac9c3",
-"start_line": 808
-},
-{
 "call_refs": [
 [
 "_default_map_has",
@@ -4924,7 +4731,10 @@
 ""
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:5cc1467fed690b1f6790933830ad4c81",
+"sha256:9f849515d44a8e6de568794982f9f564"
+],
 "calls": [
 "_default_map_has",
 "callable",
@@ -4937,7 +4747,7 @@
 "end_line": 832,
 "file_path": "equiv/click_core.py",
 "function_name": "lookup_default",
-"id": "sha256:7a8154454f43d122eb35922fd742bf02",
+"id": "sha256:87e583c7c420eef41676d1ca22c2b9fd",
 "imports": {
 "ABC": "abc.ABC",
 "Abort": "exceptions.Abort",
@@ -5183,7 +4993,7 @@
 ]
 ],
 "called_by": [
-"sha256:cc68ceae4b2a09c2f76e69cca67bf760"
+"sha256:d66d5c92905a3c312bb21542013fade8"
 ],
 "calls": [
 "close",
@@ -5435,8 +5245,8 @@
 ]
 ],
 "called_by": [
-"sha256:b19e1096a59e64efc7b7601158fa79bb",
-"sha256:d8586f0b54ecb29b5ba4a7d9369d0325"
+"sha256:a9979fd74aa37aa19bb7081c7741a9c7",
+"sha256:b19e1096a59e64efc7b7601158fa79bb"
 ],
 "calls": [
 "type"
@@ -5514,168 +5324,6 @@
 "start_line": 868
 },
 {
-"call_refs": [],
-"called_by": [
-"sha256:5f0d841d35ec183de2a5632104ebe399"
-],
-"calls": [],
-"class_bases": [],
-"class_name": "Context",
-"content_hash": "ecb4c76d0f75abb442eb929b71c46bc13213be1af4a8fa16180c66fa571ed184",
-"decorator_line": 876,
-"decorators": [
-"@t.overload"
-],
-"end_line": 879,
-"file_path": "equiv/click_core.py",
-"function_name": "invoke",
-"id": "sha256:a9979fd74aa37aa19bb7081c7741a9c7",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"2876cadcfc29f66a2fa985b0c368ab2c",
-"2876cadcfc29f66a2fa985b0c368ab2c"
-],
-"qualified_name": "Context.invoke",
-"source_text": "2876cadcfc29f66a2fa985b0c368ab2c",
-"start_line": 877
-},
-{
-"call_refs": [],
-"called_by": [
-"sha256:5f0d841d35ec183de2a5632104ebe399"
-],
-"calls": [],
-"class_bases": [],
-"class_name": "Context",
-"content_hash": "1202aef0cdb839cebd3f800ead1e12e545bd7bf6535f2231abfe71b315beebf9",
-"decorator_line": 881,
-"decorators": [
-"@t.overload"
-],
-"end_line": 882,
-"file_path": "equiv/click_core.py",
-"function_name": "invoke",
-"id": "sha256:96fa83fc0814431fa348ac5bed1bd461",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"88a04c876f672b4fa738f39400e1c522",
-"88a04c876f672b4fa738f39400e1c522"
-],
-"qualified_name": "Context.invoke",
-"source_text": "88a04c876f672b4fa738f39400e1c522",
-"start_line": 882
-},
-{
 "call_refs": [
 [
 "isinstance",
@@ -5735,7 +5383,7 @@
 "end_line": 934,
 "file_path": "equiv/click_core.py",
 "function_name": "invoke",
-"id": "sha256:d8586f0b54ecb29b5ba4a7d9369d0325",
+"id": "sha256:a9979fd74aa37aa19bb7081c7741a9c7",
 "imports": {
 "ABC": "abc.ABC",
 "Abort": "exceptions.Abort",
@@ -7762,7 +7410,7 @@
 ],
 "called_by": [
 "sha256:77045f582f64c855aa47d27d095484cb",
-"sha256:cc68ceae4b2a09c2f76e69cca67bf760"
+"sha256:d66d5c92905a3c312bb21542013fade8"
 ],
 "calls": [
 "items",
@@ -8022,7 +7670,7 @@
 ],
 "called_by": [
 "sha256:77045f582f64c855aa47d27d095484cb",
-"sha256:cc68ceae4b2a09c2f76e69cca67bf760"
+"sha256:d66d5c92905a3c312bb21542013fade8"
 ],
 "calls": [
 "format",
@@ -8230,168 +7878,6 @@
 "start_line": 1439
 },
 {
-"call_refs": [],
-"called_by": [
-"sha256:370c30881accfef19c4960aae1b3d9e4"
-],
-"calls": [],
-"class_bases": [],
-"class_name": "Command",
-"content_hash": "e818219e781ab4628ac61ecdcfdd66fdc29302cf414f4a804e590e9f5cd990c9",
-"decorator_line": 1486,
-"decorators": [
-"@t.overload"
-],
-"end_line": 1494,
-"file_path": "equiv/click_core.py",
-"function_name": "main",
-"id": "sha256:d66d5c92905a3c312bb21542013fade8",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"852c3d5aa32e01e1189052548a6ad48f",
-"852c3d5aa32e01e1189052548a6ad48f"
-],
-"qualified_name": "Command.main",
-"source_text": "852c3d5aa32e01e1189052548a6ad48f",
-"start_line": 1487
-},
-{
-"call_refs": [],
-"called_by": [
-"sha256:370c30881accfef19c4960aae1b3d9e4"
-],
-"calls": [],
-"class_bases": [],
-"class_name": "Command",
-"content_hash": "a2d2c6e063ae3fcf59540554be563091021fc175c994f097d67dbfc6c16a9766",
-"decorator_line": 1496,
-"decorators": [
-"@t.overload"
-],
-"end_line": 1504,
-"file_path": "equiv/click_core.py",
-"function_name": "main",
-"id": "sha256:443fa33376be56464f245b2a21dadfab",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"173ea8dabf5ab490beed1409af6cc4ea",
-"173ea8dabf5ab490beed1409af6cc4ea"
-],
-"qualified_name": "Command.main",
-"source_text": "173ea8dabf5ab490beed1409af6cc4ea",
-"start_line": 1497
-},
-{
 "call_refs": [
 [
 "_expand_args",
@@ -8470,7 +7956,7 @@
 "end_line": 1640,
 "file_path": "equiv/click_core.py",
 "function_name": "main",
-"id": "sha256:cc68ceae4b2a09c2f76e69cca67bf760",
+"id": "sha256:d66d5c92905a3c312bb21542013fade8",
 "imports": {
 "ABC": "abc.ABC",
 "Abort": "exceptions.Abort",
@@ -8563,7 +8049,7 @@
 ]
 ],
 "called_by": [
-"sha256:cc68ceae4b2a09c2f76e69cca67bf760"
+"sha256:d66d5c92905a3c312bb21542013fade8"
 ],
 "calls": [
 "replace",
@@ -9212,168 +8698,6 @@
 "start_line": 1826
 },
 {
-"call_refs": [],
-"called_by": [],
-"calls": [],
-"class_bases": [
-"Command"
-],
-"class_name": "Group",
-"content_hash": "80b3ef49372dc2be03dadc6293b06fece03f5e91fcf8660c54309b20b8d4107c",
-"decorator_line": 1836,
-"decorators": [
-"@t.overload"
-],
-"end_line": 1837,
-"file_path": "equiv/click_core.py",
-"function_name": "command",
-"id": "sha256:16b594cc4979189b678990a8313fac6c",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"1efc43aa787ff2cbe079aa7c003fb8cb",
-"1efc43aa787ff2cbe079aa7c003fb8cb"
-],
-"qualified_name": "Group.command",
-"source_text": "1efc43aa787ff2cbe079aa7c003fb8cb",
-"start_line": 1837
-},
-{
-"call_refs": [],
-"called_by": [],
-"calls": [],
-"class_bases": [
-"Command"
-],
-"class_name": "Group",
-"content_hash": "3f47763be240621189d27635c3beffbf80569ba92c746d87550a32ee651c1bad",
-"decorator_line": 1839,
-"decorators": [
-"@t.overload"
-],
-"end_line": 1842,
-"file_path": "equiv/click_core.py",
-"function_name": "command",
-"id": "sha256:7bb638ee60be105d115af24bc3045c5d",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"f7a4c66462b3cfe3d57f6431756171ca",
-"f7a4c66462b3cfe3d57f6431756171ca"
-],
-"qualified_name": "Group.command",
-"source_text": "f7a4c66462b3cfe3d57f6431756171ca",
-"start_line": 1840
-},
-{
 "call_refs": [
 [
 "callable",
@@ -9408,7 +8732,7 @@
 "end_line": 1883,
 "file_path": "equiv/click_core.py",
 "function_name": "command",
-"id": "sha256:03ec7fd384e356496798d19ce5ed315d",
+"id": "sha256:16b594cc4979189b678990a8313fac6c",
 "imports": {
 "ABC": "abc.ABC",
 "Abort": "exceptions.Abort",
@@ -9564,168 +8888,6 @@
 "start_line": 1875
 },
 {
-"call_refs": [],
-"called_by": [],
-"calls": [],
-"class_bases": [
-"Command"
-],
-"class_name": "Group",
-"content_hash": "8738844946fe06abfce0b3d80567b86e1e0a98b56e4e175ce6d003a3d10d12f4",
-"decorator_line": 1885,
-"decorators": [
-"@t.overload"
-],
-"end_line": 1886,
-"file_path": "equiv/click_core.py",
-"function_name": "group",
-"id": "sha256:14b1b6671d1caeabe77aa1fd4c3e4837",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"5cf047796df98d5e92c4a4a74b87317b",
-"5cf047796df98d5e92c4a4a74b87317b"
-],
-"qualified_name": "Group.group",
-"source_text": "5cf047796df98d5e92c4a4a74b87317b",
-"start_line": 1886
-},
-{
-"call_refs": [],
-"called_by": [],
-"calls": [],
-"class_bases": [
-"Command"
-],
-"class_name": "Group",
-"content_hash": "03bbfa794bf197d957ac585c68ae744f61fa57fb123e64c490d48b42f6b77203",
-"decorator_line": 1888,
-"decorators": [
-"@t.overload"
-],
-"end_line": 1891,
-"file_path": "equiv/click_core.py",
-"function_name": "group",
-"id": "sha256:a69e9a5821c266e9ed216b16a90dcb66",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"6fedab97697762135b8816469ae9ae2f",
-"6fedab97697762135b8816469ae9ae2f"
-],
-"qualified_name": "Group.group",
-"source_text": "6fedab97697762135b8816469ae9ae2f",
-"start_line": 1889
-},
-{
 "call_refs": [
 [
 "callable",
@@ -9748,7 +8910,9 @@
 ""
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:bea30c831ffbe2c00942a124f44ea1aa"
+],
 "calls": [
 "callable",
 "len",
@@ -9765,7 +8929,7 @@
 "end_line": 1935,
 "file_path": "equiv/click_core.py",
 "function_name": "group",
-"id": "sha256:44c8c2df3488f812567430c43e8f692c",
+"id": "sha256:14b1b6671d1caeabe77aa1fd4c3e4837",
 "imports": {
 "ABC": "abc.ABC",
 "Abort": "exceptions.Abort",
@@ -11908,7 +11072,6 @@
 ],
 "class_name": "Parameter",
 "content_hash": "06b775a73716e2c98bf790984ade722aea51f59bf856fffbc4c1d023db7b96ce",
-"decorator_line": 2478,
 "decorators": [
 "@staticmethod"
 ],
@@ -12161,7 +11324,6 @@
 ],
 "class_name": "Parameter",
 "content_hash": "b01ae68a4ee98157af7a1233af50464700d3f53ae0398eb9ce043fc75e63339b",
-"decorator_line": 2515,
 "decorators": [
 "@abstractmethod"
 ],
@@ -12372,7 +11534,6 @@
 ],
 "class_name": "Parameter",
 "content_hash": "710a5a534f822025e36d22f3a92e871fa1319147a5c948b62a3ef7303799f997",
-"decorator_line": 2557,
 "decorators": [
 "@property"
 ],
@@ -12460,7 +11621,6 @@
 ],
 "class_name": "Parameter",
 "content_hash": "0adc2384acdb08767fbfdc42d5e6be80cfcb53cb2cf00fd175ad5c03ca697ae4",
-"decorator_line": 2573,
 "decorators": [
 "@property"
 ],
@@ -12703,174 +11863,6 @@
 "start_line": 2608
 },
 {
-"call_refs": [],
-"called_by": [
-"sha256:5cc1467fed690b1f6790933830ad4c81",
-"sha256:c0f57f2e10c96003a3762d5156309bde"
-],
-"calls": [],
-"class_bases": [
-"ABC"
-],
-"class_name": "Parameter",
-"content_hash": "df9fd1ec8168e30d666e2934da594dbae8c3f01bceebcedc694ad34087ad3321",
-"decorator_line": 2622,
-"decorators": [
-"@t.overload"
-],
-"end_line": 2625,
-"file_path": "equiv/click_core.py",
-"function_name": "get_default",
-"id": "sha256:9f849515d44a8e6de568794982f9f564",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"3522065d17fe5a04fb073ec667535599",
-"3522065d17fe5a04fb073ec667535599"
-],
-"qualified_name": "Parameter.get_default",
-"source_text": "3522065d17fe5a04fb073ec667535599",
-"start_line": 2623
-},
-{
-"call_refs": [],
-"called_by": [
-"sha256:5cc1467fed690b1f6790933830ad4c81",
-"sha256:c0f57f2e10c96003a3762d5156309bde"
-],
-"calls": [],
-"class_bases": [
-"ABC"
-],
-"class_name": "Parameter",
-"content_hash": "97619c2612d33b4ee157850660a17e9cccfc7cc2a2eb574d13379a76716394a6",
-"decorator_line": 2627,
-"decorators": [
-"@t.overload"
-],
-"end_line": 2630,
-"file_path": "equiv/click_core.py",
-"function_name": "get_default",
-"id": "sha256:3c8c5899009acbae544fe3d679d7132e",
-"imports": {
-"ABC": "abc.ABC",
-"Abort": "exceptions.Abort",
-"AbstractContextManager": "contextlib.AbstractContextManager",
-"BadParameter": "exceptions.BadParameter",
-"ClickException": "exceptions.ClickException",
-"CompletionItem": "click.shell_completion.CompletionItem",
-"Counter": "collections.Counter",
-"Exit": "exceptions.Exit",
-"ExitStack": "contextlib.ExitStack",
-"FLAG_NEEDS_VALUE": "_utils.FLAG_NEEDS_VALUE",
-"FrameType": "types.FrameType",
-"HelpFormatter": "formatting.HelpFormatter",
-"MissingParameter": "exceptions.MissingParameter",
-"NoArgsIsHelpError": "exceptions.NoArgsIsHelpError",
-"NoSuchCommand": "exceptions.NoSuchCommand",
-"TracebackType": "types.TracebackType",
-"UNSET": "_utils.UNSET",
-"UsageError": "exceptions.UsageError",
-"_": "gettext.gettext",
-"_OptionParser": "parser._OptionParser",
-"_PacifyFlushWrapper": "utils._PacifyFlushWrapper",
-"_detect_program_name": "utils._detect_program_name",
-"_expand_args": "utils._expand_args",
-"_make_default_short_help": "utils._make_default_short_help",
-"_split_opt": "parser._split_opt",
-"abc": "collections.abc",
-"abstractmethod": "abc.abstractmethod",
-"cabc": "collections.abc",
-"command": "decorators.command",
-"confirm": "termui.confirm",
-"contextmanager": "contextlib.contextmanager",
-"echo": "utils.echo",
-"enum": "enum",
-"errno": "errno",
-"group": "decorators.group",
-"help_option": "decorators.help_option",
-"inspect": "inspect",
-"join_options": "formatting.join_options",
-"keyword": "keyword",
-"make_str": "utils.make_str",
-"ngettext": "gettext.ngettext",
-"os": "os",
-"pop_context": "globals.pop_context",
-"prompt": "termui.prompt",
-"push_context": "globals.push_context",
-"repeat": "itertools.repeat",
-"shell_complete": "shell_completion.shell_complete",
-"style": "termui.style",
-"sys": "sys",
-"t": "typing",
-"types": "types",
-"update_wrapper": "functools.update_wrapper",
-"warnings": "warnings"
-},
-"language": "python",
-"mask": [
-"d7b99f35c78345caeb96e1fc87a92545",
-"d7b99f35c78345caeb96e1fc87a92545"
-],
-"qualified_name": "Parameter.get_default",
-"source_text": "d7b99f35c78345caeb96e1fc87a92545",
-"start_line": 2628
-},
-{
 "call_refs": [
 [
 "lookup_default",
@@ -12908,7 +11900,7 @@
 "end_line": 2663,
 "file_path": "equiv/click_core.py",
 "function_name": "get_default",
-"id": "sha256:34d4d481759a613963f8fad6bb48f98d",
+"id": "sha256:9f849515d44a8e6de568794982f9f564",
 "imports": {
 "ABC": "abc.ABC",
 "Abort": "exceptions.Abort",
@@ -12982,7 +11974,6 @@
 ],
 "class_name": "Parameter",
 "content_hash": "96e8bc824ffe1646548b780df9a1b6eff722553d4ab54eaa357e001d49f54a3a",
-"decorator_line": 2665,
 "decorators": [
 "@abstractmethod"
 ],
@@ -13188,8 +12179,8 @@
 ]
 ],
 "called_by": [
-"sha256:bfed5b7acb6a1df9d70f07b548bc48e0",
-"sha256:d8586f0b54ecb29b5ba4a7d9369d0325"
+"sha256:a9979fd74aa37aa19bb7081c7741a9c7",
+"sha256:bfed5b7acb6a1df9d70f07b548bc48e0"
 ],
 "calls": [
 "tuple",
@@ -14665,7 +13656,6 @@
 ],
 "class_name": "Option",
 "content_hash": "f2c243843b4b14c8aa6e6af4e3f599c38b5e4be16738a17531238d07d7b5edd6",
-"decorator_line": 3210,
 "decorators": [
 "@property"
 ],
@@ -14747,7 +13737,6 @@
 ],
 "class_name": "Option",
 "content_hash": "d7458eab6093676bc7c92d99d678aea22799505d4676b2c63949cef6e2785e40",
-"decorator_line": 3219,
 "decorators": [
 "@property"
 ],
@@ -16960,7 +15949,6 @@
 ],
 "class_name": "Argument",
 "content_hash": "a50442352e184f0edea61a9c0a1e3f08cbbd9bf49455cfe8f9a42e0284dc14b3",
-"decorator_line": 3911,
 "decorators": [
 "@property"
 ],
@@ -18686,7 +17674,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "ad3ade878360b8e03c14ded616e8968613b31bb18a4b24888d2e00d102b62938",
-"decorator_line": 55,
 "decorators": [
 "@app.before_first_request"
 ],
@@ -18944,7 +17931,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "8eee9744a670e0bce29ad44bf831c676754aa103f803c095d5c195115f7dc462",
-"decorator_line": 101,
 "decorators": [
 "@app.errorhandler(404)"
 ],
@@ -19091,7 +18077,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "bfc2290b8ae5bb101a4ac3217312c2909d37bdc197141b8ea8cc4c1aff0c90fd",
-"decorator_line": 121,
 "decorators": [
 "@app.route('/', methods = ['GET'])"
 ],
@@ -19185,7 +18170,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "f1fffb2689ace0f8193bfa0c9dc74b798bcad4816a647a4de4bbd9d7cc51b9cd",
-"decorator_line": 134,
 "decorators": [
 "@app.route('/register/user', methods = ['POST'])"
 ],
@@ -19269,7 +18253,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "c83b558acb4273713bf2f34847c0f0714417705b9c94d9c8648a19355413525b",
-"decorator_line": 150,
 "decorators": [
 "@app.route('/register/customer', methods = ['POST'])"
 ],
@@ -19373,7 +18356,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "4fe710713313ca09fd800caa6e076295dbeaf31fddc174996da5a9a5fa63c0e7",
-"decorator_line": 170,
 "decorators": [
 "@app.route('/login', methods = ['POST'])"
 ],
@@ -19446,7 +18428,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "08f2da42dc63d89be36a9fa22cddc4ef207fc7f6877b7dd7ab0f71d4a80267eb",
-"decorator_line": 196,
 "decorators": [
 "@app.route('/fetch/customer', methods = ['POST'])"
 ],
@@ -19519,7 +18500,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "4a4bc0bba7b9ca97eb3f5a4330f39e99b3c8613cbcf1dd6e77baf0832e246b59",
-"decorator_line": 221,
 "decorators": [
 "@app.route('/get/<cust_id>', methods = ['GET'])"
 ],
@@ -19618,7 +18598,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "8e3d0011163686c28bb5e7be29f89a2f080d47db04f9ae7f4a49a05946190e3a",
-"decorator_line": 246,
 "decorators": [
 "@app.route('/search', methods = ['POST'])"
 ],
@@ -19677,7 +18656,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "d0223a71d142366c14c684a074599fd380d8ff6b604c45ea7395f958761fa6a8",
-"decorator_line": 284,
 "decorators": [
 "@app.route(\"/xxe\")"
 ],
@@ -19771,7 +18749,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "095a57a835f530b60de8bdbbbab6bea5feb972a16fbfa0df0cb6efb49f011b7e",
-"decorator_line": 290,
 "decorators": [
 "@app.route(\"/xxe_uploader\", methods=['GET', 'POST'])  # /<string:name>/\")"
 ],
@@ -19830,7 +18807,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "c1de53e0f8f4d1f4fad12ddf0806d5f0978e5375e1b5722df8541a5f9e040c54",
-"decorator_line": 310,
 "decorators": [
 "@app.route(\"/yaml\")"
 ],
@@ -19934,7 +18910,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "16572cf8fdadc5e6a429b245ed9299ee2fcd6d16a1adce418b6b1567b6a0ac3f",
-"decorator_line": 315,
 "decorators": [
 "@app.route(\"/yaml_hammer\", methods = ['POST'])"
 ],
@@ -21099,7 +20074,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "7e5104c06958274995267dddbef6b27f13d14477d8b0fe85f7f006ac1f7b0c6e",
-"decorator_line": 7,
 "decorators": [
 "@app.get(\"/items\")"
 ],
@@ -21129,7 +20103,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "ddc0742a7c2aa9328c601c2fafe8305cee1bf4df46fb79cef18d85d9925dd9db",
-"decorator_line": 12,
 "decorators": [
 "@router.post(\"/items\")"
 ],
@@ -21159,7 +20132,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "24fb6ac0fa81352679f65312e9ceae528270a4e8e5223b8aea24536a731d4eaa",
-"decorator_line": 17,
 "decorators": [
 "@click.command()"
 ],
@@ -21189,7 +20161,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "d5232342dfff9ef8d0c09c20de43e77b62bdfa66cbe0d8170da191bfa5bd9aca",
-"decorator_line": 22,
 "decorators": [
 "@pytest.fixture"
 ],
@@ -21219,7 +20190,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "2576b49e3e0e687f2fbc7ef461a4c11d1ffdacc72bdcb88faad8905d975ee050",
-"decorator_line": 27,
 "decorators": [
 "@event.on(\"start\")"
 ],
@@ -21249,7 +20219,6 @@
 "class_bases": [],
 "class_name": "",
 "content_hash": "07971d186b8d3cd2c73898ee8100ec9562a44f55c75186e4507a48da52dc8dcf",
-"decorator_line": 32,
 "decorators": [
 "@celery.task"
 ],
@@ -21341,7 +20310,6 @@
 ],
 "class_name": "Child",
 "content_hash": "9ef66e821cb128392ee99ae315569726bfe9ca4e7962c0b616566a0ed2fee490",
-"decorator_line": 44,
 "decorators": [
 "@property"
 ],
@@ -23228,24 +22196,6 @@
 ],
 "risk": 0.863
 },
-"sha256:03ec7fd384e356496798d19ce5ed315d": {
-"features": {
-"branches": 9,
-"fan_in": 0,
-"fan_out": 0,
-"loc": 40,
-"risk_breakdown": {
-"complexity": 0.0675,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-1844,
-1883
-],
-"risk": 0.0675
-},
 "sha256:0449a958acf847e8a1840a159cd54867": {
 "features": {
 "branches": 8,
@@ -23290,24 +22240,6 @@
 281
 ],
 "risk": 1.0
-},
-"sha256:0928954a77a542ca4937cb23e5afdb25": {
-"features": {
-"branches": 0,
-"fan_in": 0,
-"fan_out": 0,
-"loc": 3,
-"risk_breakdown": {
-"complexity": 0.003,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-808,
-810
-],
-"risk": 0.003
 },
 "sha256:0a03574cf5a52d4e556685ea370e4b69": {
 "features": {
@@ -23581,21 +22513,21 @@
 },
 "sha256:14b1b6671d1caeabe77aa1fd4c3e4837": {
 "features": {
-"branches": 0,
-"fan_in": 0,
+"branches": 10,
+"fan_in": 1,
 "fan_out": 0,
-"loc": 1,
+"loc": 43,
 "risk_breakdown": {
-"complexity": 0.0,
+"complexity": 0.075,
 "runtime": 0.0
 },
 "signals": []
 },
 "lines": [
-1886,
-1886
+1893,
+1935
 ],
-"risk": 0.0
+"risk": 0.075
 },
 "sha256:15b5e0af31e132fecff5518ba53beea6": {
 "features": {
@@ -23617,21 +22549,21 @@
 },
 "sha256:16b594cc4979189b678990a8313fac6c": {
 "features": {
-"branches": 0,
+"branches": 9,
 "fan_in": 0,
 "fan_out": 0,
-"loc": 1,
+"loc": 40,
 "risk_breakdown": {
-"complexity": 0.0,
+"complexity": 0.0675,
 "runtime": 0.0
 },
 "signals": []
 },
 "lines": [
-1837,
-1837
+1844,
+1883
 ],
-"risk": 0.0
+"risk": 0.0675
 },
 "sha256:16c275a335caf579e0796575f20c5d2f": {
 "features": {
@@ -24526,24 +23458,6 @@
 ],
 "risk": 0.002
 },
-"sha256:34d4d481759a613963f8fad6bb48f98d": {
-"features": {
-"branches": 5,
-"fan_in": 2,
-"fan_out": 1,
-"loc": 32,
-"risk_breakdown": {
-"complexity": 0.0375,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-2632,
-2663
-],
-"risk": 0.0375
-},
 "sha256:361b1e9e3618303f8c1e76e6a8065530": {
 "features": {
 "branches": 6,
@@ -24584,7 +23498,7 @@
 "features": {
 "branches": 1,
 "fan_in": 0,
-"fan_out": 3,
+"fan_out": 1,
 "loc": 3,
 "risk_breakdown": {
 "complexity": 0.0075,
@@ -24772,24 +23686,6 @@
 ],
 "risk": 0.8075
 },
-"sha256:3c8c5899009acbae544fe3d679d7132e": {
-"features": {
-"branches": 0,
-"fan_in": 2,
-"fan_out": 0,
-"loc": 3,
-"risk_breakdown": {
-"complexity": 0.003,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-2628,
-2630
-],
-"risk": 0.003
-},
 "sha256:3d64fec3337beb20176dfa8985d77032": {
 "features": {
 "branches": 0,
@@ -24899,7 +23795,7 @@
 "fan_out": 2,
 "loc": 47,
 "risk_breakdown": {
-"complexity": 0.1461,
+"complexity": 0.1459,
 "runtime": 0.0
 },
 "signals": []
@@ -24908,7 +23804,7 @@
 3755,
 3801
 ],
-"risk": 0.1461
+"risk": 0.1459
 },
 "sha256:4204f0ce9f1a7253c81ae35d2f2d0a9d": {
 "features": {
@@ -25018,24 +23914,6 @@
 ],
 "risk": 0.0375
 },
-"sha256:443fa33376be56464f245b2a21dadfab": {
-"features": {
-"branches": 0,
-"fan_in": 1,
-"fan_out": 0,
-"loc": 8,
-"risk_breakdown": {
-"complexity": 0.008,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-1497,
-1504
-],
-"risk": 0.008
-},
 "sha256:449e09e04231bcf28439dcbe3a045061": {
 "features": {
 "branches": 0,
@@ -25074,24 +23952,6 @@
 218
 ],
 "risk": 0.03
-},
-"sha256:44c8c2df3488f812567430c43e8f692c": {
-"features": {
-"branches": 10,
-"fan_in": 0,
-"fan_out": 0,
-"loc": 43,
-"risk_breakdown": {
-"complexity": 0.075,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-1893,
-1935
-],
-"risk": 0.075
 },
 "sha256:44f48083807d58d66215059c3b1327f9": {
 "features": {
@@ -25540,7 +24400,7 @@
 "fan_out": 6,
 "loc": 87,
 "risk_breakdown": {
-"complexity": 0.1471,
+"complexity": 0.1469,
 "runtime": 0.0
 },
 "signals": []
@@ -25549,7 +24409,7 @@
 2913,
 2999
 ],
-"risk": 0.1471
+"risk": 0.1469
 },
 "sha256:5a0b45bad33677b7d75009be9220154a": {
 "features": {
@@ -25630,7 +24490,7 @@
 "features": {
 "branches": 12,
 "fan_in": 2,
-"fan_out": 5,
+"fan_out": 4,
 "loc": 47,
 "risk_breakdown": {
 "complexity": 0.09,
@@ -25666,7 +24526,7 @@
 "features": {
 "branches": 5,
 "fan_in": 0,
-"fan_out": 3,
+"fan_out": 1,
 "loc": 18,
 "risk_breakdown": {
 "complexity": 0.0375,
@@ -26225,24 +25085,6 @@
 ],
 "risk": 0.0375
 },
-"sha256:7a8154454f43d122eb35922fd742bf02": {
-"features": {
-"branches": 4,
-"fan_in": 0,
-"fan_out": 1,
-"loc": 21,
-"risk_breakdown": {
-"complexity": 0.03,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-812,
-832
-],
-"risk": 0.03
-},
 "sha256:7acd9dab3b7d0cb494b87db7798fd6ae": {
 "features": {
 "branches": 2,
@@ -26276,24 +25118,6 @@
 "lines": [
 6,
 8
-],
-"risk": 0.003
-},
-"sha256:7bb638ee60be105d115af24bc3045c5d": {
-"features": {
-"branches": 0,
-"fan_in": 0,
-"fan_out": 0,
-"loc": 3,
-"risk_breakdown": {
-"complexity": 0.003,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-1840,
-1842
 ],
 "risk": 0.003
 },
@@ -26443,21 +25267,21 @@
 },
 "sha256:87e583c7c420eef41676d1ca22c2b9fd": {
 "features": {
-"branches": 0,
-"fan_in": 0,
-"fan_out": 0,
-"loc": 3,
+"branches": 4,
+"fan_in": 2,
+"fan_out": 1,
+"loc": 21,
 "risk_breakdown": {
-"complexity": 0.003,
+"complexity": 0.03,
 "runtime": 0.0
 },
 "signals": []
 },
 "lines": [
-803,
-805
+812,
+832
 ],
-"risk": 0.003
+"risk": 0.03
 },
 "sha256:8b0601836866ac4371472fa2c2eecb58": {
 "features": {
@@ -26699,24 +25523,6 @@
 ],
 "risk": 0.002
 },
-"sha256:96fa83fc0814431fa348ac5bed1bd461": {
-"features": {
-"branches": 0,
-"fan_in": 1,
-"fan_out": 0,
-"loc": 1,
-"risk_breakdown": {
-"complexity": 0.0,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-882,
-882
-],
-"risk": 0.0
-},
 "sha256:9854e3db9ca26b3b8f7a1f84d0bbe4cf": {
 "features": {
 "branches": 0,
@@ -26841,21 +25647,21 @@
 },
 "sha256:9f849515d44a8e6de568794982f9f564": {
 "features": {
-"branches": 0,
+"branches": 5,
 "fan_in": 2,
-"fan_out": 0,
-"loc": 3,
+"fan_out": 2,
+"loc": 32,
 "risk_breakdown": {
-"complexity": 0.003,
+"complexity": 0.0375,
 "runtime": 0.0
 },
 "signals": []
 },
 "lines": [
-2623,
-2625
+2632,
+2663
 ],
-"risk": 0.003
+"risk": 0.0375
 },
 "sha256:a113fc89fc35fb21614bd90678d1836f": {
 "features": {
@@ -27019,24 +25825,6 @@
 ],
 "risk": 0.004
 },
-"sha256:a69e9a5821c266e9ed216b16a90dcb66": {
-"features": {
-"branches": 0,
-"fan_in": 0,
-"fan_out": 0,
-"loc": 3,
-"risk_breakdown": {
-"complexity": 0.003,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-1889,
-1891
-],
-"risk": 0.003
-},
 "sha256:a8b4f2a5a28ed4f4c9e885ad55841a74": {
 "features": {
 "branches": 0,
@@ -27093,21 +25881,21 @@
 },
 "sha256:a9979fd74aa37aa19bb7081c7741a9c7": {
 "features": {
-"branches": 0,
+"branches": 13,
 "fan_in": 1,
-"fan_out": 0,
-"loc": 3,
+"fan_out": 3,
+"loc": 51,
 "risk_breakdown": {
-"complexity": 0.003,
+"complexity": 0.0975,
 "runtime": 0.0
 },
 "signals": []
 },
 "lines": [
-877,
-879
+884,
+934
 ],
-"risk": 0.003
+"risk": 0.0975
 },
 "sha256:aab077add36b0a5824ee5870121e788a": {
 "features": {
@@ -27544,7 +26332,7 @@
 "features": {
 "branches": 71,
 "fan_in": 1,
-"fan_out": 2,
+"fan_out": 3,
 "loc": 63,
 "risk_breakdown": {
 "complexity": 0.1495,
@@ -27664,7 +26452,7 @@
 "fan_out": 2,
 "loc": 61,
 "risk_breakdown": {
-"complexity": 0.1461,
+"complexity": 0.1459,
 "runtime": 0.0
 },
 "signals": []
@@ -27673,7 +26461,7 @@
 2790,
 2850
 ],
-"risk": 0.1461
+"risk": 0.1459
 },
 "sha256:c0e51519f259e8f1589fab4f9d845024": {
 "features": {
@@ -27697,7 +26485,7 @@
 "features": {
 "branches": 11,
 "fan_in": 2,
-"fan_out": 4,
+"fan_out": 2,
 "loc": 31,
 "risk_breakdown": {
 "complexity": 0.0825,
@@ -28023,24 +26811,6 @@
 ],
 "risk": 0.002
 },
-"sha256:cc68ceae4b2a09c2f76e69cca67bf760": {
-"features": {
-"branches": 36,
-"fan_in": 1,
-"fan_out": 4,
-"loc": 135,
-"risk_breakdown": {
-"complexity": 0.1485,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-1506,
-1640
-],
-"risk": 0.1485
-},
 "sha256:cc847cd8e6638bc126a8083aeb43fe67": {
 "features": {
 "branches": 0,
@@ -28139,21 +26909,21 @@
 },
 "sha256:d66d5c92905a3c312bb21542013fade8": {
 "features": {
-"branches": 0,
+"branches": 36,
 "fan_in": 1,
-"fan_out": 0,
-"loc": 8,
+"fan_out": 4,
+"loc": 135,
 "risk_breakdown": {
-"complexity": 0.008,
+"complexity": 0.1485,
 "runtime": 0.0
 },
 "signals": []
 },
 "lines": [
-1487,
-1494
+1506,
+1640
 ],
-"risk": 0.008
+"risk": 0.1485
 },
 "sha256:d69fc82f873b342b615231ac8e470d00": {
 "features": {
@@ -28244,24 +27014,6 @@
 22
 ],
 "risk": 0.004
-},
-"sha256:d8586f0b54ecb29b5ba4a7d9369d0325": {
-"features": {
-"branches": 13,
-"fan_in": 1,
-"fan_out": 3,
-"loc": 51,
-"risk_breakdown": {
-"complexity": 0.0975,
-"runtime": 0.0
-},
-"signals": []
-},
-"lines": [
-884,
-934
-],
-"risk": 0.0975
 },
 "sha256:d9f3defeb35a509d8615c852b167cf08": {
 "features": {
@@ -28486,7 +27238,7 @@
 "fan_out": 2,
 "loc": 55,
 "risk_breakdown": {
-"complexity": 0.1475,
+"complexity": 0.1474,
 "runtime": 0.0
 },
 "signals": []
@@ -28495,7 +27247,7 @@
 3803,
 3857
 ],
-"risk": 0.1475
+"risk": 0.1474
 },
 "sha256:e6dd0dca610f04fbe006f5c35a0db136": {
 "features": {
@@ -28690,7 +27442,7 @@
 "fan_out": 2,
 "loc": 80,
 "risk_breakdown": {
-"complexity": 0.1456,
+"complexity": 0.1454,
 "runtime": 0.0
 },
 "signals": []
@@ -28699,7 +27451,7 @@
 2397,
 2476
 ],
-"risk": 0.1456
+"risk": 0.1454
 },
 "sha256:f418243c395bb4586ef76995efeb5882": {
 "features": {

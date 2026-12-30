@@ -316,18 +316,23 @@ _GIT_REPO_VARS = frozenset(
         "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
         "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR",
         "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
-        "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
-        "GIT_DIFF_OPTS",
+        "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_CONFIG", "GIT_DIFF_OPTS",
     }
 )  # fmt: skip
+
+
+def _sq(text: str) -> str:
+    """`text` single-quoted the way git reads GIT_CONFIG_PARAMETERS."""
+    return "'" + text.replace("'", "'\\''").replace("!", "'\\!'") + "'"
 
 
 def _inert_env(root: Path) -> dict[str, str]:
     """Environment in which git runs nothing the repository's config names and uses no network.
 
     Covers the lazy fetch of a partial clone (core.sshCommand, remote helpers), hooks, fsmonitor
-    and the clean/smudge/process filters applied to working-tree files. Overrides go through
-    GIT_CONFIG_KEY_n because a filter's name may contain `=`.
+    and the clean/smudge/process filters applied to working-tree files. Overrides are appended to
+    GIT_CONFIG_PARAMETERS: the last value wins, over the repo's and over the caller's own `-c`
+    settings (which are kept, e.g. safe.directory). Its 'key'='value' form allows `=` in names.
     """
     env = {
         **{k: v for k, v in os.environ.items() if k not in _GIT_REPO_VARS},
@@ -349,10 +354,9 @@ def _inert_env(root: Path) -> dict[str, str]:
     for d in drivers:
         pairs += [(f"filter.{d}.{key}", "") for key in ("clean", "smudge", "process")]
         pairs += [(f"filter.{d}.required", "false")]
-    first = int(env.get("GIT_CONFIG_COUNT") or 0)
-    env["GIT_CONFIG_COUNT"] = str(first + len(pairs))
-    for i, (key, value) in enumerate(pairs, first):
-        env[f"GIT_CONFIG_KEY_{i}"], env[f"GIT_CONFIG_VALUE_{i}"] = key, value
+    overrides = [f"{_sq(key)}={_sq(value)}" for key, value in pairs]
+    inherited = env.get("GIT_CONFIG_PARAMETERS")
+    env["GIT_CONFIG_PARAMETERS"] = " ".join([inherited, *overrides] if inherited else overrides)
     return env
 
 
@@ -590,6 +594,29 @@ class _Module:
     reached: set[str] = field(default_factory=set)
 
 
+_WORD = re.compile(r"[A-Za-z_$][\w$]*")
+
+
+def _unexplained_names(
+    ranges: list[tuple[int, int]],
+    source: str,
+    mentions: list[tuple[int, str]],
+    errors: list[tuple[int, int]],
+    spans: list[tuple[int, int]],
+) -> set[str]:
+    """Names on changed lines that no binding or function accounts for, to be treated as changed.
+
+    On a line inside a parse error the tree cannot be trusted, so every word counts; on a line
+    outside all `spans` (bindings and functions), every identifier does.
+    """
+    lines = source.split("\n")
+    changed = {n for a, b in ranges for n in range(a, min(b, len(lines)) + 1)}
+    broken = {n for n in changed if any(a <= n <= b for a, b in errors)}
+    loose = {n for n in changed - broken if not any(a <= n <= b for a, b in spans)}
+    names = {word for n in broken for word in _WORD.findall(lines[n - 1])}
+    return names | {name for line, name in mentions if line in loose}
+
+
 _CHAIN = re.compile(r"[\w$]+(?:\s*(?:\.|::)\s*[\w$]+)+")
 _LINK = re.compile(r"\s*(\.|::)\s*")
 
@@ -658,9 +685,6 @@ def _value_readers(
     seen: set[tuple[Path, str, str]] = set()
     readers: set[str] = set()
 
-    def bindings_of(path: Path, source: str) -> tuple[list[Binding], list[tuple[int, str]]]:
-        return get_parser().module_bindings(str(path), source)
-
     while queue:
         path = queue.popleft()
         seeds = pending.pop(path)
@@ -675,7 +699,7 @@ def _value_readers(
                 source = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            module.bindings, mentions = bindings_of(path, source)
+            module.bindings, mentions, errors = get_parser().module_bindings(str(path), source)
             for b in module.bindings:
                 for name in b.reads:
                     module.readers_of.setdefault(name, []).append(b)
@@ -683,9 +707,17 @@ def _value_readers(
                 module.lines.setdefault(name, []).append(line)
             if path in changed:
                 old = base_source(path)
-                start = _changed_values(
-                    module.bindings, bindings_of(path, old)[0] if old is not None else []
+                old_bindings = (
+                    get_parser().module_bindings(str(path), old)[0] if old is not None else []
                 )
+                start = _changed_values(module.bindings, old_bindings)
+                if ranges := changed[path]:  # None: new file, every binding already counts
+                    spans = [(b.line, b.end_line) for b in module.bindings]
+                    spans += [
+                        (fn.decorator_line or fn.start_line, fn.end_line)
+                        for fn in by_file.get(path, [])
+                    ]
+                    start |= _unexplained_names(ranges, source, mentions, errors, spans)
         todo: list[Binding] = []
         via = {(alias, name) for alias, name in seeds if alias}
         for alias, name in via:

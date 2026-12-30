@@ -552,3 +552,59 @@ def test_clone_groups_do_not_depend_on_input_order() -> None:
         shuffled = list(fns)
         random.Random(seed).shuffle(shuffled)
         assert ins.clones(shuffled) == expected
+
+
+# ── round 5 ───────────────────────────────────────────────────────────────
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        ("a.c", '#define CMD "ls /tmp/*.log"\nvoid run() { system(CMD); }\nvoid g() {}\n'),
+        ("a.py", "CMDS = []\nCMDS.append('ls /tmp')\n\ndef run():\n    exec(CMDS)\n\ndef g():\n    pass\n"),
+    ],
+    ids=["unparsable-macro", "statement-outside-bindings"],
+)  # fmt: skip
+def test_base_gates_readers_when_the_parse_cannot_explain_a_change(
+    tmp_path, capsys, name, code
+) -> None:
+    _repo(tmp_path, {name: code})
+    write_files(tmp_path, {name: code.replace("ls /tmp", "rm /tmp")})
+    assert {f for _, f in _gated(tmp_path, capsys)} - {"<module>"} == {"run"}
+
+
+def test_base_standalone_comment_gates_no_reader(tmp_path, capsys) -> None:
+    code = "CMD = 'ls'\n\n# run CMD\n\ndef run():\n    os.system(CMD)\n"
+    _repo(tmp_path, {"a.py": code})
+    write_files(tmp_path, {"a.py": code.replace("# run CMD", "# runs CMD")})
+    assert _gated(tmp_path, capsys) == set()
+
+
+def test_inherited_git_config_cannot_undo_the_overrides(tmp_path, monkeypatch) -> None:
+    _repo(tmp_path, {"a.py": "x = 1\n"})
+    write_files(tmp_path, {"a.py": "x = 2\n"})
+    _commit(tmp_path)
+    marker = tmp_path / "MARKER"
+    run = f"touch {marker}; cat"
+    (tmp_path / ".git/info").mkdir(exist_ok=True)
+    (tmp_path / ".git/info/attributes").write_text("*.py filter=e=v\n")
+    monkeypatch.setenv(
+        "GIT_CONFIG_PARAMETERS",
+        f"'core.fsmonitor'='{run}' 'filter.e=v.clean'='{run}' 'user.name'='it'\\''s'",
+    )
+    write_files(tmp_path, {"a.py": "x = 30\n"})
+    assert cli._git(tmp_path, "config", "--get", "core.fsmonitor") == "false"
+    assert cli._git(tmp_path, "config", "--get", "user.name") == "it's"
+    assert _hunks(tmp_path) == {"a.py": None}
+    assert not marker.exists()
+
+
+def test_safe_directory_from_the_caller_still_applies(tmp_path, monkeypatch) -> None:
+    _repo(tmp_path, {"a.py": "x = 1\n"})
+    write_files(tmp_path, {"a.py": "x = 2\n"})
+    _commit(tmp_path)
+    monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    with pytest.raises(RuntimeError, match="dubious ownership"):
+        cli.changed_hunks(tmp_path, "HEAD~1")
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'safe.directory'='*'")  # git -c safe.directory=*
+    assert _hunks(tmp_path) == {"a.py": [(1, 1)]}

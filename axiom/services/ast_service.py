@@ -289,6 +289,25 @@ def _code_tokens(node: Any) -> tuple[str, ...]:
     return tuple(out)
 
 
+def _last_line(node: Any) -> int:
+    """1-based last line of a node (one ending at column 0, like a #define, ends a line earlier)."""
+    row, column = node.end_point
+    return int(row if column == 0 and row > node.start_point[0] else row + 1)
+
+
+def _error_lines(root: Any) -> list[tuple[int, int]]:
+    """Line spans of the parse errors and missing tokens under `root`."""
+    spans: list[tuple[int, int]] = []
+    todo = [root]
+    while todo:
+        n = todo.pop()
+        if n.is_error or n.is_missing:
+            spans.append((n.start_point[0] + 1, _last_line(n)))
+        elif n.has_error:
+            todo.extend(n.children)
+    return spans
+
+
 class ASTParser:
     """Parses source files into `ParsedFunction` units (tree-sitter, regex fallback)."""
 
@@ -502,24 +521,23 @@ class ASTParser:
 
     def module_bindings(
         self, file_path: str, source: str
-    ) -> tuple[list[Binding], list[tuple[int, str]]]:
-        """Assignments outside function bodies, and every name the file mentions.
+    ) -> tuple[list[Binding], list[tuple[int, str]], list[tuple[int, int]]]:
+        """Assignments outside function bodies, every name mentioned, and what did not parse.
 
-        Returns (bindings, [(line, name)]), lines 1-based; both empty when the language has no
-        grammar.
+        Returns (bindings, [(line, name)], [(first, last) line of each syntax error]), lines
+        1-based; all empty when the language has no grammar.
         """
         language = detect_language(file_path)
         grammar = "tsx" if file_path.lower().endswith(".tsx") else language
         parser = self._parser_for(grammar) if grammar else None
         if parser is None or language is None:
-            return [], []
+            return [], [], []
         funcs = _CFGS[language].funcs
         found: list[Binding] = []
         mentions: list[tuple[int, str]] = []
         # (node, inside a function, names read by the enclosing bindings)
-        todo: list[tuple[Any, bool, list[set[str]]]] = [
-            (parser.parse(source.encode("utf-8", "replace")).root_node, False, [])
-        ]
+        root = parser.parse(source.encode("utf-8", "replace")).root_node
+        todo: list[tuple[Any, bool, list[set[str]]]] = [(root, False, [])]
         while todo:
             node, local, reads = todo.pop()
             if node.type in _REFERENCE_NODES:
@@ -537,7 +555,7 @@ class ASTParser:
                         Binding(
                             _bound_names(target),
                             node.start_point[0] + 1,
-                            node.end_point[0] + 1,
+                            _last_line(node),
                             used,
                             _code_tokens(node),
                         )
@@ -545,7 +563,7 @@ class ASTParser:
                     reads = [*reads, used]
             local = local or node.type in funcs
             todo.extend((c, local, reads) for c in node.named_children)
-        return found, mentions
+        return found, mentions, _error_lines(root)
 
     # ── regex fallback (grammar missing) ────────────────
     _KEYWORDS = frozenset(

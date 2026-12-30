@@ -37,7 +37,9 @@ With `--base`, only changed lines (functions or module statements) are gated. A 
 as changed when it reads a module-level value the change affected: one defined in its own file, or
 imported from the changed file (`from conf import CMD`, `import conf` + `conf.CMD`, wildcard imports,
 C includes, same-package Go and Java), including values derived from it and re-exports through files
-that contain functions. Only a change to the value's code counts, not to its comments or layout.
+that contain functions. Values are followed transitively, through any number of importers and
+derived values. A changed line that no function or assignment accounts for, or that does not parse,
+marks every name on it as changed. Only a change to the value's code counts, not to its comments or layout.
 Files stored through a git filter (such as LFS) are gated whole. Values reached any other way (a re-export through a file with no functions,
 `getattr`, runtime configuration) are not followed. Callers' blast radius is computed on the full
 repo graph. `--fail-on-new` also fails on new vulnerabilities that have a verified patch.

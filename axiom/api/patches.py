@@ -9,12 +9,14 @@ import hashlib
 import logging
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select, text, update
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project, resolve_in_project
@@ -31,6 +33,9 @@ from axiom.services.patch_service import (
 
 router = APIRouter(prefix="/patches", tags=["patches"])
 logger = logging.getLogger(__name__)
+
+# (project, file) -> lock; an entry lives only while some request holds or awaits it.
+_file_locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = WeakValueDictionary()
 
 
 def _to_out(patch: Patch) -> PatchOut:
@@ -63,27 +68,32 @@ async def _owned_patch(db: AsyncSession, project_id: str, patch_id: str) -> Patc
     return patch
 
 
-async def _lock_file(db: AsyncSession, project_id: str, path: str) -> None:
-    """Serialise generate until the transaction ends, so the newest content is stored last.
+async def _advisory_lock(db: AsyncSession, project_id: str, path: str) -> None:
+    """Postgres lock on one (project, file), released when the transaction ends."""
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"patch:{project_id}:{path}"}
+    )
 
-    Postgres locks one (project, file). SQLite only has a database-wide write lock, so other
-    writers wait too (up to busy_timeout), and a request that waits longer gets a 503.
+
+@asynccontextmanager
+async def _file_lock(db: AsyncSession, project_id: str, path: str) -> AsyncIterator[None]:
+    """Serialise generate per file and commit inside the lock, so the newest content wins.
+
+    Without it two requests for different content delete each other's pending rows. SQLite is
+    single-process (`database.single_process_lock`), so an asyncio.Lock covers it.
     """
+    await db.commit()  # never wait for the lock while holding the auth lookup's write
     if is_postgres():
-        await db.execute(
-            text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
-            {"k": f"patch:{project_id}:{path}"},
-        )
+        await _advisory_lock(db, project_id, path)
+        yield
+        await db.commit()
         return
-    await db.commit()  # the auth lookup may have left a transaction open
-    try:
-        await db.execute(text("BEGIN IMMEDIATE"))
-    except OperationalError as exc:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "The database is busy with another write; retry shortly.",
-            headers={"Retry-After": "5"},
-        ) from exc
+    lock = _file_locks.get((project_id, path))
+    if lock is None:
+        lock = _file_locks[project_id, path] = asyncio.Lock()
+    async with lock:
+        yield
+        await db.commit()
 
 
 def _bom_diff(code: str, patched: str, name: str) -> str:
@@ -155,36 +165,37 @@ async def generate_patches(
     """Detect risk patterns in a project file and persist verified patch candidates."""
     path = resolve_in_project(project, body.file_path)
     project_id = project.id  # read before any rollback expires the object
-    await _lock_file(db, project_id, str(path))  # before the read: the newest content wins
-    loop = asyncio.get_running_loop()
-    try:
-        raw = await loop.run_in_executor(None, path.read_bytes)
-    except OSError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Cannot read file") from exc
-    code = decode_source(raw)
-    language = EXT_TO_LANG.get(path.suffix.lower(), "python")
-    generator = get_patch_generator()
-    try:
-        candidates = await loop.run_in_executor(
-            None, lambda: generator.generate(code, file_path=str(path), language=language)
-        )
-    except PatchGenerationError as exc:  # leave the stored rows alone
-        logger.exception("patch generation failed for %s", path)
-        raise HTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            "Patch generation failed; see the server log. Existing patches are unchanged.",
-        ) from exc
-    if raw.startswith(codecs.BOM_UTF8):
-        for c in candidates:
-            if c.diff:
-                c.diff = _bom_diff(code, c.patched_file, str(path))
-    digest = hashlib.sha256(raw).hexdigest()
-    try:
-        return await _store(db, project_id, str(path), digest, candidates)
-    except IntegrityError:  # a concurrent request inserted the same rows first
-        await db.rollback()
-        await _lock_file(db, project_id, str(path))
-        return await _store(db, project_id, str(path), digest, candidates)
+    async with _file_lock(db, project_id, str(path)):  # held from before the read
+        loop = asyncio.get_running_loop()
+        try:
+            raw = await loop.run_in_executor(None, path.read_bytes)
+        except OSError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Cannot read file") from exc
+        code = decode_source(raw)
+        language = EXT_TO_LANG.get(path.suffix.lower(), "python")
+        generator = get_patch_generator()
+        try:
+            candidates = await loop.run_in_executor(
+                None, lambda: generator.generate(code, file_path=str(path), language=language)
+            )
+        except PatchGenerationError as exc:  # leave the stored rows alone
+            logger.exception("patch generation failed for %s", path)
+            raise HTTPException(
+                status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "Patch generation failed; see the server log. Existing patches are unchanged.",
+            ) from exc
+        if raw.startswith(codecs.BOM_UTF8):
+            for c in candidates:
+                if c.diff:
+                    c.diff = _bom_diff(code, c.patched_file, str(path))
+        digest = hashlib.sha256(raw).hexdigest()
+        try:
+            return await _store(db, project_id, str(path), digest, candidates)
+        except IntegrityError:  # a concurrent request inserted the same rows first
+            await db.rollback()
+            if is_postgres():  # the rollback released it
+                await _advisory_lock(db, project_id, str(path))
+            return await _store(db, project_id, str(path), digest, candidates)
 
 
 @router.get("/{project_id}", response_model=list[PatchOut])

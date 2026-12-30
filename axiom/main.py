@@ -61,17 +61,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     if not settings.use_rs256:
         logger.warning("Using a per-process HS256 dev secret; tokens do not survive restarts.")
-    if not settings.auth_required:
-        async with database.AsyncSessionLocal() as db:
-            await ensure_local_user(db)
-            await db.commit()
-    # Warm the analysis worker (loads parser, GNN weights if present).
-    from axiom.workers.analysis_worker import get_worker
+    with database.single_process_lock():  # raises if another process serves this SQLite file
+        if not settings.auth_required:
+            async with database.AsyncSessionLocal() as db:
+                await ensure_local_user(db)
+                await db.commit()
+        # Warm the analysis worker (loads parser, GNN weights if present).
+        from axiom.workers.analysis_worker import get_worker
 
-    get_worker()
-    yield
-    logger.info("AXIOM shutting down.")
-    await database.engine.dispose()
+        get_worker()
+        yield
+        logger.info("AXIOM shutting down.")
+        await database.engine.dispose()
 
 
 app = FastAPI(

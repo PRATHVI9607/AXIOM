@@ -76,6 +76,11 @@ def validate_startup(settings: Settings, host: str) -> None:
     unparsable, or when binding beyond loopback without auth + RS256 (unless
     AXIOM_ALLOW_INSECURE=true).
     """
+    if settings.web_concurrency > 1 and settings.database_url.startswith("sqlite"):
+        raise RuntimeError(
+            f"WEB_CONCURRENCY={settings.web_concurrency} with SQLite: SQLite allows one worker "
+            "process. Unset WEB_CONCURRENCY or set DATABASE_URL to PostgreSQL."
+        )
     try:
         priv, pub = settings.private_pem, settings.public_pem
     except OSError as exc:

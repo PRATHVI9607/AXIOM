@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sqlite3
 import threading
 from pathlib import Path
@@ -196,18 +197,20 @@ def test_generate_locks_the_file_before_reading_it(
 ):
     (project_dir / "w.py").write_text(SOURCE)
     order: list[str] = []
-    real_read, real_lock = Path.read_bytes, patches_api._lock_file
+    real_read, real_lock = Path.read_bytes, patches_api._file_lock
 
+    @contextlib.asynccontextmanager
     async def lock(*args):
-        order.append("lock")
-        await real_lock(*args)
+        async with real_lock(*args):
+            order.append("lock")
+            yield
 
     def read(path):
         if path.name == "w.py":
             order.append("read")
         return real_read(path)
 
-    monkeypatch.setattr(patches_api, "_lock_file", lock)
+    monkeypatch.setattr(patches_api, "_file_lock", lock)
     monkeypatch.setattr(Path, "read_bytes", read)
     _generate(client, auth_headers, pid)
     assert order == ["lock", "read"]
@@ -217,10 +220,10 @@ def test_generate_locks_the_file_before_reading_it(
 def test_file_lock_serialises_two_transactions_on_postgres():
     async def scenario() -> None:
         async with database.AsyncSessionLocal() as first, database.AsyncSessionLocal() as second:
-            await patches_api._lock_file(first, "p", "/a.py")
-            await patches_api._lock_file(second, "p", "/b.py")  # another file: not blocked
+            await patches_api._advisory_lock(first, "p", "/a.py")
+            await patches_api._advisory_lock(second, "p", "/b.py")  # another file: not blocked
             await second.commit()
-            waiting = asyncio.create_task(patches_api._lock_file(second, "p", "/a.py"))
+            waiting = asyncio.create_task(patches_api._advisory_lock(second, "p", "/a.py"))
             await asyncio.sleep(0.3)
             assert not waiting.done()
             await first.commit()
@@ -267,17 +270,29 @@ def test_concurrent_generates_leave_the_newer_content_stored(
     assert {p["patch_id"] for p in listed} == {p["patch_id"] for p in results["new"]}
 
 
-@pytest.mark.skipif(bool(PG_URL), reason="SQLite busy timeout")
-def test_generate_while_the_database_stays_locked_is_503(client, auth_headers, pid, project_dir):
+def test_slow_generate_does_not_block_other_files(
+    client, auth_headers, pid, project_dir, monkeypatch
+):
     (project_dir / "w.py").write_text(SOURCE)
-    writer = sqlite3.connect(DB_PATH)
-    writer.execute("BEGIN IMMEDIATE")
+    (project_dir / "other.py").write_text(SOURCE)
+    other = _generate(client, auth_headers, pid, "other.py")[0]["patch_id"]
+    real = patches_api.get_patch_generator()
+    scanning, release = threading.Event(), threading.Event()
+
+    class Slow:
+        def generate(self, code, **kwargs):
+            scanning.set()
+            assert release.wait(20)
+            return real.generate(code, **kwargs)
+
+    monkeypatch.setattr(patches_api, "get_patch_generator", Slow)
+    slow = threading.Thread(target=lambda: _generate(client, auth_headers, pid))
+    slow.start()
     try:
-        res = client.post(
-            f"/api/v1/patches/{pid}/generate", json={"file_path": "w.py"}, headers=auth_headers
-        )
+        assert scanning.wait(10)
+        res = client.post(f"/api/v1/patches/{pid}/{other}/accept", headers=auth_headers)
+        assert res.status_code == 200
     finally:
-        writer.rollback()
-        writer.close()
-    assert res.status_code == 503
-    assert res.headers["Retry-After"]
+        release.set()
+        slow.join(10)
+    assert not patches_api._file_locks  # no entry outlives its requests

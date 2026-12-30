@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+import sys
+from collections.abc import AsyncGenerator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
 from sqlalchemy import event, text
@@ -86,6 +87,38 @@ async def ping() -> bool:
 def is_postgres() -> bool:
     """True when the engine talks to PostgreSQL (multi-replica safe); SQLite = single process."""
     return engine.dialect.name == "postgresql"
+
+
+@contextmanager
+def single_process_lock() -> Iterator[None]:
+    """Hold an exclusive OS lock on the SQLite database for the server's lifetime.
+
+    SQLite deployments rely on in-process asyncio locks, so a second server process (uvicorn
+    --workers, gunicorn, another `axiom serve`) must fail to start. No-op for Postgres and
+    in-memory databases. The OS drops the lock if the process dies.
+    """
+    db = engine.url.database
+    if is_postgres() or not db or db == ":memory:":
+        yield
+        return
+    with open(f"{db}.lock", "a+b") as handle:  # closing releases the lock
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError(
+                f"Another AXIOM process is already serving the SQLite database {db!r}. "
+                "SQLite allows one server process: stop the other one, run one worker, "
+                "or set DATABASE_URL to PostgreSQL."
+            ) from exc
+        yield
 
 
 @asynccontextmanager

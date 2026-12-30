@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **SQLite is single-process:** the server now refuses to start when another process already serves the same SQLite database (`uvicorn --workers`, gunicorn, a second `axiom serve`), with `WEB_CONCURRENCY` > 1, and the Helm chart rejects `replicaCount` > 1 with a SQLite `databaseUrl`. Use PostgreSQL for more than one process.
 - **GitHub Action:** an incomplete scan (exit 2) fails the job even with `block-on-high-risk: false`. This is intended.
 - **`axiom check`:** (and `insights`, `deadcode`, `impact`) exits 2 and lists the files (text, JSON `failed_files`, SARIF) when any file could not be scanned; BOM files get verified patches; an internal patch-generator failure now raises instead of reading as clean.
 - **VS Code:** Python quick fixes preview an AXIOM patch as a diff and apply it only if verified and the file is unchanged; new command `AXIOM: Fix this function`.

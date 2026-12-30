@@ -578,8 +578,7 @@ _C_ANNOTATION = re.compile(_C_GAP + rb"[A-Za-z_]\w*(?:[ \t]*" + _C_ARGS + rb")?"
 # a directive that cuts a construct in two (`if (a\n#if X\n && b\n#endif\n )`, two `while` headers
 # for one body): without the directive lines both arms often parse, and no call is lost
 _C_DIRECTIVE = re.compile(
-    rb"^[ \t]*(#[ \t]*(?:if|ifdef|ifndef|elif|else|endif|define|undef)\b"
-    rb"(?:[^\n]*\\\r?\n)*[^\n]*)",
+    rb"^[ \t]*(#[ \t]*(?:if|ifdef|ifndef|elif|else|endif)\b" rb"(?:[^\n]*\\\r?\n)*[^\n]*)",
     re.M,
 )
 # the `__cplusplus` arm of a conditional (without nested ones): not code in a C translation unit
@@ -734,6 +733,8 @@ def _recover_chunk(
             return together
     best, kept, trial = before, chunk, bytearray(chunk)
     for rx, (a, b) in found:
+        if rx is _C_DIRECTIVE:
+            continue  # an `#if` without its `#endif` never parses: batches only
         saved = trial[a:b]
         blank(trial, a, b)
         old = tree.copy()
@@ -741,7 +742,7 @@ def _recover_chunk(
         old.edit(a, b, b, start, end, end)
         new = parser.parse(bytes(trial), old)  # incremental: only the edit is re-read
         count = errors(new)
-        if count > best or (rx is _C_DIRECTIVE and not declared <= names(new)):
+        if count > best:
             trial[a:b] = saved
             continue
         tree = new

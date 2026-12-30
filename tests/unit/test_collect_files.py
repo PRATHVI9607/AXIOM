@@ -84,17 +84,63 @@ def test_nested_repositories_are_pruned_unless_root(tmp_path: Path, git: bool) -
         assert _found(root / "dep") == ["b.py"]
 
 
-def test_submodules_are_not_descended(tmp_path: Path) -> None:
-    lib = _repo(tmp_path / "lib", "m.py")
-    _git(lib, "add", "-A")
-    _git(lib, "commit", "-qm", "m")
-    repo = _repo(tmp_path / "r", "a.py")
-    _git(repo, "submodule", "add", "-q", str(lib), "chart.js")
+def _commit(repo: Path) -> None:
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "c")
 
-    assert _found(repo) == ["a.py"]
-    (repo / "chart.js/.git").unlink()  # gitlink whose checkout lost its .git
-    assert _found(repo) == ["a.py"]
-    assert _found(lib) == ["m.py"]
+
+def _superproject(tmp_path: Path) -> Path:
+    """`r` with submodule `sp ace` that has its own submodule `deep`, both with ignore rules."""
+    deep = _repo(tmp_path / "deep", "d.py")
+    (deep / ".gitignore").write_text("dgen.py\n")
+    _commit(deep)
+    lib = _repo(tmp_path / "lib", "m.py")
+    (lib / ".gitignore").write_text("gen.py\n")
+    _git(lib, "submodule", "add", "-q", str(deep), "deep")
+    _commit(lib)
+    repo = _repo(tmp_path / "r", "a.py")
+    _git(repo, "submodule", "add", "-q", str(lib), "sp ace")
+    _git(repo, "submodule", "update", "-q", "--init", "--recursive")
+    _commit(repo)
+    _write(repo, "sp ace/gen.py", "sp ace/deep/dgen.py")
+    return repo
+
+
+def test_submodules_are_included_with_their_own_ignore_rules(tmp_path: Path) -> None:
+    repo = _superproject(tmp_path)
+
+    assert _found(repo) == ["a.py", "sp ace/deep/d.py", "sp ace/m.py"]
+    assert _found(repo / "sp ace") == ["deep/d.py", "m.py"]
+
+
+def test_submodules_survive_a_git_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = _superproject(tmp_path)
+
+    def boom(*args: object, **kwargs: object) -> str:
+        raise RuntimeError("git is not available: nope")
+
+    monkeypatch.setattr(cli, "_run_git", boom)
+
+    assert {"sp ace/m.py", "sp ace/deep/d.py"} <= set(_found(repo))
+
+
+def test_uninitialised_submodule_is_empty_and_silent(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo = _superproject(tmp_path)
+    _git(repo, "submodule", "deinit", "-q", "-f", "--all")
+
+    with caplog.at_level(logging.WARNING):
+        assert _found(repo) == ["a.py"]
+    assert not caplog.text
+
+
+def test_stray_clone_is_skipped_next_to_a_submodule(tmp_path: Path) -> None:
+    repo = _superproject(tmp_path)
+    _git(repo, "clone", "-q", str(tmp_path / "lib"), "stray")
+    _git(repo, "add", "stray")  # a gitlink that .gitmodules does not register
+
+    assert _found(repo) == ["a.py", "sp ace/deep/d.py", "sp ace/m.py"]
 
 
 @pytest.mark.parametrize("rule", ["out2/\n", "out2/*\n", "*\n"])

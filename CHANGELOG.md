@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **File discovery:** .gitignore and .git/info/exclude are respected; stray nested repositories are skipped.
+
 - **Upgrade note (remote Chroma):** names derived from string literals (test titles, string keys, routes) are no longer stored in vector metadata. Run one workspace analysis per project after upgrading so existing records are overwritten.
 
 - **`axiom trace`:** starts the eBPF tracer through `sudo` as a separate loopback process, with a

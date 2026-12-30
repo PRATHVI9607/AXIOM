@@ -1788,10 +1788,11 @@ def looks_vendored(path: Path, rel: str, size: int, head: str | None = None) -> 
 
 
 _GIT_TIMEOUT = 60.0
+_SUBMODULE_PATH_RX = re.compile(r"^[ \t]*path[ \t]*=[ \t]*(.*?)[ \t\r]*$", re.M | re.I)
 
 
 def _git_excluded(root: Path) -> set[str]:
-    """Root-relative paths git says are not part of this project: ignored ones and submodules.
+    """Root-relative paths that the repository at or above `root` ignores.
 
     Honours every ignore source (.gitignore, info/exclude, core.excludesFile); tracked files
     are never ignored. Empty outside a work tree, and when git fails (nothing gets hidden).
@@ -1812,15 +1813,33 @@ def _git_excluded(root: Path) -> set[str]:
         ignored = git(
             top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"
         ).split("\0")
-        staged = git(root, "ls-files", "-z", "--stage").split("\0")
     except RuntimeError as exc:
         logger.warning("Ignore rules not applied to %s: %s", root, exc)
         return set()
-    out = {entry.partition("\t")[2] for entry in staged if entry.startswith("160000 ")}
     # a root that is itself ignored was asked for explicitly: analyse all of it
-    if not any(e.endswith("/") and prefix.startswith(e) for e in ignored):
-        out |= {e[len(prefix) :].rstrip("/") for e in ignored if e.startswith(prefix)}
-    return out
+    if any(e.endswith("/") and prefix.startswith(e) for e in ignored):
+        return set()
+    return {e[len(prefix) :].rstrip("/") for e in ignored if e.startswith(prefix)}
+
+
+def _submodules(root: Path) -> set[str]:
+    """Root-relative paths registered in the .gitmodules of the repository around `root`.
+
+    Read without git, so that a missing or failing git never drops submodules.
+    """
+    top = next((d for d in (root, *root.parents) if os.path.lexists(d / ".git")), root)
+    modules = top / ".gitmodules"
+    if not modules.is_file():
+        return set()
+    try:
+        text = os.fsdecode(modules.read_bytes())
+    except OSError as exc:
+        logger.warning("Cannot read %s: %s", modules, exc)
+        return set()
+    below = root.relative_to(top).as_posix()
+    prefix = "" if below == "." else below + "/"
+    paths = (m.strip('"') for m in _SUBMODULE_PATH_RX.findall(text))
+    return {p[len(prefix) :] for p in paths if p.startswith(prefix)}
 
 
 def collect_source_files(
@@ -1831,7 +1850,8 @@ def collect_source_files(
 ) -> list[str]:
     """Walk a project root for supported source files, skipping deps/build/generated files.
 
-    Also skipped: what git ignores, and nested repositories (submodules, clones, worktrees).
+    Also skipped: what git ignores, and nested repositories (stray clones, worktrees). Registered
+    submodules are part of the project and are walked under their own ignore rules.
 
     ``keep`` holds resolved paths that are never skipped as generated/vendored (the files a
     `--base` diff changed); ``skipped`` collects the root-relative paths that were.
@@ -1847,16 +1867,22 @@ def collect_source_files(
     files: list[str] = []
     root_real = Path(root).resolve()
     excluded = _git_excluded(root_real)
+    submodules = _submodules(root_real)
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         below = os.path.relpath(dirpath, root).replace(os.sep, "/")
         below = "" if below == "." else below + "/"
-        dirnames[:] = [
-            d
-            for d in dirnames
-            if d not in IGNORE_DIRS
-            and below + d not in excluded
-            and not os.path.lexists(os.path.join(dirpath, d, ".git"))
-        ]
+        kept: list[str] = []
+        for d in dirnames:
+            rel, sub = below + d, os.path.join(dirpath, d)
+            if d in IGNORE_DIRS or rel in excluded:
+                continue
+            if os.path.lexists(os.path.join(sub, ".git")):  # another repository
+                if rel not in submodules or os.path.islink(sub):
+                    continue
+                excluded |= {f"{rel}/{p}" for p in _git_excluded(Path(sub).resolve())}
+                submodules |= {f"{rel}/{p}" for p in _submodules(Path(sub).resolve())}
+            kept.append(d)
+        dirnames[:] = kept
         for fname in filenames:
             i = fname.rfind(".")  # same rule as Path.suffix
             lang = EXT_TO_LANG.get(fname[i:].lower()) if 0 < i < len(fname) - 1 else None

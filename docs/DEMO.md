@@ -123,8 +123,8 @@ before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profil
   does not prove behaviour is unchanged: `eval` becomes `literal_eval`, `md5` becomes `sha256`
   (stored digests change), and `yaml.load` becomes `safe_load`. Verified patches are Python only.
 - **Known misses:** injection stored in a database and used later, DOM XSS where the URL value
-  is read in a different function from the one writing the HTML, and C code that the C++ grammar
-  can't parse (`.c` and `.h` files are parsed as C++).
+  is read in a different function from the one writing the HTML,
+  and `.h` files are parsed as C++.
 - **Graph-based features** (blast radius, dead code) use name-based call resolution without type
   inference. Treat them as strong estimates, not proofs.
 - **"Risk" is a calibrated score from weighted signals,** not a trained model's probability.
@@ -136,7 +136,7 @@ before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profil
 - **"Does my code leave my machine?"** No. Remote embedders only get a source-free descriptor.
 - **"How do you know the accuracy numbers are real?"** Run `scripts/eval_corpus.py`. Every repo is
   pinned to a commit, and the ground truth is in `eval/corpus.yaml`.
-- **"What languages?"** Python, JavaScript/TypeScript (incl. JSX/TSX), Go, Java, C++ and Rust for
+- **"What languages?"** Python, JavaScript/TypeScript (incl. JSX/TSX), Go, Java, C, C++ and Rust for
   parsing and the graph. Security rules are deepest for Python and JS/TS.
 - **"Can I install it?"** Yes: the GitHub Release has the wheel and the `.vsix`, the Docker image
   is `ghcr.io/prathvi9607/axiom:2.1.3`, and the extension is on the Marketplace as

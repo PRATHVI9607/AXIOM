@@ -34,7 +34,7 @@ EXT_TO_LANG: dict[str, str] = {
     ".tsx": "typescript",
     ".go": "go",
     ".cpp": "cpp",
-    ".c": "cpp",  # tree-sitter-cpp parses C
+    ".c": "c",
     ".cc": "cpp",
     ".cxx": "cpp",
     ".hpp": "cpp",
@@ -50,6 +50,7 @@ _GRAMMARS: dict[str, tuple[str, str]] = {
     "typescript": ("tree_sitter_typescript", "language_typescript"),
     "tsx": ("tree_sitter_typescript", "language_tsx"),
     "go": ("tree_sitter_go", "language"),
+    "c": ("tree_sitter_c", "language"),
     "cpp": ("tree_sitter_cpp", "language"),
     "rust": ("tree_sitter_rust", "language"),
     "java": ("tree_sitter_java", "language"),
@@ -92,6 +93,12 @@ _CFGS: dict[str, _Cfg] = {
     "typescript": _JS,
     "go": _Cfg(
         frozenset({"function_declaration", "method_declaration"}),
+        frozenset(),
+        frozenset({"call_expression"}),
+    ),
+    "c": _Cfg(
+        # compound_statement: the body of a `MACRO(a, b) { .. }` definition (see _c_macro_head)
+        frozenset({"function_definition", "compound_statement"}),
         frozenset(),
         frozenset({"call_expression"}),
     ),
@@ -233,6 +240,7 @@ class _Unit:
     class_name: str
     calls: dict[tuple[str, str], None] = field(default_factory=dict)  # ordered set
     bases: tuple[str, ...] = ()
+    head: Any = None  # first node of the unit when the header is outside `node` (C macros)
 
 
 class ParseError(RuntimeError):
@@ -368,6 +376,8 @@ class ASTParser:
                         prefix += recv.split(".")
                         cls = recv.split(".")[-1]
                     unit = _Unit(node, name, ".".join(prefix + [name]), cls, bases=bases)
+                    if language == "c":
+                        unit.head = _c_macro_head(node)
                     units.append(unit)
                     done.append(unit)
                     scopes.append((-neg_end, name, False, (), unit))
@@ -392,9 +402,10 @@ class ASTParser:
         counts: dict[str, int] = {}
         functions: list[ParsedFunction] = []
         for u in sorted(done, key=lambda x: x.node.start_byte):
+            head = u.head or u.node
             ordinal = counts.get(u.qname, 0)
             counts[u.qname] = ordinal + 1
-            body = data[u.node.start_byte : u.node.end_byte].decode("utf-8", "replace")
+            body = data[head.start_byte : u.node.end_byte].decode("utf-8", "replace")
             refs = [[n, r] for n, r in u.calls]
             names = list(dict.fromkeys(n for n, _ in u.calls))
             functions.append(
@@ -403,7 +414,7 @@ class ASTParser:
                     file_path=file_path,
                     language=language,
                     function_name=u.name,
-                    start_line=u.node.start_point[0] + 1,
+                    start_line=head.start_point[0] + 1,
                     end_line=u.node.end_point[0] + 1,
                     source_text=body,
                     calls=names,
@@ -448,6 +459,7 @@ class ASTParser:
         ),
     }
     _REGEX_BY_LANG["typescript"] = _REGEX_BY_LANG["javascript"]
+    _REGEX_BY_LANG["c"] = _REGEX_BY_LANG["cpp"]
     _CALL_RE = re.compile(r"(?:\b(\w+)\s*\.\s*)?\b(\w+)\s*\(")
 
     def _parse_regex(self, file_path: str, language: str, source: str) -> list[ParsedFunction]:
@@ -535,7 +547,12 @@ class ASTParser:
 def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
     """Return (function name, receiver/qualifier or "") or None if node is not a named unit."""
     t = node.type
-    if language == "cpp":
+    if language == "c" and t == "compound_statement":
+        head = _c_macro_head(node)
+        if head is None:
+            return None
+        return text(head.named_children[0].child_by_field_name("function")), ""
+    if language in ("c", "cpp"):
         d = node.child_by_field_name("declarator")
         while d is not None and d.type != "function_declarator":
             nxt = d.child_by_field_name("declarator")
@@ -552,10 +569,9 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
         if d is None:
             return None
         ps = d.child_by_field_name("parameters")
-        if ps is not None and any(c.type == "ERROR" for c in ps.children):
+        if language == "cpp" and ps is not None and any(c.type == "ERROR" for c in ps.children):
             # `MACRO(a, 1);` with no return type swallows the next function's header into its
             # "parameters": the real function is the declarator inside the last one.
-            # shortcut: the unit still starts at the macro line; parse C with tree-sitter-c to fix.
             stack = ps.named_children[-1:]
             inner = None
             while stack and inner is None:
@@ -603,6 +619,29 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
         nm = _assigned_name(node, text)
         return (nm, "") if nm else None
     return None
+
+
+def _c_macro_head(node: Any) -> Any:
+    """The `MACRO(a, b)` header of a top-level C macro definition body, else None.
+
+    The C grammar has no implicit-type functions, so `TRACEPOINT_PROBE(a, b) { .. }` parses as a
+    call missing its `;` followed by a bare block.
+    """
+    if node.type != "compound_statement":
+        return None
+    p = node.parent
+    while p is not None and p.type.startswith("preproc_"):
+        p = p.parent
+    if p is None or p.type != "translation_unit":
+        return None
+    prev = node.prev_named_sibling
+    while prev is not None and prev.type == "comment":
+        prev = prev.prev_named_sibling
+    if prev is None or prev.type != "expression_statement" or not prev.children[-1].is_missing:
+        return None
+    call = prev.named_children[0]
+    fn = call.child_by_field_name("function") if call.type == "call_expression" else None
+    return prev if fn is not None and fn.type == "identifier" else None
 
 
 def _module_lambda_name(node: Any, text: Any) -> str:
@@ -773,7 +812,7 @@ def _callee(n: Any, language: str, text: Any) -> tuple[str, str] | None:
         "attribute": ("object", "attribute"),
         "member_expression": ("object", "property"),
         "selector_expression": ("operand", "field"),
-        "field_expression": ("argument" if language == "cpp" else "value", "field"),
+        "field_expression": ("argument" if language in ("c", "cpp") else "value", "field"),
         "qualified_identifier": ("scope", "name"),
         "scoped_identifier": ("path", "name"),
     }
@@ -836,6 +875,7 @@ _IMPORT_NODES: dict[str, frozenset[str]] = {
     "javascript": frozenset({"import_statement"}),
     "typescript": frozenset({"import_statement"}),
     "go": frozenset({"import_spec"}),
+    "c": frozenset({"preproc_include"}),
     "cpp": frozenset({"preproc_include"}),
     "rust": frozenset({"use_declaration"}),
     "java": frozenset({"import_declaration"}),
@@ -903,7 +943,7 @@ def _collect_imports(node: Any, language: str, text: Any, imp: dict[str, str]) -
         mod = _norm_module(text(path_n))
         local = text(name_n) if name_n is not None else mod.rsplit(".", 1)[-1]
         imp[local] = mod
-    elif language == "cpp":
+    elif language in ("c", "cpp"):
         p = node.child_by_field_name("path")
         if p is not None:
             mod = _norm_module(text(p))
@@ -1116,6 +1156,8 @@ def collect_source_files(
     if not os.path.isdir(root):
         return []
     wanted = {lang.lower() for lang in languages} if languages else None
+    if wanted and "cpp" in wanted:
+        wanted.add("c")  # projects saved as "cpp" keep scanning their C files
     files: list[str] = []
     root_real = Path(root).resolve()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):

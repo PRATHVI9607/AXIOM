@@ -8,6 +8,7 @@ from axiom.services.ast_service import (
     ASTParser,
     ParsedFunction,
     ParseError,
+    collect_source_files,
     content_hash,
     detect_language,
     function_id,
@@ -221,10 +222,50 @@ def test_c_macro_call_before_function_keeps_the_real_name(tmp_path: Path) -> Non
         "static inline u32 category(long nr) {\n  switch (nr) { case 1: return 1; }\n"
         "  return 0;\n}\n"
     )
-    (tmp_path / "t.bpf.c").write_text(src)
-    assert [f.function_name for f in get_parser().parse_file(str(tmp_path / "t.bpf.c"))] == [
-        "category"
+    for name, start in (("t.bpf.c", 3), ("t.h", 1)):  # the C++ grammar (.h) keeps a workaround
+        (tmp_path / name).write_text(src)
+        fns = get_parser().parse_file(str(tmp_path / name))
+        assert [(f.function_name, f.start_line) for f in fns] == [("category", start)]
+
+
+def test_c_uses_c_grammar_and_h_stays_cpp(tmp_path: Path) -> None:
+    src = (
+        '#include "util/str.h"\n'
+        "static void copy(char *class, const char *new) {\n"
+        "    strcpy(class, new);\n"
+        "    ops->run(class);\n"
+        "}\n"
+    )
+    (tmp_path / "a.c").write_text(src)
+    (tmp_path / "a.h").write_text("int f(void) { return 0; }\n")
+    (fn,) = get_parser().parse_file(str(tmp_path / "a.c"))
+    assert (fn.language, fn.function_name, fn.start_line, fn.end_line) == ("c", "copy", 2, 5)
+    assert fn.calls == ["strcpy", "run"]
+    assert fn.imports == {"str": "util.str"}
+    assert get_parser().parse_file(str(tmp_path / "a.h"))[0].language == "cpp"
+
+
+def test_c_macro_definition_bodies_are_units() -> None:
+    path = Path(__file__).parents[2] / "axiom/ebpf/syscall_tracer.bpf.c"
+    fns = get_parser().parse_file(str(path))
+    lines = path.read_text().splitlines()
+    assert [f.function_name for f in fns] == [
+        "in_scope",
+        "fill_common",
+        *["TRACEPOINT_PROBE"] * 4,
+        "syscall_category",
+        "TRACEPOINT_PROBE",
     ]
+    for f in fns:  # every unit starts on its real header line
+        assert f"{f.function_name}(" in lines[f.start_line - 1]
+        assert f.source_text.startswith(lines[f.start_line - 1])
+    assert "fill_common" in fns[2].calls
+    assert "TRACEPOINT_PROBE" not in fns[2].calls
+
+
+def test_c_projects_saved_as_cpp_still_scan_c_files(tmp_path: Path) -> None:
+    (tmp_path / "a.c").write_text("int f(void) { return 0; }\n")
+    assert collect_source_files(str(tmp_path), ["cpp"]) == [str(tmp_path / "a.c")]
 
 
 def test_internal_parser_failure_raises_and_worker_keeps_what_it_had(tmp_path, monkeypatch):

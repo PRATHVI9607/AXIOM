@@ -612,3 +612,35 @@ def test_python_later_local_def_shadows_typing_overload() -> None:
     fallback = "try:\n    from typing import overload\nexcept ImportError:\n"
     fallback += "    def overload(f): return f\n"
     assert names(fallback + use + "def f(): pass\n") == ["overload", "f"]
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        'const o = {"some secret": () => go()}',
+        "const o = {['some secret']: function () { go() }}",
+        "const o = {[`some secret`]: () => go()}",
+        'const o = {"some secret"() { go() }}',
+        "class C { ['some secret']() { go() } }",
+        'class C { "some secret" = () => go() }',
+        'const o = {"some secret": useCallback(() => go())}',
+    ],
+)
+def test_string_keys_name_units_but_stay_on_the_box(src: str) -> None:
+    from axiom.services.embed_service import Embedder
+
+    (fn,) = get_parser().parse_file("m.ts", source=src)
+    assert "secret" in fn.function_name  # the local name is unchanged
+    for unit in (fn, ParsedFunction.from_dict(fn.to_dict())):
+        descriptor = Embedder.build_descriptor(unit)
+        assert "secret" not in descriptor and "method\n" in descriptor
+
+
+def test_units_nested_under_a_string_key_do_not_carry_it() -> None:
+    from axiom.services.embed_service import Embedder
+
+    src = 'const o = {"some secret": () => { function helper() { go() } }}\n'
+    fns = {f.function_name: f for f in get_parser().parse_file("m.js", source=src)}
+    assert "function: method.helper\n" in Embedder.build_descriptor(fns["helper"])
+    plain = get_parser().parse_file("m.js", source="const o = {run: () => go()}")[0]
+    assert not plain.public_name and "function: run\n" in Embedder.build_descriptor(plain)

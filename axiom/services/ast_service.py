@@ -158,6 +158,7 @@ class ParsedFunction:
     decorator_line: int = 0  # line of the first decorator/attribute/annotation (0 = none)
     sql_consts: list[str] = field(default_factory=list)  # module-level SQL string names it uses
     stub_words: int = 0  # times its own name is written in its skipped `@overload` stubs
+    public_name: str = ""  # qualified_name with source text reduced to its kind ("" if none)
 
     def __post_init__(self) -> None:
         if not self.qualified_name:
@@ -186,6 +187,7 @@ class ParsedFunction:
             **({"sql_consts": list(self.sql_consts)} if self.sql_consts else {}),
             **({"decorator_line": self.decorator_line} if self.decorator_line else {}),
             **({"stub_words": self.stub_words} if self.stub_words else {}),
+            **({"public_name": self.public_name} if self.public_name else {}),
         }
 
     @classmethod
@@ -218,6 +220,7 @@ class ParsedFunction:
             sql_consts=list(d.get("sql_consts", [])),
             decorator_line=int(d.get("decorator_line", 0)),
             stub_words=int(d.get("stub_words", 0)),
+            public_name=d.get("public_name", ""),
         )
 
 
@@ -253,6 +256,8 @@ class _Unit:
     head: Any = None  # first node of the unit when the header is outside `node` (C macros)
     is_test: bool = False  # a JS/TS test, suite or hook callback
     is_stub: bool = False  # a Python `@overload` stub
+    segment: str = ""  # how the name may leave the box: itself, or its kind if it is source text
+    public_qname: str = ""
 
 
 class ParseError(RuntimeError):
@@ -491,14 +496,27 @@ class ASTParser:
                 if info is not None:
                     name, recv = info
                     prefix = [s[1] for s in scopes if s[1]]
+                    public = [s[4].segment if s[4] else s[1] for s in scopes if s[1]]
                     cs = next((s for s in reversed(scopes) if s[2]), None)
                     cls, bases = (cs[1], cs[3]) if cs else ("", ())
                     if recv:
                         bases = ()
                         prefix += recv.split(".")
+                        public += recv.split(".")
                         cls = recv.split(".")[-1]
                     unit = _Unit(node, name, ".".join(prefix + [name]), cls, bases=bases)
                     unit.head = head
+                    if head:  # `MACRO(a, "x")`: only the macro's name is an identifier
+                        unit.segment = name.split("(")[0]
+                    elif test_name:
+                        unit.segment = test_name.split(":")[0]
+                    elif language in ("javascript", "typescript") and _route_call(node, text):
+                        unit.segment = name.split()[0]
+                    elif language in ("javascript", "typescript") and _has_literal_key(node):
+                        unit.segment = "method"
+                    else:
+                        unit.segment = name
+                    unit.public_qname = ".".join(public + [unit.segment])
                     unit.is_test = bool(test_name)
                     if language == "python":
                         unit.is_stub = _is_overload(_decorators(node, data)[0], imports, shadowed)
@@ -574,6 +592,7 @@ class ASTParser:
                     decorator_line=decorator_line,
                     sql_consts=[n for n in sql_names if n in body],
                     stub_words=stub_words.pop(u.qname, 0),
+                    public_name=u.public_qname if u.public_qname != u.qname else "",
                 )
             )
         return functions
@@ -1052,10 +1071,8 @@ def _route_call(node: Any, text: Any) -> tuple[str, str, str] | None:
     return str(text(fn)), str(text(prop)).upper(), str(text(first))[1:-1]
 
 
-def _assigned_name(node: Any, text: Any) -> str:
-    """Name a JS/TS anonymous function receives from its binding site, else ''."""
-    if route := _route_call(node, text):
-        return f"{route[1]} {route[2]}"  # inline route handler: `GET /users/:id`
+def _binding_site(node: Any) -> Any:
+    """The node that binds an anonymous function, past wrappers such as `useCallback(..)`."""
     p = node.parent
     if p is not None and p.type == "arguments":  # const f = useCallback(() => ..)
         call = p.parent
@@ -1068,6 +1085,25 @@ def _assigned_name(node: Any, text: Any) -> str:
         "non_null_expression",
     ):
         p = p.parent
+    return p
+
+
+def _has_literal_key(node: Any) -> bool:
+    """Is this JS function named by a string, number or computed key (not an identifier)?"""
+    key = node.child_by_field_name("name")
+    bound = _binding_site(node) if key is None else None
+    if bound is not None and bound.type in ("pair", "field_definition", "public_field_definition"):
+        for field_name in ("key", "property", "name"):
+            key = key or bound.child_by_field_name(field_name)
+    literal = ("string", "number", "template_string", "computed_property_name")
+    return key is not None and key.type in literal
+
+
+def _assigned_name(node: Any, text: Any) -> str:
+    """Name a JS/TS anonymous function receives from its binding site, else ''."""
+    if route := _route_call(node, text):
+        return f"{route[1]} {route[2]}"  # inline route handler: `GET /users/:id`
+    p = _binding_site(node)
     if p is None:
         return ""
     t = p.type

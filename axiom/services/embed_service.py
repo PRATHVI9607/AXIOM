@@ -44,21 +44,6 @@ _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
 _CAMEL_RE = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
 _PARAMS_RE = re.compile(r"\(([^)]*)\)")
 _LITERAL_RE = re.compile(r"""(["'`])(?:\\.|(?!\1).)*(?:\1|$)""")
-# a unit named after source text: a JS test/suite/hook title or a route path
-_TEXT_NAME_RE = re.compile(
-    r"(?:^|\.)(?:(test|describe|hook): |(GET|POST|PUT|DELETE|PATCH|ALL|OPTIONS|HEAD) )"
-)
-
-
-def _public_name(fn: Any) -> str:
-    """The qualified name with every title or route segment reduced to its kind."""
-    name = str(getattr(fn, "qualified_name", "") or fn.function_name)
-    if not (first := _TEXT_NAME_RE.search(name)):
-        return name
-    # titles may contain dots, so nothing after the first marker is split: only kinds survive
-    kinds = [m[1] or m[2] for m in _TEXT_NAME_RE.finditer(name)]
-    tail = [] if _TEXT_NAME_RE.match(fn.function_name) else [fn.function_name]
-    return ".".join([p for p in [name[: first.start()]] if p] + kinds + tail)
 
 
 def is_loopback_url(url: str) -> bool:
@@ -145,7 +130,10 @@ class Embedder:
     @staticmethod
     def build_descriptor(fn: Any) -> str:
         """Source-free structural description, safe to send to external APIs."""
-        name = _public_name(fn)
+        # `public_name`: the parser's spelling without titles, routes and string keys
+        name = (
+            getattr(fn, "public_name", "") or getattr(fn, "qualified_name", "") or fn.function_name
+        )
         header = _LITERAL_RE.sub("", (fn.source_text or "").split("\n", 1)[0])
         m = _PARAMS_RE.search(header)
         parts = m.group(1).split(",") if m else []

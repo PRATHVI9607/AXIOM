@@ -295,10 +295,23 @@ class Finding:
         }
 
 
+# No git command may block forever (e.g. a config include that points at a FIFO).
+GIT_TIMEOUT = 60.0
+
+
+class GitError(RuntimeError):
+    """A git command failed; `returncode` is None if it never exited."""
+
+    def __init__(self, message: str, returncode: int | None = None) -> None:
+        super().__init__(message)
+        self.returncode = returncode
+
+
 def _run_git(
     root: Path, args: tuple[str, ...], env: dict[str, str], timeout: float | None = None
 ) -> str:
-    """One git subprocess; RuntimeError with its stderr on failure."""
+    """One git subprocess; GitError with its stderr on failure."""
+    timeout = GIT_TIMEOUT if timeout is None else timeout
     try:
         proc = subprocess.run(
             ["git", "-C", str(root), *args],
@@ -308,12 +321,12 @@ def _run_git(
             timeout=timeout,
         )
     except OSError as exc:
-        raise RuntimeError(f"git is not available: {exc}") from exc
+        raise GitError(f"git is not available: {exc}") from exc
     except subprocess.TimeoutExpired as exc:
-        raise RuntimeError(f"git {' '.join(args)} timed out after {timeout}s") from exc
+        raise GitError(f"git {' '.join(args)} timed out after {timeout}s") from exc
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace").strip()
-        raise RuntimeError(f"git {' '.join(args)} failed: {err}")
+        raise GitError(f"git {' '.join(args)} failed: {err}", proc.returncode)
     return os.fsdecode(proc.stdout)
 
 
@@ -334,7 +347,9 @@ def _sq(text: str) -> str:
     return "'" + text.replace("'", "'\\''").replace("!", "'\\!'") + "'"
 
 
-def _inert_env(root: Path, timeout: float | None = None) -> dict[str, str]:
+def _inert_env(
+    root: Path, timeout: float | None = None, extra: tuple[tuple[str, str], ...] = ()
+) -> dict[str, str]:
     """Environment in which git runs nothing the repository's config names and uses no network.
 
     Covers the lazy fetch of a partial clone (core.sshCommand, remote helpers), hooks, fsmonitor
@@ -358,6 +373,7 @@ def _inert_env(root: Path, timeout: float | None = None) -> dict[str, str]:
         ("protocol.allow", "never"),
         ("core.hooksPath", os.devnull),
         ("core.fsmonitor", "false"),
+        *extra,
     ]
     for d in drivers:
         pairs += [(f"filter.{d}.{key}", "") for key in ("clean", "smudge", "process")]

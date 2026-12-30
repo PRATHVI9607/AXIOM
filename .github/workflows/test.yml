@@ -89,6 +89,10 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[dev]"
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/corpus
+          key: callgraph-corpus-${{ hashFiles('eval/corpus.yaml') }}  # the pinned commits
       - name: Call-edge precision vs jedi (AXIOM + pinned click, requests from eval/corpus.yaml)
         run: python scripts/eval_callgraph.py --cache /tmp/corpus
 

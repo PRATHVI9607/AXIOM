@@ -1458,7 +1458,7 @@ def compute_insights(
 
     out: dict[str, Any] = {}
     if only & {"dead"}:
-        dead = ins.dead_code(graph, functions, root=r, include_guessed=include_guessed)
+        dead = ins.dead_code(graph, functions, root=r)
         out["dead"] = [d for d in present_dead(dead, functions) if keep(d["file_path"])]
         out["dead_files"] = [
             d for d in ins.dead_files(graph, functions, dead, root=r) if keep(d["file_path"])
@@ -1693,9 +1693,7 @@ def cmd_insights(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     failed: list[tuple[str, str]] = []
     functions, graph = load_project(root, **scan_opts(args), failed=failed)
-    data = compute_insights(
-        root, functions, graph, only, args.include_tests, args.include_guessed
-    )
+    data = compute_insights(root, functions, graph, only, args.include_tests, args.include_guessed)
     broken = _failed_files(failed, root)
     if broken:
         data["failed_files"] = broken
@@ -1717,9 +1715,7 @@ def cmd_deadcode(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     failed: list[tuple[str, str]] = []
     functions, graph = load_project(root, failed=failed)
-    data = compute_insights(
-        root, functions, graph, {"dead"}, args.include_tests, args.include_guessed
-    )
+    data = compute_insights(root, functions, graph, {"dead"}, args.include_tests)
     broken = _failed_files(failed, root)
     if broken:
         data["failed_files"] = broken
@@ -1867,7 +1863,6 @@ def main(argv: list[str] | None = None) -> int:
     p_dc.add_argument("--min-confidence", choices=list(_CONF), default="medium")
     p_dc.add_argument("--format", choices=["text", "json"], default="text")
     p_dc.add_argument("--include-tests", action="store_true", help="Also report test/example code")
-    p_dc.add_argument("--include-guessed", action="store_true", help=_GUESSED_HELP)
     p_dc.set_defaults(func=cmd_deadcode)
 
     p_imp = sub.add_parser("impact", help="Tests that exercise code changed vs a git ref")

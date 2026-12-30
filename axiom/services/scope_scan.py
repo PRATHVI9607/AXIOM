@@ -1,4 +1,4 @@
-"""Names a function binds (parameters, locals) and their annotated types."""
+"""Names a function binds, their types, and the names it passes around as values."""
 
 from __future__ import annotations
 
@@ -25,8 +25,28 @@ _PY_BIND = """
 (for_in_clause left: (identifier) @b)
 (as_pattern_target (identifier) @b)
 (named_expression name: (identifier) @b)
+(import_statement name: (dotted_name . (identifier) @m))
+(import_from_statement name: (dotted_name (identifier) @m))
+(aliased_import alias: (identifier) @m)
 (global_statement (identifier) @g)
 (nonlocal_statement (identifier) @g)
+"""
+_PY_VALUE = """
+(argument_list [(identifier) (attribute)] @v)
+(keyword_argument value: [(identifier) (attribute)] @v)
+(default_parameter value: [(identifier) (attribute)] @v)
+(typed_default_parameter value: [(identifier) (attribute)] @v)
+(pair value: [(identifier) (attribute)] @v)
+(list [(identifier) (attribute)] @v)
+(tuple [(identifier) (attribute)] @v)
+(set [(identifier) (attribute)] @v)
+(expression_list [(identifier) (attribute)] @v)
+(assignment right: [(identifier) (attribute)] @v)
+(return_statement [(identifier) (attribute)] @v)
+(yield [(identifier) (attribute)] @v)
+(lambda body: [(identifier) (attribute)] @v)
+(conditional_expression [(identifier) (attribute)] @v)
+(boolean_operator [(identifier) (attribute)] @v)
 """
 _JS_PARAMS = """
 (formal_parameters (identifier) @b)
@@ -40,6 +60,7 @@ _JS_BIND = """
 (array_pattern (identifier) @b)
 (rest_pattern (identifier) @b)
 (catch_clause parameter: (identifier) @b)
+(assignment_expression left: (identifier) @a)
 """
 _TS_BIND = """
 (required_parameter pattern: (identifier) @b !type)
@@ -48,11 +69,23 @@ _TS_BIND = """
 (optional_parameter pattern: (identifier) @b type: (type_annotation (_) @t))
 (variable_declarator name: (identifier) @b type: (type_annotation (_) @t))
 """
+_JS_VALUE = """
+(arguments [(identifier) (member_expression)] @v)
+(pair value: [(identifier) (member_expression)] @v)
+(array [(identifier) (member_expression)] @v)
+(assignment_expression right: [(identifier) (member_expression)] @v)
+(variable_declarator value: [(identifier) (member_expression)] @v)
+(return_statement [(identifier) (member_expression)] @v)
+(ternary_expression [(identifier) (member_expression)] @v)
+(binary_expression [(identifier) (member_expression)] @v)
+(shorthand_property_identifier) @v
+"""
+_JSX_VALUE = "(jsx_expression [(identifier) (member_expression)] @v)"
 _QUERIES = {
-    "python": _PY_BIND,
-    "javascript": _JS_PARAMS + _JS_BIND,
-    "typescript": _JS_BIND + _TS_BIND,
-    "tsx": _JS_BIND + _TS_BIND,
+    "python": _PY_BIND + _PY_VALUE,
+    "javascript": _JS_PARAMS + _JS_BIND + _JS_VALUE + _JSX_VALUE,
+    "typescript": _JS_BIND + _TS_BIND + _JS_VALUE,
+    "tsx": _JS_BIND + _TS_BIND + _JS_VALUE + _JSX_VALUE,
 }
 
 
@@ -61,7 +94,10 @@ class Scope:
     """What one function body says about its names (nested functions excluded)."""
 
     bound: set[str] = field(default_factory=set)  # parameters and local variables
-    types: dict[str, str] = field(default_factory=dict)  # name -> annotated class (dotted)
+    imported: set[str] = field(default_factory=set)  # names bound by an import inside it
+    # name -> its class, only when every binding of the name agrees on one
+    types: dict[str, str] = field(default_factory=dict)
+    values: set[tuple[str, str]] = field(default_factory=set)  # (base, name) used as a value
 
 
 def _type_name(text: str) -> str:
@@ -77,6 +113,37 @@ def _type_name(text: str) -> str:
     name = parts[0].split("[", 1)[0].split("<", 1)[0]
     ok = all(p.isidentifier() for p in name.split("."))
     return name if ok and name not in ("Any", "object", "any", "unknown") else ""
+
+
+def _constructed(node: Any) -> str:
+    """Class a binding's right-hand side constructs: `Foo()`, `new mod.Foo()`; else ""."""
+    if node.type not in ("call", "call_expression", "new_expression"):
+        return ""
+    callee = node.child_by_field_name("function") or node.child_by_field_name("constructor")
+    name = callee.text.decode("utf-8", "replace") if callee is not None else ""
+    parts = name.split(".")
+    return name if parts[-1][:1].isupper() and all(p.isidentifier() for p in parts) else ""
+
+
+def _binding_type(node: Any, annotation: Any) -> str | None:
+    """Class this one binding gives its name; "" if unknown, None if it says nothing."""
+    if annotation is not None:
+        return _type_name(annotation.text.decode("utf-8", "replace"))
+    parent = node.parent
+    if parent.type in ("assignment", "named_expression", "variable_declarator"):
+        target = parent.child_by_field_name("left") or parent.child_by_field_name("name")
+    elif parent.type == "assignment_expression":
+        target = parent.child_by_field_name("left")
+    else:
+        return ""  # parameter, loop variable, unpacking...
+    if target != node:
+        return ""
+    if parent.child_by_field_name("type") is not None:
+        return None  # the annotated pattern reports this one
+    value = parent.child_by_field_name("right") or parent.child_by_field_name("value")
+    if value is None or value.type in ("none", "null", "undefined"):
+        return None
+    return _constructed(value)
 
 
 @cache
@@ -105,17 +172,27 @@ def scan_scope(fn: ParsedFunction, children: Sequence[tuple[int, int]] = ()) -> 
         return n.text.decode("utf-8", "replace")  # type: ignore[no-any-return]
 
     outer: set[str] = set()  # `global x` / `nonlocal x`: assigned here, bound elsewhere
+    kinds: dict[str, set[str]] = {}
     for _, caps in QueryCursor(_query(grammar, parser)).matches(root):
-        node = (caps["b"] if "b" in caps else caps["g"])[0]
+        tag = next(t for t in ("b", "a", "m", "g", "v") if t in caps)
+        node = caps[tag][0]
         line = fn.start_line + node.start_point[0]
         if any(a <= line <= b for a, b in children):
             continue
-        if "g" in caps:
-            outer.add(text(node))
+        name = text(node)
+        if tag == "v":
+            base, _, name = name.rpartition(".")
+            out.values.add((base, name))
+        elif tag == "g":
+            outer.add(name)
+        elif tag == "m":
+            out.imported.add(name)
         else:
-            name = text(node)
-            out.bound.add(name)
-            if "t" in caps and (cls := _type_name(text(caps["t"][0]))):
-                out.types.setdefault(name, cls)
+            if tag == "b":
+                out.bound.add(name)
+            kind = _binding_type(node, caps["t"][0] if "t" in caps else None)
+            if kind is not None:
+                kinds.setdefault(name, set()).add(kind)
     out.bound -= outer
+    out.types = {n: next(iter(k)) for n, k in kinds.items() if len(k) == 1 and "" not in k}
     return out

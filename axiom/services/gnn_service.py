@@ -606,186 +606,19 @@ _BRANCH_RE = re.compile(r"\b(?:if|elif|for|while|case|catch|except|match)\b|&&|\
 _BRANCH_RE = re.compile(
     r"(?=[iefwcm&|ao])(?:\b(?:if|elif|for|while|case|catch|except|match|and|or)\b|&&|\|\|)"
 )
+# Methods of builtin types: `x.get()` on an unknown `x` says nothing about project code.
 _COMMON_METHODS = frozenset(
-    {
-        m
-        for t in (list, str, dict, set, frozenset, bytes, bytearray, int, float, tuple, object)
-        for m in dir(t)
-        if not m.startswith("_")
-    }
-    | set(
-        [
-            "get",
-            "set",
-            "add",
-            "update",
-            "items",
-            "keys",
-            "values",
-            "append",
-            "extend",
-            "pop",
-            "remove",
-            "clear",
-            "copy",
-            "join",
-            "split",
-            "strip",
-            "format",
-            "read",
-            "write",
-            "close",
-            "open",
-            "run",
-            "start",
-            "stop",
-            "send",
-            "resolve",
-            "exists",
-            "load",
-            "dump",
-            "dumps",
-            "loads",
-            "parse",
-            "encode",
-            "decode",
-            "lower",
-            "upper",
-            "replace",
-            "find",
-            "sort",
-            "filter",
-            "map",
-            "then",
-            "catch",
-            "push",
-            "slice",
-            "forEach",
-            "toString",
-            "equals",
-            "hashCode",
-            "len",
-            "size",
-            "String",
-            "Error",
-            "apply",
-            "call",
-            "bind",
-            "next",
-            "emit",
-            "on",
-            "info",
-            "debug",
-            "warning",
-            "error",
-            "exception",
-            "log",
-            "commit",
-            "execute",
-            "fetchall",
-            "fetchone",
-            "query",
-            "delete",
-            "insert",
-            "save",
-            "flush",
-            "wait",
-            "cancel",
-            "result",
-            "done",
-            "list",
-            "dict",
-            "str",
-            "int",
-            "concat",
-            "every",
-            "some",
-            "reduce",
-            "reduceRight",
-            "reverse",
-            "shift",
-            "unshift",
-            "splice",
-            "includes",
-            "indexOf",
-            "lastIndexOf",
-            "flat",
-            "flatMap",
-            "fill",
-            "findIndex",
-            "findLast",
-            "entries",
-            "from",
-            "of",
-            "isArray",
-            "at",
-            "charAt",
-            "charCodeAt",
-            "codePointAt",
-            "endsWith",
-            "startsWith",
-            "match",
-            "matchAll",
-            "padEnd",
-            "padStart",
-            "repeat",
-            "search",
-            "substring",
-            "substr",
-            "trim",
-            "trimStart",
-            "trimEnd",
-            "toLowerCase",
-            "toUpperCase",
-            "localeCompare",
-            "normalize",
-            "assign",
-            "freeze",
-            "hasOwnProperty",
-            "fromEntries",
-            "getOwnPropertyNames",
-            "create",
-            "defineProperty",
-            "is",
-            "has",
-            "valueOf",
-            "toJSON",
-            "stringify",
-            "all",
-            "allSettled",
-            "race",
-            "reject",
-            "finally",
-            "length",
-            "compare",
-            "contains",
-            "containsKey",
-            "put",
-            "putAll",
-            "isEmpty",
-            "stream",
-            "collect",
-            "getKey",
-            "getValue",
-            "entrySet",
-            "keySet",
-            "iterator",
-            "hasNext",
-            "addAll",
-            "subList",
-            "toArray",
-            "getClass",
-            "notify",
-            "notifyAll",
-            "compareTo",
-            "getOrDefault",
-            "computeIfAbsent",
-            "putIfAbsent",
-        ]
-    )
+    m
+    for t in (list, str, dict, set, frozenset, bytes, bytearray, int, float, tuple, object)
+    for m in dir(t)
+    if not m.startswith("_")
 )
-# What follows `var` in `var = Name(` / `var := Name(` / `var = new Name(`.
-_CTOR_RE = re.compile(r"\s*:?=\s*(?:new\s+)?([A-Z]\w*)\s*\(")
+# What follows `x` when the source may give it a type: `x: T`, `x = [new] mod.Foo(`.
+_TYPED_RE = re.compile(
+    r"[ \t]*(?:\??:(?![:=])[ \t]*[\w\"'\[({]|=[ \t]*(?:new[ \t]+)?(?:\w+\.)*[A-Z]\w*[ \t]*\()"
+)
+# Go/Java/Rust/C++ (no scope scan): any `x =` / `x :=`, with the class when it is a constructor.
+_ASSIGN_RE = re.compile(r"[ \t]*:?=(?![=>])[ \t]*(?:(?:new[ \t]+)?([A-Z]\w*)[ \t]*[({])?")
 
 
 def _after_word(source: str, name: str, tail: re.Pattern[str]) -> re.Match[str] | None:
@@ -801,8 +634,6 @@ def _after_word(source: str, name: str, tail: re.Pattern[str]) -> re.Match[str] 
 
 
 _SELF_RECV = frozenset({"self", "this", "cls", "super", "super()", "Self"})
-# Request/response objects of web frameworks: `res.redirect()` is not a project function.
-_FRAMEWORK_RECV = frozenset({"res", "req", "request", "response", "ctx", "app"})
 
 
 @dataclass
@@ -1029,20 +860,17 @@ def semantic_edges(
     return [GraphEdge(u, v, SEMANTICALLY_SIMILAR, w) for (u, v), w in sorted(pairs.items())]
 
 
-def _module_match(file_segs: list[str], module: str) -> bool:
-    """True if the dotted `module` plausibly names a file/dir with these path segments."""
+def _module_match(file_segs: list[str], module: str, lang: str) -> bool:
+    """True if the dotted `module` plausibly names a file/dir with these path segments.
+
+    Python and Java module names are paths, so every segment must match. Go, Rust and JS
+    specifiers carry hosts, `crate` or aliases in front, so only the last two count.
+    """
     m = module.split(".")
-    k = min(len(m), len(file_segs), 2)
+    k = min(len(m), len(file_segs))
+    if lang not in ("python", "java"):
+        k = min(k, 2)
     return k > 0 and file_segs[-k:] == m[-k:]
-
-
-# File stems that stand for their directory, per extension (a Python `mod.py` is just a module).
-_PACKAGE_FILES = {
-    "py": ("__init__",),
-    "pyi": ("__init__",),
-    "rs": ("mod",),
-    **{ext: ("index",) for ext in ("js", "jsx", "mjs", "cjs", "ts", "tsx")},
-}
 
 
 def _written_bare(source: str, name: str) -> bool:
@@ -1059,8 +887,13 @@ def _written_bare(source: str, name: str) -> bool:
     return False
 
 
-# What follows `x` in `x: T` / `x?: T`; the type starts on the same line (`as x:` ends it).
-_ANNOTATION_RE = re.compile(r"[ \t]*\??:(?![:=])[ \t]*[\w\"'\[({]")
+# File stems that stand for their directory, per extension (a Python `mod.py` is just a module).
+_PACKAGE_FILES = {
+    "py": ("__init__",),
+    "pyi": ("__init__",),
+    "rs": ("mod",),
+    **{ext: ("index",) for ext in ("js", "jsx", "mjs", "cjs", "ts", "tsx")},
+}
 
 
 def _file_segs(path: str) -> tuple[list[str], list[str]]:
@@ -1073,7 +906,7 @@ def _file_segs(path: str) -> tuple[list[str], list[str]]:
     return stem, parts[:-1]
 
 
-# A value-position identifier: `(fn`, `, self.fn)`, `key=fn`, `"k": fn`, `return fn`.
+# Cheap preselection of value uses; the parse tree (`Scope.values`) decides which are real.
 _VALUE_RE = re.compile(r"[(,\[{:=?|&]\s*((?:[\w$]+\.)?[\w$]+)(?=\s*(?:[,)\]}:;?|&\n]|$))")
 
 
@@ -1084,14 +917,6 @@ def _values(source: str) -> list[str]:
 
 
 _CONSTRUCTED_RE = re.compile(r"(?:new\s+)?([A-Z]\w*)\([^()]*\)")
-# Comments, strings and imports: names written there are not values being passed around.
-_PROSE_PY = (
-    r'#[^\n]*|"""[\s\S]*?"""|' + r"'{3}[\s\S]*?'{3}"
-    r"|^[ \t]*(?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+(?:\([^)]*\)|[^\n]*)"
-)
-_PROSE_C = r"//[^\n]*|/\*[\s\S]*?\*/|`(?:\\.|[^`\\])*`"
-_QUOTED = r'|"(?:\\.|[^"\\\n])*"' + r"|'(?:\\.|[^'\\\n])*'"
-_PROSE = {True: re.compile(_PROSE_PY + _QUOTED, re.M), False: re.compile(_PROSE_C + _QUOTED)}
 _INITIALISER = {"python": "__init__", "javascript": "constructor", "typescript": "constructor"}
 # Languages where a type name must be imported (or be local) before it means a project class.
 _IMPORTED_TYPES = frozenset({"python", "javascript", "typescript"})
@@ -1108,10 +933,10 @@ class _Resolver:
         self.by_qname: dict[tuple[str, str], list[int]] = {}
         self.segs: dict[str, tuple[list[str], list[str]]] = {}
         self.bases_file: dict[tuple[str, str, str], list[str]] = {}
-        self.bases_all: dict[tuple[str, str], list[str]] = {}
         self.methods: dict[tuple[str, str, str], list[int]] = {}  # (language, class, name)
         self.class_names: set[tuple[str, str]] = set()  # (language, class)
         self.classes: set[tuple[str, str]] = set()  # (file, class) with a method there
+        self.class_files: dict[tuple[str, str], set[str]] = {}  # (language, class) -> files
         by_file: dict[str, list[int]] = {}
         for i, f in enumerate(functions):
             self.by_name.setdefault((f.language, f.function_name), []).append(i)
@@ -1123,9 +948,9 @@ class _Resolver:
                 key = (f.language, f.class_name, f.function_name)
                 self.methods.setdefault(key, []).append(i)
                 self.classes.add((f.file_path, f.class_name))
+                self.class_files.setdefault((f.language, f.class_name), set()).add(f.file_path)
             if f.class_bases:
                 self.bases_file[(f.file_path, f.language, f.class_name)] = f.class_bases
-                self.bases_all.setdefault((f.language, f.class_name), f.class_bases)
         # last one / last two dotted segments of each file and directory -> files
         self.modules: dict[tuple[str, ...], set[str]] = {}
         self.parent: dict[int, int] = {}  # innermost function lexically enclosing another
@@ -1152,7 +977,8 @@ class _Resolver:
                     self.parent[i] = stack[-1]
                     self.children.setdefault(stack[-1], []).append((f.start_line, f.end_line))
                 stack.append(i)
-        self.matching: dict[str, set[str]] = {}
+        self.imports = {f.file_path: f.imports for f in functions}
+        self.matching: dict[tuple[str, str], set[str]] = {}
         self.scopes: dict[int, Scope] = {}
         self.edges: dict[tuple[int, int], tuple[str, float, str]] = {}
 
@@ -1162,125 +988,161 @@ class _Resolver:
             self.scopes[i] = scan_scope(self.functions[i], self.children.get(i, ()))
         return self.scopes[i]
 
+    def names(self, i: int, name: str) -> Scope | None:
+        """Scope of `i` if `name` could be bound there (written other than `name(` / `.name`)."""
+        return self.scope(i) if _written_bare(self.functions[i].source_text, name) else None
+
     def binds(self, i: int, name: str) -> bool:
         """`name` is a parameter or local variable of function `i`."""
-        # A name only ever written as `name(` or `.name` cannot be bound: don't parse for those.
-        if not _written_bare(self.functions[i].source_text, name):
-            return False
-        return name in self.scope(i).bound
+        scope = self.names(i, name)
+        return scope is not None and name in scope.bound
+
+    def shared(self, i: int, path: str) -> int:
+        """Leading directories `path` shares with the file of caller `i`."""
+        n = 0
+        here = self.segs[self.functions[i].file_path][1]
+        for a, b in zip(here, self.segs[path][1], strict=False):
+            if a != b:
+                break
+            n += 1
+        return n
 
     def nearest(self, i: int, idxs: list[int]) -> list[int]:
         """Of same-named candidates, those sharing the longest directory prefix with caller `i`
         (`svc1/app/main.py` importing `app.utils` means svc1's, not svc2's)."""
         if len(idxs) < 2:
             return idxs
-        here = self.segs[self.functions[i].file_path][1]
-
-        def shared(j: int) -> int:
-            n = 0
-            for a, b in zip(here, self.segs[self.functions[j].file_path][1], strict=False):
-                if a != b:
-                    break
-                n += 1
-            return n
-
-        best = max(map(shared, idxs))
-        return [j for j in idxs if shared(j) == best]
+        score = {j: self.shared(i, self.functions[j].file_path) for j in idxs}
+        best = max(score.values())
+        return [j for j in idxs if score[j] == best]
 
     def in_module(self, i: int, idxs: list[int], module: str) -> list[int]:
         """Top-level candidates whose file or directory is the dotted `module`."""
         if not idxs:
             return []
-        files = self.files_of(module)
+        files = self.files_of(module, self.functions[i].language)
         return self.nearest(
             i, [j for j in idxs if self.functions[j].file_path in files and j not in self.parent]
         )
 
-    def files_of(self, module: str) -> set[str]:
+    def files_of(self, module: str, lang: str) -> set[str]:
         """Files `_module_match` accepts for the dotted `module` (same rule, indexed)."""
-        if module not in self.matching:
+        key = (module, lang)
+        if key not in self.matching:
             m = tuple(module.split("."))
+            found = self.modules.get(m[-2:], set()) | self.modules.get(m[-1:], set())
             if len(m) == 1:
-                found = self.modules.get(m, set()) | self.modules.get(("", m[0]), set())
-            else:  # both segments, or a single-segment path equal to the last one
-                found = self.modules.get(m[-2:], set()) | self.modules.get(m[-1:], set())
-            self.matching[module] = found
-        return self.matching[module]
+                found |= self.modules.get(("", m[0]), set())
+            self.matching[key] = {
+                p for p in found if any(_module_match(s, module, lang) for s in self.segs[p])
+            }
+        return self.matching[key]
 
-    def inherited(self, i: int, name: str, start: list[str], own: str) -> list[int]:
-        """Methods called `name` in the nearest base class (BFS, depth<=5, cycle-safe)."""
-        f = self.functions[i]
-        seen = {own}
-        level = list(start)
+    def resolve_class(
+        self, i: int, path: str, cls: str, base: bool = False
+    ) -> tuple[str, list[str], str]:
+        """The class `cls` (maybe `mod.Cls`) as written in file `path`: (name, files, confidence).
+        Imports decide; a choice made only by directory distance is a guess. A `base` class
+        nothing imports is still looked up project-wide, as a guess."""
+        lang = self.functions[i].language
+        module, _, short = cls.rpartition(".")
+        if not module and (path, short) in self.classes:
+            return short, [path], EXACT
+        imports = self.imports[path]
+        target = imports.get(module) or imports.get(module.split(".")[0] if module else short)
+        if target is not None:
+            mod, real = target, short
+            if not module and "." in target:
+                mod, _, real = target.rpartition(".")
+            found = self.class_files.get((lang, real), set())
+            home = self.files_of(mod, lang)
+            if inside := found & home:
+                return real, *self.closest(i, inside)
+            # a project module that only re-exports it; an external module matches nothing
+            return (real, *self.closest(i, found)) if home else (real, [], IMPORT)
+        found = self.class_files.get((lang, short), set())
+        if lang in _IMPORTED_TYPES:  # otherwise only `from mod import *` can bring it in
+            stars = [m for k, m in imports.items() if k[:1] == "*"]
+            starred = {p for p in found if any(p in self.files_of(m, lang) for m in stars)}
+            if base and not starred:
+                return short, self.closest(i, found)[0], GUESS
+            found = starred
+        return short, *self.closest(i, found)
+
+    def closest(self, i: int, paths: set[str]) -> tuple[list[str], str]:
+        """The files nearest to caller `i`, a guess when distance had to choose."""
+        if not paths:
+            return [], IMPORT
+        best = max(self.shared(i, p) for p in paths)
+        picked = sorted(p for p in paths if self.shared(i, p) == best)
+        return picked, IMPORT if len(paths) == 1 else GUESS
+
+    def members(self, lang: str, cls: str, name: str, files: list[str]) -> list[int]:
+        """Methods `cls.name` defined in `files`."""
+        return [
+            j
+            for j in self.methods.get((lang, cls, name), [])
+            if self.functions[j].file_path in files
+        ]
+
+    def inherited(self, i: int, name: str, path: str, bases: list[str], own: str) -> _Cands:
+        """Methods called `name` in the nearest of `bases` (as written in `path`; BFS,
+        depth<=5, cycle-safe). The confidence is that of the weakest link."""
+        lang = self.functions[i].language
+        seen = {(path, own)}
+        level = [(path, b, EXACT) for b in bases]
         for _ in range(5):
-            nxt: list[str] = []
-            for b in level:
-                if b in seen:
-                    continue
-                seen.add(b)
-                hit = self.methods.get((f.language, b, name), [])
-                local = [j for j in hit if self.functions[j].file_path == f.file_path]
-                if hit:
-                    return local or self.nearest(i, hit)
-                nxt += self.bases_file.get((f.file_path, f.language, b)) or self.bases_all.get(
-                    (f.language, b), []
-                )
+            nxt: list[tuple[str, str, str]] = []
+            for where, written, chain in level:
+                written = written.split("[")[0].split("<")[0].split("(")[0].strip()
+                real, files, found = self.resolve_class(i, where, written, base=True)
+                link = min(chain, found, key=_CONFIDENCE_RANK.__getitem__)
+                files = [p for p in files if (p, real) not in seen]
+                seen.update((p, real) for p in files)
+                if here := self.members(lang, real, name, files):
+                    return here, link  # base order decides, as in the MRO
+                for p in files:
+                    nxt += [(p, b, link) for b in self.bases_file.get((p, lang, real), [])]
             level = nxt
-        return []
+        return [], EXACT
 
     def method(self, i: int, cls: str, name: str) -> _Cands:
         """`cls.name` as seen from caller `i`, where `cls` names a class (maybe `mod.Cls`)."""
         f = self.functions[i]
-        lang = f.language
-        module, _, short = cls.rpartition(".")
-        cands = self.by_qname.get((lang, f"{short}.{name}"), [])
-        local = [j for j in cands if self.functions[j].file_path == f.file_path]
-        if local and not module:
-            return local, EXACT
-        conf = IMPORT
-        target = f.imports.get(module or short)
-        if target is not None:
-            mod, _, real = target.rpartition(".")
-            if module:
-                mod, real = target, short
-            found = self.by_qname.get((lang, f"{real}.{name}"), [])
-            hit = self.in_module(i, found, mod) if mod else []
-            if hit:
-                return hit, IMPORT
-            short = real
-            cands = []  # imported from a module that does not define it: maybe inherited
-        elif (f.file_path, short) in self.classes:
-            conf = EXACT
-            cands = []  # the class is local and lacks the method
-        elif lang in _IMPORTED_TYPES and not any(k[:1] == "*" for k in f.imports):
-            return [], conf  # neither local nor imported: not a project class
-        if cands:
-            return self.nearest(i, cands), conf
-        bases = self.bases_file.get((f.file_path, lang, short)) or self.bases_all.get((lang, short))
-        if not bases:
-            return [], conf
-        return self.inherited(i, name, bases, short), conf
-
-    def annotated(self, i: int, recv: str) -> str:
-        """Annotated class of the parameter or local `recv`, looking through closures."""
-        at: int | None = i
-        while at is not None:
-            if _after_word(self.functions[at].source_text, recv, _ANNOTATION_RE):
-                break
-            at = self.parent.get(at)
-        if at is None:  # nothing reads `recv:` anywhere: no need to parse
-            return ""
-        at = i
-        while at is not None and recv not in self.scope(at).bound:
-            at = self.parent.get(at)
-        return "" if at is None else self.scope(at).types.get(recv, "")
+        real, files, conf = self.resolve_class(i, f.file_path, cls)
+        if found := self.members(f.language, real, name, files):
+            return found, conf
+        for path in files:
+            bases = self.bases_file.get((path, f.language, real), [])
+            found, up = self.inherited(i, name, path, bases, real)
+            if found:
+                return found, min(conf, up, key=_CONFIDENCE_RANK.__getitem__)
+        return [], conf
 
     def receiver_type(self, i: int, recv: str) -> str:
-        """Class of the variable `recv`: its annotation, else the constructor assigned to it."""
-        if cls := self.annotated(i, recv):
-            return cls
-        made = _after_word(self.functions[i].source_text, recv, _CTOR_RE)
-        return made.group(1) if made else ""
+        """Class of the variable `recv`, only when all its bindings agree on one."""
+        f = self.functions[i]
+        if f.language not in _IMPORTED_TYPES:
+            kinds: set[str] = set()
+            at = f.source_text.find(recv)
+            while at >= 0:
+                before = f.source_text[at - 1 : at]
+                word = not (before.isalnum() or before in ("_", "."))
+                if word and (m := _ASSIGN_RE.match(f.source_text, at + len(recv))):
+                    kinds.add(m.group(1) or "")
+                at = f.source_text.find(recv, at + len(recv))
+            return kinds.pop() if len(kinds) == 1 else ""
+        scope_of: int | None = i
+        while scope_of is not None:
+            if _after_word(self.functions[scope_of].source_text, recv, _TYPED_RE):
+                break
+            scope_of = self.parent.get(scope_of)
+        if scope_of is None:  # nothing reads like `recv: T` or `recv = Foo(`: no need to parse
+            return ""
+        at_fn: int | None = i
+        while at_fn is not None and recv not in self.scope(at_fn).bound:
+            at_fn = self.parent.get(at_fn)  # closure variable
+        return "" if at_fn is None else self.scope(at_fn).types.get(recv, "")
 
     # ── resolution ──────────────────────────────────────
     def on_self(self, i: int, name: str, recv: str) -> _Cands:
@@ -1295,7 +1157,7 @@ class _Resolver:
         if found := local or self.nearest(i, same_cls):
             return found, EXACT
         if f.class_name:
-            return self.inherited(i, name, f.class_bases, f.class_name), EXACT
+            return self.inherited(i, name, f.file_path, f.class_bases, f.class_name)
         return [], EXACT
 
     def bare(self, i: int, name: str, elsewhere: bool = False) -> tuple[list[int], str] | None:
@@ -1305,23 +1167,24 @@ class _Resolver:
         f = self.functions[i]
         same = self.by_file_name.get((f.file_path, name), [])
         method_lang = f.language in ("java", "cpp", "rust")
-        if method_lang:  # an unqualified call is a method of the same class first
-            own = [j for j in same if f.class_name and self.functions[j].class_name == f.class_name]
-            if own:
-                return own, EXACT
+        # an unqualified call is a method of the class first
+        own = self.on_self(i, name, "this") if method_lang and f.class_name else None
+        if own and own[0]:
+            return own
         if not same and not elsewhere:
             return None  # nothing to find or to hide: skip the scope walk
         at: int | None = i
         while at is not None:
             if nested := [j for j in same if self.parent.get(j) == at]:
                 return nested, EXACT
-            if self.binds(at, name):
-                return [], EXACT  # a parameter or local variable shadows everything outside
+            if scope := self.names(at, name):
+                if name in scope.imported:
+                    return None  # a function-local import: resolve it like any import
+                if name in scope.bound:
+                    return [], EXACT  # a parameter or local shadows everything outside
             at = self.parent.get(at)
-        top = [j for j in same if j not in self.parent]
-        free = [j for j in top if not self.functions[j].class_name]
-        pick = free or (top if method_lang else [])
-        return (pick, EXACT) if pick else None
+        free = [j for j in same if j not in self.parent and not self.functions[j].class_name]
+        return (free, EXACT) if free else None
 
     def imported(self, i: int, name: str) -> _Cands:
         """`name` bound by `from mod import name` / `import x from mod`."""
@@ -1360,7 +1223,10 @@ class _Resolver:
             here = self.segs[f.file_path][1]
             same_pkg = all(self.segs[self.functions[j].file_path][1] == here for j in pool)
             return pool, IMPORT if same_pkg else GUESS
-        return pool, IMPORT  # java/cpp/rust: visible through package, header or `use`
+        # java/cpp/rust: a free function is visible through a header or `use`; a method of a
+        # class that is neither ours nor a base of ours is not
+        free = all(not self.functions[j].class_name for j in pool)
+        return pool, IMPORT if free else GUESS
 
     def qualified(self, i: int, name: str, recv: str) -> _Cands | None:
         """`recv.name` when `recv` is a class, module or imported symbol; else None."""
@@ -1373,7 +1239,7 @@ class _Resolver:
             found = self.method(i, recv, name)
             if found[0] or lang in _IMPORTED_TYPES:
                 return found
-            return self.nearest(i, q), IMPORT
+            return self.nearest(i, q), IMPORT if len(q) == 1 else GUESS
         target = f.imports.get(recv) or f.imports.get(head)
         if target is None:
             return None
@@ -1398,10 +1264,7 @@ class _Resolver:
         cands_all = self.by_name.get((lang, name), [])
         if name in _COMMON_METHODS or len(cands_all) != 1:
             return [], GUESS, 0.0
-        j = cands_all[0]
-        if recv.split(".")[0] in _FRAMEWORK_RECV and not self.functions[j].class_name:
-            return [], GUESS, 0.0  # res.redirect() is not our exported redirect()
-        return [j], GUESS, 0.5
+        return cands_all, GUESS, 0.5
 
     def link(
         self, i: int, cands: list[int], conf: str, kind: str = CALLS, weight: float = 1.0
@@ -1478,11 +1341,9 @@ class _Resolver:
                 wanted[(base, name)] = found
         if not wanted:
             return
-        code = _PROSE[lang == "python"].sub(" ", f.source_text)
-        values = set(_values(code))
+        values = self.scope(i).values  # no comments, strings, object keys or nested bodies
         for (base, name), (cands, conf) in wanted.items():
-            ref = f"{base}.{name}" if base else name
-            if ref not in values or (not base and self.binds(i, name)):
+            if (base, name) not in values or (not base and self.binds(i, name)):
                 continue
             self.link(i, cands, conf, kind=REF)
 
@@ -1742,7 +1603,7 @@ class GNNEngine:
                     for p, h in file_helpers.items()
                     if p != path
                     and real in h
-                    and _module_match(segs.setdefault(p, _file_segs(p)[0]), mod)
+                    and _module_match(segs.setdefault(p, _file_segs(p)[0]), mod, "python")
                 ]
                 if len(homes) == 1:  # ambiguous module: no guess
                     vis[local] = (file_helpers[homes[0]][real], homes[0], real)

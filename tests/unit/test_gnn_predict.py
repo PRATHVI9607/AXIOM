@@ -219,7 +219,7 @@ def test_collect_source_files_drops_symlinks_outside_root(tmp_path):
     assert [Path(f).name for f in collect_source_files(str(root))] == ["a.py"]
 
 
-def test_framework_receiver_not_bound_to_module_function() -> None:
+def test_unknown_receiver_is_only_ever_a_guess() -> None:
     from axiom.services.ast_service import ParsedFunction
     from axiom.services.gnn_service import _Resolver
 
@@ -230,4 +230,4 @@ def test_framework_receiver_not_bound_to_module_function() -> None:
         )  # fmt: skip
 
     fns = [mk("a", "handler", [["redirect", "res"]]), mk("b", "redirect", [])]
-    assert not _Resolver(fns).resolve()
+    assert [c for _, _, c in _Resolver(fns).resolve().values()] == ["guess"]

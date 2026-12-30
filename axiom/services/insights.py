@@ -208,7 +208,6 @@ def dead_code(
     functions: list[ParsedFunction],
     *,
     root: str | None = None,
-    include_guessed: bool = False,
     _files: _Files | None = None,
 ) -> list[dict[str, Any]]:
     """Unreferenced functions with confidence (high only when private and truly unreferenced).
@@ -216,9 +215,8 @@ def dead_code(
     `export` lives outside the parsed function text, so it is read from the line at start_line.
     """
     files = _files or _Files(root)
-    called = {
-        e.target for e in graph.call_edges(include_guessed=include_guessed) if e.source != e.target
-    }
+    # guesses count: "nothing calls this" must not rest on the edges we are least sure of
+    called = {e.target for e in graph.call_edges() if e.source != e.target}
     # token corpus: every word in every file (or, if unreadable, the function texts)
     by_file: dict[str, list[ParsedFunction]] = defaultdict(list)
     for fn in functions:
@@ -1318,7 +1316,7 @@ def summary(
 ) -> dict[str, Any]:
     """Headline counts of every analysis."""
     files = _Files(root)
-    dead = dead_code(graph, functions, root=root, include_guessed=include_guessed, _files=files)
+    dead = dead_code(graph, functions, root=root, _files=files)
     n_unused = 0
     for path in sorted({f.file_path for f in functions if f.language == "python"})[
         :_MAX_IMPORT_FILES

@@ -105,21 +105,20 @@ async def get_summary(
 @router.get("/{project_id}/deadcode")
 async def get_deadcode(
     min_confidence: str = Query("low", pattern="^(high|medium|low)$"),
-    include_guessed: bool = Query(False, description="Also use guessed call edges"),
     project: Project = Depends(get_owned_project),
 ) -> dict[str, Any]:
     """Dead functions, unused imports and fully dead files (filtered by confidence)."""
     root = project.root_path
 
     def compute(g: IntentGraph, fns: list[ParsedFunction]) -> dict[str, Any]:
-        dead = insights.dead_code(g, fns, root=root, include_guessed=include_guessed)
+        dead = insights.dead_code(g, fns, root=root)
         return {
             "functions": present_dead(dead, fns),
             "unused_imports": _unused_imports(project, fns),
             "dead_files": insights.dead_files(g, fns, dead, root=root),
         }
 
-    full = await _cached(project, "deadcode", (include_guessed,), compute)
+    full = await _cached(project, "deadcode", (), compute)
     keep = _RANK[min_confidence]
     return {
         "functions": [d for d in full["functions"] if _RANK[d["confidence"]] >= keep],

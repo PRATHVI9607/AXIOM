@@ -242,10 +242,6 @@ def test_guessed_edges_are_stored_but_excluded_by_default(tmp_path):
     found = predictor.predict_blast_radius(g, frob, include_guessed=True)
     assert "user" in {r["function_name"] for r in found}
     assert g.callers(frob) == []
-    assert "frobnicate" in {d["name"] for d in insights.dead_code(g, load_project(tmp_path)[0])}
-    assert "frobnicate" not in {
-        d["name"] for d in insights.dead_code(g, load_project(tmp_path)[0], include_guessed=True)
-    }
     # a -> b (exact) -> c (guess) -> a (import) is a file cycle only when guesses count
     assert insights.cycles(g) == []
     assert len(insights.cycles(g, include_guessed=True)) == 1
@@ -266,7 +262,133 @@ def test_confidence_survives_snapshots_and_old_snapshots_still_load(tmp_path):
 
 def test_cli_include_guessed_flag(tmp_path, capsys):
     build(tmp_path, GUESSY)
-    assert main(["deadcode", str(tmp_path), "--min-confidence", "low"]) == 0
-    assert "frobnicate" in capsys.readouterr().out
-    assert main(["deadcode", str(tmp_path), "--min-confidence", "low", "--include-guessed"]) == 0
-    assert "frobnicate" not in capsys.readouterr().out
+    args = ["insights", str(tmp_path), "--only", "cycles"]
+    assert main(args) == 0
+    plain = capsys.readouterr().out
+    assert main([*args, "--include-guessed"]) == 0
+    assert capsys.readouterr().out != plain
+
+
+def confident(graph: IntentGraph) -> set[tuple[str, str]]:
+    """(caller label, "file:line" of the callee) for edges shown by default."""
+    return {
+        (graph.nodes[e.source].label, f"{Path(n.file_path).parent.name}/{n.label}@{n.start_line}")
+        for e in graph.call_edges(include_guessed=False)
+        for n in [graph.nodes[e.target]]
+    }
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {
+            "a.js": "function run() { return 1 }\n"
+            "function cfg() { return { run: 1, other: 2 } }\n"
+        },
+        {
+            "a.ts": "export function run(): number { return 1 }\n"
+            "export function cfg(): void { const o: { run: number } = null; log(o) }\n"
+        },
+        {
+            "a.py": "def handler():\n    pass\n\ndef reg(cb):\n    pass\n\n"
+            "def outer():\n    def inner(handler):\n        return reg(handler)\n"
+            "    return 1\n"
+        },
+    ],
+    ids=["js-key", "ts-type-key", "nested-parameter"],
+)
+def test_no_reference_from_keys_or_shadowed_names(tmp_path, files):
+    g = build(tmp_path, files)
+    assert not {p for p in pairs(g) if p[2] == "REF" and p[1] in ("run", "handler")}
+
+
+BASES = {
+    "pkg/a/base.py": "class Base:\n    def save(self):\n        return 1\n",
+    "pkg/b/base.py": "class Base:\n    def save(self):\n        return 2\n",
+}
+
+
+@pytest.mark.parametrize("body", ["super().save()", "self.save()"])
+def test_base_class_resolves_through_the_import(tmp_path, body):
+    child = "from pkg.a.base import Base\n\nclass Child(Base):\n    def go(self):\n        "
+    g = build(tmp_path, {**BASES, "pkg/b/child.py": f"{child}return {body}\n"})
+    assert confident(g) == {("go", "a/save@2")}
+
+
+def test_base_chosen_by_distance_alone_is_a_guess(tmp_path):
+    child = "class Child(Base):\n    def go(self):\n        return super().save()\n"
+    g = build(
+        tmp_path,
+        {
+            **BASES,
+            "pkg/b/child.py": f"from pkg import Base\n\n{child}",
+            "pkg/__init__.py": "def setup():\n    pass\n",
+        },
+    )
+    assert not confident(g)
+    assert [e.confidence for e in g.call_edges()] == ["guess"]
+
+
+FOOBAR = (
+    "class Foo:\n    def run(self):\n        pass\n\n"
+    "class Bar:\n    def run(self):\n        pass\n\n"
+    "def mk(x=None):\n    pass\n\n"
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def go():\n    x = Foo()\n    x = Bar()\n    x.run()\n",
+        "class C:\n    def go(self, x):\n        self.x = Foo()\n        x.run()\n",
+        "def go(x):\n    mk(x=Foo())\n    x.run()\n",
+        "def go(x: Foo):\n    x = load()\n    x.run()\n",
+    ],
+    ids=["reassigned", "attribute", "keyword", "annotated-then-reassigned"],
+)
+def test_no_receiver_type_from_unrelated_or_conflicting_bindings(tmp_path, body):
+    g = build(tmp_path, {"a.py": FOOBAR + body})
+    assert not {p for p in pairs(g) if p[1] == "run"}
+
+
+def test_java_method_of_an_unrelated_class_is_a_guess(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "A.java": "class A {\n  void go() {\n    helper();\n  }\n}\n",
+            "B.java": "class B {\n  void helper() {\n    int x = 1;\n  }\n}\n",
+        },
+    )
+    assert [e.confidence for e in g.call_edges()] == ["guess"]
+
+
+def test_external_import_does_not_match_a_project_path_suffix(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "myapp/utils/text.py": "def slugify(s):\n    return s\n",
+            "web/views.py": "from django.utils.text import slugify\n\n"
+            "def view(x):\n    return slugify(x)\n",
+        },
+    )
+    assert not pairs(g)
+
+
+def test_function_local_import_shadows_a_local_def(tmp_path):
+    g = build(
+        tmp_path,
+        {"a.py": "def json():\n    pass\n\ndef go():\n    import json\n    return json()\n"},
+    )
+    assert not pairs(g)
+
+
+def test_dead_code_counts_guessed_callers(tmp_path):
+    build(
+        tmp_path,
+        {
+            "svc.py": "class Pay:\n    def process_payment_now(self):\n        pass\n",
+            "api.py": "def handle(svc):\n    svc.process_payment_now()\n",
+        },
+    )
+    fns, g = load_project(tmp_path)
+    assert "process_payment_now" not in {d["name"] for d in insights.dead_code(g, fns)}

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **VS Code:** Python quick fixes preview an AXIOM patch as a diff and apply it only if verified and the file is unchanged; new command `AXIOM: Fix this function`.
+
 ## 2.1.3 — 2026-12-11
 
 - **Detection:** stored template injection (`template_write`: Jinja source with pasted values

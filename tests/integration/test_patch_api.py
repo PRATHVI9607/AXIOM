@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+from axiom.api import patches as patches_api
+
 SOURCE = (
     "import hashlib\n\n\ndef a(d):\n    return hashlib.md5(d).hexdigest()\n\n\n"
     "def b(d):\n    return hashlib.md5(d).hexdigest()\n"
@@ -72,3 +74,73 @@ def test_bom_file_is_patched_and_diff_applies_to_disk_bytes(client, auth_headers
             removed_or_kept = [r[1:] for r in body.split("\n") if r[:1] in (" ", "-")]
             assert removed_or_kept[0] == old_first
     assert any("@@ -1" in p["diff"] for p in patches)
+
+
+def test_concurrent_identical_insert_is_retried(
+    client, auth_headers, pid, project_dir, monkeypatch
+):
+    (project_dir / "w.py").write_text(SOURCE)
+    first = _generate(client, auth_headers, pid)
+    client.post(f"/api/v1/patches/{pid}/{first[0]['patch_id']}/reject", headers=auth_headers)
+    real = patches_api._store
+    calls: list[int] = []
+
+    async def racing(db, *args):
+        calls.append(1)
+        if len(calls) > 1:
+            return await real(db, *args)
+
+        async def unseen(*_a, **_k):
+            return None  # as if another request had not committed its insert yet
+
+        monkeypatch.setattr(db, "get", unseen)
+        try:
+            return await real(db, *args)
+        finally:
+            monkeypatch.delattr(db, "get")
+
+    monkeypatch.setattr(patches_api, "_store", racing)
+    second = _generate(client, auth_headers, pid)
+    assert len(calls) == 2
+    assert [p["patch_id"] for p in second] == [p["patch_id"] for p in first]
+    assert second[0]["status"] == "rejected"
+
+
+def test_generate_drops_pending_rows_of_old_content(client, auth_headers, pid, project_dir):
+    (project_dir / "w.py").write_text(SOURCE)
+    (project_dir / "other.py").write_text(SOURCE)
+    url = f"/api/v1/patches/{pid}"
+    kept = {p["patch_id"] for p in _generate(client, auth_headers, pid, "other.py")}
+    accepted, pending = _generate(client, auth_headers, pid)
+    client.post(f"{url}/{accepted['patch_id']}/accept", headers=auth_headers)
+
+    (project_dir / "w.py").write_text("# moved down\n" + SOURCE)
+    current = {p["patch_id"] for p in _generate(client, auth_headers, pid)}
+    listed = {p["patch_id"] for p in client.get(url, headers=auth_headers).json()}
+    assert listed == current | kept | {accepted["patch_id"]}
+    assert client.get(f"{url}/{pending['patch_id']}", headers=auth_headers).status_code == 404
+
+    (project_dir / "w.py").write_text("x = 1\n")  # nothing left to patch
+    assert _generate(client, auth_headers, pid) == []
+    listed = {p["patch_id"] for p in client.get(url, headers=auth_headers).json()}
+    assert listed == kept | {accepted["patch_id"]}
+
+
+def test_changed_patch_goes_back_to_pending(client, auth_headers, pid, project_dir, monkeypatch):
+    (project_dir / "w.py").write_text(SOURCE)
+    first = _generate(client, auth_headers, pid)[0]
+    url = f"/api/v1/patches/{pid}/{first['patch_id']}"
+    client.post(f"{url}/reject", headers=auth_headers)
+    real = patches_api.get_patch_generator()
+
+    class Reworded:
+        def generate(self, *args, **kwargs):
+            found = real.generate(*args, **kwargs)
+            found[0].patched += "  # reworded"
+            return found
+
+    monkeypatch.setattr(patches_api, "get_patch_generator", Reworded)
+    again = _generate(client, auth_headers, pid)[0]
+    assert again["patch_id"] == first["patch_id"]
+    assert again["status"] == "pending"
+    assert again["created_at"] > first["created_at"]

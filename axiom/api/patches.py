@@ -9,9 +9,10 @@ import hashlib
 import uuid
 from collections import Counter
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -71,7 +72,10 @@ async def _store(
     digest: str,
     candidates: Sequence[PatchCandidate],
 ) -> list[PatchOut]:
-    """Upsert candidates: the same file content, pattern and line keep one row (and its status)."""
+    """Upsert one file's candidates and drop its other pending rows (they describe older content).
+
+    The same content, pattern and line keep one row; its status survives while the patch does.
+    """
     seen: Counter[tuple[str, int]] = Counter()
     out: list[PatchOut] = []
     for c in candidates:
@@ -84,6 +88,10 @@ async def _store(
         if patch is None:
             patch = Patch(id=patch_id, project_id=project_id, pattern=c.pattern, file_path=path)
             db.add(patch)
+        elif (patch.patched_code, patch.diff) != (c.patched, getattr(c, "diff", None)):
+            # A different patch than the one that was accepted or rejected.
+            patch.status = "pending"
+            patch.created_at = datetime.now(UTC)
         # Refreshed every time: a newer rule set or LLM may word the same finding differently.
         patch.line = line
         patch.original_code = c.original
@@ -97,6 +105,14 @@ async def _store(
         await db.flush()
         await db.refresh(patch)
         out.append(_to_out(patch))
+    await db.execute(
+        delete(Patch).where(
+            Patch.project_id == project_id,
+            Patch.file_path == path,
+            Patch.status == "pending",
+            Patch.id.not_in([p.patch_id for p in out]),
+        )
+    )
     return out
 
 

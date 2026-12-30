@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   doc: undefined as unknown,
   executeCommand: vi.fn(),
   applyEdit: vi.fn(async () => true),
+  withProject: vi.fn(async (_c: unknown, _a: unknown, op: (id: string) => Promise<unknown>) => ({ result: await op("proj"), projectId: "proj" })),
   info: vi.fn(async (..._a: unknown[]): Promise<string | undefined> => "Apply"),
   warn: vi.fn(),
   error: vi.fn(),
@@ -42,7 +43,7 @@ vi.mock("vscode", () => {
   };
 });
 vi.mock("../backend", () => ({ isBackendUp: async () => true }));
-vi.mock("../project", () => ({ currentProjectId: () => "proj", withProject: vi.fn() }));
+vi.mock("../project", () => ({ currentProjectId: () => "proj", withProject: h.withProject }));
 
 const TEXT = "def a():\n    x = 1\n";
 const DIFF = "--- a\n+++ b\n@@ -2 +2 @@\n-    x = 1\n+    x = 2\n";
@@ -130,6 +131,19 @@ describe("apply safety", () => {
     await actions(1);
     await run("axiom.previewFix", uri, "proj", "p1", { verified: true, diff: DIFF });
     expect(h.applyEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe("findFix guard", () => {
+  it("fetches only for saved-workspace files", async () => {
+    await run("axiom.findFix", uri, 1);
+    expect(generate).toHaveBeenCalledTimes(1);
+    for (const other of [{ ...doc, fileName: "/elsewhere/a.py" }, { ...doc, uri: { ...uri, scheme: "untitled" } }]) {
+      h.doc = other;
+      await run("axiom.findFix", other.uri, 1);
+    }
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(h.withProject).toHaveBeenCalledTimes(1);
   });
 });
 

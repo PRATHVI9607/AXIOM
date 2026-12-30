@@ -59,8 +59,7 @@ export class PatchFixes implements vscode.CodeActionProvider, vscode.TextDocumen
   /** Never calls the backend unless the user explicitly asked for actions (VS Code also asks on every cursor move). */
   async provideCodeActions(doc: vscode.TextDocument, range: vscode.Range, context: vscode.CodeActionContext): Promise<vscode.CodeAction[]> {
     const line = range.start.line + 1;
-    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    if (!this.hasRisk(doc, line) || !root || !isInside(doc.fileName, root) || doc.isDirty) return [];
+    if (!this.hasRisk(doc, line) || !this.inWorkspace(doc) || doc.isDirty) return [];
     const entry = this.cache.get(doc.uri.toString());
     let fetched = entry && entry.text === doc.getText() && Date.now() - entry.at < TTL_MS ? entry.done : undefined;
     if (!fetched) {
@@ -78,6 +77,12 @@ export class PatchFixes implements vscode.CodeActionProvider, vscode.TextDocumen
     }
     const { projectId, patches } = fetched;
     return selectPatches(patches, line, this.riskSpan(doc, line)).map((p) => this.action(fixLabel(p), "axiom.previewFix", [doc.uri, projectId, p.patch_id]));
+  }
+
+  /** A real file under the workspace folder: the only thing sent to the backend. */
+  private inWorkspace(doc: vscode.TextDocument): boolean {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return doc.uri.scheme === "file" && !!root && isInside(doc.fileName, root);
   }
 
   private action(title: string, command: string, args: unknown[]): vscode.CodeAction {
@@ -119,7 +124,7 @@ export class PatchFixes implements vscode.CodeActionProvider, vscode.TextDocumen
 
   private async fixFunction(): Promise<void> {
     const editor = vscode.window.activeTextEditor;
-    if (!editor || editor.document.languageId !== "python" || editor.document.uri.scheme !== "file") {
+    if (!editor || editor.document.languageId !== "python") {
       void vscode.window.showWarningMessage("AXIOM: open a Python file and place the cursor in a function.");
       return;
     }
@@ -129,6 +134,10 @@ export class PatchFixes implements vscode.CodeActionProvider, vscode.TextDocumen
 
   /** Explicit request: fetch fresh, let the user pick among the fixes, preview it. */
   private async offer(doc: vscode.TextDocument, line: number, span: GraphNode | undefined): Promise<void> {
+    if (!this.inWorkspace(doc)) {
+      void vscode.window.showWarningMessage("AXIOM: fixes are only available for files in the workspace folder.");
+      return;
+    }
     if (doc.isDirty) {
       void vscode.window.showWarningMessage("AXIOM: save the file first; fixes are made from the saved file.");
       return;

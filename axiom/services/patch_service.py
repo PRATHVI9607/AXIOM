@@ -1814,6 +1814,11 @@ def _new_findings(ctx: _Ctx, patched: str) -> bool:
     return any(n > old[p] for p, n in new.items())
 
 
+def decode_source(raw: bytes) -> str:
+    """File bytes as the generator needs them: no BOM (it breaks the parse), universal newlines."""
+    return raw.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
 class PatchGenerationError(RuntimeError):
     """The generator itself failed; says nothing about whether the code is clean."""
 

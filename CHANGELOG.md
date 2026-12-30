@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **`axiom check`:** exits 2 and lists the files (text, JSON `failed_files`, SARIF) when any file could not be scanned; an internal patch-generator failure now raises instead of reading as clean.
+- **`axiom check`:** (and `insights`, `deadcode`, `impact`) exits 2 and lists the files (text, JSON `failed_files`, SARIF) when any file could not be scanned; BOM files get verified patches; an internal patch-generator failure now raises instead of reading as clean.
 - **VS Code:** Python quick fixes preview an AXIOM patch as a diff and apply it only if verified and the file is unchanged; new command `AXIOM: Fix this function`.
 
 ## 2.1.3 — 2026-12-11

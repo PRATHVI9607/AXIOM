@@ -507,6 +507,16 @@ def _gh_prop(s: str) -> str:
     return _gh_escape(s).replace(":", "%3A").replace(",", "%2C")
 
 
+def _failed_lines(broken: list[dict[str, str]]) -> list[str]:
+    head = f"{len(broken)} files failed to scan; results are incomplete:"
+    return [head, *(f"  {b['file']}: {b['error']}" for b in broken)]
+
+
+def _failed_files(failed: list[tuple[str, str]], root: Path) -> list[dict[str, str]]:
+    """`failed` pairs as report entries with paths relative to `root`."""
+    return [{"file": os.path.relpath(Path(p).resolve(), root), "error": why} for p, why in failed]
+
+
 def _render_text(
     findings: list[Finding],
     summary: dict[str, Any],
@@ -545,8 +555,7 @@ def _render_text(
             "(see skipped_vendored_files in --format json)"
         )
     if broken := summary.get("failed_files"):
-        lines.append(f"{len(broken)} files failed to scan; results are incomplete:")
-        lines.extend(f"  {b['file']}: {b['error']}" for b in broken)
+        lines.extend(_failed_lines(broken))
     lines.append(f"{over} at/above risk {threshold}; {n_patch} patch candidates ({n_ver} verified)")
 
     def row(f: Finding) -> None:
@@ -722,8 +731,16 @@ def scan_opts(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def load_project(root: Path, jobs: int = 1, use_cache: bool = False) -> tuple[list[Any], Any]:
-    """Parse every source file under `root` (tests included: test-only callers keep code alive)."""
+def load_project(
+    root: Path,
+    jobs: int = 1,
+    use_cache: bool = False,
+    failed: list[tuple[str, str]] | None = None,
+) -> tuple[list[Any], Any]:
+    """Parse every source file under `root` (tests included: test-only callers keep code alive).
+
+    Files that could not be scanned are appended to `failed` as (path, reason).
+    """
     from axiom.services.ast_service import collect_source_files
     from axiom.services.gnn_service import get_gnn
     from axiom.services.scan_cache import scan_files
@@ -734,7 +751,7 @@ def load_project(root: Path, jobs: int = 1, use_cache: bool = False) -> tuple[li
         if (r := Path(p).resolve()).is_relative_to(root)
     }  # a symlink pointing outside the project is skipped
     tasks = [(p, False, t) for p, t in test_of.items()]
-    scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None)
+    scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None, failed)
     functions = [f for fns, _ in scanned for f in fns]
     return functions, get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
 
@@ -975,7 +992,7 @@ def _insight_root(path: str) -> Path | None:
 
 
 def cmd_insights(args: argparse.Namespace) -> int:
-    """Dead code, import cycles, hotspots, unstable modules and duplicates. Always exit 0."""
+    """Dead code, cycles, hotspots, unstable modules, duplicates. Exit 2 on scan errors, else 0."""
     root = _insight_root(args.path)
     if root is None:
         return EXIT_ERROR
@@ -984,35 +1001,47 @@ def cmd_insights(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    functions, graph = load_project(root, **scan_opts(args))
+    failed: list[tuple[str, str]] = []
+    functions, graph = load_project(root, **scan_opts(args), failed=failed)
     data = compute_insights(root, functions, graph, only, args.include_tests)
+    broken = _failed_files(failed, root)
+    if broken:
+        data["failed_files"] = broken
     if args.format == "json":
         print(json.dumps(data, indent=2))
     elif args.format == "sarif":
-        print(json.dumps(_sarif([], 1.0, notes_from(data)), indent=2))
+        print(json.dumps(_sarif([], 1.0, notes_from(data), broken), indent=2))
     else:
         print(render_insights(data, root, len(functions), only))
-    return EXIT_OK
+        if broken:
+            print("\n".join(_failed_lines(broken)))
+    return EXIT_ERROR if broken else EXIT_OK
 
 
 def cmd_deadcode(args: argparse.Namespace) -> int:
-    """List dead functions and files at or above --min-confidence. Always exit 0."""
+    """List dead functions and files at or above --min-confidence. Exit 2 if a file failed."""
     root = _insight_root(args.path)
     if root is None:
         return EXIT_ERROR
-    functions, graph = load_project(root)
+    failed: list[tuple[str, str]] = []
+    functions, graph = load_project(root, failed=failed)
     data = compute_insights(root, functions, graph, {"dead"}, args.include_tests)
+    broken = _failed_files(failed, root)
+    if broken:
+        data["failed_files"] = broken
     keep = _CONF[args.min_confidence]
     data["dead"] = [d for d in data["dead"] if _CONF[d["confidence"]] >= keep]
     if args.format == "json":
         print(json.dumps(data, indent=2))
     else:
         print(render_insights(data, root, len(functions), {"dead"}))
-    return EXIT_OK
+        if broken:
+            print("\n".join(_failed_lines(broken)))
+    return EXIT_ERROR if broken else EXIT_OK
 
 
 def cmd_impact(args: argparse.Namespace) -> int:
-    """Tests that exercise code changed vs --base. Exit 2 on git errors, else 0."""
+    """Tests that exercise code changed vs --base. Exit 2 on git or scan errors, else 0."""
     from axiom.services import insights as ins
     from axiom.services.insights_view import changed_ids, present_impact, stripper
 
@@ -1024,7 +1053,8 @@ def cmd_impact(args: argparse.Namespace) -> int:
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    functions, graph = load_project(root)
+    failed: list[tuple[str, str]] = []
+    functions, graph = load_project(root, failed=failed)
     r = str(root)
     rel = stripper(r)
     files = {p.relative_to(root).as_posix() for p in scope if p.is_relative_to(root)}
@@ -1040,6 +1070,12 @@ def cmd_impact(args: argparse.Namespace) -> int:
     names = {f.id: f"{f.function_name} in {rel(f.file_path)}:{f.start_line}" for f in functions}
     res["unmapped"] = [names.get(u, u) for u in res["unmapped"]]
     ids = sorted({t["node_id"] for t in res["tests"]})
+    broken = _failed_files(failed, root)
+    if broken:  # the graph has holes: no selection from it can be trusted
+        res["failed_files"] = broken
+        res["run_all"] = True
+        if args.format in ("pytest", "list"):  # stdout is consumed by scripts
+            print("\n".join(_failed_lines(broken)), file=sys.stderr)
     if args.format == "json":
         print(json.dumps(res, indent=2))
     elif args.format in ("pytest", "list") and res["run_all"] and args.fail_safe:
@@ -1056,9 +1092,12 @@ def cmd_impact(args: argparse.Namespace) -> int:
             f"  no test: {u} — no test calls it, directly or indirectly." for u in res["unmapped"]
         ]
         print("\n".join(lines))
-        if res["run_all"]:
+        if broken:
+            print("\n".join(_failed_lines(broken)))
+            print("Run the full suite: the selection above is incomplete.")
+        elif res["run_all"]:
             print("Some changed code has no tests at all: run the full suite to be safe.")
-    return EXIT_OK
+    return EXIT_ERROR if broken else EXIT_OK
 
 
 # --------------------------------------------------------------------------- entry

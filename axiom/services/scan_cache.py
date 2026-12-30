@@ -63,7 +63,7 @@ def rules_hash() -> str:
 def scan_one(task: Task) -> dict[str, Any]:
     """Parse one file and (optionally) detect patches. Returns plain dicts; never raises."""
     from axiom.services.ast_service import detect_language, get_parser
-    from axiom.services.patch_service import PatchGenerationError, PatchGenerator
+    from axiom.services.patch_service import PatchGenerationError, PatchGenerator, decode_source
 
     path, want, test = task
     out: dict[str, Any] = {"functions": [], "patches": [] if want else None, "warn": []}
@@ -73,7 +73,7 @@ def scan_one(task: Task) -> dict[str, Any]:
         out["warn"].append(f"skipping {path}: {exc}")
     if want:
         try:
-            code = Path(path).read_text(encoding="utf-8", errors="replace")
+            code = decode_source(Path(path).read_bytes())
             cands = PatchGenerator().generate(
                 code,
                 file_path=path,

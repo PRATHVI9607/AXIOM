@@ -25,6 +25,7 @@ from axiom.services.ast_service import EXT_TO_LANG
 from axiom.services.patch_service import (
     PatchCandidate,
     PatchGenerationError,
+    decode_source,
     get_patch_generator,
 )
 
@@ -135,8 +136,7 @@ async def generate_patches(
         raw = await loop.run_in_executor(None, path.read_bytes)
     except OSError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Cannot read file") from exc
-    # utf-8-sig + universal newlines: a BOM would otherwise make the file unparsable.
-    code = raw.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    code = decode_source(raw)
     language = EXT_TO_LANG.get(path.suffix.lower(), "python")
     generator = get_patch_generator()
     try:

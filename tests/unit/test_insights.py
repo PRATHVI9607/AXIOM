@@ -552,3 +552,14 @@ def test_js_property_and_object_key_callbacks_are_not_dead(tmp_path):
     }
     assert not dead & {"onopen", "onmessage", "provideHover"}
     assert "neverCalled" in dead
+
+
+def test_uncalled_overloaded_function_is_judged_like_any_other(tmp_path):
+    stub = "@overload\ndef _pick(x: int) -> int: ...\n"
+    write_files(
+        tmp_path,
+        {"m.py": f"from typing import overload\n{stub}{stub}def _pick(x):\n    return x\n"},
+    )
+    g, fns = build(tmp_path)
+    assert conf_of(ins.dead_code(g, fns, root=str(tmp_path)), "_pick") == "high"
+    assert ParsedFunction.from_dict(fns[0].to_dict()).stub_words == 2

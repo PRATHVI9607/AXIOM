@@ -456,11 +456,13 @@ test.afterEach(async () => cleanup())
 """
 
 
-@pytest.mark.parametrize("name", ["a.test.ts", "a.spec.js"])
+@pytest.mark.parametrize(
+    "name", ["a.test.ts", "a.spec.js", "a.test.mjs", "a.spec.cjs", "a.test.mts", "a.spec.cts"]
+)
 def test_js_test_callbacks_are_units(name: str) -> None:
     fns = get_parser().parse_file(name, source=_JS_CALLBACKS)
     assert [(f.function_name, f.calls) for f in fns] == [
-        ("describe: list", ["seed", "beforeEach", "it", "each", "skip"]),
+        ("describe: list", ["seed"]),
         ("beforeEach", ["reset"]),
         ("test: renders empty state", ["render", "map", "row", "waitFor", "check"]),
         ("test: adds %s", ["add"]),
@@ -483,3 +485,28 @@ def test_js_test_units_only_in_test_files_and_count_as_tests() -> None:
     graph = get_gnn().build_graph(fns, is_test=is_test_path)
     res = test_impact(graph, fns, {fns[0].id}, is_test=is_test_path)
     assert [t["name"] for t in res["tests"]] == ["test: adds"] and not res["run_all"]
+
+
+def test_js_registration_calls_are_not_edges_but_same_named_project_calls_are() -> None:
+    src = (
+        "import {describe} from './d'\n"
+        "describe.skip('s', () => {\n  it('a', () => expect(describe('x')).toBe(test(1)))\n"
+        "  it.todo('later')\n  it.each(rows)('b', () => {})\n  beforeEach(setup)\n})\n"
+    )
+    fns = get_parser().parse_file("m.test.ts", source=src)
+    assert [(f.function_name, f.calls) for f in fns] == [
+        ("describe: s", []),
+        ("test: a", ["toBe", "expect", "describe", "test"]),
+        ("test: b", []),
+    ]
+
+
+@pytest.mark.parametrize("ext", ["mjs", "cjs", "mts", "cts"])
+def test_module_suffix_test_files_count_as_tests(ext: str) -> None:
+    from axiom.cli import is_test_path
+    from axiom.services.insights import _is_test_file
+
+    for name in (f"src/a.test.{ext}", f"src/a.spec.{ext}"):
+        assert is_test_path(name) and _is_test_file(name)
+    assert not is_test_path(f"src/a.{ext}") and not _is_test_file(f"src/a.{ext}")
+    assert detect_language(f"a.{ext}") is not None

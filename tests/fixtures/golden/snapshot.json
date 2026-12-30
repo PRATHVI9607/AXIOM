@@ -4810,7 +4810,8 @@
 ],
 "qualified_name": "Context.lookup_default",
 "source_text": "d8fa318f32d6d12206ac19eca0be65f6",
-"start_line": 812
+"start_line": 812,
+"stub_words": 2
 },
 {
 "call_refs": [
@@ -5446,7 +5447,8 @@
 ],
 "qualified_name": "Context.invoke",
 "source_text": "9c147d3f1a83b3228eb8494094eeedcb",
-"start_line": 884
+"start_line": 884,
+"stub_words": 2
 },
 {
 "call_refs": [
@@ -8019,7 +8021,8 @@
 ],
 "qualified_name": "Command.main",
 "source_text": "90a651b4c91928aa4320a97d6b8e5c0b",
-"start_line": 1506
+"start_line": 1506,
+"stub_words": 2
 },
 {
 "call_refs": [
@@ -8795,7 +8798,8 @@
 ],
 "qualified_name": "Group.command",
 "source_text": "6f1a58988d70e09bd06e419e871bca60",
-"start_line": 1844
+"start_line": 1844,
+"stub_words": 2
 },
 {
 "call_refs": [
@@ -8992,7 +8996,8 @@
 ],
 "qualified_name": "Group.group",
 "source_text": "0dfeb5111f206ca55bb099e8c12d53da",
-"start_line": 1893
+"start_line": 1893,
+"stub_words": 2
 },
 {
 "call_refs": [
@@ -11963,7 +11968,8 @@
 ],
 "qualified_name": "Parameter.get_default",
 "source_text": "bca4f4f60195096ecb7ed6d08e6ce02c",
-"start_line": 2632
+"start_line": 2632,
+"stub_words": 2
 },
 {
 "call_refs": [],

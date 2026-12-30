@@ -174,7 +174,7 @@ _DECO = re.compile(r"^\s*(?:@|#\[)\s*([\w.:]+)")
 
 _TEST_DIRS = {"tests", "test", "__tests__", "spec", "e2e"}
 _TEST_FILE = re.compile(
-    r"(^test_.*\.py|_test\.(py|go)|^conftest\.py|\.(test|spec)\.[jt]sx?|Tests?\.java|_test\.rs)$"
+    r"(^test_.*\.py|_test\.(py|go)|^conftest\.py|\.(test|spec)\.([cm]?[jt]s|[jt]sx)|Tests?\.java|_test\.rs)$"
 )
 
 
@@ -275,7 +275,7 @@ def dead_code(
     own: Counter[str] = Counter()
     for f in functions:
         if f.function_name in need:
-            own[f.function_name] += max(
+            own[f.function_name] += f.stub_words + max(
                 1, Counter(_WORD.findall(f.source_text or ""))[f.function_name]
             )
 

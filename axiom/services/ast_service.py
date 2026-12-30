@@ -32,6 +32,8 @@ EXT_TO_LANG: dict[str, str] = {
     ".mjs": "javascript",
     ".cjs": "javascript",
     ".ts": "typescript",
+    ".mts": "typescript",
+    ".cts": "typescript",
     ".tsx": "typescript",
     ".go": "go",
     ".cpp": "cpp",
@@ -155,6 +157,7 @@ class ParsedFunction:
     decorators: list[str] = field(default_factory=list)  # `@app.route(..)`, `#[test]`, ...
     decorator_line: int = 0  # line of the first decorator/attribute/annotation (0 = none)
     sql_consts: list[str] = field(default_factory=list)  # module-level SQL string names it uses
+    stub_words: int = 0  # times its own name is written in its skipped `@overload` stubs
 
     def __post_init__(self) -> None:
         if not self.qualified_name:
@@ -182,6 +185,7 @@ class ParsedFunction:
             "content_hash": self.content_hash,
             **({"sql_consts": list(self.sql_consts)} if self.sql_consts else {}),
             **({"decorator_line": self.decorator_line} if self.decorator_line else {}),
+            **({"stub_words": self.stub_words} if self.stub_words else {}),
         }
 
     @classmethod
@@ -213,6 +217,7 @@ class ParsedFunction:
             decorators=list(d.get("decorators", [])),
             sql_consts=list(d.get("sql_consts", [])),
             decorator_line=int(d.get("decorator_line", 0)),
+            stub_words=int(d.get("stub_words", 0)),
         )
 
 
@@ -504,6 +509,8 @@ class ASTParser:
             elif kind == "n":
                 scopes.append((-neg_end, field_text(node, "name"), False, (), None))
             elif kind == "call":
+                if js_tests and _js_is_registration(node, text):
+                    continue  # `it(..)` is the framework's, never a project function
                 if units:
                     if node.type == "macro_invocation":
                         for found in _macro_calls(node, data):
@@ -517,11 +524,15 @@ class ASTParser:
 
         sql_names = _sql_constants(source) if language == "python" else []
         counts: dict[str, int] = {}
+        stub_words: dict[str, int] = {}
         functions: list[ParsedFunction] = []
         for u in sorted(done, key=lambda x: x.node.start_byte):
             head = u.head or u.node
             decorators, decorator_line = _decorators(u.node, data)
             if language == "python" and _is_overload(decorators, imports):
+                stub = data[u.node.start_byte : u.node.end_byte].decode("utf-8", "replace")
+                seen = len(re.findall(rf"\b{re.escape(u.name)}\b", stub))
+                stub_words[u.qname] = stub_words.get(u.qname, 0) + seen
                 continue  # a typing stub: the implementation is the unit
             ordinal = counts.get(u.qname, 0)
             counts[u.qname] = ordinal + 1
@@ -547,6 +558,7 @@ class ASTParser:
                     decorators=decorators,
                     decorator_line=decorator_line,
                     sql_consts=[n for n in sql_names if n in body],
+                    stub_words=stub_words.pop(u.qname, 0),
                 )
             )
         return functions
@@ -1067,20 +1079,17 @@ def _assigned_name(node: Any, text: Any) -> str:
 
 
 # the names `cli.is_test_path` and `insights._is_test_file` accept, so these units count as tests
-_JS_TEST_FILE = re.compile(r"\.(test|spec)\.[jt]sx?$")
+_JS_TEST_FILE = re.compile(r"\.(test|spec)\.([cm]?[jt]s|[jt]sx)$")
 _JS_HOOKS = frozenset({"beforeEach", "afterEach", "beforeAll", "afterAll"})
 _JS_TEST_MODIFIERS = frozenset(
     {"each", "only", "skip", "concurrent", "sequential", "todo", "failing", "fails", "skipIf",
      "runIf", "serial", "parallel", "fixme", "slow"}
 )  # fmt: skip
+_JS_CALLBACKS = frozenset({"arrow_function", "function_expression", "function"})
 
 
-def _js_test_name(node: Any, text: Any) -> str:
-    """Unit name of a callback passed to `it`/`test`/`describe` or a hook, else ''."""
-    args = node.parent
-    call = args.parent if args is not None and args.type == "arguments" else None
-    if call is None or call.type != "call_expression":
-        return ""
+def _js_registrar(call: Any, text: Any) -> tuple[str, list[str]] | None:
+    """(root, members without modifiers) if the callee chain names a test, suite or hook."""
     fn = call.child_by_field_name("function")
     words: list[str] = []
     while fn is not None and fn.type in ("member_expression", "call_expression"):
@@ -1091,26 +1100,56 @@ def _js_test_name(node: Any, text: Any) -> str:
         else:  # `it.each(rows)("title", fn)`
             fn = fn.child_by_field_name("function")
     if fn is None or fn.type != "identifier":
-        return ""
+        return None
     root = str(text(fn))
     rest = [w for w in reversed(words) if w not in _JS_TEST_MODIFIERS]
     if root in _JS_HOOKS:
-        return "" if rest else root
-    if root not in ("it", "test", "describe"):
+        return None if rest else (root, rest)
+    # `test.step(..)` and the like are ordinary calls inside a test
+    known = not rest or len(rest) == 1 and (rest[0] in _JS_HOOKS or rest[0] == "describe")
+    return (root, rest) if root in ("it", "test", "describe") and known else None
+
+
+def _js_is_registration(call: Any, text: Any) -> bool:
+    """Is this call the framework registering a test (not a project function named `test`)?"""
+    if call.type != "call_expression" or (found := _js_registrar(call, text)) is None:
+        return False
+    if found[0] in _JS_HOOKS:
+        return True
+    args = call.child_by_field_name("arguments")
+    if args is not None and any(a.type in _JS_CALLBACKS for a in args.named_children):
+        return True
+    outer = call.parent
+    if outer is not None and outer.type == "call_expression":  # the `it.each(rows)` of a test
+        callee = outer.child_by_field_name("function")
+        if callee is not None and callee.id == call.id:
+            return _js_is_registration(outer, text)
+    fn = call.child_by_field_name("function")
+    prop = fn.child_by_field_name("property") if fn is not None else None
+    return prop is not None and str(text(prop)) == "todo"  # `it.todo("title")`
+
+
+def _js_test_name(node: Any, text: Any) -> str:
+    """Unit name of a callback passed to `it`/`test`/`describe` or a hook, else ''."""
+    args = node.parent
+    call = args.parent if args is not None and args.type == "arguments" else None
+    if call is None or call.type != "call_expression":
         return ""
-    if len(rest) == 1 and rest[0] in _JS_HOOKS:  # Playwright `test.beforeEach`
+    found = _js_registrar(call, text)
+    if found is None:
+        return ""
+    root, rest = found
+    if root in _JS_HOOKS:
+        return root
+    if rest and rest[0] in _JS_HOOKS:  # Playwright `test.beforeEach`
         return rest[0]
-    if rest == ["describe"]:
-        root = "describe"
-    elif rest:
-        return ""  # `test.step(..)` and the like are part of their test
     title = args.named_children[0]
     if title.id == node.id:
         return ""
     label = str(text(title))
     if title.type in ("string", "template_string"):
         label = label[1:-1]
-    kind = "describe" if root == "describe" else "test"
+    kind = "describe" if "describe" in (root, *rest) else "test"
     return f"{kind}: {' '.join(label.split())[:120]}"
 
 
@@ -1509,7 +1548,7 @@ IGNORE_DIRS = frozenset(
 )
 
 
-_JS_TS_EXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx")
+_JS_TS_EXT = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 
 
 def _read_head(path: Path | str) -> str:

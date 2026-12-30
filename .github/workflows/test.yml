@@ -54,7 +54,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        # ECR Public mirror of the official image: Docker Hub rate-limits anonymous CI pulls
+        image: public.ecr.aws/docker/library/postgres:16-alpine
         env:
           POSTGRES_USER: axiom
           POSTGRES_PASSWORD: pw

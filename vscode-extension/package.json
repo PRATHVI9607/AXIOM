@@ -23,6 +23,7 @@
     "onLanguage:javascript",
     "onLanguage:typescript",
     "onLanguage:go",
+    "onLanguage:c",
     "onLanguage:cpp"
   ],
   "main": "./out/extension.js",

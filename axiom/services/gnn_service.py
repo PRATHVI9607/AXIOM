@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 MAX_AMBIGUOUS = 5
 
-_ALL = ("python", "javascript", "typescript", "go", "cpp", "rust", "java")
+_ALL = ("python", "javascript", "typescript", "go", "c", "cpp", "rust", "java")
 _JS = ("javascript", "typescript")
 # real SQL shape, so English messages ("Update failed: %s") are not SQL
 # The shape stays inside one string literal; a keyword that ends the literal counts only when the
@@ -109,7 +109,7 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
     (
         "sql_concat",
         0.80,
-        (*_JS, "go", "java", "rust", "cpp"),
+        (*_JS, "go", "java", "rust", "cpp", "c"),
         # same-quote backreference: "... LIKE '%" + x still matches despite the inner quote
         rf"""(?i)(?P<q>["'`])\s*{_SQL}(?s:(?!(?P=q)).)*?(?:(?P=q)\s*\+|%[sdv]|\$\{{|\{{\}})""",
     ),
@@ -117,7 +117,7 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
     (
         "weak_hash_js",
         0.30,
-        (*_JS, "java", "go", "rust", "cpp"),
+        (*_JS, "java", "go", "rust", "cpp", "c"),
         r"""(?i)(?:createHash\s*\(\s*["'](?:md5|sha1)|getInstance\s*\(\s*["'](?:md5|sha-?1)|\b(?:md5|sha1)\.(?:New|Sum)\b)""",
     ),
     (
@@ -214,8 +214,8 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         r"\.(?:innerHTML|outerHTML)\s*=(?!=)|\b(?:document\.write(?:ln)?|insertAdjacentHTML)\s*\(",
     ),
     ("go_exec_command", 0.50, ("go",), r"\bexec\.Command\s*\("),
-    ("c_unsafe_string", 0.75, ("cpp",), r"(?<![\w.])(?:strcpy|strcat|sprintf|gets)\s*\("),
-    ("c_system", 0.85, ("cpp",), r"(?<![\w.:])system\s*\("),
+    ("c_unsafe_string", 0.75, ("cpp", "c"), r"(?<![\w.])(?:strcpy|strcat|sprintf|gets)\s*\("),
+    ("c_system", 0.85, ("cpp", "c"), r"(?<![\w.:])system\s*\("),
     (
         "java_exec",
         0.80,
@@ -593,6 +593,11 @@ def mask_source(text: str, language: str) -> tuple[str, str]:
         return _mask_rx(text, strict=True)
     except _NeedTokenize:
         return _mask_py(text)
+
+
+def _link_lang(language: str) -> str:
+    """Language key for call resolution."""
+    return "cpp" if language == "c" else language
 
 
 _BRANCH_RE = re.compile(r"\b(?:if|elif|for|while|case|catch|except|match)\b|&&|\|\||\band\b|\bor\b")
@@ -1318,7 +1323,10 @@ class GNNEngine:
 
     @staticmethod
     def _resolve_calls(functions: list[ParsedFunction]) -> dict[tuple[int, int], float]:
-        """Resolve call refs to (caller_idx, callee_idx) -> weight. Never crosses languages."""
+        """Resolve call refs to (caller_idx, callee_idx) -> weight. Never crosses languages.
+
+        C and C++ count as one: they link together and `.h` files are parsed as C++.
+        """
         by_name: dict[tuple[str, str], list[int]] = {}
         by_file_name: dict[tuple[str, str], list[int]] = {}
         by_qname: dict[tuple[str, str], list[int]] = {}
@@ -1331,9 +1339,9 @@ class GNNEngine:
             if f.language == "python" and (f.source_text or "").startswith("lambda")
         }
         for i, f in enumerate(functions):
-            by_name.setdefault((f.language, f.function_name), []).append(i)
+            by_name.setdefault((_link_lang(f.language), f.function_name), []).append(i)
             by_file_name.setdefault((f.file_path, f.function_name), []).append(i)
-            by_qname.setdefault((f.language, f.qualified_name), []).append(i)
+            by_qname.setdefault((_link_lang(f.language), f.qualified_name), []).append(i)
             if f.file_path not in segs:
                 segs[f.file_path] = _file_segs(f.file_path)
 
@@ -1385,7 +1393,7 @@ class GNNEngine:
             return True
 
         for i, f in enumerate(functions):
-            lang, imports = f.language, f.imports
+            lang, imports = _link_lang(f.language), f.imports
             method_lang = lang in ("java", "cpp", "rust")
             refs = f.call_refs or [[c, ""] for c in f.calls]
             ctors: dict[str, str] | None = None

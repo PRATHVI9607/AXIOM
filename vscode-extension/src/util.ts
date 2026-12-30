@@ -98,7 +98,7 @@ export function wsUrl(baseUrl: string, projectId: string): string {
   return `${baseUrl.replace(/\/$/, "").replace(/^http/, "ws")}/ws/${encodeURIComponent(projectId)}`;
 }
 
-export const SOURCE_EXTS = ["py", "js", "jsx", "ts", "tsx", "go", "cpp", "cc", "cxx", "h", "hpp", "java", "rs"];
+export const SOURCE_EXTS = ["py", "js", "jsx", "ts", "tsx", "go", "c", "cpp", "cc", "cxx", "h", "hpp", "java", "rs"];
 export const SOURCE_GLOB = `**/*.{${SOURCE_EXTS.join(",")}}`;
 const isSource = (p: string): boolean => SOURCE_EXTS.includes(p.split(".").pop() ?? "") && p.includes(".");
 

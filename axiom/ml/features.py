@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 from axiom.services.gnn_service import _SIGNAL_DEFS, IntentGraph
 
 SIGNALS: list[str] = sorted({n.removesuffix("_js") for n, *_ in _SIGNAL_DEFS})
-LANGS: list[str] = ["python", "javascript", "typescript", "go", "cpp", "rust", "java", "other"]
+LANGS: list[str] = ["python", "javascript", "typescript", "go", "cpp", "rust", "java", "c", "other"]
 _NUM = ("loc", "branches", "fan_in", "fan_out")
 VOCAB: list[str] = [*SIGNALS, *_NUM, *LANGS, "test"]
 F: int = len(VOCAB)

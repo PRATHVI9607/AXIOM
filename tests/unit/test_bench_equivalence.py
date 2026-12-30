@@ -36,7 +36,9 @@ def _h(s: str) -> str:
 def _sources() -> dict[str, str]:
     out: dict[str, str] = {}
     for p in sorted(FIX.rglob("*")):
-        if p.is_file() and "golden" not in p.parts and detect_language(str(p)):
+        # fixtures/c holds parser-recovery repros with their own assertions (test_ast_parser)
+        skip = {"golden", "c"} & set(p.relative_to(FIX).parts[:-1])
+        if p.is_file() and not skip and detect_language(str(p)):
             out[p.relative_to(FIX).as_posix()] = p.read_text(encoding="utf-8", errors="replace")
     out.update(GEN)
     return out

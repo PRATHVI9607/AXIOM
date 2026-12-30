@@ -8,6 +8,7 @@ from axiom.services.ast_service import (
     ASTParser,
     ParsedFunction,
     ParseError,
+    collect_source_files,
     content_hash,
     detect_language,
     function_id,
@@ -221,10 +222,153 @@ def test_c_macro_call_before_function_keeps_the_real_name(tmp_path: Path) -> Non
         "static inline u32 category(long nr) {\n  switch (nr) { case 1: return 1; }\n"
         "  return 0;\n}\n"
     )
-    (tmp_path / "t.bpf.c").write_text(src)
-    assert [f.function_name for f in get_parser().parse_file(str(tmp_path / "t.bpf.c"))] == [
-        "category"
+    for name, start in (("t.bpf.c", 3), ("t.h", 3)):
+        (tmp_path / name).write_text(src)
+        fns = get_parser().parse_file(str(tmp_path / name))
+        assert [(f.function_name, f.start_line) for f in fns] == [("category", start)]
+
+
+def test_c_uses_c_grammar_and_h_stays_cpp(tmp_path: Path) -> None:
+    src = (
+        '#include "util/str.h"\n'
+        "static void copy(char *class, const char *new) {\n"
+        "    strcpy(class, new);\n"
+        "    ops->run(class);\n"
+        "}\n"
+    )
+    (tmp_path / "a.c").write_text(src)
+    (tmp_path / "a.h").write_text("int f(void) { return 0; }\n")
+    (fn,) = get_parser().parse_file(str(tmp_path / "a.c"))
+    assert (fn.language, fn.function_name, fn.start_line, fn.end_line) == ("c", "copy", 2, 5)
+    assert fn.calls == ["strcpy", "run"]
+    assert fn.imports == {"str": "util.str"}
+    assert get_parser().parse_file(str(tmp_path / "a.h"))[0].language == "cpp"
+
+
+def test_c_macro_definition_bodies_are_units() -> None:
+    path = Path(__file__).parents[2] / "axiom/ebpf/syscall_tracer.bpf.c"
+    fns = get_parser().parse_file(str(path))
+    lines = path.read_text().splitlines()
+    probes = [f"TRACEPOINT_PROBE(syscalls, sys_enter_{n})" for n in ("openat", "execve")]
+    probes += [f"TRACEPOINT_PROBE(syscalls, sys_enter_{n})" for n in ("connect", "setuid")]
+    assert [f.function_name for f in fns] == [
+        "in_scope",
+        "fill_common",
+        *probes,
+        "syscall_category",
+        "TRACEPOINT_PROBE(raw_syscalls, sys_enter)",
     ]
+    for f in fns:  # every unit starts on its real header line
+        assert f.function_name.split("(")[0] + "(" in lines[f.start_line - 1]
+        assert f.source_text.startswith(lines[f.start_line - 1])
+    assert "fill_common" in fns[2].calls
+    assert not any(c.startswith("TRACEPOINT_PROBE") for c in fns[2].calls)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "expected"),
+    [
+        ("macro_before.c", [("get_name", 3)]),
+        ("macro_before_two.c", [("get_name", 4)]),
+        ("macro_before.h", [("get_name", 3)]),
+        ("attr_macro.c", [("check_msg", 1)]),
+        ("define_between_else.c", [("g", 1)]),
+        ("define_split_blocks.c", [("g", 1), ("h", 14)]),
+        ("pp_else_if.c", [("g", 1)]),
+        ("knr.c", [("MAIN", 1)]),
+    ],
+)
+def test_c_real_world_recovery(fixture: str, expected: list[tuple[str, int]]) -> None:
+    fns = get_parser().parse_file(str(FIX / "c" / fixture))
+    assert [(f.function_name, f.start_line) for f in fns] == expected
+    if fixture == "define_between_else.c":
+        assert fns[0].calls == ["x", "strncmp", "y"]
+
+
+# name, start line and calls of every unit; each file is a reviewer repro against real C
+_C_REPROS: dict[str, list[tuple[str, int, list[str]]]] = {
+    "ifdef_head.c": [("f", 2, ["FOO", "g"]), ("k", 10, ["h"])],
+    "ifdef_head_clean.c": [("f", 2, ["g"]), ("k", 9, ["h"])],
+    "ifdef_head_real.c": [("f", 2, ["g"])],
+    "macro_without_semicolon.c": [
+        ("set", 1, ["GET_NUMERIC_TYPE", "apply"]),
+        ("get", 13, ["GET_NUMERIC_TYPE", "format", "memory", "plain", "make"]),
+    ],
+    "brace_at_column0.c": [("destroy", 1, ["release", "finish"])],
+    "neighbour_swallowed.c": [
+        ("get_flag", 1, ["one"]),
+        ("get_symbol_name", 9, ["two"]),
+        ("match_export_symbol", 14, ["three"]),
+    ],
+    "split_while.c": [("reject", 1, ["next_ref", "dict_next", "check", "assert", "failed"])],
+    "loop_macro.c": [("merge", 1, ["for_each_marker", "shift"])],
+    "cplusplus_arms.c": [("input", 4, ["next"])],
+    "adj.cpp": [("get_name", 2, ["h"])],
+    "after_brace_nosemi.c": [("get_name", 1, ["h"])],
+    "attr_newline.c": [("check_msg", 1, ["h"])],
+    "bare_macro_switch.c": [("destroy", 1, ["release"])],
+    "camel.c": [("get_name", 5, ["h"])],
+    "cls.cpp": [("get_name", 3, ["h"])],
+    "col0_in_body.c": [("foo", 2, ["b", "LOG_CALL", "c"]), ("get_name", 8, ["h"])],
+    "col0call.c": [("TRACEPOINT_PROBE(sched, sched_switch)", 1, []), ("f", 3, ["a", "DEBUG"])],
+    "col0call_noerr.c": [("f", 1, ["a", "DEBUG"])],
+    "comment_hdr.c": [("TRACEPOINT_PROBE(sched, sched_switch)", 2, ["helper"])],
+    "dupname.c": [
+        ("TRACEPOINT_PROBE(sched, sched_switch)", 1, ["h"]),
+        ("TRACEPOINT_PROBE(sched, sched_switch)", 5, ["h"]),
+    ],
+    "externc.h": [("get_name", 3, ["h"])],
+    "gnu_attr.c": [("check_msg", 1, ["h"])],
+    "ifdef_ind.c": [("f", 4, ["g"])],
+    "ind_ifdef.c": [("get_name", 5, ["h"])],
+    "indented_comment.c": [("get_name", 3, ["h"])],
+    "lower.c": [("get_name", 2, ["h"])],
+    "lower.cpp": [("get_name", 2, ["h"])],
+    "ns.cpp": [("f", 3, ["g"])],
+    "ns_col0.cpp": [("get_name", 3, ["h"])],
+    "ns_main.cpp": [("f", 2, ["g"])],
+    "split_expr.c": [("canonicalize_path", 1, ["keep"])],
+    "stack.c": [("load_certs", 2, ["parse"])],
+    "tc2.c": [("get_name", 2, ["h"])],
+    "trailing_comment.c": [("get_name", 3, ["h"])],
+    "xmacro.c": [("f", 6, ["g"])],
+}
+
+
+@pytest.mark.parametrize("fixture", sorted(_C_REPROS))
+def test_c_recovery_repros(fixture: str) -> None:
+    fns = get_parser().parse_file(str(FIX / "c" / fixture))
+    assert [(f.function_name, f.start_line, f.calls) for f in fns] == _C_REPROS[fixture]
+
+
+@pytest.mark.xfail(
+    strict=True, reason="tree-sitter does not preprocess: both #if arms open a brace"
+)
+def test_c_braces_split_across_ifdef_arms() -> None:
+    assert [f.function_name for f in get_parser().parse_file(str(FIX / "c/ifdef_braces.c"))] == [
+        "g"
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="K&R definition with implicit int: neither grammar reads it")
+def test_c_knr_implicit_int_definition() -> None:
+    assert [f.function_name for f in get_parser().parse_file(str(FIX / "c/knr_upper.c"))] == [
+        "MAIN"
+    ]
+
+
+def test_c_family_language_filter_and_stable_macro_ids(tmp_path: Path) -> None:
+    for name in ("a.c", "b.h", "c.py"):
+        (tmp_path / name).write_text("int f(void) { return 0; }\n")
+    both = [str(tmp_path / "a.c"), str(tmp_path / "b.h")]
+    for lang in ("c", "cpp"):
+        assert collect_source_files(str(tmp_path), [lang]) == both
+    one, two = "P(a, x) {\n  f();\n}\n", "P(a, y)\n{\n  g();\n}\n"
+    ids = [
+        {f.function_name: f.id for f in get_parser().parse_file("m.c", src)}
+        for src in (one + two, two + one)
+    ]
+    assert ids[0] == ids[1] and sorted(ids[0]) == ["P(a, x)", "P(a, y)"]
 
 
 def test_internal_parser_failure_raises_and_worker_keeps_what_it_had(tmp_path, monkeypatch):

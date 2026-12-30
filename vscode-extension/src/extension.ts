@@ -12,7 +12,7 @@ import { RiskDecorations } from "./providers/RiskDecorations";
 import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, insightsUrl, isInside, normalizePath, parseChangedFiles, pytestCommand, runAllMessage, SOURCE_GLOB, type Move } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
-const SUPPORTED = ["python", "javascript", "javascriptreact", "typescript", "typescriptreact", "go", "cpp", "java", "rust"];
+const SUPPORTED = ["python", "javascript", "javascriptreact", "typescript", "typescriptreact", "go", "c", "cpp", "java", "rust"];
 
 let client: AxiomClient;
 let statusBar: vscode.StatusBarItem;

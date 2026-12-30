@@ -14,11 +14,13 @@ import operator
 import os
 import re
 import stat
+from bisect import bisect_left, bisect_right
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +36,7 @@ EXT_TO_LANG: dict[str, str] = {
     ".tsx": "typescript",
     ".go": "go",
     ".cpp": "cpp",
-    ".c": "cpp",  # tree-sitter-cpp parses C
+    ".c": "c",
     ".cc": "cpp",
     ".cxx": "cpp",
     ".hpp": "cpp",
@@ -50,6 +52,7 @@ _GRAMMARS: dict[str, tuple[str, str]] = {
     "typescript": ("tree_sitter_typescript", "language_typescript"),
     "tsx": ("tree_sitter_typescript", "language_tsx"),
     "go": ("tree_sitter_go", "language"),
+    "c": ("tree_sitter_c", "language"),
     "cpp": ("tree_sitter_cpp", "language"),
     "rust": ("tree_sitter_rust", "language"),
     "java": ("tree_sitter_java", "language"),
@@ -94,6 +97,13 @@ _CFGS: dict[str, _Cfg] = {
         frozenset({"function_declaration", "method_declaration"}),
         frozenset(),
         frozenset({"call_expression"}),
+    ),
+    "c": _Cfg(
+        frozenset({"function_definition"}),
+        frozenset(),
+        # macro_type_specifier: `for_each_x(a) stmt;` in a block reads as a macro type
+        # (and `stmt(..)` as its declarator, see _query)
+        frozenset({"call_expression", "macro_type_specifier"}),
     ),
     "cpp": _Cfg(
         frozenset({"function_definition"}),
@@ -233,6 +243,7 @@ class _Unit:
     class_name: str
     calls: dict[tuple[str, str], None] = field(default_factory=dict)  # ordered set
     bases: tuple[str, ...] = ()
+    head: Any = None  # first node of the unit when the header is outside `node` (C macros)
 
 
 class ParseError(RuntimeError):
@@ -285,6 +296,14 @@ class ASTParser:
             if language in ("javascript", "typescript"):
                 groups.append(("v", frozenset({"variable_declarator"})))
             parts = []
+            if language == "c":  # bodies of `MACRO(a, b) { .. }` definitions (_c_macro_head)
+                scopes = "translation_unit ERROR preproc_if preproc_ifdef preproc_else preproc_elif"
+                parts += [f"({p} (compound_statement) @f)" for p in scopes.split()]
+            if language == "c":
+                parts.append(
+                    "(declaration type: (macro_type_specifier) "
+                    "declarator: (function_declarator) @call)"
+                )
             for cap, kinds in groups:
                 # node kinds absent as *named* nodes in this grammar can never match
                 ok = sorted(k for k in kinds if lang.id_for_node_kind(k, True) is not None)
@@ -328,7 +347,15 @@ class ASTParser:
         from tree_sitter import QueryCursor
 
         data = source.encode("utf-8", "replace")
-        tree = parser.parse(data)
+        code = data
+        if language == "c" and b"__cplusplus" in data:
+            code = _C_CPLUSPLUS.sub(_spaces, data)  # same offsets: text still comes from data
+        if language in ("c", "cpp") and b"#el" in code:
+            code = _C_TWO_HEADS.sub(_first_head, code)
+        tree = parser.parse(code)
+        chunks = []
+        if language in ("c", "cpp") and tree.root_node.has_error:
+            chunks = _recover_c(parser, code, tree)
         imports: dict[str, str] = {}
 
         def text(n: Any) -> str:
@@ -348,16 +375,27 @@ class ASTParser:
         # scope stack: (end_byte, name, is_class, bases, unit-or-None)
         scopes: list[tuple[int, str, bool, tuple[str, ...], _Unit | None]] = []
         items: list[tuple[int, int, str, Any]] = []
-        caps = QueryCursor(self._query(parser, language)).captures(tree.root_node)
-        for kind, nodes in caps.items():
+        cursor = QueryCursor(self._query(parser, language))
+        for kind, nodes in cursor.captures(tree.root_node).items():
             items.extend((n.start_byte, -n.end_byte, kind, n) for n in nodes)
+        if chunks:  # recovered chunks replace what the whole-file parse saw there
+            los = [c[0] for c in chunks]
+            items = [
+                it
+                for it in items
+                if not ((i := bisect_right(los, it[0]) - 1) >= 0 and it[0] < chunks[i][1])
+            ]
+            for _lo, _hi, part in chunks:
+                for kind, nodes in cursor.captures(part.root_node).items():
+                    items.extend((n.start_byte, -n.end_byte, kind, n) for n in nodes)
         items.sort(key=_ITEM_KEY)  # document pre-order: outer node before the nodes it contains
         for start, neg_end, kind, node in items:
             while scopes and scopes[-1][0] <= start:
                 if scopes.pop()[4] is not None:
                     units.pop()
             if kind == "f":
-                info = _func_info(node, language, text)
+                head = _c_macro_head(node, data) if language == "c" else None
+                info = (head.text, "") if head else _func_info(node, language, text)
                 if info is not None:
                     name, recv = info
                     prefix = [s[1] for s in scopes if s[1]]
@@ -368,6 +406,7 @@ class ASTParser:
                         prefix += recv.split(".")
                         cls = recv.split(".")[-1]
                     unit = _Unit(node, name, ".".join(prefix + [name]), cls, bases=bases)
+                    unit.head = head
                     units.append(unit)
                     done.append(unit)
                     scopes.append((-neg_end, name, False, (), unit))
@@ -392,9 +431,10 @@ class ASTParser:
         counts: dict[str, int] = {}
         functions: list[ParsedFunction] = []
         for u in sorted(done, key=lambda x: x.node.start_byte):
+            head = u.head or u.node
             ordinal = counts.get(u.qname, 0)
             counts[u.qname] = ordinal + 1
-            body = data[u.node.start_byte : u.node.end_byte].decode("utf-8", "replace")
+            body = data[head.start_byte : u.node.end_byte].decode("utf-8", "replace")
             refs = [[n, r] for n, r in u.calls]
             names = list(dict.fromkeys(n for n, _ in u.calls))
             functions.append(
@@ -403,7 +443,7 @@ class ASTParser:
                     file_path=file_path,
                     language=language,
                     function_name=u.name,
-                    start_line=u.node.start_point[0] + 1,
+                    start_line=head.start_point[0] + 1,
                     end_line=u.node.end_point[0] + 1,
                     source_text=body,
                     calls=names,
@@ -448,6 +488,7 @@ class ASTParser:
         ),
     }
     _REGEX_BY_LANG["typescript"] = _REGEX_BY_LANG["javascript"]
+    _REGEX_BY_LANG["c"] = _REGEX_BY_LANG["cpp"]
     _CALL_RE = re.compile(r"(?:\b(\w+)\s*\.\s*)?\b(\w+)\s*\(")
 
     def _parse_regex(self, file_path: str, language: str, source: str) -> list[ParsedFunction]:
@@ -531,11 +572,288 @@ class ASTParser:
         return len(lines)
 
 
+# Recovery for what neither C grammar can parse: an unexpanded macro, or an `else` cut off from its
+# `if` by a directive. Candidates are lexical; the tree decides which of them sit in broken code.
+_C_ARGS = rb"\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"
+_C_GAP = rb"(?>\s|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/)*"
+# `name(..)` directly followed by another word (never valid C), or a column-0 `name(..);`
+_C_CALL = re.compile(
+    rb"\b([A-Za-z_]\w*)[ \t]*"
+    + _C_ARGS
+    + rb"(?:(?="
+    + _C_GAP
+    + rb"(?!(?:override|final|noexcept|__attribute__|const\s*[{;=])\b)[A-Za-z_])"
+    + rb"|(?P<semi>[ \t]*;)(?="
+    + _C_GAP
+    + rb"[A-Za-z_]))"
+)
+# `MACRO switch (..)`: a bare macro in front of a statement
+_C_BARE = re.compile(rb"\b([A-Za-z_]\w*)\b(?=" + _C_GAP + rb"(?:if|switch|for|while|return)\b)")
+_C_ORPHAN_ELSE = re.compile(rb"^[ \t]*#(?:[^\n]*\\\r?\n)*[^\n]*\n" + _C_GAP + rb"(else)\b", re.M)
+# `f(x) __releases(l) {`: an annotation between a real definition and its body
+_C_ANNOTATION = re.compile(_C_GAP + rb"[A-Za-z_]\w*(?:[ \t]*" + _C_ARGS + rb")?" + _C_GAP + rb"\{")
+# a directive that cuts a construct in two (`if (a\n#if X\n && b\n#endif\n )`, two `while` headers
+# for one body): without the directive lines both arms often parse, and no call is lost
+_C_DIRECTIVE = re.compile(
+    rb"^[ \t]*(#[ \t]*(?:if|ifdef|ifndef|elif|else|endif)\b" rb"(?:[^\n]*\\\r?\n)*[^\n]*)",
+    re.M,
+)
+# the `__cplusplus` arm of a conditional (without nested ones): not code in a C translation unit
+_C_CPLUSPLUS = re.compile(
+    rb"^[ \t]*#[ \t]*(?:ifdef|if[ \t]+defined[ \t]*\(?)[ \t]*__cplusplus\b[ \t)]*\r?\n"
+    rb"(?:(?![ \t]*#)[^\n]*\n)*?(?=[ \t]*#[ \t]*(?:else|endif)\b)",
+    re.M,
+)
+# `MACRO(x)\n if (..)` in a body lacks its `;` (read as a function `if`): one goes into a space
+_C_SEMI = re.compile(
+    rb"\b([A-Za-z_]\w*)[ \t]*"
+    + _C_ARGS
+    + rb"(?="
+    + _C_GAP
+    + rb"(?:if|switch|for|while|return|do)\b)"
+)
+# `#ifdef` choosing between two function heads for one body: only the first arm can stay
+_C_HEAD_ARM = rb"(?!(?:if|for|while|switch|else|return|do)\b)[A-Za-z_][^#;{}]*\)[ \t]*\r?\n"
+_C_TWO_HEADS = re.compile(
+    rb"^([ \t]*#[ \t]*if[^\n]*\n)(" + _C_HEAD_ARM + rb")"
+    rb"((?:[ \t]*#[ \t]*el(?:se|if)\b[^\n]*\n" + _C_HEAD_ARM + rb")+[ \t]*#[ \t]*endif\b[^\n]*)"
+    rb"(?=\s*\{)",
+    re.M,
+)
+_C_WORDS = frozenset(
+    {b"if", b"else", b"for", b"while", b"do", b"switch", b"return", b"case", b"goto", b"sizeof"}
+)
+_C_COMMENT = re.compile(rb"//[^\n]*|/\*.*?\*/", re.S)
+# comments and literals: candidates are searched with these blanked
+_C_NOISE = re.compile(_C_COMMENT.pattern + rb"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.S)
+# the header of a macro-defined function body: `NAME(..)` at column 0, right before its `{`
+_C_HEAD = re.compile(rb"^([A-Za-z_]\w*)[ \t]*" + _C_ARGS + rb"\s*\Z", re.M)
+
+
+# ERROR / MISSING nodes and three error-free misparses: `MACRO(a) type name(b)`, a function inside
+# a block, and a statement keyword as a function name (`MACRO\n switch (x) {`)
+_C_BROKEN_Q = (
+    "[(ERROR) (MISSING) (function_declarator (call_expression))] @e "
+    "(compound_statement (function_definition) @e) "
+    '((function_declarator (identifier) @e) (#match? @e "^(if|for|while|switch|return)$")) '
+    "(function_definition declarator: (function_declarator declarator: (identifier) @n)) "
+    "(function_definition declarator: (pointer_declarator declarator: "
+    "(function_declarator declarator: (identifier) @n)))"
+)
+# a column-0 `}` with unindented code after it ends a top-level construct: the unit of recovery
+# (an indented next line means the brace only closed a block inside a function)
+_C_CHUNK_END = re.compile(rb"^\}[^\n]*\n(?=(?:[ \t]*\r?\n)*(?![ \t]))", re.M)
+
+
+def _spaces(m: re.Match[bytes]) -> bytes:
+    """The match blanked, newlines kept, so byte offsets and line numbers survive."""
+    return re.sub(rb"[^\r\n]", b" ", m.group())
+
+
+def _first_head(m: re.Match[bytes]) -> bytes:
+    """A `_C_TWO_HEADS` match with everything but the first head blanked."""
+    opening, rest = (re.sub(rb"[^\r\n]", b" ", m[i]) for i in (1, 3))
+    return opening + m[2] + rest
+
+
+def _is_definition_name(leaf: Any) -> bool:
+    """Is this the name of a function the parser already found (`f(x) __releases(l) {`)?"""
+    node = leaf.parent
+    if node is None or node.type != "function_declarator":
+        return False
+    params = node.child_by_field_name("parameters")
+    if params is not None and params.has_error:  # `PRINTF(5, 6) name(..)`: not a parameter list
+        return False
+    while node is not None and node.type.endswith("declarator"):
+        node = node.parent
+    return node is not None and node.type == "function_definition"
+
+
+@cache
+def _broken_query(language: Any) -> Any:
+    """`_C_BROKEN_Q` compiled once per grammar (compiling costs more than running it)."""
+    from tree_sitter import Query
+
+    return Query(language, _C_BROKEN_Q)
+
+
+def _recover_c(parser: Any, data: bytes, tree: Any) -> list[tuple[int, int, Any]]:
+    """(start, end, tree) for each broken top-level chunk that reads better on its own.
+
+    Only that chunk is parsed (`included_ranges`, so offsets stay those of the file), with what the
+    grammar cannot read blanked: the cost follows the broken code, not the file size.
+    """
+    from tree_sitter import Parser, QueryCursor
+
+    cursor = QueryCursor(_broken_query(parser.language))
+    found = cursor.captures(tree.root_node)
+    broken = found.get("e", [])
+    if not broken:
+        return []
+    ends = [m.end() for m in _C_CHUNK_END.finditer(data)]
+    hurt: set[int] = set()  # chunks an error node touches
+    for node in broken:
+        first = bisect_right(ends, node.start_byte)
+        hurt.update(range(first, bisect_right(ends, max(node.start_byte, node.end_byte - 1)) + 1))
+    # a broken construct running over a chunk boundary swallows its neighbours' functions
+    crossed: set[int] = set()
+    for node in tree.root_node.children if tree.root_node.type == "translation_unit" else []:
+        if node.has_error:
+            first_i = bisect_right(ends, node.start_byte)
+            last_i = bisect_right(ends, max(node.start_byte, node.end_byte - 1))
+            if first_i != last_i:
+                crossed.update(range(first_i, last_i + 1))
+    hurt |= crossed
+    spans = [(ends[i - 1] if i else 0, ends[i] if i < len(ends) else len(data), i) for i in hurt]
+    spans = sorted(x for x in spans if x[0] < x[1])
+    code = bytearray(data)
+    for lo, hi, _ in spans:
+        code[lo:hi] = _C_NOISE.sub(_spaces, data[lo:hi])
+    chunks: dict[int, list[tuple[re.Pattern[bytes], re.Match[bytes]]]] = {}
+    for rx in (_C_DIRECTIVE, _C_ORPHAN_ELSE, _C_SEMI, _C_CALL, _C_BARE):
+        for m in (m for lo, hi, _ in spans for m in rx.finditer(code, lo, hi)):
+            if rx in (_C_SEMI, _C_CALL, _C_BARE):
+                line = data.rfind(b"\n", 0, m.start(1)) + 1
+                if m.group(1) in _C_WORDS or data[line : m.start(1)].lstrip().startswith(b"#"):
+                    continue
+            if (
+                rx is _C_CALL
+                and m.group("semi")
+                and data[max(0, m.start() - 1) : m.start()] not in (b"", b"\n")
+            ):
+                continue  # `name(..);` is a candidate only at column 0: elsewhere it is a call
+            chunks.setdefault(bisect_right(ends, m.start(1)), []).append((rx, m))
+    faults = sorted(n.start_byte for n in broken)
+    seen = sorted(found.get("n", []), key=lambda n: n.start_byte)
+    starts = [n.start_byte for n in seen]
+    out: list[tuple[int, int, Any]] = []
+    alone = Parser(parser.language)
+    row, at = 0, 0
+    for lo, hi, i in spans:
+        candidates = chunks.get(i, [])
+        if not candidates and i not in crossed:
+            continue
+        row, at = row + data.count(b"\n", at, lo), lo
+        alone.included_ranges = [_range(data, lo, hi, row)]
+        # functions the whole-file parse finds here: none may get lost
+        known = {n.text or b"" for n in seen[bisect_left(starts, lo) : bisect_left(starts, hi)]}
+        # a whole-file parse that did not collapse already says what is wrong in this chunk
+        errors = bisect_left(faults, hi) - bisect_left(faults, lo)
+        alone_only = i in crossed or tree.root_node.type == "ERROR"
+        baseline = None if alone_only else (tree, errors)
+        better = _recover_chunk(alone, cursor, data, candidates, known, baseline, i in crossed)
+        if better is not None:
+            out.append((lo, hi, better))
+    return out
+
+
+def _range(data: bytes, lo: int, hi: int, row: int) -> Any:
+    """tree-sitter range of the whole lines `data[lo:hi]`, `row` being the line of `lo`."""
+    from tree_sitter import Range
+
+    last = data.rfind(b"\n", lo, hi)
+    end = (row + data.count(b"\n", lo, hi), hi - (last + 1 if last >= 0 else lo))
+    return Range((row, 0), end, lo, hi)
+
+
+def _recover_chunk(
+    parser: Any,
+    cursor: Any,
+    data: bytes,
+    candidates: list[tuple[re.Pattern[bytes], re.Match[bytes]]],
+    known: set[bytes],
+    first: tuple[Any, int] | None,
+    crossed: bool,
+) -> Any:
+    """A tree of the parser's chunk with fewer errors than it has on its own, else None.
+
+    Delta debugging: all candidates at once (one parse in the usual case), and only when that
+    fails, halves of them, so a bad candidate cannot veto the others.
+    """
+
+    def judge(tree: Any) -> tuple[int, set[bytes]]:
+        got = cursor.captures(tree.root_node)
+        return len(got.get("e", [])), {n.text or b"" for n in got.get("n", [])}
+
+    if first:
+        tree, before = first
+        names = known
+    else:
+        tree = parser.parse(data)
+        before, names = judge(tree)
+        if not before:
+            # fine on its own: a neighbour caused the errors, which may have hidden functions too
+            return tree if crossed or names != known else None
+    macros = {m.group(1) for rx, m in candidates if rx is _C_CALL}
+    declared = (known | names) - macros - _C_WORDS  # a `MACRO(..)` "definition" is no function
+    # read alone it is the better view when it finds more, or the other one runs past the chunk
+    fallback = not first and declared <= names and (crossed or bool(names - known))
+    found = [(rx, s) for rx, m in candidates if (s := _eligible(tree, data, rx, m))]
+    if not found:
+        return tree if fallback else None
+    buf = bytearray(data)
+    best, best_tree = before, tree
+
+    def attempt(batch: list[tuple[re.Pattern[bytes], tuple[int, int]]], strict: bool) -> None:
+        nonlocal best, best_tree
+        if not best or not batch:
+            return
+        saved = [(a, bytes(buf[a:b])) for _, (a, b) in batch]
+        for rx, (a, b) in batch:
+            buf[a:b] = b";" if rx is _C_SEMI else re.sub(rb"[^\r\n]", b" ", bytes(buf[a:b]))
+        new = parser.parse(bytes(buf))
+        errors, new_names = judge(new)
+        if errors < best + (not strict) and declared <= new_names:
+            best, best_tree = errors, new
+            return
+        for a, old in reversed(saved):
+            buf[a : a + len(old)] = old
+        if len(batch) == 1:
+            return
+        # an `#if` and its `#endif` only parse together: keep the directives in one half
+        half = [c for c in batch if c[0] is _C_DIRECTIVE]
+        rest = [c for c in batch if c[0] is not _C_DIRECTIVE]
+        if not half or not rest:
+            half, rest = batch[: len(batch) // 2], batch[len(batch) // 2 :]
+        attempt(half, False)
+        attempt(rest, False)
+
+    attempt(found, True)
+    if best < before:
+        return best_tree
+    return tree if fallback else None
+
+
+def _eligible(
+    tree: Any, data: bytes, rx: re.Pattern[bytes], m: re.Match[bytes]
+) -> tuple[int, int] | None:
+    """The range candidate `m` would blank, or None if the tree says it is not ours."""
+    a, b = m.span(0 if rx is _C_CALL else 1)
+    leaf = node = tree.root_node.descendant_for_byte_range(m.start(1), m.end(1))
+    if rx is not _C_DIRECTIVE and not (leaf.type.endswith("identifier") or leaf.type == "else"):
+        return None  # macro body
+    if rx is _C_SEMI:
+        gap = re.compile(rb"[ \t]").search(data, b)  # a space: line numbers stay
+        while node is not None and node.type != "compound_statement":
+            node = node.parent
+        return (gap.start(), gap.end()) if node is not None and gap else None
+    if rx is _C_CALL:
+        while node is not None and node.type != "compound_statement":
+            node = node.parent
+        if node is not None:
+            return None  # real calls in bodies are never blanked
+        if _C_ANNOTATION.match(data, b) and _is_definition_name(leaf):
+            return None  # nor is a real definition
+    return a, b
+
+
 # ── tree-sitter helpers (module level: pure functions of node + text getter) ──
 def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
     """Return (function name, receiver/qualifier or "") or None if node is not a named unit."""
     t = node.type
-    if language == "cpp":
+    if language == "c" and t == "compound_statement":
+        return None  # a macro body without a recognisable header (see _c_macro_head)
+    if language in ("c", "cpp"):
         d = node.child_by_field_name("declarator")
         while d is not None and d.type != "function_declarator":
             nxt = d.child_by_field_name("declarator")
@@ -551,20 +869,6 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
             d = nxt
         if d is None:
             return None
-        ps = d.child_by_field_name("parameters")
-        if ps is not None and any(c.type == "ERROR" for c in ps.children):
-            # `MACRO(a, 1);` with no return type swallows the next function's header into its
-            # "parameters": the real function is the declarator inside the last one.
-            # shortcut: the unit still starts at the macro line; parse C with tree-sitter-c to fix.
-            stack = ps.named_children[-1:]
-            inner = None
-            while stack and inner is None:
-                n = stack.pop()
-                inner = n if n.type == "function_declarator" else None
-                stack.extend(n.named_children)
-            if inner is None:
-                return None
-            d = inner
         nm = d.child_by_field_name("declarator")
         if nm is None:
             return None
@@ -603,6 +907,35 @@ def _func_info(node: Any, language: str, text: Any) -> tuple[str, str] | None:
         nm = _assigned_name(node, text)
         return (nm, "") if nm else None
     return None
+
+
+class _MacroHead(NamedTuple):
+    start_byte: int
+    start_point: tuple[int, int]
+    text: str
+
+
+def _c_macro_head(node: Any, data: bytes) -> _MacroHead | None:
+    """The `MACRO(a, b)` header of a file-scope C macro definition body, else None.
+
+    The C grammar has no implicit-type functions, so `TRACEPOINT_PROBE(a, b) { .. }` parses as a
+    bare block after a call (or after recovery debris): the header is read from the source.
+    """
+    if node.type != "compound_statement":
+        return None
+    lo = max(0, node.start_byte - 600)
+    raw = data[lo : node.start_byte]
+    window = _C_COMMENT.sub(_spaces, raw)
+    m = _C_HEAD.search(window)
+    if m is None or m.group(1) in _C_WORDS:
+        return None
+    before = window[: m.start()].rstrip()
+    last = before.rsplit(b"\n", 1)[-1].lstrip()
+    if before and not before.endswith((b";", b"}", b")")) and not last.startswith(b"#"):
+        return None  # a name after its return type, or K&R parameters
+    line = node.start_point[0] - raw[m.start() :].count(b"\n")
+    header = window[m.start() :].decode("utf-8", "replace")
+    return _MacroHead(lo + m.start(), (line, 0), " ".join(header.split())[:120])
 
 
 def _module_lambda_name(node: Any, text: Any) -> str:
@@ -773,7 +1106,7 @@ def _callee(n: Any, language: str, text: Any) -> tuple[str, str] | None:
         "attribute": ("object", "attribute"),
         "member_expression": ("object", "property"),
         "selector_expression": ("operand", "field"),
-        "field_expression": ("argument" if language == "cpp" else "value", "field"),
+        "field_expression": ("argument" if language in ("c", "cpp") else "value", "field"),
         "qualified_identifier": ("scope", "name"),
         "scoped_identifier": ("path", "name"),
     }
@@ -814,7 +1147,11 @@ def _call_ref(node: Any, language: str, callee: Any) -> tuple[str, str] | None:
         if ty is None:
             return None
         return re.sub(r"<.*", "", _node_text(ty)).rsplit(".", 1)[-1], "new"
-    f = node.child_by_field_name("constructor" if t == "new_expression" else "function")
+    if t == "macro_type_specifier" and node.parent.type == "function_definition":
+        return None  # `static STACK_OF(X) *f(..)`: the return type
+    field_name = {"new_expression": "constructor", "macro_type_specifier": "name"}
+    field_name["function_declarator"] = "declarator"
+    f = node.child_by_field_name(field_name.get(t, "function"))
     if f is None:
         return None
     ref = callee(f)
@@ -836,6 +1173,7 @@ _IMPORT_NODES: dict[str, frozenset[str]] = {
     "javascript": frozenset({"import_statement"}),
     "typescript": frozenset({"import_statement"}),
     "go": frozenset({"import_spec"}),
+    "c": frozenset({"preproc_include"}),
     "cpp": frozenset({"preproc_include"}),
     "rust": frozenset({"use_declaration"}),
     "java": frozenset({"import_declaration"}),
@@ -903,7 +1241,7 @@ def _collect_imports(node: Any, language: str, text: Any, imp: dict[str, str]) -
         mod = _norm_module(text(path_n))
         local = text(name_n) if name_n is not None else mod.rsplit(".", 1)[-1]
         imp[local] = mod
-    elif language == "cpp":
+    elif language in ("c", "cpp"):
         p = node.child_by_field_name("path")
         if p is not None:
             mod = _norm_module(text(p))
@@ -1116,6 +1454,8 @@ def collect_source_files(
     if not os.path.isdir(root):
         return []
     wanted = {lang.lower() for lang in languages} if languages else None
+    if wanted and wanted & {"c", "cpp"}:
+        wanted |= {"c", "cpp"}  # one family: `.h` is tagged cpp, older projects saved `.c` as cpp
     files: list[str] = []
     root_real = Path(root).resolve()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):

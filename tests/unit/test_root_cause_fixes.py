@@ -236,7 +236,7 @@ def test_changed_hunks_runs_no_command_from_the_repo_config(tmp_path) -> None:
     (tmp_path / ".git/info").mkdir(exist_ok=True)
     (tmp_path / ".git/info/attributes").write_text("a.py diff=evil\nb.py filter=e=v\n")
     write_files(tmp_path, {"a.py": "x = 30\n", "b.py": "y = 30\n"})  # worktree reads filter
-    assert _hunks(tmp_path) == {"a.py": [(1, 1)], "b.py": [(1, 1)]}
+    assert _hunks(tmp_path) == {"a.py": [(1, 1)], "b.py": None}  # filtered: whole file
     assert not marker.exists()
 
 
@@ -443,3 +443,112 @@ def test_nested_member_filter_handles_many_members_of_one_file() -> None:
     started = time.process_time()
     assert len(ins._without_containers(many)) == 30_000
     assert time.process_time() - started < 2  # the pairwise version takes minutes
+
+
+# ── round 4 ───────────────────────────────────────────────────────────────
+def test_base_treats_a_filtered_path_as_wholly_changed(tmp_path, capsys) -> None:
+    """With a fresh index git compares stored forms (LFS pointers) and never reads the file."""
+    stored = tmp_path / "stored"
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    # a clean filter that stores a fixed-size stand-in, like an LFS pointer
+    stand_in = f"tee '{stored}' | sha256sum"
+    _git(repo, "config", "filter.stub.clean", stand_in)
+    write_files(repo, {".gitattributes": "gen.py filter=stub\n", "gen.py": "x = 1\n" + SHELL})
+    _commit(repo)
+    write_files(repo, {"gen.py": "x = 1\n" + SHELL.replace("'c'", "'d'")})
+    _commit(repo)
+    time.sleep(1.1)  # so the index is not "racy" and git trusts its stat data
+    _git(repo, "status", "-s")
+    assert _hunks(repo) == {"gen.py": None}
+    cli.main(
+        ["check", str(repo), "--base", "HEAD~1", "--format", "json", "--no-cache", "--threshold=0"]
+    )
+    assert "run" in {f["function"] for f in json.loads(capsys.readouterr().out)["findings"]}
+
+
+@pytest.mark.parametrize(
+    "variable", ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                 "GIT_COMMON_DIR", "GIT_NAMESPACE"],
+)  # fmt: skip
+def test_inherited_repo_variables_do_not_redirect_git(tmp_path, monkeypatch, variable) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _repo(repo, {"a.py": "x = 1\n"})
+    write_files(repo, {"a.py": "x = 2\n"})
+    _commit(repo)
+    monkeypatch.setenv(variable, str(tmp_path / "elsewhere"))
+    assert variable not in cli._inert_env(repo)
+    assert _hunks(repo) == {"a.py": [(1, 1)]}
+
+
+@pytest.mark.parametrize(
+    ("name", "code", "comment"),
+    [
+        ("a.py", "SEP = '__'\ndef f():\n    split(SEP)\n", "SEP = '__'  # separator\n"),
+        ("a.js", "const SEP = '__';\nfunction f() { split(SEP); }\n", "const SEP = '__'; // s\n"),
+        ("a.go", "package a\nconst SEP = \"__\"\nfunc f() { split(SEP) }\n",
+         "const SEP = \"__\" // s\n"),
+        ("a.c", "#define SEP \"__\"\nvoid f() { split(SEP); }\n", "#define SEP \"__\" /* s */\n"),
+    ],
+    ids=["python", "js", "go", "c"],
+)  # fmt: skip
+def test_base_comment_on_a_constant_gates_no_reader(tmp_path, capsys, name, code, comment) -> None:
+    _repo(tmp_path, {name: code})
+    old = next(ln for ln in code.splitlines(keepends=True) if "SEP" in ln)
+    write_files(tmp_path, {name: code.replace(old, comment)})
+    assert "f" not in {f for _, f in _gated(tmp_path, capsys)}
+
+
+def test_base_removed_or_reordered_assignment_still_gates_readers(tmp_path, capsys) -> None:
+    code = "X = 'a'\nX = 'b'\n\ndef f():\n    run(X)\n\ndef g():\n    pass\n"
+    _repo(tmp_path, {"a.py": code})
+    write_files(tmp_path, {"a.py": code.replace("X = 'a'\nX = 'b'\n", "X = 'b'\nX = 'a'\n")})
+    assert {f for _, f in _gated(tmp_path, capsys)} - {"<module>"} == {"f"}
+
+
+def test_value_readers_parses_each_file_once_and_scales(tmp_path, monkeypatch) -> None:
+    n = 1500
+    paths = [tmp_path / f"m{k}.py" for k in range(n)]
+    functions = []
+    for k, path in enumerate(paths):
+        deps = random.Random(k).sample(range(n), 5)
+        total = " + ".join(f"C{d}" for d in deps)
+        path.write_text(
+            "".join(f"from m{d} import C{d}\n" for d in deps)
+            + f"C{k} = {k} + {total}\n\ndef f{k}():\n    return C{k}\n"
+        )
+        functions += get_parser().parse_file(str(path))
+    parser = get_parser()
+    parsed: list[str] = []
+    real = parser.module_bindings
+
+    def counting(file_path: str, source: str):
+        parsed.append(file_path)
+        return real(file_path, source)
+
+    monkeypatch.setattr(parser, "module_bindings", counting)
+    changed: cli.Changes = {p: None for p in paths[::10]}
+    started = time.process_time()
+    readers = cli._value_readers(changed, functions, tmp_path, lambda _: None)
+    assert time.process_time() - started < 20  # ~1 s; re-parsing per step took minutes
+    assert len(readers) > n * 0.9
+    assert len(parsed) == len(set(parsed)) == len({f.file_path for f in functions})
+
+
+def test_clone_groups_do_not_depend_on_input_order() -> None:
+    rnd = random.Random(1)
+    fns = []
+    for family in range(3):
+        current = [_line(rnd) for _ in range(40)]
+        for k in range(60):  # drift: who leads decides where the group boundaries fall
+            current = list(current)
+            current[rnd.randrange(40)] = _line(rnd)
+            fns.append(_body(f"f{family}_{k}", current))
+        fns.append(_body(f"twin{family}", current))
+    expected = ins.clones(fns)
+    for seed in range(4):
+        shuffled = list(fns)
+        random.Random(seed).shuffle(shuffled)
+        assert ins.clones(shuffled) == expected

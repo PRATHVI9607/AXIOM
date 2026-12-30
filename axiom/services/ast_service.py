@@ -253,6 +253,42 @@ class ParseError(RuntimeError):
     """A file could not be read or parsed; says nothing about what it contains."""
 
 
+class Binding(NamedTuple):
+    """An assignment outside any function body."""
+
+    names: list[str]  # bound or mutated
+    line: int
+    end_line: int
+    reads: set[str]  # every identifier inside it
+    code: tuple[str, ...]  # its tokens without comments
+
+
+_MACRO_TOKEN = re.compile(  # comment | string | word | any other character
+    r"""/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\w+|\S""", re.S
+)
+
+
+def _code_tokens(node: Any) -> tuple[str, ...]:
+    """Leaf token texts of a node, comments left out, so only real edits make two differ."""
+    out: list[str] = []
+    todo = [node]
+    while todo:
+        n = todo.pop()
+        if n.type.endswith("comment"):
+            continue
+        if n.child_count:
+            todo.extend(reversed(n.children))
+        elif n.type == "preproc_arg":  # a macro body is one raw token, comments included
+            out += [
+                t
+                for t in _MACRO_TOKEN.findall(_node_text(n))
+                if not t.startswith("/") or len(t) == 1
+            ]
+        else:
+            out.append(_node_text(n))
+    return tuple(out)
+
+
 class ASTParser:
     """Parses source files into `ParsedFunction` units (tree-sitter, regex fallback)."""
 
@@ -466,11 +502,11 @@ class ASTParser:
 
     def module_bindings(
         self, file_path: str, source: str
-    ) -> tuple[list[tuple[list[str], int, int, set[str]]], list[tuple[int, str]]]:
+    ) -> tuple[list[Binding], list[tuple[int, str]]]:
         """Assignments outside function bodies, and every name the file mentions.
 
-        Returns ([(bound names, first line, last line, names read)], [(line, name)]), lines
-        1-based; both empty when the language has no grammar.
+        Returns (bindings, [(line, name)]), lines 1-based; both empty when the language has no
+        grammar.
         """
         language = detect_language(file_path)
         grammar = "tsx" if file_path.lower().endswith(".tsx") else language
@@ -478,7 +514,7 @@ class ASTParser:
         if parser is None or language is None:
             return [], []
         funcs = _CFGS[language].funcs
-        found: list[tuple[list[str], int, int, set[str]]] = []
+        found: list[Binding] = []
         mentions: list[tuple[int, str]] = []
         # (node, inside a function, names read by the enclosing bindings)
         todo: list[tuple[Any, bool, list[set[str]]]] = [
@@ -498,11 +534,12 @@ class ASTParser:
                 if target is not None and (value is None or value.type not in funcs):
                     used: set[str] = set()
                     found.append(
-                        (
+                        Binding(
                             _bound_names(target),
                             node.start_point[0] + 1,
                             node.end_point[0] + 1,
                             used,
+                            _code_tokens(node),
                         )
                     )
                     reads = [*reads, used]

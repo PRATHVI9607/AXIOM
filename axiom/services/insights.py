@@ -1073,6 +1073,9 @@ def clones(
         tk = _tokens(f.source_text)
         if len(tk) >= min_tokens and not _delegates(f):
             cand.append((f, tk))
+    # Representatives and leaders are chosen by position in this order, so sort: the result must
+    # not depend on the order the files were walked or re-analysed in.
+    cand.sort(key=lambda c: (c[0].file_path, c[0].start_line, c[0].function_name, c[0].id))
     exact: dict[str, list[int]] = defaultdict(list)
     for i, (_, tk) in enumerate(cand):
         exact[hashlib.sha1(" ".join(tk).encode(), usedforsecurity=False).hexdigest()].append(i)
@@ -1124,6 +1127,30 @@ def clones(
         mark[mine] = 0
         return np.asarray(inter / (size[i] + lens - inter))
 
+    # The most frequent shingles of each body as a bitset. Shared common shingles plus the smaller
+    # count of other ones is an upper bound on an intersection, far cheaper than computing it.
+    words = 32
+    rank = np.empty(len(vocab), np.int64)
+    rank[np.argsort(-np.bincount(flat, minlength=len(vocab)), kind="stable")] = np.arange(
+        len(vocab)
+    )
+    ranked = rank[flat]
+    common = ranked < 64 * words
+    owner = np.repeat(np.arange(len(reps)), size)
+    bits = np.zeros((len(reps), words), np.uint64)
+    np.add.at(  # shingles of a body are distinct, so adding their bits is OR-ing them
+        bits,
+        (owner[common], ranked[common] >> 6),
+        np.left_shift(np.uint64(1), (ranked[common] & 63).astype(np.uint64)),
+    )
+    rare = np.bincount(owner[~common], minlength=len(reps))
+
+    def may_reach(i: int, others: np.ndarray) -> np.ndarray:
+        """Those of `others` whose Jaccard with body i can be 0.85 or more."""
+        inter = np.bitwise_count(bits.take(others, axis=0) & bits[i]).sum(axis=1, dtype=np.int64)
+        inter += np.minimum(rare[others], rare[i])
+        return np.asarray(others[inter >= 0.85 * (size[i] + size[others] - inter)])
+
     # Leader clustering: a body joins a group only if its Jaccard with that group's leader reaches
     # 0.85, so chains of small edits cannot connect unrelated code. Only leaders compare.
     shared: list[list[np.ndarray]] = [[] for _ in reps]
@@ -1145,6 +1172,7 @@ def clones(
         others = others[np.diff(others, prepend=-1) != 0]
         # J=0.85 gives ~54/64 matching minima; 51 is ~1 sigma lower, exact Jaccard decides
         others = others[np.count_nonzero(sig.take(others, axis=0) == sig[i], axis=1) >= 51]
+        others = may_reach(i, others)
         if not len(others):
             continue
         j = jaccard(i, others)

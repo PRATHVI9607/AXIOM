@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import bisect
 import fnmatch
 import functools
 import importlib.util
@@ -26,7 +27,8 @@ import socket
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Iterator
+from collections import deque
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -34,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 from axiom import __version__
 
 if TYPE_CHECKING:
-    from axiom.services.ast_service import ParsedFunction
+    from axiom.services.ast_service import Binding, ParsedFunction
 
 logger = logging.getLogger("axiom.cli")
 
@@ -307,6 +309,19 @@ def _run_git(root: Path, args: tuple[str, ...], env: dict[str, str]) -> str:
     return os.fsdecode(proc.stdout)
 
 
+# Variables that point git at another repository, index or object store, or inject config that
+# would override ours. Hooks run with several of them set.
+_GIT_REPO_VARS = frozenset(
+    {
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR",
+        "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+        "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS",
+        "GIT_DIFF_OPTS",
+    }
+)  # fmt: skip
+
+
 def _inert_env(root: Path) -> dict[str, str]:
     """Environment in which git runs nothing the repository's config names and uses no network.
 
@@ -315,7 +330,7 @@ def _inert_env(root: Path) -> dict[str, str]:
     GIT_CONFIG_KEY_n because a filter's name may contain `=`.
     """
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if k not in _GIT_REPO_VARS},
         "GIT_NO_LAZY_FETCH": "1",
         "GIT_ALLOW_PROTOCOL": "",  # no transport at all; beats protocol.<name>.allow in the repo
         "GIT_TERMINAL_PROMPT": "0",
@@ -341,13 +356,14 @@ def _inert_env(root: Path) -> dict[str, str]:
     return env
 
 
-def _git(root: Path, *args: str, raw: bool = False) -> str:
+def _git(root: Path, *args: str, raw: bool = False, env: dict[str, str] | None = None) -> str:
     """Run a git command on a possibly hostile repository in `root` (see `_inert_env`).
 
     Output is decoded like a filesystem path (os.fsdecode), so non-UTF-8 file names match the
     paths os.walk returns. `raw` keeps the output unstripped (for NUL-separated -z listings).
+    A caller making many calls may pass the `_inert_env(root)` it already built.
     """
-    out = _run_git(root, args, _inert_env(root))
+    out = _run_git(root, args, env or _inert_env(root))
     return out if raw else out.strip()
 
 
@@ -420,19 +436,36 @@ def _hunk_ranges(section: str) -> list[tuple[int, int]]:
     return ranges
 
 
-def _batches(pairs: list[tuple[str, str]]) -> Iterator[list[str]]:
-    """Literal pathspecs of (old, new) path pairs, in argv-sized batches that keep pairs whole."""
+def _batches(groups: Sequence[tuple[str, ...]]) -> Iterator[list[str]]:
+    """The paths of `groups` in argv-sized batches that keep each group whole."""
     batch: list[str] = []
     size = 0
-    for pair in pairs:
-        specs = [f":(top,literal){p}" for p in dict.fromkeys(pair)]
-        batch += specs
-        size += sum(len(os.fsencode(p)) + 1 for p in specs)
+    for group in groups:
+        paths = list(dict.fromkeys(group))
+        batch += paths
+        size += sum(len(os.fsencode(p)) + 20 for p in paths)  # room for pathspec magic
         if size >= _PATHSPEC_BYTES:
             yield batch
             batch, size = [], 0
     if batch:
         yield batch
+
+
+def _filtered(top: Path, paths: list[str]) -> set[str]:
+    """Those repo paths with a `filter` attribute (LFS and the like).
+
+    Git diffs them in their stored form (an LFS pointer, say), and with a fresh index never even
+    reads the working file, so their hunks say nothing about the lines that get scanned.
+    """
+    found: set[str] = set()
+    for batch in _batches([(p,) for p in paths]):
+        out = _git(top, "check-attr", "-z", "filter", "--", *batch, raw=True).split("\0")
+        found.update(
+            path
+            for path, value in zip(out[0::3], out[2::3], strict=False)
+            if value not in ("unspecified", "unset")
+        )
+    return found
 
 
 def changed_hunks(root: Path, base: str, *, unseen: Callable[[str], bool] | None = None) -> Changes:
@@ -442,8 +475,8 @@ def changed_hunks(root: Path, base: str, *, unseen: Callable[[str], bool] | None
     omitted. Ranges are numbered in the working-tree file, i.e. the one that gets scanned, so
     uncommitted edits to those files count. A pure deletion after line n is `(n, n + 1)`; a rename
     without edits is `[]`. None means the whole file is new code: added, type-changed, renamed from
-    another language, or renamed (or newly symlinked) from a path, relative to the repo toplevel,
-    for which `unseen` is true. Raises RuntimeError on git errors.
+    another language, stored through a git filter, or renamed (or newly symlinked) from a path,
+    relative to the repo toplevel, for which `unseen` is true. Raises RuntimeError on git errors.
     """
     from axiom.services.ast_service import detect_language
 
@@ -454,19 +487,21 @@ def changed_hunks(root: Path, base: str, *, unseen: Callable[[str], bool] | None
 
     changed: Changes = {}
     edited: list[tuple[str, str]] = []  # (old, new) of the sources whose hunks are needed
+    filtered = _filtered(top, [new for mode, _, _, new in records if mode != _SYMLINK])
     for mode, status, old, new in records:
         if mode == _SYMLINK:  # no code of its own, unless it exposes a file nothing else scans
             target = (top / new).resolve()
             inside = target.is_file() and target.is_relative_to(top)
             if inside and unscanned(target.relative_to(top).as_posix(), new):
                 _mark(changed, target, None)
-        elif status in "AT" or (old != new and unscanned(old, new)):
+        elif status in "AT" or new in filtered or (old != new and unscanned(old, new)):
             _mark(changed, top / new, None)
         else:
             _mark(changed, top / new, [])
             if detect_language(new):  # never load the blobs of files that are not scanned
                 edited.append((old, new))
-    for specs in _batches(edited):
+    for paths in _batches(edited):
+        specs = [f":(top,literal){p}" for p in paths]
         out = _git(
             root,
             *_DIFF,
@@ -527,68 +562,181 @@ def _import_seeds(
             yield from ((local, n) for n in names)
 
 
-def _value_readers(changed: Changes, functions: list[ParsedFunction], top: Path) -> set[str]:
-    """Ids of functions that read a module-level value the change reached.
+def _base_reader(root: Path, base: str) -> Callable[[Path], str | None]:
+    """Source a changed file (resolved path) had at the merge base; None if it was not there."""
+    records, top = _diff_records(root, base)
+    old_paths = {(top / new).resolve(): old for _, status, old, new in records if status != "A"}
+    rev = _git(root, "merge-base", "--end-of-options", base, "HEAD")
+    env = _inert_env(root)
 
-    A value is reached when its assignment's lines changed or it reads a reached value, in its own
-    file or through an import of it (followed transitively).
+    def read(path: Path) -> str | None:
+        if path not in old_paths:
+            return None
+        try:
+            return _git(top, "show", "--no-textconv", f"{rev}:{old_paths[path]}", raw=True, env=env)
+        except RuntimeError:  # e.g. the blob is not in a partial clone: treat the file as new
+            return None
+
+    return read
+
+
+@dataclass
+class _Module:
+    """One file's module-level bindings and mentions, indexed, plus what a change has reached."""
+
+    bindings: list[Binding] = field(default_factory=list)
+    readers_of: dict[str, list[Binding]] = field(default_factory=dict)  # name read -> bindings
+    lines: dict[str, list[int]] = field(default_factory=dict)  # name -> lines mentioning it
+    reached: set[str] = field(default_factory=set)
+
+
+_CHAIN = re.compile(r"[\w$]+(?:\s*(?:\.|::)\s*[\w$]+)+")
+_LINK = re.compile(r"\s*(\.|::)\s*")
+
+
+def _dotted_pairs(source: str) -> set[tuple[str, str]]:
+    """(qualifier, name) for every `qualifier.name` / `qualifier::name` in `source`.
+
+    A qualifier starts its chain or follows a `::`, so `x.conf.CMD` is not a use of `conf.CMD`.
     """
-    from axiom.services.ast_service import get_parser
+    pairs: set[tuple[str, str]] = set()
+    for chain in _CHAIN.findall(source):
+        parts = _LINK.split(chain)  # [name, separator, name, ...]
+        names, separators = parts[0::2], parts[1::2]
+        for start in [0, *(i + 1 for i, sep in enumerate(separators) if sep == "::")]:
+            for end in range(start + 1, len(names)):
+                pairs.add((".".join(names[start:end]), names[end]))
+    return pairs
+
+
+def _changed_values(head: list[Binding], base: list[Binding]) -> set[str]:
+    """Names whose assignments differ in code (comments and layout aside) between two versions."""
+
+    def by_name(bindings: list[Binding]) -> dict[str, list[tuple[str, ...]]]:
+        found: dict[str, list[tuple[str, ...]]] = {}
+        for b in sorted(bindings, key=lambda b: b.line):
+            for name in b.names:
+                found.setdefault(name, []).append(b.code)
+        return found
+
+    new, old = by_name(head), by_name(base)
+    return {name for name in new.keys() | old.keys() if new.get(name) != old.get(name)}
+
+
+def _value_readers(
+    changed: Changes,
+    functions: list[ParsedFunction],
+    top: Path,
+    base_source: Callable[[Path], str | None],
+) -> set[str]:
+    """Ids of functions that read a module-level value whose code the change altered.
+
+    Values derived from it are followed, in its own file and through imports, transitively. Each
+    file is parsed once and each name propagated once per file.
+    """
+    from axiom.services.ast_service import detect_language, get_parser
 
     by_file: dict[Path, list[ParsedFunction]] = {}
     for fn in functions:
         by_file.setdefault(Path(fn.file_path).resolve(), []).append(fn)
-    seeds: dict[Path, set[tuple[str, str]]] = {}
-    done: dict[Path, set[str]] = {}
+    # reverse import index: a target can only name module `m` if one of its last two parts is m's
+    # last part; Go and Java files also see the rest of their directory without an import
+    importers: dict[str, dict[Path, None]] = {}
+    packages: dict[tuple[Path, str], list[Path]] = {}
+    for path, fns in by_file.items():
+        language = fns[0].language
+        if language in ("go", "java"):
+            packages.setdefault((path.parent, language), []).append(path)
+        for target in fns[0].imports.values():  # imports are per file
+            for part in [p for p in _PY_SEPARATOR.split(target) if p][-2:]:
+                importers.setdefault(part, {})[path] = None
+
+    pending: dict[Path, set[tuple[str, str]]] = {path: set() for path in changed}
+    queue = deque(pending)
+    modules: dict[Path, _Module] = {}
+    pairs: dict[str, set[tuple[str, str]]] = {}
+    seen: set[tuple[Path, str, str]] = set()
     readers: set[str] = set()
-    todo = list(changed)
-    while todo:
-        path = todo.pop()
-        try:
-            source = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        bindings, mentions = get_parser().module_bindings(str(path), source)
-        seen = seeds.get(path, set())
-        reached = {name for alias, name in seen if not alias}
-        via = [{alias, name} for alias, name in seen if alias]
-        ranges = changed.get(path, [])
-        pending = [
-            b
-            for b in bindings
-            if _overlaps(ranges, b[1], b[2]) or reached & b[3] or any(v <= b[3] for v in via)
-        ]
-        while pending:
-            fresh = {n for names, *_ in pending for n in names} - reached
-            reached |= fresh
-            pending = [b for b in bindings if fresh & b[3] and not reached.issuperset(b[0])]
-        lines = [line for line, name in mentions if name in reached]
-        dotted = [
-            re.compile(rf"(?<![\w.]){re.escape(alias)}\s*(?:\.|::)\s*{re.escape(name)}\b")
-            for alias, name in seen
-            if alias
-        ]
-        for fn in by_file.get(path, []):
+
+    def bindings_of(path: Path, source: str) -> tuple[list[Binding], list[tuple[int, str]]]:
+        return get_parser().module_bindings(str(path), source)
+
+    while queue:
+        path = queue.popleft()
+        seeds = pending.pop(path)
+        module = modules.get(path)
+        fresh: set[str] = set()
+        start: set[str] = set()
+        if module is None:
+            module = modules[path] = _Module()
+            if detect_language(str(path)) is None:
+                continue
+            try:
+                source = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            module.bindings, mentions = bindings_of(path, source)
+            for b in module.bindings:
+                for name in b.reads:
+                    module.readers_of.setdefault(name, []).append(b)
+            for line, name in sorted(mentions):
+                module.lines.setdefault(name, []).append(line)
+            if path in changed:
+                old = base_source(path)
+                start = _changed_values(
+                    module.bindings, bindings_of(path, old)[0] if old is not None else []
+                )
+        todo: list[Binding] = []
+        via = {(alias, name) for alias, name in seeds if alias}
+        for alias, name in via:
+            todo += [b for b in module.readers_of.get(name, []) if alias in b.reads]
+        start |= {name for alias, name in seeds if not alias}
+        while start or todo:
+            if not start:
+                start = set(todo.pop().names)
+            for name in start - module.reached:
+                module.reached.add(name)
+                fresh.add(name)
+                todo += module.readers_of.get(name, [])
+            start = set()
+
+        here = by_file.get(path, [])
+        for fn in here:
             first = fn.decorator_line or fn.start_line
-            if any(first <= n <= fn.end_line for n in lines) or any(
-                p.search(fn.source_text) for p in dotted
-            ):
-                readers.add(fn.id)
-        if reached <= done.get(path, set()):
+            for name in fresh:
+                lines = module.lines.get(name, [])
+                at = bisect.bisect_left(lines, first)
+                if at < len(lines) and lines[at] <= fn.end_line:
+                    readers.add(fn.id)
+                    break
+            if via:
+                found = pairs.get(fn.id)
+                if found is None:
+                    found = pairs[fn.id] = _dotted_pairs(fn.source_text)
+                if not via.isdisjoint(found):
+                    readers.add(fn.id)
+        if not fresh:
             continue
-        done[path] = done.get(path, set()) | reached
-        module = _module_parts(path, top)
-        for other, fns in by_file.items():
+        parts = _module_parts(path, top)
+        if not parts:
+            continue
+        others = dict(importers.get(parts[-1], {}))
+        siblings: dict[Path, set[tuple[str, str]]] = {}
+        for language, alias in (("go", ""), ("java", path.stem)):  # one package per directory
+            for other in packages.get((path.parent, language), []):
+                others[other] = None
+                siblings[other] = {(alias, name) for name in fresh}
+        for other in others:
             if other == path:
                 continue
-            new = set(_import_seeds(fns[0], module, reached))  # imports are per file
-            if other.parent == path.parent and fns[0].language == "go":  # one package
-                new |= {("", n) for n in reached}
-            if other.parent == path.parent and fns[0].language == "java":  # one package
-                new |= {(path.stem, n) for n in reached}
-            if not new <= seeds.get(other, set()):
-                seeds.setdefault(other, set()).update(new)
-                todo.append(other)
+            new = set(_import_seeds(by_file[other][0], parts, fresh)) | siblings.get(other, set())
+            new = {seed for seed in new if (other, *seed) not in seen}
+            if new:
+                seen.update((other, *seed) for seed in new)
+                if other not in pending:
+                    pending[other] = set()
+                    queue.append(other)
+                pending[other] |= new
     return readers
 
 
@@ -747,8 +895,8 @@ def run_check(
             return Path(p).as_posix()
 
     gated: set[str] = set()
-    if scope is not None:
-        readers = _value_readers(hunks, functions, rel_base.resolve())
+    if base and scope is not None:
+        readers = _value_readers(hunks, functions, rel_base.resolve(), _base_reader(root, base))
         for fn in functions:
             if (changed_file := real(fn.file_path)) in scope:
                 first = fn.decorator_line or fn.start_line

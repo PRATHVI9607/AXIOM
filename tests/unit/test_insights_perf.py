@@ -100,22 +100,52 @@ def family_cost() -> tuple[float, int]:
     return ratio, sum(len(g["members"]) for g in groups)
 
 
-def test_clones_perf_large_near_clone_family() -> None:
-    # A plain subprocess: coverage tracing slows the two halves very differently.
-    code = "from tests.unit.test_insights_perf import family_cost; print(*family_cost())"
-    out = subprocess.run(
+def in_subprocess(code: str) -> str:
+    """Run `code` in a plain interpreter (coverage tracing skews ratios); its stdout."""
+    root = Path(__file__).parents[2]
+    return subprocess.run(
         [sys.executable, "-c", code],
-        cwd=Path(__file__).parents[2],
-        env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[2])},
+        cwd=root,
+        env={**os.environ, "PYTHONPATH": str(root)},
         capture_output=True,
         text=True,
         check=True,
         timeout=600,
-    )
-    ratio, grouped = out.stdout.split()
+    ).stdout
+
+
+def test_clones_perf_large_near_clone_family() -> None:
+    # A plain subprocess: coverage tracing slows the two halves very differently.
+    code = "from tests.unit.test_insights_perf import family_cost; print(*family_cost())"
+    ratio, grouped = in_subprocess(code).split()
     print(f"insights clones(family): {float(ratio):.1f}x the identical-bodies cost (limit 4)")
     assert float(ratio) < 4  # ~2 now; ~7 when each pair was re-examined per LSH band
     assert int(grouped) > 5000  # no bucket cap: (nearly) every body finds a group
+
+
+def star_cost() -> float:
+    """CPU seconds of clones on 6000 loose variants of one body over the time on 6000 copies.
+
+    Most variants are alike enough to be LSH candidates but not clones, the worst case for the
+    exact comparison.
+    """
+    words = "if for while return and or not in is None True False def class with try pass break"
+    ops = list("+-*/%&|^<>=~!.,:;?@") + [*words.split(), "yield", "lambda"]
+    rnd = random.Random(1)
+    template = [rnd.choice(ops) + " x " for _ in range(300)]
+    loose, same = [], []
+    for k in range(6000):
+        toks = [t if rnd.random() > 0.03 else rnd.choice(ops) + " x " for t in template]
+        for out, body in ((loose, toks), (same, template)):
+            src = "def f():\n" + "".join(
+                "    " + "".join(body[i : i + 10]) + "\n" for i in range(0, 300, 10)
+            )
+            out.append(ParsedFunction(str(k), f"m{k}.py", "python", f"f{k}", 1, 31, src))
+    t0 = time.process_time()
+    ins.clones(same)
+    t1 = time.process_time()
+    ins.clones(loose)
+    return (time.process_time() - t1) / (t1 - t0)
 
 
 def test_cycles_perf_40k_node_component() -> None:
@@ -126,3 +156,10 @@ def test_cycles_perf_40k_node_component() -> None:
     fas = ins._els_back_edges(n, edges)
     out, minimal = timed("prune_fas(40k)", lambda: ins._prune_fas(n, edges, fas), 10)
     assert not minimal and 0 < len(out) <= len(fas)
+
+
+def test_clones_perf_loose_variants() -> None:
+    code = "from tests.unit.test_insights_perf import star_cost; print(star_cost())"
+    ratio = float(in_subprocess(code))
+    print(f"insights clones(star): {ratio:.1f}x the identical-bodies cost (limit 6)")
+    assert ratio < 6  # ~3 now; ~10 when every LSH candidate got the exact comparison

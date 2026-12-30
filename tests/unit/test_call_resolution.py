@@ -6,7 +6,8 @@ import pytest
 
 from axiom.cli import load_project, main
 from axiom.services import insights
-from axiom.services.gnn_service import IntentGraph, _file_segs
+from axiom.services.gnn_service import IntentGraph
+from axiom.services.module_paths import file_segs as _file_segs
 from axiom.services.predict_service import get_predictor
 
 
@@ -392,3 +393,145 @@ def test_dead_code_counts_guessed_callers(tmp_path):
     )
     fns, g = load_project(tmp_path)
     assert "process_payment_now" not in {d["name"] for d in insights.dead_code(g, fns)}
+
+
+MRO = {
+    "second-base": (
+        "class A:\n    def f(self):\n        pass\n\nclass B(A):\n    pass\n\n"
+        "class X:\n    def f(self):\n        pass\n\n"
+        "class C(B, X):\n    def g(self):\n        CALL\n",
+        2,
+    ),
+    "diamond": (
+        "class A:\n    def f(self):\n        pass\n\nclass B(A):\n    def h(self):\n        pass\n\n"
+        "class B2(A):\n    def f(self):\n        pass\n\n"
+        "class C(B, B2):\n    def g(self):\n        CALL\n",
+        10,
+    ),
+}
+
+
+@pytest.mark.parametrize("call", ["self.f()", "super().f()"])
+@pytest.mark.parametrize("case", MRO)
+def test_inheritance_follows_c3_method_resolution_order(tmp_path, case, call):
+    source, line = MRO[case]
+    g = build(tmp_path, {"a.py": source.replace("CALL", call)})
+    assert [g.nodes[e.target].start_line for e in g.call_edges()] == [line]
+
+
+def test_c3_order_across_files(tmp_path):
+    files = {
+        "a.py": "class A:\n    def f(self):\n        pass\n",
+        "b.py": "from a import A\n\nclass B(A):\n    def h(self):\n        pass\n",
+        "x.py": "class X:\n    def f(self):\n        pass\n",
+        "c.py": "from b import B\nfrom x import X\n\nclass C(B, X):\n"
+        "    def g(self):\n        self.f()\n",
+    }
+    g = build(tmp_path, files)
+    assert [Path(g.nodes[e.target].file_path).name for e in g.call_edges()] == ["a.py"]
+
+
+def test_unresolved_base_keeps_an_inherited_method_from_being_exact(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "a.py": "from lib import Mixin\n\nclass X:\n    def f(self):\n        pass\n\n"
+            "class C(Mixin, X):\n    def g(self):\n        self.f()\n"
+        },
+    )
+    assert [e.confidence for e in g.call_edges()] == ["import"]
+
+
+@pytest.mark.parametrize(
+    "files,target",
+    [
+        (
+            {
+                "pkg/b.py": "def f():\n    pass\n",
+                "pkg/sub/b.py": "def f():\n    pass\n",
+                "pkg/sub/a.py": "from ..b import f\n\ndef run():\n    f()\n",
+            },
+            "pkg/b.py",
+        ),
+        (
+            {
+                "pkg/__init__.py": "def f():\n    pass\n",
+                "pkg/sub/__init__.py": "def f():\n    pass\n",
+                "pkg/sub/a.py": "from .. import f\n\ndef run():\n    f()\n",
+            },
+            "pkg/__init__.py",
+        ),
+        (
+            {
+                "src/util.js": "export function f() {}\n",
+                "src/app/util.js": "export function f() {}\n",
+                "src/app/a.js": "import { f } from '../util';\nfunction run() { f() }\n",
+            },
+            "src/util.js",
+        ),
+        (
+            {
+                "tsconfig.json": '{\n  // alias\n  "compilerOptions": '
+                '{"baseUrl": ".", "paths": {"@/*": ["./src/*"],}}\n}\n',
+                "src/lib/util.ts": "export function f() {}\n",
+                "other/lib/util.ts": "export function f() {}\n",
+                "src/a.ts": "import { f } from '@/lib/util';\nfunction run() { f() }\n",
+            },
+            "src/lib/util.ts",
+        ),
+        (
+            {
+                "go.mod": "module github.com/acme/tool\n",
+                "internal/util/util.go": "package util\n\nfunc F() {}\n",
+                "vendor/x/internal/util/util.go": "package util\n\nfunc F() {}\n",
+                "cmd/main.go": 'package main\n\nimport "github.com/acme/tool/internal/util"\n\n'
+                "func run() { util.F() }\n",
+            },
+            "internal/util/util.go",
+        ),
+        (
+            {
+                "Cargo.toml": "[package]\nname = 'x'\n",
+                "src/net.rs": "pub fn f() {}\n",
+                "src/other/net.rs": "pub fn f() {}\n",
+                "src/other/a.rs": "use crate::net::f;\nfn run() { f(); }\n",
+            },
+            "src/net.rs",
+        ),
+        (
+            {
+                "Cargo.toml": "[package]\nname = 'x'\n",
+                "src/net.rs": "pub fn f() {}\n",
+                "src/other/net.rs": "pub fn f() {}\n",
+                "src/other/a.rs": "use super::net::f;\nfn run() { f(); }\n",
+            },
+            "src/other/net.rs",
+        ),
+    ],
+    ids=["py-parent", "py-package", "js-relative", "ts-alias", "go-mod", "rs-crate", "rs-super"],
+)
+def test_imports_are_anchored_to_the_importing_file(tmp_path, files, target):
+    g = build(tmp_path, files)
+    got = [
+        Path(g.nodes[e.target].file_path).relative_to(tmp_path).as_posix() for e in g.call_edges()
+    ]
+    assert got == [target]
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {
+            "lib/express.js": "export function f() {}\n",
+            "a.js": "import { f } from 'express';\nfunction run() { f() }\n",
+        },
+        {
+            "go.mod": "module github.com/acme/tool\n",
+            "x/errors/e.go": "package errors\n\nfunc F() {}\n",
+            "main.go": 'package main\n\nimport "x/errors"\n\nfunc run() { errors.F() }\n',
+        },
+    ],
+    ids=["js-package", "go-third-party"],
+)
+def test_external_specifiers_link_to_nothing(tmp_path, files):
+    assert not pairs(build(tmp_path, files))

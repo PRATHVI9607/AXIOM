@@ -35,6 +35,10 @@
 - **`REF` edges:** a function passed around by name (`run_in_executor(None, fn)`, `key=fn`,
   `arr.map(fn)`, `onClick={fn}`) is followed by blast radius, dead code and test impact.
   `GET /graph/{id}` now returns `CALLS,REF` by default.
+- **Anchored imports:** relative imports keep their level (`from ..b import f`, `./x`), tsconfig
+  `paths`/`baseUrl`, `go.mod` and the Rust crate root (`crate::`, `super::`, `self::`) decide which
+  file is meant; other bare JS specifiers are external. Inherited methods follow C3 method
+  resolution order, and nothing inherited past an unresolved base is `exact`.
 - **Call resolution:** base classes resolve through imports; receivers are typed by annotation or
   by a constructor all their bindings agree on; monorepo imports pick the nearest module and
   Python/Java imports must match the whole module path; parameters, locals and local imports

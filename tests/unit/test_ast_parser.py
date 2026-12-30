@@ -76,7 +76,7 @@ def test_javascript_arrows_methods_imports():
     assert {"plain", "arrow", "method", "Widget.render", "Widget.handler", "helperOf"} <= set(fns)
     assert ("helperOf", "") in calls(fns["arrow"])  # anonymous callback calls roll up to arrow
     assert ("update", "this") in calls(fns["Widget.render"])
-    assert fns["plain"].imports["fu"] == "api.users.fetchUser"
+    assert fns["plain"].imports["fu"] == ".api.users.fetchUser"
     assert fns["plain"].imports["lodash"] == "lodash"
 
 

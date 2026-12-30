@@ -445,7 +445,7 @@ def _py_import_targets(text: str) -> set[str]:
     out: set[str] = set()
     for frm, names, plain in _PY_IMPORT.findall(text):
         if frm:
-            frm = frm.lstrip(".")  # relative level is dropped, as in ParsedFunction.imports
+            frm = frm.lstrip(".")  # the relative level is not needed: targets match by suffix
             if frm:
                 out.add(frm)
             out.update(

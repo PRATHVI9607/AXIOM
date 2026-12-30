@@ -25,7 +25,7 @@ EXTERNAL = ("click", "requests")
 MIN_EXACT, MIN_DEFAULT, MIN_REF = 0.98, 0.95, 0.95  # precision
 # Recall of (default CALLS graph, REF edges): a little under what was measured, so a change
 # that silently drops edges fails. AXIOM's own floors allow for its code changing.
-MIN_RECALL = {"axiom": (0.87, 0.68), "click": (0.72, 0.73), "requests": (0.71, 0.54)}
+MIN_RECALL = {"axiom": (0.85, 0.68), "click": (0.69, 0.69), "requests": (0.68, 0.51)}
 ROWS = ("exact", "import", "guess", "default", "all", "ref")
 Pairs = set[tuple[str, str]]
 

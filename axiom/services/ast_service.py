@@ -1278,10 +1278,27 @@ def _class_bases(node: Any, text: Any) -> tuple[str, ...]:
 
 
 def _ancestors(bases: tuple[str, ...], known: dict[str, tuple[str, ...]]) -> list[str]:
-    """Direct bases followed by their same-file ancestors (keeps method-less mixins on the path)."""
-    out = list(bases)
-    for b in out:  # list grows while iterating: BFS; the `not in` test makes cycles finite
-        out += [a for a in known.get(b, ()) if a not in out]
+    """The bases and their same-file ancestors in method resolution order (C3)."""
+
+    def linear(name: str, seen: frozenset[str]) -> list[str]:
+        parents = [b for b in known.get(name, ()) if b not in seen]
+        return [name, *c3_merge([linear(b, seen | {name}) for b in parents], parents)]
+
+    return c3_merge([linear(b, frozenset((b,))) for b in bases], list(bases))
+
+
+def c3_merge(orders: list[list[Any]], parents: list[Any]) -> list[Any]:
+    """C3 merge of the parents' linearisations. An inconsistent hierarchy (which Python would
+    reject) falls back to the first candidate."""
+    queues = [list(q) for q in (*orders, parents) if q]
+    out: list[Any] = []
+    while queues:
+        head = next(
+            (q[0] for q in queues if not any(q[0] in other[1:] for other in queues)),
+            queues[0][0],
+        )
+        out.append(head)
+        queues = [rest for q in queues if (rest := [x for x in q if x != head])]
     return out
 
 
@@ -1478,6 +1495,22 @@ def _norm_module(path: str) -> str:
     return ".".join(segs)
 
 
+def _member(module: str, name: str) -> str:
+    """`module.name`, where a relative module may be only dots."""
+    return f"{module}.{name}" if module.rstrip(".") else module + name
+
+
+def _js_module(spec: str) -> str:
+    """`_norm_module`, keeping a relative specifier's anchor as leading dots ('./a' -> '.a')."""
+    parts = spec.strip("'\" ").split("/")
+    level = 0
+    if parts[0] in (".", ".."):
+        level = 1
+        while parts and parts[0] in (".", ".."):
+            level += parts.pop(0) == ".."
+    return "." * level + _norm_module("/".join(parts))
+
+
 def _collect_imports(node: Any, language: str, text: Any, imp: dict[str, str]) -> None:
     """Record local-name -> dotted target for one import node."""
     t = node.type
@@ -1494,22 +1527,22 @@ def _collect_imports(node: Any, language: str, text: Any, imp: dict[str, str]) -
                         imp[text(al)] = text(nm)
         else:
             mod_n = node.child_by_field_name("module_name")
-            mod = text(mod_n).lstrip(".") if mod_n is not None else ""
+            mod = "".join(text(mod_n).split()) if mod_n is not None else ""  # dots: level
             if mod and any(c.type == "wildcard_import" for c in node.children):
                 imp["*" + mod] = mod  # `from mod import *`: bare names may come from mod
             for c in node.children_by_field_name("name"):
                 if c.type == "aliased_import":
                     nm, al = c.child_by_field_name("name"), c.child_by_field_name("alias")
                     if nm is not None and al is not None:
-                        imp[text(al)] = f"{mod}.{text(nm)}" if mod else text(nm)
+                        imp[text(al)] = _member(mod, text(nm))
                 else:
                     nm_t = text(c)
-                    imp[nm_t] = f"{mod}.{nm_t}" if mod else nm_t
+                    imp[nm_t] = _member(mod, nm_t)
     elif language in ("javascript", "typescript"):
         src = node.child_by_field_name("source")
         if src is None:
             return
-        mod = _norm_module(text(src))
+        mod = _js_module(text(src))
         for c in node.named_children:
             if c.type != "import_clause":
                 continue
@@ -1524,7 +1557,7 @@ def _collect_imports(node: Any, language: str, text: Any, imp: dict[str, str]) -
                     for sp in cc.named_children:
                         nm, al = sp.child_by_field_name("name"), sp.child_by_field_name("alias")
                         if nm is not None:
-                            imp[text(al or nm)] = f"{mod}.{text(nm)}"
+                            imp[text(al or nm)] = _member(mod, text(nm))
     elif language == "go":
         path_n, name_n = node.child_by_field_name("path"), node.child_by_field_name("name")
         if path_n is None:
@@ -1581,17 +1614,17 @@ def _collect_require(node: Any, text: Any, imp: dict[str, str]) -> None:
     args = val.child_by_field_name("arguments")
     if fn is None or text(fn) != "require" or args is None or not args.named_children:
         return
-    mod = _norm_module(text(args.named_children[0]))
+    mod = _js_module(text(args.named_children[0]))
     if name.type == "identifier":
         imp[text(name)] = mod
     elif name.type == "object_pattern":
         for c in name.named_children:
             if c.type == "shorthand_property_identifier_pattern":
-                imp[text(c)] = f"{mod}.{text(c)}"
+                imp[text(c)] = _member(mod, text(c))
             elif c.type == "pair_pattern":
                 k, v = c.child_by_field_name("key"), c.child_by_field_name("value")
                 if k is not None and v is not None:
-                    imp[text(v)] = f"{mod}.{text(k)}"
+                    imp[text(v)] = _member(mod, text(k))
 
 
 # Module-level singleton used by the service layer.

@@ -13,12 +13,11 @@ _PY_BIND = """
 (parameters (identifier) @b)
 (lambda_parameters (identifier) @b)
 (default_parameter name: (identifier) @b)
-(typed_parameter . (identifier) @b type: (type) @t)
-(typed_default_parameter name: (identifier) @b type: (type) @t)
+(typed_parameter . (identifier) @b)
+(typed_default_parameter name: (identifier) @b)
 (list_splat_pattern (identifier) @b)
 (dictionary_splat_pattern (identifier) @b)
-(assignment left: (identifier) @b !type)
-(assignment left: (identifier) @b type: (type) @t)
+(assignment left: (identifier) @b)
 (pattern_list (identifier) @b)
 (tuple_pattern (identifier) @b)
 (for_statement left: (identifier) @b)
@@ -63,11 +62,8 @@ _JS_BIND = """
 (assignment_expression left: (identifier) @a)
 """
 _TS_BIND = """
-(required_parameter pattern: (identifier) @b !type)
-(required_parameter pattern: (identifier) @b type: (type_annotation (_) @t))
-(optional_parameter pattern: (identifier) @b !type)
-(optional_parameter pattern: (identifier) @b type: (type_annotation (_) @t))
-(variable_declarator name: (identifier) @b type: (type_annotation (_) @t))
+(required_parameter pattern: (identifier) @b)
+(optional_parameter pattern: (identifier) @b)
 """
 _JS_VALUE = """
 (arguments [(identifier) (member_expression)] @v)
@@ -102,7 +98,7 @@ class Scope:
 
 def _type_name(text: str) -> str:
     """Class named by an annotation: `Foo`, `mod.Foo`, `Foo | None`, `Optional["Foo"]`; else ""."""
-    text = text.replace('"', "").replace("'", "").strip()
+    text = text.replace('"', "").replace("'", "").lstrip(": ").strip()
     for wrapper in ("Optional[", "typing.Optional["):
         if text.startswith(wrapper) and text.endswith("]"):
             text = text[len(wrapper) : -1]
@@ -125,11 +121,14 @@ def _constructed(node: Any) -> str:
     return name if parts[-1][:1].isupper() and all(p.isidentifier() for p in parts) else ""
 
 
-def _binding_type(node: Any, annotation: Any) -> str | None:
+def _binding_type(node: Any) -> str | None:
     """Class this one binding gives its name; "" if unknown, None if it says nothing."""
-    if annotation is not None:
-        return _type_name(annotation.text.decode("utf-8", "replace"))
     parent = node.parent
+    if (annotation := parent.child_by_field_name("type")) is not None:
+        first = parent.child_by_field_name("name") or parent.child_by_field_name("left")
+        first = first or parent.child_by_field_name("pattern") or parent.named_children[0]
+        if first == node:
+            return _type_name((annotation.text or b"").decode("utf-8", "replace"))
     if parent.type in ("assignment", "named_expression", "variable_declarator"):
         target = parent.child_by_field_name("left") or parent.child_by_field_name("name")
     elif parent.type == "assignment_expression":
@@ -138,8 +137,6 @@ def _binding_type(node: Any, annotation: Any) -> str | None:
         return ""  # parameter, loop variable, unpacking...
     if target != node:
         return ""
-    if parent.child_by_field_name("type") is not None:
-        return None  # the annotated pattern reports this one
     value = parent.child_by_field_name("right") or parent.child_by_field_name("value")
     if value is None or value.type in ("none", "null", "undefined"):
         return None
@@ -168,31 +165,28 @@ def scan_scope(fn: ParsedFunction, children: Sequence[tuple[int, int]] = ()) -> 
         if not wrapped.has_error:
             root = wrapped
 
-    def text(n: Any) -> str:
-        return n.text.decode("utf-8", "replace")  # type: ignore[no-any-return]
-
     outer: set[str] = set()  # `global x` / `nonlocal x`: assigned here, bound elsewhere
     kinds: dict[str, set[str]] = {}
-    for _, caps in QueryCursor(_query(grammar, parser)).matches(root):
-        tag = next(t for t in ("b", "a", "m", "g", "v") if t in caps)
-        node = caps[tag][0]
-        line = fn.start_line + node.start_point[0]
-        if any(a <= line <= b for a, b in children):
-            continue
-        name = text(node)
-        if tag == "v":
-            base, _, name = name.rpartition(".")
-            out.values.add((base, name))
-        elif tag == "g":
-            outer.add(name)
-        elif tag == "m":
-            out.imported.add(name)
-        else:
-            if tag == "b":
-                out.bound.add(name)
-            kind = _binding_type(node, caps["t"][0] if "t" in caps else None)
-            if kind is not None:
-                kinds.setdefault(name, set()).add(kind)
+    captures = QueryCursor(_query(grammar, parser)).captures(root)
+    for tag, nodes in captures.items():
+        for node in nodes:
+            if children:
+                line = fn.start_line + node.start_point[0]
+                if any(a <= line <= b for a, b in children):
+                    continue
+            name = (node.text or b"").decode("utf-8", "replace")
+            if tag == "v":
+                base, _, name = name.rpartition(".")
+                out.values.add((base, name))
+            elif tag == "g":
+                outer.add(name)
+            elif tag == "m":
+                out.imported.add(name)
+            else:
+                if tag == "b":
+                    out.bound.add(name)
+                if (kind := _binding_type(node)) is not None:
+                    kinds.setdefault(name, set()).add(kind)
     out.bound -= outer
     out.types = {n: next(iter(k)) for n, k in kinds.items() if len(k) == 1 and "" not in k}
     return out

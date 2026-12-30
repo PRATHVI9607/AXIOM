@@ -18,6 +18,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -349,6 +350,8 @@ class ASTParser:
         code = data
         if language == "c" and b"__cplusplus" in data:
             code = _C_CPLUSPLUS.sub(_spaces, data)  # same offsets: text still comes from data
+        if language in ("c", "cpp") and b"#el" in code:
+            code = _C_TWO_HEADS.sub(_first_head, code)
         tree = parser.parse(code)
         chunks = []
         if language in ("c", "cpp") and tree.root_node.has_error:
@@ -609,6 +612,14 @@ _C_SEMI = re.compile(
     + _C_GAP
     + rb"(?:if|switch|for|while|return|do)\b)"
 )
+# `#ifdef` choosing between two function heads for one body: only the first arm can stay
+_C_HEAD_ARM = rb"(?!(?:if|for|while|switch|else|return|do)\b)[A-Za-z_][^#;{}]*\)[ \t]*\r?\n"
+_C_TWO_HEADS = re.compile(
+    rb"^([ \t]*#[ \t]*if[^\n]*\n)(" + _C_HEAD_ARM + rb")"
+    rb"((?:[ \t]*#[ \t]*el(?:se|if)\b[^\n]*\n" + _C_HEAD_ARM + rb")+[ \t]*#[ \t]*endif\b[^\n]*)"
+    rb"(?=\s*\{)",
+    re.M,
+)
 _C_WORDS = frozenset(
     {b"if", b"else", b"for", b"while", b"do", b"switch", b"return", b"case", b"goto", b"sizeof"}
 )
@@ -639,6 +650,12 @@ def _spaces(m: re.Match[bytes]) -> bytes:
     return re.sub(rb"[^\r\n]", b" ", m.group())
 
 
+def _first_head(m: re.Match[bytes]) -> bytes:
+    """A `_C_TWO_HEADS` match with everything but the first head blanked."""
+    opening, rest = (re.sub(rb"[^\r\n]", b" ", m[i]) for i in (1, 3))
+    return opening + m[2] + rest
+
+
 def _is_definition_name(leaf: Any) -> bool:
     """Is this the name of a function the parser already found (`f(x) __releases(l) {`)?"""
     node = leaf.parent
@@ -652,15 +669,23 @@ def _is_definition_name(leaf: Any) -> bool:
     return node is not None and node.type == "function_definition"
 
 
+@cache
+def _broken_query(language: Any) -> Any:
+    """`_C_BROKEN_Q` compiled once per grammar (compiling costs more than running it)."""
+    from tree_sitter import Query
+
+    return Query(language, _C_BROKEN_Q)
+
+
 def _recover_c(parser: Any, data: bytes, tree: Any) -> list[tuple[int, int, Any]]:
     """(start, end, tree) for each broken top-level chunk that reads better on its own.
 
     Only that chunk is parsed (`included_ranges`, so offsets stay those of the file), with what the
     grammar cannot read blanked: the cost follows the broken code, not the file size.
     """
-    from tree_sitter import Parser, Query, QueryCursor
+    from tree_sitter import Parser, QueryCursor
 
-    cursor = QueryCursor(Query(parser.language, _C_BROKEN_Q))
+    cursor = QueryCursor(_broken_query(parser.language))
     found = cursor.captures(tree.root_node)
     broken = found.get("e", [])
     if not broken:

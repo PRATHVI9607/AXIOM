@@ -287,6 +287,9 @@ def test_c_real_world_recovery(fixture: str, expected: list[tuple[str, int]]) ->
 
 # name, start line and calls of every unit; each file is a reviewer repro against real C
 _C_REPROS: dict[str, list[tuple[str, int, list[str]]]] = {
+    "ifdef_head.c": [("f", 2, ["FOO", "g"]), ("k", 10, ["h"])],
+    "ifdef_head_clean.c": [("f", 2, ["g"]), ("k", 9, ["h"])],
+    "ifdef_head_real.c": [("f", 2, ["g"])],
     "macro_without_semicolon.c": [
         ("set", 1, ["GET_NUMERIC_TYPE", "apply"]),
         ("get", 13, ["GET_NUMERIC_TYPE", "format", "memory", "plain", "make"]),

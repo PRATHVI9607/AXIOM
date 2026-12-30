@@ -145,7 +145,10 @@ def _write_token(path: Path, token: str) -> None:
 
 
 def _ask_tracer(port: int, token: str, command: str) -> str:
-    """Send a command to the local tracer: "ok", "down" or "foreign" (holds the port only)."""
+    """Send a command to the local tracer.
+
+    "ok", "down" (nothing listens), "silent" (no answer in time) or "foreign" (wrong token).
+    """
     from axiom.core import tracer_protocol
 
     if not token:  # nothing to authenticate with (never started): only the port can tell
@@ -154,7 +157,9 @@ def _ask_tracer(port: int, token: str, command: str) -> str:
         asyncio.run(tracer_protocol.request("127.0.0.1", port, token, command))
     except ConnectionRefusedError:
         return "down"
-    except (OSError, TimeoutError, ValueError):
+    except (TimeoutError, ConnectionResetError):  # hung, or at its connection cap
+        return "silent"
+    except (OSError, ValueError):
         return "foreign"
     return "ok"
 
@@ -191,6 +196,10 @@ def cmd_trace(args: argparse.Namespace) -> int:
         f"something on port {port} does not prove it holds the tracer token; "
         "find it with `ss -ltnp` (it was not touched)"
     )
+    if state == "silent":
+        return fail(
+            f"tracer not responding on port {port}; try again, or find the process with `ss -ltnp`"
+        )
     if args.stop:
         if state == "foreign":
             return fail(foreign)

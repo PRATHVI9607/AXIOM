@@ -222,3 +222,13 @@ async def test_token_file_read_off_loop_and_only_after_it_changes(tmp_path, monk
         assert len(reads) == 2
     finally:
         srv.close()
+
+
+async def test_status_check_does_not_pull_events(monkeypatch):
+    ring = _ring()
+    monkeypatch.setattr(ring, "snapshot", lambda *_a: pytest.fail("status shipped the ring"))
+    srv = start_server("127.0.0.1", 0, ring, "tok")
+    try:
+        assert await _client(srv.getsockname()[1]).is_available() is True
+    finally:
+        srv.close()

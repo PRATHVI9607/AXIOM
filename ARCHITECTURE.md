@@ -157,8 +157,10 @@ sequenceDiagram
     rect rgb(127, 29, 29)
     note over W,D: Stage 3 — Runtime fusion
     W->>T: summarize()
-    T->>D: TCP connect :8770
-    D-->>T: {"events": [...]} (or connection refused)
+    T->>D: TCP connect :8770, client nonce
+    D-->>T: tracer nonce + HMAC(token, "tracer") (or connection refused)
+    T->>D: HMAC(token, "client", "events") + command
+    D-->>T: {"events": [...]}
     T-->>W: per-process counts (empty = static-only mode)
     end
 
@@ -300,6 +302,12 @@ flowchart LR
 - The daemon runs as root in its **own process**. The API never loads BCC and never needs root.
 - The daemon's reply carries `events` and a `histograms` map (`{comm: {category: count}}`, from the `sys_hist` BPF map); clients that read only `events` are unaffected.
 - **Graceful degradation:** if the daemon is down, `fetch_events` returns `[]`. All runtime features become 0 and AXIOM runs in static-only mode.
+
+**Tracer transport.** API/CLI and tracer prove to each other that they hold the token (HMAC
+challenge-response, [tracer_protocol.py](axiom/core/tracer_protocol.py)); the token is never sent,
+and each connection has a 2 s deadline with at most 64 at once. Replies are not encrypted or MACed,
+and a local process can still crowd the 64 slots. Possible future hardening: a Unix socket with file
+permissions for same-host setups (TCP stays for WSL).
 
 ### Stage 4 — Intent graph and risk scoring ([gnn_service.py](axiom/services/gnn_service.py))
 

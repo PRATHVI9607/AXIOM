@@ -14,6 +14,7 @@ Normally started by `axiom trace`. By hand:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hmac
 import json
 import logging
@@ -28,10 +29,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from axiom.core.tracer_protocol import MAX_LINE, proof
+from axiom.core.tracer_protocol import MAX_LINE, is_nonce, proof
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [ebpf] %(message)s")
 logger = logging.getLogger(__name__)
+
+CLIENT_DEADLINE_S = 2.0  # whole handshake + reply, however slowly the bytes arrive
+MAX_CLIENTS = 64  # concurrent connections; excess ones are closed at once
 
 BPF_SOURCE = Path(__file__).resolve().parent.parent / "ebpf" / "syscall_tracer.bpf.c"
 
@@ -96,21 +100,21 @@ def read_histograms(bpf: Any) -> dict[str, dict[str, int]]:
     return out
 
 
-def _serve_client(
-    conn: socket.socket,
+async def _serve_client(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
     token: str,
     ring: RingBuffer,
     histograms: Callable[[], dict[str, dict[str, int]]] | None,
     stop: Callable[[], object] | None,
 ) -> None:
     """One handshake and command; see ``axiom.core.tracer_protocol``."""
-    with conn.makefile("rb") as lines:
-        cnonce = lines.readline(MAX_LINE).strip()
-        if not cnonce:
-            return
-        snonce = secrets.token_hex(32).encode()
-        conn.sendall(snonce + b" " + proof(token, b"tracer", cnonce, snonce) + b"\n")
-        answer = lines.readline(MAX_LINE).split()
+    cnonce = (await reader.readline()).rstrip(b"\n")
+    if not is_nonce(cnonce):
+        return
+    snonce = secrets.token_hex(32).encode()
+    writer.write(snonce + b" " + proof(token, b"tracer", cnonce, snonce) + b"\n")
+    answer = (await reader.readline()).split()
     if len(answer) != 2 or not hmac.compare_digest(
         answer[0], proof(token, b"client", cnonce, snonce, answer[1])
     ):
@@ -125,9 +129,69 @@ def _serve_client(
         reply = {"ok": True}
     else:
         return
-    conn.sendall(json.dumps(reply).encode() + b"\n")
+    writer.write(json.dumps(reply).encode() + b"\n")
+    await writer.drain()
     if command == b"stop" and stop is not None:
+        writer.close()
+        await writer.wait_closed()  # the reply is out before the tracer exits
         stop()
+
+
+class TracerServer:
+    """Listening socket plus the thread running its asyncio loop."""
+
+    def __init__(
+        self,
+        sock: socket.socket,
+        token: str,
+        ring: RingBuffer,
+        histograms: Callable[[], dict[str, dict[str, int]]] | None,
+        stop: Callable[[], object] | None,
+    ) -> None:
+        self._sock = sock
+        self._address: tuple[str, int] = sock.getsockname()
+        self._args = (token, ring, histograms, stop)
+        self._loop = asyncio.new_event_loop()
+        self._closing = asyncio.Event()
+        self._clients = 0
+        self._thread = threading.Thread(
+            target=self._loop.run_until_complete, args=(self._serve(),), daemon=True
+        )
+        self._thread.start()
+
+    def getsockname(self) -> tuple[str, int]:
+        """The bound address."""
+        return self._address
+
+    def close(self) -> None:
+        """Stop listening, drop open connections and end the thread."""
+        if self._loop.is_closed():
+            return
+        self._loop.call_soon_threadsafe(self._closing.set)
+        self._thread.join()
+        self._loop.close()
+
+    async def _serve(self) -> None:
+        server = await asyncio.start_server(self._handle, sock=self._sock, limit=MAX_LINE)
+        await self._closing.wait()
+        server.close()
+        tasks = asyncio.all_tasks() - {asyncio.current_task()}
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        if self._clients >= MAX_CLIENTS:
+            writer.close()
+            return
+        self._clients += 1
+        try:
+            await asyncio.wait_for(_serve_client(reader, writer, *self._args), CLIENT_DEADLINE_S)
+        except (TimeoutError, OSError, ValueError) as exc:  # ValueError: over-long line
+            logger.warning("Client dropped: %r", exc)
+        finally:
+            self._clients -= 1
+            writer.close()
 
 
 def start_server(
@@ -137,31 +201,21 @@ def start_server(
     token: str,
     histograms: Callable[[], dict[str, dict[str, int]]] | None = None,
     stop: Callable[[], object] | None = None,
-) -> socket.socket:
-    """Bind and serve authenticated clients in a daemon thread; returns the listening socket.
+) -> TracerServer:
+    """Bind (errors raise here) and serve authenticated clients in a daemon thread.
 
     The ``events`` reply is ``{"events": [...]}`` plus, when ``histograms`` is given, a
     ``"histograms"`` key. ``stop`` enables the authenticated ``stop`` command."""
-    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind((host, port))
-    srv.listen(8)
-
-    def serve() -> None:
-        while True:
-            try:
-                conn, _ = srv.accept()
-            except OSError:  # socket closed
-                return
-            with conn:
-                conn.settimeout(2.0)
-                try:
-                    _serve_client(conn, token, ring, histograms, stop)
-                except (OSError, ValueError) as exc:
-                    logger.warning("Client send failed: %s", exc)
-
-    threading.Thread(target=serve, daemon=True).start()
-    return srv
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        sock.listen(MAX_CLIENTS)
+    except OSError:
+        sock.close()
+        raise
+    return TracerServer(sock, token, ring, histograms, stop)
 
 
 def run_tracer(host: str, port: int, uid: int | None, comms: list[str], token: str) -> None:
@@ -194,7 +248,6 @@ def run_tracer(host: str, port: int, uid: int | None, comms: list[str], token: s
         pass
     finally:
         logger.info("Shutting down tracer.")
-        srv.shutdown(socket.SHUT_RDWR)  # wakes accept(); close() alone leaves it listening
         srv.close()
 
 

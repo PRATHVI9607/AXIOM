@@ -87,7 +87,11 @@ class EbpfTracerClient:
         return [self._to_event(e) for e in (await self._fetch(timeout)).get("events", [])]
 
     async def _fetch(self, timeout: float) -> dict[str, Any]:  # noqa: ASYNC109
-        """The daemon's reply (``events`` plus optional ``histograms``), {} if it is down.
+        """The daemon's reply (``events`` plus optional ``histograms``), {} if it is down."""
+        return await self._request("events", timeout)
+
+    async def _request(self, command: str, timeout: float) -> dict[str, Any]:  # noqa: ASYNC109
+        """Reply to ``command``, {} if the daemon is down.
 
         Nothing is accepted from a listener that has not proved it holds the token."""
         if not self.enabled:
@@ -97,7 +101,7 @@ class EbpfTracerClient:
             self._last_ok = False
             return {}
         try:
-            payload = await tracer_protocol.request(*self._addr, token, "events", timeout)
+            payload = await tracer_protocol.request(*self._addr, token, command, timeout)
         except (TimeoutError, OSError, ValueError) as exc:  # ValueError: bad proof/JSON/too long
             if self._last_ok:  # only log the transition to down, avoid spam
                 logger.warning("eBPF tracer unreachable, static-only mode: %s", exc)
@@ -113,7 +117,7 @@ class EbpfTracerClient:
         now = time.monotonic()
         if now - self._avail[0] < AVAILABILITY_TTL_S:
             return self._avail[1]
-        await self.fetch_events(timeout=1.0)
+        await self._request("ping", 1.0)  # not "events": no need to ship and parse the ring
         self._avail = (now, self._last_ok)
         return self._last_ok
 

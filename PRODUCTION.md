@@ -76,8 +76,8 @@ Put the DB password and JWT keys in a Kubernetes Secret, not `values.yaml`.
 ## 5. eBPF runtime tracing (Linux hosts only)
 
 Run the tracer as a **separate privileged process/sidecar**, never in the API pod
-(Critical Rule #2). On a node: `sudo python3 -m axiom.workers.ebpf_worker --port 8770`
-with `CAP_BPF` + `CAP_PERFMON`. In k8s, a privileged DaemonSet. Off Linux, AXIOM
+(Critical Rule #2). On a node: `sudo --preserve-env=AXIOM_EBPF_TOKEN python3 -m axiom.workers.ebpf_worker --port 8770`
+(or `--token-file` with a 0600 file) with `CAP_BPF` + `CAP_PERFMON`, and the same token on the API. In k8s, a privileged DaemonSet. Off Linux, AXIOM
 runs static-only automatically.
 
 ## 6. Models

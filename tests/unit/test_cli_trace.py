@@ -9,6 +9,7 @@ import socket
 import stat
 import subprocess
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -132,7 +133,6 @@ def test_start_leaves_a_foreign_listener_and_the_token_alone(data_home, monkeypa
         assert cli.main(["trace"]) == cli.EXIT_ERROR
         assert cli.main(["trace", "--stop"]) == cli.EXIT_ERROR
     finally:
-        srv.shutdown(socket.SHUT_RDWR)
         srv.close()
     assert calls == [] and tok.read_text() == "old\n"
     assert "does not prove" in capsys.readouterr().err
@@ -164,7 +164,6 @@ def test_stop_goes_over_the_authenticated_socket(data_home, monkeypatch, capsys)
         assert not stopped.is_set()
         assert cli.main(["trace", "--stop"]) == 0 and stopped.wait(2)
     finally:
-        srv.shutdown(socket.SHUT_RDWR)
         srv.close()
     assert calls == []  # no sudo, no kill
     assert "tracer stopped" in capsys.readouterr().out
@@ -176,7 +175,7 @@ def test_stop_without_the_token_is_refused():
     try:
         port = srv.getsockname()[1]
         with socket.create_connection(("127.0.0.1", port), timeout=2) as s, s.makefile("rb") as f:
-            s.sendall(b"cnonce\n")
+            s.sendall(b"c" * 64 + b"\n")
             f.readline()
             s.sendall(b"0" * 64 + b" stop\n")
             assert f.readline() == b""
@@ -184,7 +183,6 @@ def test_stop_without_the_token_is_refused():
             asyncio.run(tracer_protocol.request("127.0.0.1", port, "wrong", "stop"))
         assert not stopped.is_set()
     finally:
-        srv.shutdown(socket.SHUT_RDWR)
         srv.close()
 
 
@@ -296,3 +294,117 @@ def test_token_file_must_be_private_and_not_a_symlink(tmp_path):
     link.symlink_to(tok)
     with pytest.raises(OSError):
         read_token_file(str(link), os.getuid())
+
+
+def _raw(port: int, cnonce: bytes, answer) -> tuple[bytes, bytes, bytes]:
+    """Speak the protocol by hand; returns (tracer nonce, tracer proof, reply line)."""
+    with socket.create_connection(("127.0.0.1", port), timeout=2) as s, s.makefile("rb") as f:
+        s.sendall(cnonce + b"\n")
+        snonce, tracer_proof = f.readline().split()
+        s.sendall(answer(cnonce, snonce, tracer_proof) + b"\n")
+        return snonce, tracer_proof, f.readline()
+
+
+@pytest.fixture
+def server():
+    stopped = threading.Event()
+    srv = start_server("127.0.0.1", 0, RingBuffer(), "tok", stop=stopped.set)
+    yield srv.getsockname()[1], stopped
+    srv.close()
+
+
+def _ask(port: int, command: str) -> dict:
+    return asyncio.run(tracer_protocol.request("127.0.0.1", port, "tok", command))
+
+
+def test_reflected_tampered_and_replayed_proofs_are_rejected(server):
+    port, stopped = server
+    nonce = b"a" * 64
+    mac = tracer_protocol.proof
+
+    def valid(command, snonce=None):
+        def answer(c, sn, _pr):
+            return mac("tok", b"client", c, snonce or sn, command) + b" " + command
+
+        return answer
+
+    assert _raw(port, nonce, lambda _c, _sn, pr: pr + b" stop")[2] == b""  # reflection
+    tampered = _raw(port, nonce, lambda c, sn, _p: mac("tok", b"client", c, sn, b"ping") + b" stop")
+    assert tampered[2] == b""
+    first_nonce, _, reply = _raw(port, nonce, valid(b"ping"))
+    assert reply == b'{"ok": true}\n'
+    assert _raw(port, nonce, valid(b"stop", first_nonce))[2] == b""  # replay
+    assert not stopped.is_set()
+
+
+@pytest.mark.parametrize("command", ["ping", "stop"])
+def test_trickling_client_does_not_delay_others(server, command):
+    port, _ = server
+    with socket.create_connection(("127.0.0.1", port)) as slow:
+        slow.send(b"a")
+        start = time.monotonic()
+        assert _ask(port, command) == {"ok": True}
+        assert time.monotonic() - start < 1.0
+
+
+def test_client_deadline_is_total_not_per_read(server, monkeypatch):
+    monkeypatch.setattr(ebpf_worker, "CLIENT_DEADLINE_S", 0.4)
+    with socket.create_connection(("127.0.0.1", server[0]), timeout=2) as slow:
+        start = time.monotonic()
+        with pytest.raises(OSError):  # reset/broken pipe once the tracer hangs up
+            while time.monotonic() - start < 2:
+                slow.send(b"a")
+                time.sleep(0.1)
+        assert time.monotonic() - start < 1.0
+
+
+def test_connections_over_the_cap_are_closed_at_once(server, monkeypatch, capsys):
+    monkeypatch.setattr(ebpf_worker, "MAX_CLIENTS", 2)
+    port, _ = server
+    held = [socket.create_connection(("127.0.0.1", port), timeout=2) for _ in range(2)]
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1) as extra:
+            assert extra.recv(1) == b""
+        assert cli._ask_tracer(port, "tok", "ping") == "silent"
+    finally:
+        for s in held:
+            s.close()
+
+
+@pytest.mark.parametrize("cnonce", [b"x", b"A" * 64, b"a" * 63, b"a" * 30 + b"\0" + b"a" * 33])
+def test_tracer_rejects_malformed_client_nonce(server, cnonce):
+    with socket.create_connection(("127.0.0.1", server[0]), timeout=2) as s:
+        s.sendall(cnonce + b"\n")
+        assert s.recv(200) == b""
+
+
+@pytest.mark.parametrize(
+    "snonce,padding", [(b"x", 0), (b"a" * 30 + b"\0" + b"a" * 33, 0), (b"a" * 64, 100_000)]
+)
+async def test_client_rejects_malformed_or_oversized_hello(snonce, padding):
+    async def handle(reader, writer):
+        cnonce = (await reader.readline()).strip()
+        mac = tracer_protocol.proof("tok", b"tracer", cnonce, snonce)
+        writer.write(snonce + b" " * (padding + 1) + mac + b"\n")
+        await reader.readline()
+        writer.write(b'{"ok": true}\n')
+        writer.close()
+
+    srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+    try:
+        port = srv.sockets[0].getsockname()[1]
+        with pytest.raises(ValueError):
+            await tracer_protocol.request("127.0.0.1", port, "tok", "ping")
+    finally:
+        srv.close()
+
+
+@pytest.mark.parametrize("argv", [["trace"], ["trace", "--stop"]])
+def test_hung_listener_is_reported_as_not_responding(data_home, monkeypatch, capsys, argv):
+    calls = _fake_run(monkeypatch)
+    cli._write_token(data_home / "axiom" / "ebpf.tok", "tok")
+    with socket.socket() as hung:  # accepts into its backlog, never answers
+        hung.bind(("127.0.0.1", Settings().ebpf_tracer_port))
+        hung.listen()
+        assert cli.main(argv) == cli.EXIT_ERROR
+    assert "not responding" in capsys.readouterr().err and calls == []

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from axiom import cli
+from axiom.services.patch_service import PatchGenerator
 
 VULN = """\
 import os
@@ -327,3 +328,24 @@ def test_text_hides_quiet_rows_and_says_nothing_risky(
     assert "Worth a look" not in out  # nothing has signals
     assert cli.main(["check", str(tmp_path), "--no-cache", "--all"]) == 0
     assert "Worth a look:" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fmt", ["text", "json", "sarif"])
+def test_check_fails_and_names_files_it_could_not_scan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, fmt: str
+) -> None:
+    (tmp_path / "broken.py").write_text(
+        "import hashlib\n\ndef a(d):\n    return hashlib.md5(d).hexdigest()\n"
+    )
+
+    def crash(*_args: object) -> None:
+        raise KeyError("detector bug")
+
+    monkeypatch.setattr(PatchGenerator, "_generate", crash)
+    assert cli.main(["check", str(tmp_path), "--format", fmt, "--no-cache"]) == cli.EXIT_ERROR
+    out = capsys.readouterr().out
+    assert "broken.py" in out and "detector bug" in out
+    if fmt == "json":
+        assert [f["file"] for f in json.loads(out)["failed_files"]] == ["broken.py"]
+    if fmt == "sarif":
+        assert json.loads(out)["runs"][0]["invocations"][0]["executionSuccessful"] is False

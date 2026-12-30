@@ -289,7 +289,8 @@ def run_check(
     excl_changed = [p for p in excluded if scope is not None and resolved_of[p] in scope]
     tasks = [(p, scope is None or resolved_of[p] in scope, test_of[p]) for p in files]
     tasks += [(p, False, test_of[p]) for p in excl_changed]
-    scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None)
+    failed: list[tuple[str, str]] = []
+    scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None, failed)
     functions = [f for fns, _ in scanned[: len(files)] for f in fns]
     excluded_changed_functions = sum(len(fns) for fns, _ in scanned[len(files) :])
     patches_by_file = {p: c for (p, want, _), (_, c) in zip(tasks, scanned, strict=True) if want}
@@ -382,7 +383,7 @@ def run_check(
             )
     findings.sort(key=lambda f: f.risk, reverse=True)
 
-    summary = {
+    summary: dict[str, Any] = {
         "version": __version__,
         "root": str(root),
         "base": base,
@@ -396,11 +397,16 @@ def run_check(
         "functions_in_scope": len(in_scope),
         "health": get_gnn().codebase_health(graph),
     }
+    if failed:  # absent when every file was scanned
+        summary["failed_files"] = [{"file": rel(p), "error": why} for p, why in failed]
     return findings, summary, rel_base
 
 
 def _sarif(
-    findings: list[Finding], threshold: float, notes: list[Note] | None = None
+    findings: list[Finding],
+    threshold: float,
+    notes: list[Note] | None = None,
+    failed_files: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Render findings as SARIF 2.1.0 (GitHub code scanning compatible); notes are level "note"."""
     rules: dict[str, dict[str, Any]] = {
@@ -461,7 +467,7 @@ def _sarif(
                 "locations": loc(n.file, n.line),
             }
         )
-    return {
+    sarif: dict[str, Any] = {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
         "runs": [
@@ -478,6 +484,17 @@ def _sarif(
             }
         ],
     }
+    if failed_files:
+        sarif["runs"][0]["invocations"] = [
+            {
+                "executionSuccessful": False,
+                "toolExecutionNotifications": [
+                    {"level": "error", "message": {"text": f"{f['file']}: {f['error']}"}}
+                    for f in failed_files
+                ],
+            }
+        ]
+    return sarif
 
 
 def _gh_escape(s: str) -> str:
@@ -527,6 +544,9 @@ def _render_text(
             f"{summary['skipped_vendored']} files skipped as minified/vendored "
             "(see skipped_vendored_files in --format json)"
         )
+    if broken := summary.get("failed_files"):
+        lines.append(f"{len(broken)} files failed to scan; results are incomplete:")
+        lines.extend(f"  {b['file']}: {b['error']}" for b in broken)
     lines.append(f"{over} at/above risk {threshold}; {n_patch} patch candidates ({n_ver} verified)")
 
     def row(f: Finding) -> None:
@@ -603,7 +623,7 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
     if fmt == "json":
         print(json.dumps(report, indent=2))
     elif fmt == "sarif":
-        print(json.dumps(_sarif(findings, threshold, notes), indent=2))
+        print(json.dumps(_sarif(findings, threshold, notes, summary.get("failed_files")), indent=2))
     elif fmt == "github":
         for f in findings:
             if f.risk >= threshold:
@@ -627,10 +647,13 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
 
     if getattr(args, "sarif", ""):
         Path(args.sarif).write_text(
-            json.dumps(_sarif(findings, threshold, notes)), encoding="utf-8"
+            json.dumps(_sarif(findings, threshold, notes, summary.get("failed_files"))),
+            encoding="utf-8",
         )
     if args.json:
         Path(args.json).write_text(json.dumps(report, indent=2), encoding="utf-8")
+    if summary.get("failed_files"):  # an unscanned file must never pass, or look like a finding
+        return EXIT_ERROR
     return EXIT_GATE if failed else EXIT_OK
 
 

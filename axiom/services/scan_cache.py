@@ -176,9 +176,15 @@ def _compute(todo: list[Task], jobs: int) -> list[dict[str, Any]]:
 
 
 def scan_files(
-    tasks: list[Task], jobs: int = 1, cache_dir: Path | None = None
+    tasks: list[Task],
+    jobs: int = 1,
+    cache_dir: Path | None = None,
+    failed: list[tuple[str, str]] | None = None,
 ) -> list[tuple[list[ParsedFunction], list[Candidate]]]:
-    """Scan each (path, want_patches, is_test) task; results in task order, cached by content."""
+    """Scan each (path, want_patches, is_test) task; results in task order, cached by content.
+
+    Files that could not be (fully) scanned are appended to `failed` as (path, reason).
+    """
     keys = [_key(p, t) if cache_dir else None for p, _, t in tasks]
     hits: dict[int, dict[str, Any]] = {}
     for i, k in enumerate(keys):
@@ -193,6 +199,8 @@ def scan_files(
     for i, res in zip(miss, computed, strict=True):
         for w in res["warn"]:
             logger.warning(w)
+            if failed is not None:
+                failed.append((tasks[i][0], w))
         out[i] = (
             [ParsedFunction.from_dict(d) for d in res["functions"]],
             [Candidate(**{k: d[k] for k in _PATCH_KEYS}) for d in res["patches"] or []],

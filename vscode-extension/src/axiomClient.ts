@@ -1,5 +1,6 @@
 // axiomClient.ts — typed HTTP client for the AXIOM backend: timeouts, encoded paths, typed errors, token refresh.
 import * as vscode from "vscode";
+import type { Patch } from "./patches";
 import { AxiomError, type DeadFunction, type ImpactResult } from "./util";
 
 export interface HealthResponse {
@@ -51,6 +52,7 @@ interface TokenPair {
 
 const T_ANALYZE = 10_000;
 const T_DEFAULT = 5_000;
+const T_PATCH = 30_000;
 const enc = encodeURIComponent;
 
 export class AxiomClient {
@@ -181,6 +183,15 @@ export class AxiomClient {
 
   getImpact(projectId: string, changedFiles: string[]): Promise<ImpactResult> {
     return this.request(`/api/v1/insights/${enc(projectId)}/impact`, { method: "POST", body: JSON.stringify({ changed_files: changedFiles }) }, T_ANALYZE);
+  }
+
+  /** Detect and patch risks in one file; long timeout because opt-in LLM patches are slow. */
+  generatePatches(projectId: string, filePath: string): Promise<Patch[]> {
+    return this.request(`/api/v1/patches/${enc(projectId)}/generate`, { method: "POST", body: JSON.stringify({ file_path: filePath }) }, T_PATCH);
+  }
+
+  async setPatchStatus(projectId: string, patchId: string, action: "accept" | "reject"): Promise<void> {
+    await this.request(`/api/v1/patches/${enc(projectId)}/${enc(patchId)}/${action}`, { method: "POST" });
   }
 
   async createProject(name: string, rootPath: string): Promise<string> {

@@ -8,6 +8,7 @@ let proc: ChildProcess | undefined;
 let output: vscode.OutputChannel | undefined;
 let starting: Promise<boolean> | undefined;
 const START_TIMEOUT_S = 30;
+const KILL_GRACE_MS = 5_000;
 let venvNoticeShown = false;
 let storageDir: string | undefined;
 
@@ -93,8 +94,18 @@ async function waitForHealth(child: ChildProcess | undefined, seconds: number): 
   return false;
 }
 
-function kill(child: ChildProcess): void {
-  if (child.exitCode === null && !child.killed) child.kill();
+/** SIGTERM, then SIGKILL after a grace period; resolves once the child is gone and holds no database lock. */
+function kill(child: ChildProcess): Promise<void> {
+  // No pid: the spawn itself failed, so there will be no `exit` event.
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const force = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS);
+    child.once("exit", () => {
+      clearTimeout(force);
+      resolve();
+    });
+    child.kill();
+  });
 }
 
 async function start(): Promise<boolean> {
@@ -133,7 +144,7 @@ async function start(): Promise<boolean> {
         proc = child;
         return true;
       }
-      kill(child); // never leave a half-started child behind before trying the next candidate
+      await kill(child); // never leave a half-started child behind before trying the next candidate
     }
     log().appendLine("No backend could be started. Install it with `pip install loki-axiom`, or set axiom.pythonPath / axiom.serverUrl.");
     void vscode.window
@@ -154,6 +165,6 @@ export async function ensureBackend(): Promise<boolean> {
 }
 
 export function stopBackend(): void {
-  if (proc) kill(proc);
+  if (proc) void kill(proc);
   proc = undefined;
 }

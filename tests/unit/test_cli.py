@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 
 from axiom import cli
+from axiom.services.ast_service import get_parser
+from axiom.services.patch_service import PatchGenerator
 
 VULN = """\
 import os
@@ -327,3 +329,116 @@ def test_text_hides_quiet_rows_and_says_nothing_risky(
     assert "Worth a look" not in out  # nothing has signals
     assert cli.main(["check", str(tmp_path), "--no-cache", "--all"]) == 0
     assert "Worth a look:" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fmt", ["text", "json", "sarif"])
+def test_check_fails_and_names_files_it_could_not_scan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, fmt: str
+) -> None:
+    (tmp_path / "broken.py").write_text(
+        "import hashlib\n\ndef a(d):\n    return hashlib.md5(d).hexdigest()\n"
+    )
+
+    def crash(*_args: object) -> None:
+        raise KeyError("detector bug")
+
+    monkeypatch.setattr(PatchGenerator, "_generate", crash)
+    assert cli.main(["check", str(tmp_path), "--format", fmt, "--no-cache"]) == cli.EXIT_ERROR
+    out = capsys.readouterr().out
+    assert "broken.py" in out and "detector bug" in out
+    if fmt == "json":
+        assert [f["file"] for f in json.loads(out)["failed_files"]] == ["broken.py"]
+    if fmt == "sarif":
+        assert json.loads(out)["runs"][0]["invocations"][0]["executionSuccessful"] is False
+
+
+def test_check_offers_a_verified_patch_for_a_bom_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "bom.py").write_bytes(
+        b"\xef\xbb\xbfimport hashlib\r\n\r\ndef a(d):\r\n    return hashlib.md5(d).hexdigest()\r\n"
+    )
+    cli.main(["check", str(tmp_path), "--format", "json", "--no-cache"])
+    found = json.loads(capsys.readouterr().out)["findings"]
+    assert [p["verified"] for f in found for p in f["patches"]] == [True]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["insights"],
+        ["insights", "--format", "json"],
+        ["insights", "--format", "sarif"],
+        ["deadcode"],
+        ["deadcode", "--format", "json"],
+        ["impact"],
+        ["impact", "--format", "json"],
+    ],
+)
+def test_insight_commands_fail_and_name_unscanned_files(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    command: list[str],
+) -> None:
+    (tmp_path / "broken.py").write_text(SAFE)
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for step in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+        subprocess.run([*git, *step], check=True)
+
+    def crash(_path: str) -> None:
+        raise KeyError("parser bug")
+
+    monkeypatch.setattr(get_parser(), "parse_file", crash)
+    args = [command[0], str(tmp_path), *command[1:]]
+    args += ["--base", "HEAD"] if command[0] == "impact" else []
+    assert cli.main(args) == cli.EXIT_ERROR
+    out = capsys.readouterr().out
+    assert "broken.py" in out and "parser bug" in out
+    if "json" in command:
+        assert json.loads(out)["failed_files"][0]["file"] == "broken.py"
+        if command[0] == "impact":
+            assert json.loads(out)["run_all"] is True
+
+
+def test_impact_list_runs_everything_when_a_file_was_not_scanned(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "broken.py").write_text(SAFE)
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for step in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+        subprocess.run([*git, *step], check=True)
+
+    def crash(_path: str) -> None:
+        raise KeyError("parser bug")
+
+    monkeypatch.setattr(get_parser(), "parse_file", crash)
+    argv = ["impact", str(tmp_path), "--base", "HEAD", "--format", "list", "--fail-safe"]
+    assert cli.main(argv) == cli.EXIT_ERROR
+    out = capsys.readouterr()
+    assert out.out.strip() == "ALL" and "broken.py" in out.err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+@pytest.mark.parametrize("command", ["check", "insights", "deadcode", "impact"])
+def test_unreadable_file_fails_the_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    (tmp_path / "ok.py").write_text(SAFE)
+    locked = tmp_path / "locked.py"
+    locked.write_text(SAFE)
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for step in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+        subprocess.run([*git, *step], check=True)
+    locked.chmod(0)
+    args = [command, str(tmp_path), "--format", "json"]
+    args += ["--base", "HEAD"] if command == "impact" else []
+    args += ["--no-cache"] if command == "check" else []
+    try:
+        assert cli.main(args) == cli.EXIT_ERROR
+    finally:
+        locked.chmod(0o644)
+    out = json.loads(capsys.readouterr().out)
+    assert [f["file"] for f in out["failed_files"]] == ["locked.py"]
+    if command == "impact":
+        assert out["run_all"] is True

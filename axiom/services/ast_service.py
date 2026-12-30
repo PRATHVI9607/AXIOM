@@ -235,6 +235,10 @@ class _Unit:
     bases: tuple[str, ...] = ()
 
 
+class ParseError(RuntimeError):
+    """A file could not be read or parsed; says nothing about what it contains."""
+
+
 class ASTParser:
     """Parses source files into `ParsedFunction` units (tree-sitter, regex fallback)."""
 
@@ -290,7 +294,11 @@ class ASTParser:
         return q
 
     def parse_file(self, file_path: str, source: str | None = None) -> list[ParsedFunction]:
-        """Parse a file into functions. Reads from disk if source is None. Never raises."""
+        """Parse a file into functions. Reads from disk if source is None.
+
+        Raises ParseError if the file cannot be read or the parser itself fails; syntax errors are
+        not failures (tree-sitter recovers from them).
+        """
         language = detect_language(file_path)
         if language is None:
             return []
@@ -310,11 +318,8 @@ class ASTParser:
             if parser is not None:
                 return self._parse_tree_sitter(parser, file_path, language, source)
             return self._parse_regex(file_path, language, source)
-        except OSError as exc:
-            logger.error("Cannot read %s: %s", file_path, exc)
-        except Exception as exc:  # noqa: BLE001 - parser must never break the pipeline
-            logger.warning("parse failed for %s: %s", file_path, exc)
-        return []
+        except Exception as exc:  # noqa: BLE001 - one typed error, never a silent empty result
+            raise ParseError(f"{type(exc).__name__}: {exc}") from exc
 
     # ── tree-sitter path ────────────────────────────────
     def _parse_tree_sitter(

@@ -63,17 +63,17 @@ def rules_hash() -> str:
 def scan_one(task: Task) -> dict[str, Any]:
     """Parse one file and (optionally) detect patches. Returns plain dicts; never raises."""
     from axiom.services.ast_service import detect_language, get_parser
-    from axiom.services.patch_service import PatchGenerator
+    from axiom.services.patch_service import PatchGenerationError, PatchGenerator, decode_source
 
     path, want, test = task
     out: dict[str, Any] = {"functions": [], "patches": [] if want else None, "warn": []}
     try:
         out["functions"] = [f.to_dict() for f in get_parser().parse_file(path)]
-    except Exception as exc:  # one unparsable file must not abort the run
+    except Exception as exc:  # ParseError or anything else: report it, do not abort the run
         out["warn"].append(f"skipping {path}: {exc}")
     if want:
         try:
-            code = Path(path).read_text(encoding="utf-8", errors="replace")
+            code = decode_source(Path(path).read_bytes())
             cands = PatchGenerator().generate(
                 code,
                 file_path=path,
@@ -86,6 +86,8 @@ def scan_one(task: Task) -> dict[str, Any]:
             ]
         except (OSError, ValueError) as exc:
             out["warn"].append(f"patch scan skipped for {path}: {exc}")
+        except PatchGenerationError as exc:  # a warning also keeps the result out of the cache
+            out["warn"].append(f"patch scan failed for {path}: {exc}")
     return out
 
 
@@ -174,9 +176,15 @@ def _compute(todo: list[Task], jobs: int) -> list[dict[str, Any]]:
 
 
 def scan_files(
-    tasks: list[Task], jobs: int = 1, cache_dir: Path | None = None
+    tasks: list[Task],
+    jobs: int = 1,
+    cache_dir: Path | None = None,
+    failed: list[tuple[str, str]] | None = None,
 ) -> list[tuple[list[ParsedFunction], list[Candidate]]]:
-    """Scan each (path, want_patches, is_test) task; results in task order, cached by content."""
+    """Scan each (path, want_patches, is_test) task; results in task order, cached by content.
+
+    Files that could not be (fully) scanned are appended to `failed` as (path, reason).
+    """
     keys = [_key(p, t) if cache_dir else None for p, _, t in tasks]
     hits: dict[int, dict[str, Any]] = {}
     for i, k in enumerate(keys):
@@ -191,6 +199,8 @@ def scan_files(
     for i, res in zip(miss, computed, strict=True):
         for w in res["warn"]:
             logger.warning(w)
+        if failed is not None and res["warn"]:  # one entry per file
+            failed.append((tasks[i][0], "; ".join(res["warn"])))
         out[i] = (
             [ParsedFunction.from_dict(d) for d in res["functions"]],
             [Candidate(**{k: d[k] for k in _PATCH_KEYS}) for d in res["patches"] or []],

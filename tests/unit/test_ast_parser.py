@@ -7,11 +7,13 @@ import pytest
 from axiom.services.ast_service import (
     ASTParser,
     ParsedFunction,
+    ParseError,
     content_hash,
     detect_language,
     function_id,
     get_parser,
 )
+from axiom.workers.analysis_worker import AnalysisWorker
 
 FIX = Path(__file__).resolve().parent.parent / "fixtures"
 
@@ -130,7 +132,8 @@ def test_never_raises_on_bad_input(tmp_path):
     p = get_parser()
     assert p.parse_file("empty.py", "") == []
     assert p.parse_file("notes.txt", "hello") == []
-    assert p.parse_file(str(tmp_path / "missing.py")) == []
+    with pytest.raises(ParseError):  # a read failure is not an empty file
+        p.parse_file(str(tmp_path / "missing.py"))
     assert isinstance(p.parse_file("x.py", "def (:\n\x00\ud800 ((("), list)
     bad = tmp_path / "b.py"
     bad.write_bytes(b"def ok():\n    return '\xff\xfe'\n")
@@ -222,3 +225,16 @@ def test_c_macro_call_before_function_keeps_the_real_name(tmp_path: Path) -> Non
     assert [f.function_name for f in get_parser().parse_file(str(tmp_path / "t.bpf.c"))] == [
         "category"
     ]
+
+
+def test_internal_parser_failure_raises_and_worker_keeps_what_it_had(tmp_path, monkeypatch):
+    src = tmp_path / "a.py"
+    src.write_text("def f():\n    pass\n")
+
+    def crash(*_args):
+        raise KeyError("grammar bug")
+
+    monkeypatch.setattr(get_parser(), "_parser_for", crash)
+    with pytest.raises(ParseError, match="grammar bug"):
+        get_parser().parse_file(str(src))
+    assert AnalysisWorker()._parse_one(str(src)) is None  # "keep previous functions"

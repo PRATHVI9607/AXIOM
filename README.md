@@ -45,6 +45,9 @@ Exit codes: 0 pass, 1 gate tripped, 2 error. GitHub Action:
   with: { risk-threshold: "0.7", upload-sarif: "true" }
 ```
 
+`block-on-high-risk: "false"` only makes findings non-blocking. If AXIOM cannot run, or cannot read or
+parse a file (exit 2), the job still fails: an incomplete scan must never pass.
+
 ## Code insights
 
 Find code that is unused, tangled or duplicated, and which tests a change affects. All offline, no server or DB needed.

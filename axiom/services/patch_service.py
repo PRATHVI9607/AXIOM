@@ -1814,16 +1814,17 @@ def _new_findings(ctx: _Ctx, patched: str) -> bool:
     return any(n > old[p] for p, n in new.items())
 
 
+def decode_source(raw: bytes) -> str:
+    """File bytes as the generator needs them: no BOM (it breaks the parse), universal newlines."""
+    return raw.decode("utf-8-sig", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
+class PatchGenerationError(RuntimeError):
+    """The generator itself failed; says nothing about whether the code is clean."""
+
+
 class PatchGenerator:
     """Detects risk patterns and emits verified patch candidates."""
-
-    def detect_patterns(self, code: str, language: str = "python") -> list[str]:
-        """Names of the patterns found in ``code`` (each once)."""
-        try:
-            return list(dict.fromkeys(f.pattern for f in self._findings(code, language)[1]))
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("detect_patterns failed: %s", exc)
-            return []
 
     def _findings(
         self, code: str, language: str, skip: frozenset[str] = frozenset()
@@ -1857,12 +1858,14 @@ class PatchGenerator:
         language: str = "python",
         skip: frozenset[str] = frozenset(),
     ) -> list[PatchCandidate]:
-        """Findings for ``code`` minus the ``skip`` patterns; each is diffed against the original."""
+        """Findings for ``code`` minus the ``skip`` patterns; each is diffed against the original.
+
+        Raises PatchGenerationError on an internal failure, so a crash never reads as clean code.
+        """
         try:
             return self._generate(code, file_path, language, skip)
-        except Exception as exc:  # noqa: BLE001 - public API must not raise on arbitrary input
-            logger.warning("Patch generation failed: %s", exc)
-            return []
+        except Exception as exc:  # noqa: BLE001 - one typed error for any internal failure
+            raise PatchGenerationError(f"{type(exc).__name__}: {exc}") from exc
 
     def _generate(
         self, code: str, file_path: str | None, language: str, skip: frozenset[str]

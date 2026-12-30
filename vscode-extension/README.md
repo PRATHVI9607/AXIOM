@@ -16,6 +16,7 @@ The extension starts `axiom serve` on 127.0.0.1 for you (`axiom.autoStartBackend
 - Risk dots per function (green / amber / red) and hover cards
 - Sidebar with workspace health and the highest-risk functions
 - Blast radius: which callers break if a function fails
+- Quick fixes for Python: preview an AXIOM patch as a diff, apply it if verified (see below)
 - Dead-code hints and tests affected by your changes
 - Re-analyzes files on save (needs a running backend; never starts one)
 
@@ -26,10 +27,19 @@ The extension starts `axiom serve` on 127.0.0.1 for you (`axiom.autoStartBackend
 | AXIOM: Analyze Current File | Re-analyze the active file |
 | AXIOM: Analyze Workspace | Re-analyze all files |
 | AXIOM: Show Blast Radius | Callers that break if the function at the cursor fails |
+| AXIOM: Fix this function | Preview and apply fixes for the function at the cursor (Python) |
 | AXIOM: Tests For Changes | Tests affected by your git diff |
 | AXIOM: Open Dashboard / Show Insights | Open the web dashboard (see below) |
 | AXIOM: Set API Token | Store a token for an authenticated server |
 | AXIOM: Set Project Id | Pin the project id for this workspace |
+
+## Quick fixes (Python)
+On a line with an AXIOM risk warning (a function's first line), open the light bulb in a saved file and pick **Find fixes for this line**, or press Ctrl+. to list them directly. Nothing is sent to the backend until you do. For other lines, run **AXIOM: Fix this function**.
+
+- **Apply verified fix** shows the diff, then asks to Apply or Reject. Apply edits the buffer (not saved; undo works).
+- **Show fix diff** is for unverified suggestions. It never changes the file.
+
+A fix is refused if the file changed after it was made; save and re-run. The backend must see the same files as the editor.
 
 ## Settings
 `axiom.serverUrl` (default `http://localhost:8000`), `axiom.autoStartBackend`, `axiom.useWorkspaceVenv` (off: a workspace `.venv` is never run unless enabled), `axiom.backendCommand`, `axiom.pythonPath`, `axiom.embedProvider`, `axiom.projectId`, `axiom.riskThreshold.warning`, `axiom.riskThreshold.error`, `axiom.autoAnalyzeOnSave`, `axiom.dashboardUrl` (default `http://localhost:5173`).

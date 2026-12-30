@@ -91,6 +91,8 @@ class Settings(BaseSettings):
         default="sqlite+aiosqlite:///./.axiom/axiom.db",
         alias="DATABASE_URL",
     )
+    # Read by uvicorn itself for its worker count; >1 is refused on SQLite.
+    web_concurrency: int = Field(default=1, alias="WEB_CONCURRENCY")
 
     # ── ChromaDB ─────────────────────────────────────────
     chroma_url: str = Field(default="http://localhost:8001", alias="CHROMA_URL")

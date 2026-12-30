@@ -67,6 +67,7 @@
         "command": "axiom.showBlastRadius",
         "title": "AXIOM: Show Blast Radius for Function"
       },
+      { "command": "axiom.fixFunction", "title": "AXIOM: Fix this function" },
       {
         "command": "axiom.showInsights",
         "title": "AXIOM: Show Insights"

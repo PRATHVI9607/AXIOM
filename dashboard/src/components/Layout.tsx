@@ -98,6 +98,9 @@ export default function Layout({ children }: { children: ReactNode }) {
     if (socket.failure) setToast(`Analysis failed: ${socket.failure.error}`);
   }, [socket.failure]);
   useEffect(() => {
+    if (socket.skipped) setToast(`${socket.skipped.count} files failed to parse; their results may be missing or out of date.`);
+  }, [socket.skipped]);
+  useEffect(() => {
     if (socket.blocked) setToast(socket.blocked);
   }, [socket.blocked]);
 

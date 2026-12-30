@@ -37,6 +37,7 @@ from axiom.services import graph_store
 from axiom.services.ast_service import (
     IGNORE_DIRS,
     ParsedFunction,
+    ParseError,
     collect_source_files,
     get_parser,
 )
@@ -260,14 +261,19 @@ class AnalysisWorker:
 
     # ── analysis ────────────────────────────────────────
     def _parse_one(self, path: str) -> tuple[str, str, list[ParsedFunction]] | None:
-        """Read + hash + parse one file in a worker thread; None if unreadable."""
+        """Read + hash + parse one file in a worker thread; None if that failed."""
         try:
             raw = Path(path).read_bytes()
         except OSError as exc:
             logger.warning("Cannot read %s: %s", path, exc)
             return None
         digest = hashlib.sha256(self._rules + raw).hexdigest()
-        return path, digest, self.parser.parse_file(path, raw.decode("utf-8", errors="replace"))
+        try:
+            fns = self.parser.parse_file(path, raw.decode("utf-8", errors="replace"))
+        except ParseError as exc:  # keep the previous functions and retry next run
+            logger.warning("parse failed for %s: %s", path, exc)
+            return None
+        return path, digest, fns
 
     async def _embed_functions(
         self, project_id: str, fns: list[ParsedFunction], job_id: str, st: ProjectState
@@ -323,13 +329,16 @@ class AnalysisWorker:
         root: str | None = None,
         full: bool = False,
         job_id: str | None = None,
+        failed: list[str] | None = None,
     ) -> tuple[IntentGraph, list[ParsedFunction]]:
         """Parse/embed/score paths and merge them into the project's graph.
 
         ``full=True`` replaces the whole function set; otherwise only the given
-        files are replaced (a missing path removes its functions).
+        files are replaced (a missing path removes its functions). Files that could not be read
+        or parsed keep their previous functions and are appended to `failed` (root-relative).
         """
         job_id = job_id or uuid.uuid4().hex
+        failed = [] if failed is None else failed
         try:
             st = await self._state(project_id, allow_fresh=full)
         except graph_store.GraphLoadError as exc:
@@ -354,13 +363,17 @@ class AnalysisWorker:
             try:
                 try:
                     await self._refresh(project_id, st)
-                    result = await self._run(project_id, st, paths, root, full, job_id, start)
+                    result = await self._run(
+                        project_id, st, paths, root, full, job_id, start, failed
+                    )
                 except graph_store.VersionConflict:
                     logger.warning(
                         "Analysis %s: concurrent save for %s, retrying", job_id, project_id
                     )
                     await self._refresh(project_id, st, force=True)
-                    result = await self._run(project_id, st, paths, root, full, job_id, start)
+                    result = await self._run(
+                        project_id, st, paths, root, full, job_id, start, failed
+                    )
             except graph_store.VersionConflict as exc:
                 logger.error("Analysis %s lost a save race twice for %s", job_id, project_id)
                 err = RuntimeError("concurrent update conflict; retry the analysis")
@@ -391,6 +404,7 @@ class AnalysisWorker:
         full: bool,
         job_id: str,
         start: float,
+        failed: list[str],
     ) -> tuple[IntentGraph, list[ParsedFunction]]:
         loop = asyncio.get_running_loop()
         abs_paths = list(dict.fromkeys(os.path.abspath(p) for p in paths))  # noqa: ASYNC240
@@ -403,11 +417,16 @@ class AnalysisWorker:
         parsed = await asyncio.gather(
             *(loop.run_in_executor(self._pool, self._parse_one, p) for p in existing)
         )
+        base = root.rstrip(os.sep) + os.sep if root else ""
+        failed[:] = [  # reset: a version-conflict retry runs this again
+            p.removeprefix(base) for p, item in zip(existing, parsed, strict=True) if item is None
+        ]
         await manager.broadcast(
             project_id,
             {
                 "type": "analysis_progress",
                 "job_id": job_id,
+                "failed_files": failed,
                 "stage": "parse",
                 "done": len(existing),
                 "total": len(existing),
@@ -428,7 +447,7 @@ class AnalysisWorker:
             new_files.pop(p, None)
             new_hashes.pop(p, None)
         for item, p in zip(parsed, existing, strict=True):
-            if item is None:  # unreadable: keep whatever we had
+            if item is None:  # unreadable or unparsable: keep whatever we had
                 continue
             _, digest, fns = item
             if new_hashes.get(p) == digest and p in new_files:
@@ -517,6 +536,7 @@ class AnalysisWorker:
             {
                 "type": "health_update",
                 "job_id": job_id,
+                "failed_files": failed,
                 "score": self.gnn.codebase_health(graph),
                 "functions": len(functions),
                 "edges": len(graph.edges),

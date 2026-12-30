@@ -13,11 +13,13 @@ export interface SocketState {
   version: number;
   health: { score: number; functions: number; edges: number } | null;
   failure: { id: number; error: string } | null;
+  /** Set when an analysis finished but some files could not be read or parsed. */
+  skipped: { id: number; count: number } | null;
   /** Set when the server rejected the page origin; reconnecting cannot help. */
   blocked: string | null;
 }
 
-const INITIAL: SocketState = { status: "idle", analyzing: false, progress: null, version: 0, health: null, failure: null, blocked: null };
+const INITIAL: SocketState = { status: "idle", analyzing: false, progress: null, version: 0, health: null, failure: null, skipped: null, blocked: null };
 const PING_MS = 25_000;
 
 export function useProjectSocket(projectId: string | null): SocketState {
@@ -66,6 +68,7 @@ export function useProjectSocket(projectId: string | null): SocketState {
               progress: null,
               version: Math.max(s.version + 1, ev.version),
               health: { score: ev.score, functions: ev.functions, edges: ev.edges },
+              skipped: ev.failed_files?.length ? { id: ++failureId, count: ev.failed_files.length } : s.skipped,
             }));
             break;
           case "analysis_failed":

@@ -7,6 +7,7 @@ import { AxiomClient, type GraphNode } from "./axiomClient";
 import { ensureBackend, initBackend, isBackendUp, serverUrl, stopBackend } from "./backend";
 import { LiveSocket } from "./live";
 import { currentProjectId, setProjectId, withProject } from "./project";
+import { PatchFixes } from "./providers/PatchFixes";
 import { RiskDecorations } from "./providers/RiskDecorations";
 import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, insightsUrl, isInside, normalizePath, parseChangedFiles, pytestCommand, runAllMessage, SOURCE_GLOB, type Move } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
@@ -189,6 +190,14 @@ function onFilesMoved(context: vscode.ExtensionContext, moves: Move[], schedule:
   for (const f of [...gone, ...added]) schedule(f, () => analyzePath(context, f, true));
 }
 
+/** Innermost analyzed function containing a 1-based line. */
+function functionAt(doc: vscode.TextDocument, line: number): GraphNode | undefined {
+  return decorations
+    .matchNodes(doc)
+    .filter((n) => line >= n.start_line && line <= n.end_line)
+    .sort((a, b) => a.end_line - a.start_line - (b.end_line - b.start_line))[0];
+}
+
 async function showBlastRadius(context: vscode.ExtensionContext): Promise<void> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
@@ -196,11 +205,7 @@ async function showBlastRadius(context: vscode.ExtensionContext): Promise<void> 
     return;
   }
   const line = editor.selection.active.line + 1;
-  // Innermost function containing the cursor.
-  const target = decorations
-    .matchNodes(editor.document)
-    .filter((n) => line >= n.start_line && line <= n.end_line)
-    .sort((a, b) => a.end_line - a.start_line - (b.end_line - b.start_line))[0];
+  const target = functionAt(editor.document, line);
   if (!target) {
     void vscode.window.showInformationMessage("AXIOM: no analyzed function at the cursor. Run 'AXIOM: Analyze Current File' first.");
     return;
@@ -233,6 +238,8 @@ export function activate(context: vscode.ExtensionContext): void {
   client = new AxiomClient(context);
   decorations = new RiskDecorations(cfg().get<number>("riskThreshold.warning", 0.5), cfg().get<number>("riskThreshold.error", 0.8));
   decorations.register(context);
+  const hasRisk = (doc: vscode.TextDocument, line: number) => vscode.languages.getDiagnostics(doc.uri).some((d) => d.range.start.line === line - 1 && d.message.startsWith("AXIOM risk "));
+  new PatchFixes(context, client, functionAt, hasRisk).register();
   live = new LiveSocket(
     client,
     () => (void refreshDecorations(context), void refreshStatus(context), void refreshDeadCode(context), void riskView.refresh()),

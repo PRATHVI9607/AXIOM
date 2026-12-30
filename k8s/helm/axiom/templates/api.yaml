@@ -5,6 +5,9 @@ metadata:
   name: {{ .Release.Name }}-api
   labels: {{- include "axiom.labels" . | nindent 4 }}
 spec:
+  {{- if and (gt (int .Values.replicaCount) 1) (hasPrefix "sqlite" .Values.secrets.values.databaseUrl) }}
+  {{- fail "replicaCount > 1 needs PostgreSQL: SQLite allows one server process" }}
+  {{- end }}
   replicas: {{ .Values.replicaCount }}
   # One replica (SQLite-safe): Recreate, never old+new side by side. >1 (Postgres only): rolling.
   {{- if gt (int .Values.replicaCount) 1 }}

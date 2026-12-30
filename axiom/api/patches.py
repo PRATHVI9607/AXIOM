@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project, resolve_in_project
@@ -64,16 +64,26 @@ async def _owned_patch(db: AsyncSession, project_id: str, patch_id: str) -> Patc
 
 
 async def _lock_file(db: AsyncSession, project_id: str, path: str) -> None:
-    """Serialise generate per file until the transaction ends.
+    """Serialise generate until the transaction ends, so the newest content is stored last.
 
-    Without it two requests for different content delete each other's pending rows. SQLite is
-    single-process and serialises writers itself.
+    Postgres locks one (project, file). SQLite only has a database-wide write lock, so other
+    writers wait too (up to busy_timeout), and a request that waits longer gets a 503.
     """
     if is_postgres():
         await db.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
             {"k": f"patch:{project_id}:{path}"},
         )
+        return
+    await db.commit()  # the auth lookup may have left a transaction open
+    try:
+        await db.execute(text("BEGIN IMMEDIATE"))
+    except OperationalError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The database is busy with another write; retry shortly.",
+            headers={"Retry-After": "5"},
+        ) from exc
 
 
 def _bom_diff(code: str, patched: str, name: str) -> str:

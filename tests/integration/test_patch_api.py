@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -226,3 +227,57 @@ def test_file_lock_serialises_two_transactions_on_postgres():
             await asyncio.wait_for(waiting, 5)
 
     asyncio.run(scenario())
+
+
+def test_concurrent_generates_leave_the_newer_content_stored(
+    client, auth_headers, pid, project_dir, monkeypatch
+):
+    path = project_dir / "w.py"
+    path.write_text(SOURCE)
+    real = patches_api.get_patch_generator()
+    reading_old, release = threading.Event(), threading.Event()
+
+    class SlowFirst:
+        def generate(self, code, **kwargs):
+            found = real.generate(code, **kwargs)
+            if not reading_old.is_set():
+                reading_old.set()
+                assert release.wait(10)
+            return found
+
+    monkeypatch.setattr(patches_api, "get_patch_generator", SlowFirst)
+    results: dict[str, list[dict]] = {}
+
+    def request(name: str) -> threading.Thread:
+        thread = threading.Thread(
+            target=lambda: results.update({name: _generate(client, auth_headers, pid)})
+        )
+        thread.start()
+        return thread
+
+    old = request("old")
+    assert reading_old.wait(10)
+    path.write_text("# moved down\n" + SOURCE)
+    new = request("new")
+    new.join(1)  # without a lock it finishes here, and "old" then overwrites it
+    release.set()
+    old.join(10)
+    new.join(10)
+    listed = client.get(f"/api/v1/patches/{pid}", headers=auth_headers).json()
+    assert {p["patch_id"] for p in listed} == {p["patch_id"] for p in results["new"]}
+
+
+@pytest.mark.skipif(bool(PG_URL), reason="SQLite busy timeout")
+def test_generate_while_the_database_stays_locked_is_503(client, auth_headers, pid, project_dir):
+    (project_dir / "w.py").write_text(SOURCE)
+    writer = sqlite3.connect(DB_PATH)
+    writer.execute("BEGIN IMMEDIATE")
+    try:
+        res = client.post(
+            f"/api/v1/patches/{pid}/generate", json={"file_path": "w.py"}, headers=auth_headers
+        )
+    finally:
+        writer.rollback()
+        writer.close()
+    assert res.status_code == 503
+    assert res.headers["Retry-After"]

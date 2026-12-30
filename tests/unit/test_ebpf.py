@@ -1,6 +1,7 @@
 """eBPF tracer client + daemon socket tests using a real local TCP server (no BCC needed)."""
 
 import asyncio
+import json
 import os
 import threading
 from pathlib import Path
@@ -232,3 +233,27 @@ async def test_status_check_does_not_pull_events(monkeypatch):
         assert await _client(srv.getsockname()[1]).is_available() is True
     finally:
         srv.close()
+
+
+async def test_reply_is_decoded_and_mapped_off_the_event_loop(monkeypatch):
+    on_loop: dict[str, set[bool]] = {"decode": set(), "map": set()}
+    loads, to_event = json.loads, EbpfTracerClient._to_event
+
+    def spy_loads(data, **kw):
+        on_loop["decode"].add(threading.current_thread() is threading.main_thread())
+        return loads(data, **kw)
+
+    def spy_to_event(raw):
+        on_loop["map"].add(threading.current_thread() is threading.main_thread())
+        return to_event(raw)
+
+    srv = start_server("127.0.0.1", 0, _ring(), "tok")
+    try:
+        monkeypatch.setattr(json, "loads", spy_loads)
+        monkeypatch.setattr(EbpfTracerClient, "_to_event", staticmethod(spy_to_event))
+        client = _client(srv.getsockname()[1])
+        assert len(await client.fetch_events()) == 3
+        assert (await client.summarize())["app"]["syscall_count"] == 3
+    finally:
+        srv.close()
+    assert on_loop == {"decode": {False}, "map": {False}}

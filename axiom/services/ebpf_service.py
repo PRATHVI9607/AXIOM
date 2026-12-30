@@ -84,10 +84,11 @@ class EbpfTracerClient:
         timeout: float = 2.0,  # noqa: ASYNC109 - bounds connect and read separately
     ) -> list[RuntimeEvent]:
         """Pull the tracer's current ring buffer. Returns [] if daemon is down."""
-        return [self._to_event(e) for e in (await self._fetch(timeout)).get("events", [])]
+        events: list[RuntimeEvent] = (await self._fetch(timeout)).get("events", [])
+        return events
 
     async def _fetch(self, timeout: float) -> dict[str, Any]:  # noqa: ASYNC109
-        """The daemon's reply (``events`` plus optional ``histograms``), {} if it is down."""
+        """The daemon's reply (``events`` as RuntimeEvents, optional ``histograms``), {} if down."""
         return await self._request("events", timeout)
 
     async def _request(self, command: str, timeout: float) -> dict[str, Any]:  # noqa: ASYNC109
@@ -96,18 +97,27 @@ class EbpfTracerClient:
         Nothing is accepted from a listener that has not proved it holds the token."""
         if not self.enabled:
             return {}
-        token = await asyncio.get_running_loop().run_in_executor(None, self._load_token)
+        loop = asyncio.get_running_loop()
+        token = await loop.run_in_executor(None, self._load_token)
         if not token:  # never started with `axiom trace` and none configured
             self._last_ok = False
             return {}
         try:
-            payload = await tracer_protocol.request(*self._addr, token, command, timeout)
+            data = await tracer_protocol.request(*self._addr, token, command, timeout)
+            payload = await loop.run_in_executor(None, self._decode, data)
         except (TimeoutError, OSError, ValueError) as exc:  # ValueError: bad proof/JSON/too long
             if self._last_ok:  # only log the transition to down, avoid spam
                 logger.warning("eBPF tracer unreachable, static-only mode: %s", exc)
             self._last_ok = False
             return {}
         self._last_ok = True
+        return payload
+
+    def _decode(self, data: bytes) -> dict[str, Any]:
+        """Reply bytes to payload with mapped events. CPU-bound: run off-loop."""
+        payload = tracer_protocol.decode_reply(data)
+        if "events" in payload:
+            payload["events"] = [self._to_event(e) for e in payload["events"]]
         return payload
 
     async def is_available(self) -> bool:
@@ -139,7 +149,7 @@ class EbpfTracerClient:
         once PID→function resolution (DWARF, Phase 1C) is wired in.
         """
         payload = await self._fetch(2.0)
-        events = [self._to_event(e) for e in payload.get("events", [])]
+        events: list[RuntimeEvent] = payload.get("events", [])
         hists = payload.get("histograms")
         summary: dict[str, dict[str, Any]] = {}
         for e in events:

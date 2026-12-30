@@ -315,7 +315,8 @@ def server():
 
 
 def _ask(port: int, command: str) -> dict:
-    return asyncio.run(tracer_protocol.request("127.0.0.1", port, "tok", command))
+    data = asyncio.run(tracer_protocol.request("127.0.0.1", port, "tok", command))
+    return tracer_protocol.decode_reply(data)
 
 
 def test_reflected_tampered_and_replayed_proofs_are_rejected(server):
@@ -433,3 +434,22 @@ def test_hung_listener_is_reported_as_not_responding(data_home, monkeypatch, cap
         hung.listen()
         assert cli.main(argv) == cli.EXIT_ERROR
     assert "not responding" in capsys.readouterr().err and calls == []
+
+
+@pytest.mark.parametrize("partial", [b"", b'{"ok"'])
+def test_connection_cut_after_authentication_is_not_called_foreign(partial):
+    def serve(listener):
+        conn, _ = listener.accept()
+        with conn, conn.makefile("rb") as lines:
+            cnonce = lines.readline().strip()
+            nonce = b"a" * 64
+            mac = tracer_protocol.proof("tok", b"tracer", cnonce, nonce)
+            conn.sendall(nonce + b" " + mac + b"\n")
+            lines.readline()
+            conn.sendall(partial)
+
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        thread = threading.Thread(target=serve, args=(listener,), daemon=True)
+        thread.start()
+        assert cli._ask_tracer(listener.getsockname()[1], "tok", "stop") == "silent"
+        thread.join(2)

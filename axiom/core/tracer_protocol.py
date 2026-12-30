@@ -45,11 +45,11 @@ async def _read_reply(reader: asyncio.StreamReader, limit: int) -> bytes:
         if len(data) > limit:
             raise TracerAuthError("reply from the tracer is too long")
         if chunk.endswith(b"\n"):
-            break
-    return bytes(data)
+            return bytes(data)
+    raise ConnectionResetError("the tracer closed the connection before replying")
 
 
-async def _exchange(host: str, port: int, token: str, command: bytes, limit: int) -> Any:
+async def _exchange(host: str, port: int, token: str, command: bytes, limit: int) -> bytes:
     reader, writer = await asyncio.open_connection(host, port, limit=MAX_LINE)
     try:
         cnonce = secrets.token_hex(32).encode()
@@ -68,13 +68,21 @@ async def _exchange(host: str, port: int, token: str, command: bytes, limit: int
         mac = proof(token, b"client", cnonce, hello[0], command)
         writer.write(mac + b" " + command + b"\n")
         await writer.drain()
-        return json.loads(await _read_reply(reader, limit))
+        return await _read_reply(reader, limit)
     finally:
         writer.close()
         try:
             await writer.wait_closed()
         except OSError:
             pass
+
+
+def decode_reply(data: bytes) -> dict[str, Any]:
+    """Parse a reply line. CPU-bound for ``events``: keep it off the event loop."""
+    reply = json.loads(data)
+    if not isinstance(reply, dict):
+        raise TracerAuthError("unexpected reply from the tracer")
+    return reply
 
 
 async def request(
@@ -84,16 +92,14 @@ async def request(
     command: str,
     timeout: float = 2.0,  # noqa: ASYNC109 - bounds the whole exchange
     limit: int = MAX_REPLY_BYTES,
-) -> dict[str, Any]:
-    """Authenticate the tracer, then send ``command``; its reply dict.
+) -> bytes:
+    """Authenticate the tracer, then send ``command``; its raw reply line (see ``decode_reply``).
 
-    Raises OSError/TimeoutError if unreachable, ValueError (incl. TracerAuthError) otherwise.
+    Raises OSError/TimeoutError if unreachable or cut off, ValueError (incl. TracerAuthError)
+    otherwise.
     """
     if not token:
         raise TracerAuthError("no tracer token")
-    reply = await asyncio.wait_for(
+    return await asyncio.wait_for(
         _exchange(host, port, token, command.encode(), limit), timeout=timeout
     )
-    if not isinstance(reply, dict):
-        raise TracerAuthError("unexpected reply from the tracer")
-    return reply

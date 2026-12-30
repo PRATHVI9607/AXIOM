@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Analysis:** files that could not be read or parsed are listed in the job result (`failed_files`), the live messages and a dashboard note. A filesystem without file locks now gets its own startup error. The VS Code extension waits for a failed backend candidate to exit before trying the next.
 - **SQLite is single-process:** the server now refuses to start when another process already serves the same SQLite database (`uvicorn --workers`, gunicorn, a second `axiom serve`), with `WEB_CONCURRENCY` > 1, and the Helm chart rejects `replicaCount` > 1 with a SQLite `databaseUrl`. Use PostgreSQL for more than one process.
 - **GitHub Action:** an incomplete scan (exit 2) fails the job even with `block-on-high-risk: false`. This is intended.
 - **`axiom check`:** (and `insights`, `deadcode`, `impact`) exits 2 and lists the files (text, JSON `failed_files`, SARIF) when any file could not be scanned; BOM files get verified patches; an internal patch-generator failure now raises instead of reading as clean.

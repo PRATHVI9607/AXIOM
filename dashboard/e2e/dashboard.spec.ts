@@ -195,3 +195,13 @@ test("similar functions: inline error on failure", async ({ page }) => {
   const panel = page.getByTestId("function-panel");
   await expect(panel.getByRole("region", { name: "Similar functions" }).getByRole("alert")).toContainText("Backend error 500");
 });
+
+test("files that failed to parse are called out after an analysis", async ({ page }) => {
+  const mock = await mockBackend(page);
+  await page.goto("/graph");
+  await expect(page.getByText("live: open")).toBeVisible();
+  const ws = mock.ws();
+  if (!ws) throw new Error("socket not connected");
+  ws.send(JSON.stringify({ type: "health_update", job_id: "j", score: 0.7, functions: 6, edges: 5, elapsed_ms: 10, version: 3, failed_files: ["a.py", "b.py"] }));
+  await expect(page.getByRole("alert").filter({ hasText: "2 files failed to parse" })).toBeVisible();
+});

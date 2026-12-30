@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import sys
 from collections.abc import AsyncGenerator, Iterator
@@ -113,6 +114,13 @@ def single_process_lock() -> Iterator[None]:
 
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
+            # "Somebody holds it" is EAGAIN/EACCES on POSIX, EACCES or lock violation on Windows.
+            held = {errno.EAGAIN, errno.EWOULDBLOCK, errno.EACCES}
+            if exc.errno not in held and getattr(exc, "winerror", None) != 33:
+                raise RuntimeError(
+                    f"The filesystem of the SQLite database {db!r} does not support file locks "
+                    f"({exc}). SQLite is unsafe there: use a local disk or PostgreSQL."
+                ) from exc
             raise RuntimeError(
                 f"Another AXIOM process is already serving the SQLite database {db!r}. "
                 "SQLite allows one server process: stop the other one, run one worker, "

@@ -42,9 +42,10 @@ async def _run_job(job_id: str, project_id: str, paths: list[str], root: str, fu
             return
         job.status, job.started_at = "running", _now()
         await db.commit()
+        failed: list[str] = []
         try:
             graph, functions = await get_worker().analyze_paths(
-                project_id, paths, root=root, full=full, job_id=job_id
+                project_id, paths, root=root, full=full, job_id=job_id, failed=failed
             )
             job.status = "done"
             job.result = {
@@ -52,6 +53,8 @@ async def _run_job(job_id: str, project_id: str, paths: list[str], root: str, fu
                 "files": len(paths),
                 "nodes": len(graph.nodes),
             }
+            if failed:  # "done", but not the whole truth without these
+                job.result["failed_files"] = failed
         except Exception as exc:  # noqa: BLE001 - background boundary: record, never crash the loop
             logger.exception("job %s failed", job_id)
             job.status, job.error = "failed", f"{type(exc).__name__}: {exc}"[:2000]

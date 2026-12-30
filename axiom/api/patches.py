@@ -34,6 +34,9 @@ from axiom.services.patch_service import (
 router = APIRouter(prefix="/patches", tags=["patches"])
 logger = logging.getLogger(__name__)
 
+# First key of the two-key advisory lock, so patch locks cannot collide with other lock users.
+PATCH_LOCK_NAMESPACE = 0x415850
+
 # (project, file) -> lock; an entry lives only while some request holds or awaits it.
 _file_locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = WeakValueDictionary()
 
@@ -71,7 +74,8 @@ async def _owned_patch(db: AsyncSession, project_id: str, patch_id: str) -> Patc
 async def _advisory_lock(db: AsyncSession, project_id: str, path: str) -> None:
     """Postgres lock on one (project, file), released when the transaction ends."""
     await db.execute(
-        text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"patch:{project_id}:{path}"}
+        text("SELECT pg_advisory_xact_lock(:ns, hashtext(:k))"),
+        {"ns": PATCH_LOCK_NAMESPACE, "k": f"{project_id}:{path}"},
     )
 
 

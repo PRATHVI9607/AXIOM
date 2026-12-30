@@ -5,7 +5,7 @@ export type WsEvent =
   | { type: "pong" }
   | { type: "analysis_started"; job_id: string; files: number; full: boolean }
   | { type: "analysis_progress"; job_id: string; stage: Stage; done: number; total: number }
-  | { type: "health_update"; job_id: string; score: number; functions: number; edges: number; elapsed_ms: number; version: number }
+  | { type: "health_update"; job_id: string; score: number; functions: number; edges: number; elapsed_ms: number; version: number; failed_files?: string[] }
   | { type: "analysis_failed"; job_id: string; error: string }
   | { type: "blast_radius"; target: string; results: unknown[] }
   | { type: "runtime_events"; events: { comm: string; syscall: string; count: number }[] };

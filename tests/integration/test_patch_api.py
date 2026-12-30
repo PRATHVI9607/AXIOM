@@ -296,3 +296,17 @@ def test_slow_generate_does_not_block_other_files(
         release.set()
         slow.join(10)
     assert not patches_api._file_locks  # no entry outlives its requests
+
+
+def test_postgres_lock_uses_its_own_two_key_namespace():
+    calls: list[tuple[str, dict]] = []
+
+    class Db:
+        async def execute(self, statement, params):
+            calls.append((str(statement), params))
+
+    asyncio.run(patches_api._advisory_lock(Db(), "p1", "/r/a.py"))
+    [(sql, params)] = calls
+    assert "pg_advisory_xact_lock(:ns, hashtext(:k))" in sql
+    assert params == {"ns": patches_api.PATCH_LOCK_NAMESPACE, "k": "p1:/r/a.py"}
+    assert patches_api.PATCH_LOCK_NAMESPACE != 0x41584D

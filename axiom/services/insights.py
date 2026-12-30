@@ -6,10 +6,13 @@ import hashlib
 import heapq
 import os
 import re
+import sys
 import textwrap
 import zlib
 from collections import Counter, defaultdict, deque
 from collections.abc import Callable
+from graphlib import TopologicalSorter
+from itertools import groupby
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -181,25 +184,6 @@ def _is_test_file(path: str) -> bool:
     return any(d in _TEST_DIRS for d in parts[:-1]) or bool(_TEST_FILE.search(parts[-1]))
 
 
-def _decorators(lines: list[str], start: int) -> list[str]:
-    """Decorator/annotation names above 1-based `start` (the parser's start_line excludes them)."""
-    out: list[str] = []
-    i = start - 2
-    while i >= 0 and start - 2 - i < 15:
-        s = lines[i].strip()
-        if (
-            not s
-            or s.startswith(("def ", "class ", "async def ", "fn ", "func "))
-            or s.endswith(":")
-        ):
-            break
-        m = _DECO.match(lines[i])
-        if m:
-            out.append(m.group(1))
-        i -= 1
-    return out
-
-
 _DYN_PREFIX = re.compile(r"""["']([A-Za-z_]\w*)(?:%[sd]|\{)|["']([A-Za-z_]\w*)["']\s*\+""")
 
 
@@ -216,9 +200,7 @@ def dead_code(
 ) -> list[dict[str, Any]]:
     """Unreferenced functions with confidence (high only when private and truly unreferenced).
 
-    Decorators and `export` live outside the parsed function text, so they are read from the file
-    lines above/at start_line; when the file is unreadable they are simply not seen (shortcut:
-    that makes such functions medium instead of excluded; upgrade: record decorators).
+    `export` lives outside the parsed function text, so it is read from the line at start_line.
     """
     files = _files or _Files(root)
     called = {e.target for e in graph.call_edges() if e.source != e.target}
@@ -303,10 +285,7 @@ def dead_code(
         lines = files.lines(fn.file_path)
         here = lines[fn.start_line - 1] if 0 < fn.start_line <= len(lines) else ""
         here = here or (fn.source_text or "").split("\n", 1)[0]
-        if fn.decorators:
-            decos = [m.group(1) for d in fn.decorators if (m := _DECO.match(d))]
-        else:
-            decos = _decorators(lines, fn.start_line) if lines else []
+        decos = [m.group(1) for d in fn.decorators if (m := _DECO.match(d))]
         tails = {d.split(".")[-1] for d in decos}
         if any(
             d.startswith(("pytest.", "click.")) or d.split(".")[-1] in _ENTRY_DECO_TAILS
@@ -576,31 +555,62 @@ def _els_back_edges(m: int, edges: list[tuple[int, int, float]]) -> list[tuple[i
     return [(u, v, w) for u, v, w in edges if order[u] >= order[v]]
 
 
+# Edge visits the minimality pass may spend per component (about a second of work).
+_PRUNE_BUDGET = 2_000_000
+
+
 def _prune_fas(
     m: int, edges: list[tuple[int, int, float]], fas: list[tuple[int, int, float]]
-) -> list[tuple[int, int, float]]:
-    """Put back every feedback edge that does not re-create a cycle (heaviest first)."""
-    if len(fas) * len(edges) > 3_000_000:
-        return fas  # shortcut: skip the minimality pass on huge SCCs
+) -> tuple[list[tuple[int, int, float]], bool]:
+    """Put back every feedback edge that does not re-create a cycle (heaviest first).
+
+    Keeps a topological order of the kept graph up to date (Pearce-Kelly), so each edge only
+    searches the region of the order it disturbs. Exact minimisation is superlinear in the worst
+    case, so it stops after `_PRUNE_BUDGET` edge visits. Returns (feedback edges, minimal);
+    minimal is False when the budget ran out and the remaining edges were left unexamined.
+    """
     drop = {(u, v) for u, v, _ in fas}
-    kept: list[set[int]] = [set() for _ in range(m)]
+    succ: list[list[int]] = [[] for _ in range(m)]
+    pred: list[list[int]] = [[] for _ in range(m)]
     for u, v, _ in edges:
         if (u, v) not in drop:
-            kept[u].add(v)
-    result = []
-    for u, v, w in sorted(fas, key=lambda e: (-e[2], e[0], e[1])):
-        seen = {v}
-        dq = deque([v])
-        while dq and u not in seen:
-            for y in kept[dq.popleft()]:
-                if y not in seen:
+            succ[u].append(v)
+            pred[v].append(u)
+    order = [0] * m
+    successors_first = list(TopologicalSorter(dict(enumerate(succ))).static_order())
+    for i, x in enumerate(reversed(successors_first)):
+        order[x] = i
+    budget = _PRUNE_BUDGET
+
+    def region(start: int, adj: list[list[int]], low: int, high: int) -> set[int]:
+        nonlocal budget
+        seen = {start}
+        todo = [start]
+        while todo and budget >= 0:
+            for y in adj[todo.pop()]:
+                budget -= 1
+                if y not in seen and low <= order[y] <= high:
                     seen.add(y)
-                    dq.append(y)
-        if u in seen:
-            result.append((u, v, w))
-        else:
-            kept[u].add(v)
-    return result
+                    todo.append(y)
+        return seen
+
+    result: list[tuple[int, int, float]] = []
+    queue = sorted(fas, key=lambda e: (-e[2], e[0], e[1]))
+    for at, (u, v, w) in enumerate(queue):
+        if order[u] >= order[v]:  # else the order already allows the edge
+            after = region(v, succ, order[v], order[u])
+            before = set() if u in after else region(u, pred, order[v], order[u])
+            if budget < 0:
+                return result + queue[at:], False
+            if u in after:
+                result.append((u, v, w))
+                continue
+            moved = sorted(before, key=order.__getitem__) + sorted(after, key=order.__getitem__)
+            for x, slot in zip(moved, sorted(order[x] for x in moved), strict=True):
+                order[x] = slot
+        succ[u].append(v)
+        pred[v].append(u)
+    return result, True
 
 
 def _shortest_cycle(start: int, comp: set[int], adj: dict[int, list[int]]) -> list[int]:
@@ -667,7 +677,7 @@ def cycles(graph: IntentGraph, *, level: str = "file", limit: int = 50) -> list[
         loc = {g: i for i, g in enumerate(comp)}
         cedges = [(a, b, x) for (a, b), x in wedge.items() if a in cs and b in cs]
         local = [(loc[a], loc[b], x) for a, b, x in cedges]
-        fas = _prune_fas(len(comp), local, _els_back_edges(len(comp), local))
+        fas, minimal = _prune_fas(len(comp), local, _els_back_edges(len(comp), local))
         adj_c: dict[int, list[int]] = defaultdict(list)
         for a, b, _ in cedges:
             adj_c[a].append(b)
@@ -698,6 +708,7 @@ def cycles(graph: IntentGraph, *, level: str = "file", limit: int = 50) -> list[
                 "edges": len(cedges),
                 "example_path": [label(g) for g in path],
                 "break_suggestions": sugg,
+                **({} if minimal else {"minimal": False}),  # cut list could not be minimised
             }
         )
     return out
@@ -1030,10 +1041,31 @@ def _delegates(f: ParsedFunction) -> bool:
     return isinstance(v.value if isinstance(v, ast.Await) else v, ast.Call)
 
 
+def _without_containers(mem: list[ParsedFunction]) -> list[ParsedFunction]:
+    """Drop members that contain another member of their file (`mem` sorted by file, line).
+
+    A function is not a clone of the code nested inside it.
+    """
+    drop: set[int] = set()
+    for _, in_file in groupby(mem, key=lambda f: f.file_path):
+        inner_end = sys.maxsize  # smallest end among members starting further down
+        for _, same_line in groupby(reversed(list(in_file)), key=lambda f: f.start_line):
+            starts_here = list(same_line)
+            ends = sorted(f.end_line for f in starts_here)
+            for f in starts_here:
+                if inner_end <= f.end_line or (len(ends) > 1 and ends[1] <= f.end_line):
+                    drop.add(id(f))
+            inner_end = min(inner_end, ends[0])
+    return [f for f in mem if id(f) not in drop]
+
+
 def clones(
     functions: list[ParsedFunction], *, min_tokens: int = 40, min_lines: int = 5
 ) -> list[dict[str, Any]]:
-    """Type-1/2 clone groups (exact hash) and near clones (5-shingle MinHash + LSH, J >= 0.85)."""
+    """Type-1/2 clone groups (exact hash) and near clones (5-shingle MinHash + LSH).
+
+    Every body of a near group has J >= 0.85 with the group leader; `similarity` is the lowest.
+    """
     cand: list[tuple[ParsedFunction, list[str]]] = []
     for f in functions:
         if (f.end_line - f.start_line + 1) < min_lines or not f.source_text:
@@ -1041,6 +1073,9 @@ def clones(
         tk = _tokens(f.source_text)
         if len(tk) >= min_tokens and not _delegates(f):
             cand.append((f, tk))
+    # Representatives and leaders are chosen by position in this order, so sort: the result must
+    # not depend on the order the files were walked or re-analysed in.
+    cand.sort(key=lambda c: (c[0].file_path, c[0].start_line, c[0].function_name, c[0].id))
     exact: dict[str, list[int]] = defaultdict(list)
     for i, (_, tk) in enumerate(cand):
         exact[hashlib.sha1(" ".join(tk).encode(), usedforsecurity=False).hexdigest()].append(i)
@@ -1059,11 +1094,11 @@ def clones(
         sh = (h ^ (h >> np.uint64(32))) & np.uint64(0xFFFFFFFF)
         sets[r] = sh
         sigs.append(sh)
-    sig = np.zeros((0, 64), np.uint64)
+    sig = np.zeros((0, 64), np.uint32)  # minima are 32-bit: half the bytes to compare
     if sigs:  # one pass per hash function over all shingles, min per body via reduceat
         allsh = np.concatenate(sigs)
         starts = np.cumsum([0] + [len(x) for x in sigs[:-1]])
-        sig = np.empty((len(sigs), 64), np.uint64)
+        sig = np.empty((len(sigs), 64), np.uint32)
         for k in range(64):
             hv = (_MH_A[k] * allsh + _MH_B[k]) >> np.uint64(32)
             sig[:, k] = np.minimum.reduceat(hv, starts)
@@ -1071,64 +1106,87 @@ def clones(
     for b in range(16):  # LSH: 16 bands x 4 rows
         for ri, row in enumerate(sig[:, 4 * b : 4 * b + 4].tolist()):
             buckets[(b, tuple(row))].append(ri)
-    parent = {r: r for r in reps}
-
-    def find(x: int) -> int:
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    sim: dict[int, float] = {}
-    pa: list[int] = []
-    pb: list[int] = []
-    for members in buckets.values():
-        m = members[:24]  # shortcut: cap huge buckets (union-find links families anyway)
-        for i in range(len(m) - 1):
-            pa.extend([m[i]] * (len(m) - i - 1))
-            pb.extend(m[i + 1 :])
-    nr = len(reps)
-    keys = np.unique(np.array(pa, np.int64) * nr + np.array(pb, np.int64))
-    ia, ib = keys // nr, keys % nr
-    est = np.concatenate(  # signature agreement of every candidate pair, in chunks
-        [
-            np.count_nonzero(sig[ia[i : i + 50_000]] == sig[ib[i : i + 50_000]], axis=1)
-            for i in range(0, len(keys), 50_000)
-        ]
-        or [np.zeros(0, np.int64)]
+    # distinct shingles of every body as dense ids, concatenated: body i is flat[ptr[i]:ptr[i + 1]]
+    distinct = [np.unique(sets[r]) for r in reps]
+    size = np.array([len(x) for x in distinct], np.int64)
+    ptr = np.concatenate([[0], np.cumsum(size)])
+    vocab, flat = np.unique(
+        np.concatenate(distinct or [np.zeros(0, np.uint64)]), return_inverse=True
     )
-    # J=0.85 gives ~54/64 matching minima; 51 is ~1 sigma lower, exact Jaccard decides below
-    for x_i, y_i in zip(ia[est >= 51].tolist(), ib[est >= 51].tolist(), strict=True):
-        x, y = reps[x_i], reps[y_i]
-        if find(x) == find(y):
+    flat = flat.astype(np.int32)
+    mark = np.zeros(len(vocab), np.uint8)
+
+    def jaccard(i: int, others: np.ndarray) -> np.ndarray:
+        """Exact shingle Jaccard of body i with each of `others`, in one vectorised pass."""
+        mine = flat[ptr[i] : ptr[i + 1]]
+        lens = size[others]
+        starts = np.cumsum(lens) - lens
+        at = np.arange(starts[-1] + lens[-1]) + np.repeat(ptr[others] - starts, lens)
+        mark[mine] = 1
+        inter = np.add.reduceat(mark.take(flat.take(at)), starts, dtype=np.int32)
+        mark[mine] = 0
+        return np.asarray(inter / (size[i] + lens - inter))
+
+    # The most frequent shingles of each body as a bitset. Shared common shingles plus the smaller
+    # count of other ones is an upper bound on an intersection, far cheaper than computing it.
+    words = 32
+    rank = np.empty(len(vocab), np.int64)
+    rank[np.argsort(-np.bincount(flat, minlength=len(vocab)), kind="stable")] = np.arange(
+        len(vocab)
+    )
+    ranked = rank[flat]
+    common = ranked < 64 * words
+    owner = np.repeat(np.arange(len(reps)), size)
+    bits = np.zeros((len(reps), words), np.uint64)
+    np.add.at(  # shingles of a body are distinct, so adding their bits is OR-ing them
+        bits,
+        (owner[common], ranked[common] >> 6),
+        np.left_shift(np.uint64(1), (ranked[common] & 63).astype(np.uint64)),
+    )
+    rare = np.bincount(owner[~common], minlength=len(reps))
+
+    def may_reach(i: int, others: np.ndarray) -> np.ndarray:
+        """Those of `others` whose Jaccard with body i can be 0.85 or more."""
+        inter = np.bitwise_count(bits.take(others, axis=0) & bits[i]).sum(axis=1, dtype=np.int64)
+        inter += np.minimum(rare[others], rare[i])
+        return np.asarray(others[inter >= 0.85 * (size[i] + size[others] - inter)])
+
+    # Leader clustering: a body joins a group only if its Jaccard with that group's leader reaches
+    # 0.85, so chains of small edits cannot connect unrelated code. Only leaders compare.
+    shared: list[list[np.ndarray]] = [[] for _ in reps]
+    for members in dict.fromkeys(tuple(m) for m in buckets.values() if len(m) > 1):  # bands repeat
+        arr = np.array(members, np.int64)
+        for i in members:
+            shared[i].append(arr)
+    free = np.ones(len(reps), bool)
+    near: list[tuple[list[int], float]] = []  # (bodies, lowest Jaccard with the leader)
+    # most bucket neighbours first: the centre of a family leads it, not one of its outliers
+    for i in sorted(range(len(reps)), key=lambda i: (-sum(map(len, shared[i])), i)):
+        if not free[i] or not shared[i]:
             continue
-        sx, sy = np.unique(sets[x]), np.unique(sets[y])
-        inter = len(np.intersect1d(sx, sy, assume_unique=True))
-        j = inter / (len(sx) + len(sy) - inter)
-        if j >= 0.85:
-            parent[find(y)] = find(x)
-            sim[x] = min(sim.get(x, 1.0), j)
-            sim[y] = min(sim.get(y, 1.0), j)
-    comp_reps: dict[int, list[int]] = defaultdict(list)
-    for r in reps:
-        comp_reps[find(r)].append(r)
+        free[i] = False
+        others = np.concatenate([arr[free[arr]] for arr in shared[i]])
+        # Jaccard cannot reach 0.85 when the set sizes differ by more than that
+        others = others[(size[others] >= 0.85 * size[i]) & (0.85 * size[others] <= size[i])]
+        others.sort()  # then drop repeats (np.unique hashes, which is far slower here)
+        others = others[np.diff(others, prepend=-1) != 0]
+        # J=0.85 gives ~54/64 matching minima; 51 is ~1 sigma lower, exact Jaccard decides
+        others = others[np.count_nonzero(sig.take(others, axis=0) == sig[i], axis=1) >= 51]
+        others = may_reach(i, others)
+        if not len(others):
+            continue
+        j = jaccard(i, others)
+        joined = others[j >= 0.85]
+        if len(joined):
+            free[joined] = False
+            bodies = sorted([reps[i], *(reps[k] for k in joined.tolist())])
+            near.append((bodies, float(j[j >= 0.85].min())))
 
     def group(kind: str, idxs: list[int], similarity: float) -> dict[str, Any]:
         mem = sorted(
             (cand[i][0] for i in idxs), key=lambda f: (f.file_path, f.start_line, f.function_name)
         )
-        # a function that contains another member of its own file is not a clone of it
-        mem = [
-            f
-            for f in mem
-            if not any(
-                g is not f
-                and g.file_path == f.file_path
-                and f.start_line <= g.start_line
-                and g.end_line <= f.end_line
-                for g in mem
-            )
-        ]
+        mem = _without_containers(mem)
         return {
             "kind": kind,
             "similarity": round(similarity, 4),
@@ -1148,12 +1206,7 @@ def clones(
     res = [group("exact", m, 1.0) for m in exact.values() if len(m) > 1]
     res = [g for g in res if len(g["members"]) > 1]
     # near groups list one representative per distinct body (exact twins are in exact groups)
-    res += [
-        g
-        for rs in comp_reps.values()
-        if len(rs) > 1
-        and len((g := group("near", rs, min(sim.get(x, 1.0) for x in rs)))["members"]) > 1
-    ]
+    res += [g for rs, low in near if len((g := group("near", rs, low))["members"]) > 1]
     res.sort(
         key=lambda g: (
             -g["tokens"] * len(g["members"]),

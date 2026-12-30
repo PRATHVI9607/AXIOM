@@ -153,7 +153,8 @@ class ParsedFunction:
     class_name: str = ""  # innermost enclosing class / impl type / receiver ("" for free functions)
     call_refs: list[list[str]] = field(default_factory=list)  # [callee, receiver] per distinct call
     class_bases: list[str] = field(default_factory=list)  # base classes / traits of class_name
-    decorators: list[str] = field(default_factory=list)  # decorator lines (`@app.route(..)`)
+    decorators: list[str] = field(default_factory=list)  # `@app.route(..)`, `#[test]`, ...
+    decorator_line: int = 0  # line of the first decorator/attribute/annotation (0 = none)
     sql_consts: list[str] = field(default_factory=list)  # module-level SQL string names it uses
 
     def __post_init__(self) -> None:
@@ -181,6 +182,7 @@ class ParsedFunction:
             "last_modified": self.last_modified.isoformat(),
             "content_hash": self.content_hash,
             **({"sql_consts": list(self.sql_consts)} if self.sql_consts else {}),
+            **({"decorator_line": self.decorator_line} if self.decorator_line else {}),
         }
 
     @classmethod
@@ -211,6 +213,7 @@ class ParsedFunction:
             class_bases=list(d.get("class_bases", [])),
             decorators=list(d.get("decorators", [])),
             sql_consts=list(d.get("sql_consts", [])),
+            decorator_line=int(d.get("decorator_line", 0)),
         )
 
 
@@ -248,6 +251,92 @@ class _Unit:
 
 class ParseError(RuntimeError):
     """A file could not be read or parsed; says nothing about what it contains."""
+
+
+class Binding(NamedTuple):
+    """An assignment outside any function body."""
+
+    names: list[str]  # bound or mutated
+    line: int
+    end_line: int
+    reads: set[str]  # every identifier inside it
+    code: tuple[str, ...]  # its tokens without comments
+
+
+_MACRO_TOKEN = re.compile(  # comment | string | word | any other character
+    r"""/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\w+|\S""", re.S
+)
+
+
+class Module(NamedTuple):
+    """What `check --base` needs to know about a whole file."""
+
+    bindings: list[Binding]
+    mentions: list[tuple[int, str]]  # (line, name) of every identifier
+    bare: list[tuple[int, str]]  # the same without member names (`append` in `CMDS.append`)
+    errors: list[tuple[int, int]]  # line spans that did not parse
+
+
+# parent node type -> field holding the name after the dot
+_MEMBER_FIELDS = {
+    "attribute": "attribute",  # python
+    "member_expression": "property",  # js/ts
+    "selector_expression": "field",  # go
+    "field_expression": "field",  # c/cpp/rust
+    "field_access": "field",  # java
+    "method_invocation": "name",  # java `a.b()`
+}
+
+
+def _is_member_name(node: Any) -> bool:
+    """Whether the identifier is the `b` of `a.b` (not a name of its own)."""
+    parent = node.parent
+    if parent is None or (field_name := _MEMBER_FIELDS.get(parent.type)) is None:
+        return False
+    if parent.type == "method_invocation" and parent.child_by_field_name("object") is None:
+        return False  # a plain call `b()`
+    child = parent.child_by_field_name(field_name)
+    return child is not None and bool(child.id == node.id)
+
+
+def _code_tokens(node: Any) -> tuple[str, ...]:
+    """Leaf token texts of a node, comments left out, so only real edits make two differ."""
+    out: list[str] = []
+    todo = [node]
+    while todo:
+        n = todo.pop()
+        if n.type.endswith("comment"):
+            continue
+        if n.child_count:
+            todo.extend(reversed(n.children))
+        elif n.type == "preproc_arg":  # a macro body is one raw token, comments included
+            out += [
+                t
+                for t in _MACRO_TOKEN.findall(_node_text(n))
+                if not t.startswith("/") or len(t) == 1
+            ]
+        else:
+            out.append(_node_text(n))
+    return tuple(out)
+
+
+def _last_line(node: Any) -> int:
+    """1-based last line of a node (one ending at column 0, like a #define, ends a line earlier)."""
+    row, column = node.end_point
+    return int(row if column == 0 and row > node.start_point[0] else row + 1)
+
+
+def _error_lines(root: Any) -> list[tuple[int, int]]:
+    """Line spans of the parse errors and missing tokens under `root`."""
+    spans: list[tuple[int, int]] = []
+    todo = [root]
+    while todo:
+        n = todo.pop()
+        if n.is_error or n.is_missing:
+            spans.append((n.start_point[0] + 1, _last_line(n)))
+        elif n.has_error:
+            todo.extend(n.children)
+    return spans
 
 
 class ASTParser:
@@ -437,6 +526,7 @@ class ASTParser:
             body = data[head.start_byte : u.node.end_byte].decode("utf-8", "replace")
             refs = [[n, r] for n, r in u.calls]
             names = list(dict.fromkeys(n for n, _ in u.calls))
+            decorators, decorator_line = _decorators(u.node, data)
             functions.append(
                 ParsedFunction(
                     id=function_id(file_path, u.qname, ordinal),
@@ -453,11 +543,58 @@ class ASTParser:
                     class_name=u.class_name,
                     call_refs=refs,
                     class_bases=_ancestors(u.bases, file_bases),
-                    decorators=_decorators(u.node, data),
+                    decorators=decorators,
+                    decorator_line=decorator_line,
                     sql_consts=[n for n in sql_names if n in body],
                 )
             )
         return functions
+
+    def module_bindings(self, file_path: str, source: str) -> Module:
+        """Assignments outside function bodies, every name mentioned, and what did not parse.
+
+        Lines are 1-based; every list is empty when the language has no grammar.
+        """
+        language = detect_language(file_path)
+        grammar = "tsx" if file_path.lower().endswith(".tsx") else language
+        parser = self._parser_for(grammar) if grammar else None
+        if parser is None or language is None:
+            return Module([], [], [], [])
+        funcs = _CFGS[language].funcs
+        found: list[Binding] = []
+        mentions: list[tuple[int, str]] = []
+        bare: list[tuple[int, str]] = []  # without the `b` of `a.b`
+        # (node, inside a function, names read by the enclosing bindings)
+        root = parser.parse(source.encode("utf-8", "replace")).root_node
+        todo: list[tuple[Any, bool, list[set[str]]]] = [(root, False, [])]
+        while todo:
+            node, local, reads = todo.pop()
+            if node.type in _REFERENCE_NODES:
+                text = _node_text(node)
+                if not _is_member_name(node):
+                    bare.append((node.start_point[0] + 1, text))
+                mentions.append((node.start_point[0] + 1, text))
+                for r in reads:
+                    r.add(text)
+            field_name = None if local else _BINDINGS.get(node.type)
+            if field_name:
+                target = node.child_by_field_name(field_name)
+                value = node.child_by_field_name("value") or node.child_by_field_name("right")
+                if target is not None and (value is None or value.type not in funcs):
+                    used: set[str] = set()
+                    found.append(
+                        Binding(
+                            _bound_names(target),
+                            node.start_point[0] + 1,
+                            _last_line(node),
+                            used,
+                            _code_tokens(node),
+                        )
+                    )
+                    reads = [*reads, used]
+            local = local or node.type in funcs
+            todo.extend((c, local, reads) for c in node.named_children)
+        return Module(found, mentions, bare, _error_lines(root))
 
     # ── regex fallback (grammar missing) ────────────────
     _KEYWORDS = frozenset(
@@ -1392,24 +1529,73 @@ def _sql_constants(source: str) -> list[str]:
     return [m[1] for m in _SQL_CONST.finditer(source) if _SQL_START.match(m["v"])]
 
 
-def _decorators(node: Any, data: bytes) -> list[str]:
-    """Decorator lines of a Python function (they live on the wrapping decorated_definition).
+_DECORATOR_NODES = frozenset({"decorator", "attribute_item", "annotation", "marker_annotation"})
 
-    An inline JS route handler gets a synthetic ``@app.get`` so it reads as a framework entry point.
+
+def _decorators(node: Any, data: bytes) -> tuple[list[str], int]:
+    """Decorators, attributes or annotations of a function and the line of the first one (0: none).
+
+    Python wraps the function in a decorated_definition; JS and Java put them inside the node; TS
+    and Rust make them preceding siblings, possibly with comments in between. An inline JS route
+    handler gets a synthetic ``@app.get`` so it reads as a framework entry point.
     """
     p = node.parent
     if p is not None and p.type == "arguments":
         route = _route_call(
             node, lambda n: data[n.start_byte : n.end_byte].decode("utf-8", "ignore")
         )
-        return [f"@{route[0]}"] if route else []
-    if p is None or p.type != "decorated_definition":
-        return []
-    return [
-        data[c.start_byte : c.end_byte].decode("utf-8", "replace")
-        for c in p.children
-        if c.type == "decorator"
-    ]
+        return ([f"@{route[0]}"] if route else []), 0
+    found: list[Any] = []
+    if p is not None and p.type == "decorated_definition":
+        found = [c for c in p.children if c.type == "decorator"]
+    else:
+        if p is not None and p.type in ("public_field_definition", "field_definition"):
+            node = p  # `@X handler = () => ..`: the decorator belongs to the field
+        prev = node.prev_named_sibling
+        while prev is not None and (prev.type in _DECORATOR_NODES or prev.type.endswith("comment")):
+            if prev.type in _DECORATOR_NODES:
+                found.append(prev)
+            prev = prev.prev_named_sibling
+        found.reverse()
+        for c in node.children:
+            if c.type == "modifiers":  # Java
+                found += [m for m in c.children if m.type in _DECORATOR_NODES]
+            elif c.type in _DECORATOR_NODES:
+                found.append(c)
+    if not found:
+        return [], 0
+    texts = [data[c.start_byte : c.end_byte].decode("utf-8", "replace") for c in found]
+    return texts, found[0].start_point[0] + 1
+
+
+_BINDINGS: dict[str, str] = {  # node type -> field holding the bound name
+    "assignment": "left",  # python
+    "augmented_assignment": "left",
+    "assignment_expression": "left",  # js/ts/cpp/java
+    "augmented_assignment_expression": "left",
+    "variable_declarator": "name",  # js/ts/java
+    "const_spec": "name",  # go
+    "var_spec": "name",
+    "assignment_statement": "left",
+    "short_var_declaration": "left",
+    "init_declarator": "declarator",  # cpp
+    "preproc_def": "name",
+    "preproc_function_def": "name",
+    "const_item": "name",  # rust
+    "static_item": "name",
+}
+_REFERENCE_NODES = _NAME_NODES | {"shorthand_property_identifier"}
+
+
+def _bound_names(n: Any) -> list[str]:
+    """Names an assignment target binds or mutates (`a, b`, `X["k"]`, `module.exports.CMD`)."""
+    if n.type in _REFERENCE_NODES:
+        return [_node_text(n)]
+    for name in ("property", "attribute", "field", "value", "object", "operand", "declarator"):
+        child = n.child_by_field_name(name)
+        if child is not None:
+            return _bound_names(child)
+    return [x for c in n.named_children for x in _bound_names(c)]
 
 
 _VENDOR_DIRS = ("vendor/", "third_party/", "static/lib/", "bower_components/")

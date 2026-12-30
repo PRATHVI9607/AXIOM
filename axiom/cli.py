@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import bisect
 import fnmatch
 import functools
 import importlib.util
@@ -26,12 +27,16 @@ import socket
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from axiom import __version__
+
+if TYPE_CHECKING:
+    from axiom.services.ast_service import Binding, ParsedFunction
 
 logger = logging.getLogger("axiom.cli")
 
@@ -290,41 +295,483 @@ class Finding:
         }
 
 
-def _git(root: Path, *args: str, raw: bool = False) -> str:
-    """Run a git command in `root`, raising RuntimeError with its stderr on failure.
-
-    Output is decoded like a filesystem path (os.fsdecode), so non-UTF-8 file names match the
-    paths os.walk returns. `raw` keeps the output unstripped (for NUL-separated -z listings).
-    """
+def _run_git(root: Path, args: tuple[str, ...], env: dict[str, str]) -> str:
+    """One git subprocess; RuntimeError with its stderr on failure."""
     try:
-        proc = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False)
+        proc = subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, check=False, env=env
+        )
     except OSError as exc:
         raise RuntimeError(f"git is not available: {exc}") from exc
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace").strip()
         raise RuntimeError(f"git {' '.join(args)} failed: {err}")
-    out = os.fsdecode(proc.stdout)
+    return os.fsdecode(proc.stdout)
+
+
+# Variables that point git at another repository, index or object store, or inject config that
+# would override ours. Hooks run with several of them set.
+_GIT_REPO_VARS = frozenset(
+    {
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR",
+        "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+        "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_CONFIG", "GIT_DIFF_OPTS",
+    }
+)  # fmt: skip
+
+
+def _sq(text: str) -> str:
+    """`text` single-quoted the way git reads GIT_CONFIG_PARAMETERS."""
+    return "'" + text.replace("'", "'\\''").replace("!", "'\\!'") + "'"
+
+
+def _inert_env(root: Path) -> dict[str, str]:
+    """Environment in which git runs nothing the repository's config names and uses no network.
+
+    Covers the lazy fetch of a partial clone (core.sshCommand, remote helpers), hooks, fsmonitor
+    and the clean/smudge/process filters applied to working-tree files. Overrides are appended to
+    GIT_CONFIG_PARAMETERS: the last value wins, over the repo's and over the caller's own `-c`
+    settings (which are kept, e.g. safe.directory). Its 'key'='value' form allows `=` in names.
+    """
+    env = {
+        **{k: v for k, v in os.environ.items() if k not in _GIT_REPO_VARS},
+        "GIT_NO_LAZY_FETCH": "1",
+        "GIT_ALLOW_PROTOCOL": "",  # no transport at all; beats protocol.<name>.allow in the repo
+        "GIT_TERMINAL_PROMPT": "0",
+    }
+    names = _run_git(root, ("config", "--list", "--name-only", "-z"), env).split("\0")
+    drivers = dict.fromkeys(
+        n[len("filter.") : n.rfind(".")]
+        for n in names
+        if n.startswith("filter.") and n.count(".") > 1
+    )
+    pairs = [
+        ("protocol.allow", "never"),
+        ("core.hooksPath", os.devnull),
+        ("core.fsmonitor", "false"),
+    ]
+    for d in drivers:
+        pairs += [(f"filter.{d}.{key}", "") for key in ("clean", "smudge", "process")]
+        pairs += [(f"filter.{d}.required", "false")]
+    overrides = [f"{_sq(key)}={_sq(value)}" for key, value in pairs]
+    inherited = env.get("GIT_CONFIG_PARAMETERS")
+    env["GIT_CONFIG_PARAMETERS"] = " ".join([inherited, *overrides] if inherited else overrides)
+    return env
+
+
+def _git(root: Path, *args: str, raw: bool = False, env: dict[str, str] | None = None) -> str:
+    """Run a git command on a possibly hostile repository in `root` (see `_inert_env`).
+
+    Output is decoded like a filesystem path (os.fsdecode), so non-UTF-8 file names match the
+    paths os.walk returns. `raw` keeps the output unstripped (for NUL-separated -z listings).
+    A caller making many calls may pass the `_inert_env(root)` it already built.
+    """
+    out = _run_git(root, args, env or _inert_env(root))
     return out if raw else out.strip()
 
 
-def _changed_files(root: Path, base: str) -> tuple[set[Path], Path]:
+Record = tuple[str, str, str, str]  # (new file mode, status letter, old path, new path)
+_DIFF = (
+    *("-c", "core.quotePath=false", "diff", "-z", "--raw", "--no-relative", "--find-renames"),
+    # repo config must never make git run a command, not even inside a submodule's work tree
+    *("--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"),
+)
+_SYMLINK = "120000"
+_PATHSPEC_BYTES = 60_000  # per git call, far below the argv limit
+
+
+def _parse_raw(out: str) -> tuple[list[Record], str]:
+    """Split `git diff -z --raw [--patch]` output into its records and the patch text."""
+    listing, _, patch = out.partition("\0\0")
+    fields = iter(listing.rstrip("\0").split("\0") if listing else [])
+    records: list[Record] = []
+    for meta in fields:
+        parts, old = meta.split(), next(fields)
+        status = parts[-1][0]
+        records.append((parts[1], status, old, next(fields) if status in "RC" else old))
+    return records, patch
+
+
+def _diff_records(root: Path, base: str) -> tuple[list[Record], Path]:
     """Files added/changed/modified/renamed vs `base` (merge-base diff), plus the repo toplevel."""
     top = Path(_git(root, "rev-parse", "--show-toplevel"))
     try:
         # --end-of-options: a hostile base like "--output=/x" must never be parsed as a flag.
         _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}")
         # -z + quotePath=false: non-ASCII paths come back verbatim, not as "\303\251" quoted text.
+        # T: a symlink replaced by a regular file is new code.
         out = _git(
             root,
-            *("-c", "core.quotePath=false", "diff", "-z", "--name-only", "--diff-filter=ACMR"),
-            *("--end-of-options", f"{base}...HEAD"),
+            *_DIFF,
+            "--diff-filter=ACMRT",
+            "--end-of-options",
+            f"{base}...HEAD",
             raw=True,
         )
     except RuntimeError as exc:
         raise RuntimeError(
             f"{exc}\nIs '{base}' fetched? In CI use `fetch-depth: 0` on actions/checkout."
         ) from exc
-    return {(top / line).resolve() for line in out.split("\0") if line}, top
+    return _parse_raw(out)[0], top
+
+
+def _changed_files(root: Path, base: str) -> tuple[set[Path], Path]:
+    """Resolved paths of the files changed vs `base`, plus the repo toplevel."""
+    records, top = _diff_records(root, base)
+    return {(top / new).resolve() for *_, new in records}, top
+
+
+_HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+Changes = dict[Path, list[tuple[int, int]] | None]
+
+
+def _mark(changed: Changes, path: Path, ranges: list[tuple[int, int]] | None) -> None:
+    """Merge `ranges` into the entry of `path`; None (the whole file) absorbs everything."""
+    known = changed.get(path, [])
+    changed[path] = None if known is None or ranges is None else known + ranges
+
+
+def _hunk_ranges(section: str) -> list[tuple[int, int]]:
+    ranges = []
+    for m in _HUNK.finditer(section):
+        start, count = int(m[1]), int(m[2] or 1)
+        ranges.append((start, start + count - 1) if count else (start, start + 1))
+    return ranges
+
+
+def _batches(groups: Sequence[tuple[str, ...]]) -> Iterator[list[str]]:
+    """The paths of `groups` in argv-sized batches that keep each group whole."""
+    batch: list[str] = []
+    size = 0
+    for group in groups:
+        paths = list(dict.fromkeys(group))
+        batch += paths
+        size += sum(len(os.fsencode(p)) + 20 for p in paths)  # room for pathspec magic
+        if size >= _PATHSPEC_BYTES:
+            yield batch
+            batch, size = [], 0
+    if batch:
+        yield batch
+
+
+def _filtered(top: Path, paths: list[str]) -> set[str]:
+    """Those repo paths with a `filter` attribute (LFS and the like).
+
+    Git diffs them in their stored form (an LFS pointer, say), and with a fresh index never even
+    reads the working file, so their hunks say nothing about the lines that get scanned.
+    """
+    found: set[str] = set()
+    for batch in _batches([(p,) for p in paths]):
+        out = _git(top, "check-attr", "-z", "filter", "--", *batch, raw=True).split("\0")
+        found.update(
+            path
+            for path, value in zip(out[0::3], out[2::3], strict=False)
+            if value not in ("unspecified", "unset")
+        )
+    return found
+
+
+def changed_hunks(root: Path, base: str, *, unseen: Callable[[str], bool] | None = None) -> Changes:
+    """What `base...HEAD` changed: file path -> changed 1-based inclusive line ranges.
+
+    Keys are repo toplevel / repo path (symlinks are not followed); deleted files and symlinks are
+    omitted. Ranges are numbered in the working-tree file, i.e. the one that gets scanned, so
+    uncommitted edits to those files count. A pure deletion after line n is `(n, n + 1)`; a rename
+    without edits is `[]`. None means the whole file is new code: added, type-changed, renamed from
+    another language, stored through a git filter, or renamed (or newly symlinked) from a path,
+    relative to the repo toplevel, for which `unseen` is true. Raises RuntimeError on git errors.
+    """
+    from axiom.services.ast_service import detect_language
+
+    records, top = _diff_records(root, base)
+
+    def unscanned(old: str, new: str) -> bool:
+        return detect_language(old) != detect_language(new) or (unseen is not None and unseen(old))
+
+    changed: Changes = {}
+    edited: list[tuple[str, str]] = []  # (old, new) of the sources whose hunks are needed
+    filtered = _filtered(top, [new for mode, _, _, new in records if mode != _SYMLINK])
+    for mode, status, old, new in records:
+        if mode == _SYMLINK:  # no code of its own, unless it exposes a file nothing else scans
+            target = (top / new).resolve()
+            inside = target.is_file() and target.is_relative_to(top)
+            if inside and unscanned(target.relative_to(top).as_posix(), new):
+                _mark(changed, target, None)
+        elif status in "AT" or new in filtered or (old != new and unscanned(old, new)):
+            _mark(changed, top / new, None)
+        else:
+            _mark(changed, top / new, [])
+            if detect_language(new):  # never load the blobs of files that are not scanned
+                edited.append((old, new))
+    for paths in _batches(edited):
+        specs = [f":(top,literal){p}" for p in paths]
+        out = _git(
+            root,
+            *_DIFF,
+            # --text: a PR must not hide its hunks by marking sources binary in .gitattributes
+            *("--patch", "--merge-base", "--text", "--unified=0", "--submodule=short"),
+            *("--no-color", "--diff-filter=AMR"),
+            *("--end-of-options", base, "--", *specs),
+            raw=True,
+        )
+        # patch sections follow the raw records' order, so no path is ever parsed out of a
+        # (possibly quoted) patch header
+        found, patch = _parse_raw(out)
+        sections = re.split(r"^diff --git ", patch, flags=re.MULTILINE)[1:]
+        for (*_, new), section in zip(found, sections, strict=True):
+            if top / new in changed:  # else only edited locally: not part of base...HEAD
+                _mark(changed, top / new, _hunk_ranges(section))
+    return changed
+
+
+def _overlaps(ranges: list[tuple[int, int]] | None, start: int, end: int) -> bool:
+    """Whether lines start..end touch `ranges` (None = the whole file changed)."""
+    return ranges is None or any(a <= end and start <= b for a, b in ranges)
+
+
+_PY_SEPARATOR = re.compile(r"\.|::|/")
+
+
+def _module_parts(path: Path, top: Path) -> list[str]:
+    """Dotted-name segments a file can be imported as (`a/b/__init__.py` -> ['a', 'b'])."""
+    parts = list(path.relative_to(top).with_suffix("").parts)
+    return parts[:-1] if parts[-1:] in (["__init__"], ["index"]) else parts
+
+
+def _names_module(target: list[str], module: list[str], language: str) -> bool:
+    """Whether the import target can denote the module. Python targets are matched exactly as a
+    suffix of the path; other languages may also prefix a package or crate name to it."""
+    n = len(module) if language != "python" else len(target)
+    n = min(n, len(target))
+    return n > 0 and target[-n:] == module[-n:]
+
+
+def _import_seeds(
+    fn: ParsedFunction, module: list[str], names: set[str]
+) -> Iterator[tuple[str, str]]:
+    """How `fn`'s file sees the values `names` of `module`: (alias, name), alias "" for a bare name.
+
+    Covers `from m import X [as y]`, `import m` + `m.X`, `from m import *` and C includes.
+    """
+    for local, target in fn.imports.items():
+        parts = [p for p in _PY_SEPARATOR.split(target) if p]
+        if local.startswith("*") or fn.language in ("c", "cpp"):  # everything is visible by name
+            if _names_module(parts, module, fn.language):
+                yield from (("", n) for n in names)
+            continue
+        if parts and parts[-1] in names and _names_module(parts[:-1], module, fn.language):
+            yield "", local
+        if _names_module(parts, module, fn.language):
+            yield from ((local, n) for n in names)
+
+
+def _base_reader(root: Path, base: str) -> Callable[[Path], str | None]:
+    """Source a changed file (resolved path) had at the merge base; None if it was not there."""
+    records, top = _diff_records(root, base)
+    old_paths = {(top / new).resolve(): old for _, status, old, new in records if status != "A"}
+    rev = _git(root, "merge-base", "--end-of-options", base, "HEAD")
+    env = _inert_env(root)
+
+    def read(path: Path) -> str | None:
+        if path not in old_paths:
+            return None
+        try:
+            return _git(top, "show", "--no-textconv", f"{rev}:{old_paths[path]}", raw=True, env=env)
+        except RuntimeError:  # e.g. the blob is not in a partial clone: treat the file as new
+            return None
+
+    return read
+
+
+@dataclass
+class _Module:
+    """One file's module-level bindings and mentions, indexed, plus what a change has reached."""
+
+    bindings: list[Binding] = field(default_factory=list)
+    readers_of: dict[str, list[Binding]] = field(default_factory=dict)  # name read -> bindings
+    lines: dict[str, list[int]] = field(default_factory=dict)  # name -> lines mentioning it
+    reached: set[str] = field(default_factory=set)
+
+
+_WORD = re.compile(r"[A-Za-z_$][\w$]*")
+
+
+def _unexplained_names(
+    ranges: list[tuple[int, int]],
+    source: str,
+    mentions: list[tuple[int, str]],
+    errors: list[tuple[int, int]],
+    spans: list[tuple[int, int]],
+) -> set[str]:
+    """Names on changed lines that no binding or function accounts for, to be treated as changed.
+
+    On a line inside a parse error the tree cannot be trusted, so every word counts; on a line
+    outside all `spans` (bindings and functions), every identifier but member names does.
+    """
+    lines = source.split("\n")
+    changed = {n for a, b in ranges for n in range(a, min(b, len(lines)) + 1)}
+    broken = {n for n in changed if any(a <= n <= b for a, b in errors)}
+    loose = {n for n in changed - broken if not any(a <= n <= b for a, b in spans)}
+    names = {word for n in broken for word in _WORD.findall(lines[n - 1])}
+    return names | {name for line, name in mentions if line in loose}
+
+
+_CHAIN = re.compile(r"[\w$]+(?:\s*(?:\.|::)\s*[\w$]+)+")
+_LINK = re.compile(r"\s*(\.|::)\s*")
+
+
+def _dotted_pairs(source: str) -> set[tuple[str, str]]:
+    """(qualifier, name) for every `qualifier.name` / `qualifier::name` in `source`.
+
+    A qualifier starts its chain or follows a `::`, so `x.conf.CMD` is not a use of `conf.CMD`.
+    """
+    pairs: set[tuple[str, str]] = set()
+    for chain in _CHAIN.findall(source):
+        parts = _LINK.split(chain)  # [name, separator, name, ...]
+        names, separators = parts[0::2], parts[1::2]
+        for start in [0, *(i + 1 for i, sep in enumerate(separators) if sep == "::")]:
+            for end in range(start + 1, len(names)):
+                pairs.add((".".join(names[start:end]), names[end]))
+    return pairs
+
+
+def _changed_values(head: list[Binding], base: list[Binding]) -> set[str]:
+    """Names whose assignments differ in code (comments and layout aside) between two versions."""
+
+    def by_name(bindings: list[Binding]) -> dict[str, list[tuple[str, ...]]]:
+        found: dict[str, list[tuple[str, ...]]] = {}
+        for b in sorted(bindings, key=lambda b: b.line):
+            for name in b.names:
+                found.setdefault(name, []).append(b.code)
+        return found
+
+    new, old = by_name(head), by_name(base)
+    return {name for name in new.keys() | old.keys() if new.get(name) != old.get(name)}
+
+
+def _value_readers(
+    changed: Changes,
+    functions: list[ParsedFunction],
+    top: Path,
+    base_source: Callable[[Path], str | None],
+) -> set[str]:
+    """Ids of functions that read a module-level value whose code the change altered.
+
+    Values derived from it are followed, in its own file and through imports, transitively. Each
+    file is parsed once and each name propagated once per file.
+    """
+    from axiom.services.ast_service import detect_language, get_parser
+
+    by_file: dict[Path, list[ParsedFunction]] = {}
+    for fn in functions:
+        by_file.setdefault(Path(fn.file_path).resolve(), []).append(fn)
+    # reverse import index: a target can only name module `m` if one of its last two parts is m's
+    # last part; Go and Java files also see the rest of their directory without an import
+    importers: dict[str, dict[Path, None]] = {}
+    packages: dict[tuple[Path, str], list[Path]] = {}
+    for path, fns in by_file.items():
+        language = fns[0].language
+        if language in ("go", "java"):
+            packages.setdefault((path.parent, language), []).append(path)
+        for target in fns[0].imports.values():  # imports are per file
+            for part in [p for p in _PY_SEPARATOR.split(target) if p][-2:]:
+                importers.setdefault(part, {})[path] = None
+
+    pending: dict[Path, set[tuple[str, str]]] = {path: set() for path in changed}
+    queue = deque(pending)
+    modules: dict[Path, _Module] = {}
+    pairs: dict[str, set[tuple[str, str]]] = {}
+    seen: set[tuple[Path, str, str]] = set()
+    readers: set[str] = set()
+
+    while queue:
+        path = queue.popleft()
+        seeds = pending.pop(path)
+        module = modules.get(path)
+        fresh: set[str] = set()
+        start: set[str] = set()
+        if module is None:
+            module = modules[path] = _Module()
+            if detect_language(str(path)) is None:
+                continue
+            try:
+                source = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            module.bindings, mentions, bare, errors = get_parser().module_bindings(
+                str(path), source
+            )
+            for b in module.bindings:
+                for name in b.reads:
+                    module.readers_of.setdefault(name, []).append(b)
+            for line, name in sorted(mentions):
+                module.lines.setdefault(name, []).append(line)
+            if path in changed:
+                old = base_source(path)
+                old_bindings = (
+                    get_parser().module_bindings(str(path), old).bindings if old is not None else []
+                )
+                start = _changed_values(module.bindings, old_bindings)
+                if ranges := changed[path]:  # None: new file, every binding already counts
+                    spans = [(b.line, b.end_line) for b in module.bindings]
+                    spans += [
+                        (fn.decorator_line or fn.start_line, fn.end_line)
+                        for fn in by_file.get(path, [])
+                    ]
+                    start |= _unexplained_names(ranges, source, bare, errors, spans)
+        todo: list[Binding] = []
+        via = {(alias, name) for alias, name in seeds if alias}
+        for alias, name in via:
+            todo += [b for b in module.readers_of.get(name, []) if alias in b.reads]
+        start |= {name for alias, name in seeds if not alias}
+        while start or todo:
+            if not start:
+                start = set(todo.pop().names)
+            for name in start - module.reached:
+                module.reached.add(name)
+                fresh.add(name)
+                todo += module.readers_of.get(name, [])
+            start = set()
+
+        here = by_file.get(path, [])
+        for fn in here:
+            first = fn.decorator_line or fn.start_line
+            for name in fresh:
+                lines = module.lines.get(name, [])
+                at = bisect.bisect_left(lines, first)
+                if at < len(lines) and lines[at] <= fn.end_line:
+                    readers.add(fn.id)
+                    break
+            if via:
+                found = pairs.get(fn.id)
+                if found is None:
+                    found = pairs[fn.id] = _dotted_pairs(fn.source_text)
+                if not via.isdisjoint(found):
+                    readers.add(fn.id)
+        if not fresh:
+            continue
+        parts = _module_parts(path, top)
+        if not parts:
+            continue
+        others = dict(importers.get(parts[-1], {}))
+        siblings: dict[Path, set[tuple[str, str]]] = {}
+        for language, alias in (("go", ""), ("java", path.stem)):  # one package per directory
+            for other in packages.get((path.parent, language), []):
+                others[other] = None
+                siblings[other] = {(alias, name) for name in fresh}
+        for other in others:
+            if other == path:
+                continue
+            new = set(_import_seeds(by_file[other][0], parts, fresh)) | siblings.get(other, set())
+            new = {seed for seed in new if (other, *seed) not in seen}
+            if new:
+                seen.update((other, *seed) for seed in new)
+                if other not in pending:
+                    pending[other] = set()
+                    queue.append(other)
+                pending[other] |= new
+    return readers
 
 
 def _signals(features: dict[str, Any]) -> list[str]:
@@ -406,7 +853,7 @@ def run_check(
 
     `parsed`, if given, is filled with `functions`, `graph` and `scope` so callers can reuse them.
     """
-    from axiom.services.ast_service import collect_source_files
+    from axiom.services.ast_service import collect_source_files, looks_vendored
     from axiom.services.gnn_service import get_gnn
     from axiom.services.patch_service import PATTERN_SEVERITY
     from axiom.services.predict_service import get_predictor
@@ -415,10 +862,25 @@ def run_check(
     rel_base = root
     scope: set[Path] | None = None
     if base:
-        scope, rel_base = _changed_files(root, base)
+        rel_base = Path(_git(root, "rev-parse", "--show-toplevel"))
 
     cli_globs = exclude or []
     ignore_globs = load_ignore_globs(root, base)
+
+    def unscanned(old: str) -> bool:
+        """Whether the gate never looked at repo path `old` (so renaming from it adds code)."""
+        before = rel_base.resolve() / old
+        old_rel = os.path.relpath(before, root).replace(os.sep, "/")
+        return (
+            old_rel.startswith("../")
+            or is_excluded(old_rel, include_tests, cli_globs + ignore_globs)
+            or looks_vendored(before, old_rel, 0, head="")
+        )
+
+    hunks: Changes = {}
+    if base:
+        hunks = changed_hunks(root, base, unseen=unscanned)
+        scope = set(hunks)
     files: list[str] = []
     excluded: list[str] = []
     ignored_count = 0
@@ -466,7 +928,28 @@ def run_check(
         except ValueError:
             return Path(p).as_posix()
 
-    in_scope = [n for n in graph.nodes.values() if scope is None or real(n.file_path) in scope]
+    gated: set[str] = set()
+    if base and scope is not None:
+        readers = _value_readers(hunks, functions, rel_base.resolve(), _base_reader(root, base))
+        for fn in functions:
+            if (changed_file := real(fn.file_path)) in scope:
+                first = fn.decorator_line or fn.start_line
+                if _overlaps(hunks[changed_file], first, fn.end_line):
+                    gated.add(fn.id)
+        gated |= readers
+        # a reader in an unchanged file is gated too, so its patches have to be detected
+        unchanged = (
+            {fn.file_path for fn in functions if fn.id in readers}
+            - {p for p, want, _ in tasks if want}
+            - {p for p, _ in failed}
+        )
+        extra = [(p, True, test_of[p]) for p in sorted(unchanged)]
+        scanned_extra = scan_files(extra, jobs, _cache_dir(root) if use_cache else None, failed)
+        patches_by_file.update(
+            (p, c) for (p, _, _), (_, c) in zip(extra, scanned_extra, strict=True)
+        )
+
+    in_scope = [n for n in graph.nodes.values() if scope is None or n.id in gated]
     in_scope.sort(key=lambda n: n.risk_score, reverse=True)
 
     findings: list[Finding] = []
@@ -505,7 +988,6 @@ def run_check(
         findings.append(f)
 
     # Module-level findings: patch hits outside every function (e.g. a hardcoded API key).
-    # shortcut: with --base the whole changed file counts, not just the changed hunks.
     spans: dict[str, list[tuple[int, int]]] = {}
     for n in graph.nodes.values():
         spans.setdefault(n.file_path, []).append((n.start_line, n.end_line))
@@ -513,6 +995,10 @@ def run_check(
         for c in cands:
             line = int(getattr(c, "line", 0) or 0)
             if any(s <= line <= e for s, e in spans.get(fp, [])):
+                continue
+            if scope is not None and not _overlaps(
+                hunks.get(real(fp), []), line, max(line, c.end_line)
+            ):
                 continue
             sev = PATTERN_SEVERITY.get(c.pattern, 0.5)
             findings.append(
@@ -979,6 +1465,8 @@ def _cycle_text(c: dict[str, Any]) -> str:
     if sug:
         more = f" (+{len(sug) - 1} more cut points)" if len(sug) > 1 else ""
         txt += f" Cut {sug[0]['source']} → {sug[0]['target']}: {sug[0]['hint']}{more}"
+    if not c.get("minimal", True):
+        txt += " (Cycle too large to minimise: some suggested cuts may be unnecessary.)"
     return txt
 
 
@@ -1286,7 +1774,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_chk = sub.add_parser("check", help="Offline risk gate (no server, no DB)")
     p_chk.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
-    p_chk.add_argument("--base", default=None, help="Only gate files changed vs this git ref")
+    p_chk.add_argument("--base", default=None, help="Only gate code changed vs this git ref")
     p_chk.add_argument("--threshold", type=float, default=0.7, help="Fail at risk >= this")
     p_chk.add_argument("--format", choices=["text", "json", "sarif", "github"], default="text")
     p_chk.add_argument("--fail-on-new", action="store_true", help="Also fail on verified patches")

@@ -13,6 +13,7 @@ import {
   type Hotspot,
   type InsightsSummary,
 } from "../api";
+import { CutsNote } from "../components/CutsNote";
 import AddProject from "../components/AddProject";
 import DiffView from "../components/DiffView";
 import FunctionPanel from "../components/FunctionPanel";
@@ -219,6 +220,7 @@ function CyclesTab() {
                 <h2 className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-100">
                   <ScissorsIcon size={16} weight="bold" className="text-risk-crit" aria-hidden /> Break this cycle
                 </h2>
+                <CutsNote minimal={c.minimal} />
                 {c.suggestions.length === 0 ? (
                   <div className="text-xs text-slate-400">No single edge removal is suggested for this cycle.</div>
                 ) : (

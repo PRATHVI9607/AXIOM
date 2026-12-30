@@ -33,8 +33,17 @@ axiom check . --base origin/main --format sarif > axiom.sarif
 axiom check . --format github                                # ::warning annotations
 ```
 
-Only functions in files changed vs `--base` are gated; their callers' blast radius is computed on the
-full repo graph. `--fail-on-new` also fails on new vulnerabilities that have a verified patch.
+With `--base`, only changed lines (functions or module statements) are gated. A function also counts
+as changed when it reads a module-level value the change affected: one defined in its own file, or
+imported from the changed file (`from conf import CMD`, `import conf` + `conf.CMD`, wildcard imports,
+C includes, same-package Go and Java), including values derived from it and re-exports through files
+that contain functions. Values are followed transitively, through any number of importers and
+derived values. A changed line that no function or assignment accounts for, or that does not parse,
+marks every name on it as changed (member names such as the
+`append` of `CMDS.append` are left out unless the line does not parse). Only a change to the value's code counts, not to its comments or layout.
+Files stored through a git filter (such as LFS) are gated whole. Values reached any other way (a re-export through a file with no functions,
+`getattr`, runtime configuration) are not followed. Callers' blast radius is computed on the full
+repo graph. `--fail-on-new` also fails on new vulnerabilities that have a verified patch.
 Test/fixture code is skipped by default; `--include-tests` opts back in, `--exclude GLOB` (repeatable) and a root `.axiomignore` skip more.
 Exit codes: 0 pass, 1 gate tripped, 2 error. GitHub Action:
 
@@ -68,7 +77,7 @@ Every section opens with what it is and what to do:
   dead (high): _old_parse in b.py:10 — nothing calls it; safe to delete.
 ```
 
-`--format json|sarif` for tooling (SARIF results are level `note`). `axiom check --base REF` also prints report-only notes for dead code, cycles and duplicates in the changed files; they never change the exit code. The same data is served at `/api/v1/insights/{project_id}` and shown on the dashboard's Insights page. Tests and example code are skipped unless you pass `--include-tests`.
+`--format json|sarif` for tooling (SARIF results are level `note`). `axiom check --base REF` also prints report-only notes for dead code, cycles and duplicates in the changed files (gating covers changed lines only: functions or module statements); they never change the exit code. The same data is served at `/api/v1/insights/{project_id}` and shown on the dashboard's Insights page. Tests and example code are skipped unless you pass `--include-tests`.
 
 ## Performance
 

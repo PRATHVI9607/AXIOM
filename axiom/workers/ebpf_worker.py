@@ -35,7 +35,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [ebpf] %(message)s")
 logger = logging.getLogger(__name__)
 
 CLIENT_DEADLINE_S = 2.0  # whole handshake + reply, however slowly the bytes arrive
-MAX_CLIENTS = 64  # concurrent connections; excess ones are closed at once
+MAX_CLIENTS = 64  # concurrent connections; a new one evicts the oldest unauthenticated one
 
 BPF_SOURCE = Path(__file__).resolve().parent.parent / "ebpf" / "syscall_tracer.bpf.c"
 
@@ -107,6 +107,7 @@ async def _serve_client(
     ring: RingBuffer,
     histograms: Callable[[], dict[str, dict[str, int]]] | None,
     stop: Callable[[], object] | None,
+    authenticated: Callable[[], bool],
 ) -> None:
     """One handshake and command; see ``axiom.core.tracer_protocol``."""
     cnonce = (await reader.readline()).rstrip(b"\n")
@@ -118,6 +119,8 @@ async def _serve_client(
     if len(answer) != 2 or not hmac.compare_digest(
         answer[0], proof(token, b"client", cnonce, snonce, answer[1])
     ):
+        return
+    if not authenticated():  # evicted while its answer was still buffered
         return
     command = answer[1]
     reply: dict[str, Any]
@@ -153,7 +156,8 @@ class TracerServer:
         self._args = (token, ring, histograms, stop)
         self._loop = asyncio.new_event_loop()
         self._closing = asyncio.Event()
-        self._clients = 0
+        self._pending: dict[asyncio.StreamWriter, None] = {}  # unauthenticated, oldest first
+        self._authenticated = 0
         self._thread = threading.Thread(
             target=self._loop.run_until_complete, args=(self._serve(),), daemon=True
         )
@@ -181,16 +185,34 @@ class TracerServer:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        if self._clients >= MAX_CLIENTS:
-            writer.close()
-            return
-        self._clients += 1
+        if len(self._pending) + self._authenticated >= MAX_CLIENTS:
+            oldest = next(iter(self._pending), None)
+            if oldest is None:  # all slots are token holders: never evict those
+                writer.close()
+                return
+            del self._pending[oldest]
+            oldest.transport.abort()  # its handler reads EOF and returns
+        self._pending[writer] = None
+        proven = False
+
+        def authenticated() -> bool:
+            nonlocal proven
+            if writer not in self._pending:
+                return False
+            del self._pending[writer]
+            self._authenticated += 1
+            proven = True
+            return True
+
         try:
-            await asyncio.wait_for(_serve_client(reader, writer, *self._args), CLIENT_DEADLINE_S)
+            await asyncio.wait_for(
+                _serve_client(reader, writer, *self._args, authenticated), CLIENT_DEADLINE_S
+            )
         except (TimeoutError, OSError, ValueError) as exc:  # ValueError: over-long line
             logger.warning("Client dropped: %r", exc)
         finally:
-            self._clients -= 1
+            self._pending.pop(writer, None)
+            self._authenticated -= proven
             writer.close()
 
 

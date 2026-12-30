@@ -305,8 +305,8 @@ flowchart LR
 
 **Tracer transport.** API/CLI and tracer prove to each other that they hold the token (HMAC
 challenge-response, [tracer_protocol.py](axiom/core/tracer_protocol.py)); the token is never sent,
-and each connection has a 2 s deadline with at most 64 at once. Replies are not encrypted or MACed,
-and a local process can still crowd the 64 slots. Possible future hardening: a Unix socket with file
+and each connection has a 2 s deadline with at most 64 at once (a new one evicts the oldest that has
+not authenticated). Replies are not encrypted or MACed: the link is loopback, where tampering needs root. Possible future hardening: a Unix socket with file
 permissions for same-host setups (TCP stays for WSL).
 
 ### Stage 4 — Intent graph and risk scoring ([gnn_service.py](axiom/services/gnn_service.py))

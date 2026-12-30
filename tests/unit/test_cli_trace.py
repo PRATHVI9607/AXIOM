@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import signal
 import socket
@@ -358,17 +359,41 @@ def test_client_deadline_is_total_not_per_read(server, monkeypatch):
         assert time.monotonic() - start < 1.0
 
 
-def test_connections_over_the_cap_are_closed_at_once(server, monkeypatch, capsys):
-    monkeypatch.setattr(ebpf_worker, "MAX_CLIENTS", 2)
+@pytest.mark.parametrize("command", ["ping", "stop"])
+def test_flood_of_trickling_clients_cannot_shut_out_the_token_holder(server, command):
     port, _ = server
-    held = [socket.create_connection(("127.0.0.1", port), timeout=2) for _ in range(2)]
+    held = [socket.create_connection(("127.0.0.1", port), timeout=2) for _ in range(64)]
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=1) as extra:
-            assert extra.recv(1) == b""
-        assert cli._ask_tracer(port, "tok", "ping") == "silent"
+        for s in held:
+            s.send(b"a")
+        start = time.monotonic()
+        assert _ask(port, command) == {"ok": True}
+        assert time.monotonic() - start < 1.0
+        assert held[0].recv(1) == b""  # the oldest made room
     finally:
         for s in held:
             s.close()
+
+
+def test_authenticated_connections_are_never_evicted(monkeypatch):
+    monkeypatch.setattr(ebpf_worker, "MAX_CLIENTS", 1)
+    ring = RingBuffer()
+    for _ in range(1000):
+        ring.push({"arg": "p" * 8000})  # a reply too big to fit in the socket buffers
+    srv = start_server("127.0.0.1", 0, ring, "tok")
+    port = srv.getsockname()[1]
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as s, s.makefile("rb") as f:
+            nonce = b"a" * 64
+            s.sendall(nonce + b"\n")
+            snonce = f.readline().split()[0]
+            mac = tracer_protocol.proof("tok", b"client", nonce, snonce, b"events")
+            s.sendall(mac + b" events\n")
+            first = f.read(1)  # the reply has started, so the tracer accepted the proof
+            assert cli._ask_tracer(port, "tok", "ping") == "silent"
+            assert len(json.loads(first + f.readline())["events"]) == 1000
+    finally:
+        srv.close()
 
 
 @pytest.mark.parametrize("cnonce", [b"x", b"A" * 64, b"a" * 63, b"a" * 30 + b"\0" + b"a" * 33])

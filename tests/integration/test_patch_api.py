@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
+import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import event
 
 from axiom.api import patches as patches_api
+from axiom.core import database
 from axiom.services.patch_service import PatchGenerator
+from tests.conftest import DB_PATH, PG_URL
 
 SOURCE = (
     "import hashlib\n\n\ndef a(d):\n    return hashlib.md5(d).hexdigest()\n\n\n"
@@ -162,3 +167,62 @@ def test_generator_crash_is_a_500_and_keeps_rows(
     assert res.status_code == 500
     assert "Patch generation failed" in res.json()["detail"]
     assert {p["patch_id"] for p in client.get(url, headers=auth_headers).json()} == before
+
+
+@pytest.mark.skipif(bool(PG_URL), reason="deletes through a second sqlite3 connection")
+@pytest.mark.parametrize("action", ["accept", "reject"])
+def test_status_change_of_a_concurrently_deleted_patch_is_404(
+    client, auth_headers, pid, project_dir, action
+):
+    (project_dir / "w.py").write_text(SOURCE)
+    patch_id = _generate(client, auth_headers, pid)[0]["patch_id"]
+
+    def delete_first(_conn, _cursor, statement, *_args):
+        if statement.startswith("UPDATE patches"):  # a concurrent generate drops the row
+            with sqlite3.connect(DB_PATH) as other:
+                other.execute("DELETE FROM patches WHERE id = ?", (patch_id,))
+
+    event.listen(database.engine.sync_engine, "before_cursor_execute", delete_first)
+    try:
+        res = client.post(f"/api/v1/patches/{pid}/{patch_id}/{action}", headers=auth_headers)
+    finally:
+        event.remove(database.engine.sync_engine, "before_cursor_execute", delete_first)
+    assert res.status_code == 404
+
+
+def test_generate_locks_the_file_before_reading_it(
+    client, auth_headers, pid, project_dir, monkeypatch
+):
+    (project_dir / "w.py").write_text(SOURCE)
+    order: list[str] = []
+    real_read, real_lock = Path.read_bytes, patches_api._lock_file
+
+    async def lock(*args):
+        order.append("lock")
+        await real_lock(*args)
+
+    def read(path):
+        if path.name == "w.py":
+            order.append("read")
+        return real_read(path)
+
+    monkeypatch.setattr(patches_api, "_lock_file", lock)
+    monkeypatch.setattr(Path, "read_bytes", read)
+    _generate(client, auth_headers, pid)
+    assert order == ["lock", "read"]
+
+
+@pytest.mark.skipif(not PG_URL, reason="advisory locks need Postgres")
+def test_file_lock_serialises_two_transactions_on_postgres():
+    async def scenario() -> None:
+        async with database.AsyncSessionLocal() as first, database.AsyncSessionLocal() as second:
+            await patches_api._lock_file(first, "p", "/a.py")
+            await patches_api._lock_file(second, "p", "/b.py")  # another file: not blocked
+            await second.commit()
+            waiting = asyncio.create_task(patches_api._lock_file(second, "p", "/a.py"))
+            await asyncio.sleep(0.3)
+            assert not waiting.done()
+            await first.commit()
+            await asyncio.wait_for(waiting, 5)
+
+    asyncio.run(scenario())

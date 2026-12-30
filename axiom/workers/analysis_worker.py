@@ -37,6 +37,7 @@ from axiom.services import graph_store
 from axiom.services.ast_service import (
     IGNORE_DIRS,
     ParsedFunction,
+    ParseError,
     collect_source_files,
     get_parser,
 )
@@ -260,14 +261,19 @@ class AnalysisWorker:
 
     # ── analysis ────────────────────────────────────────
     def _parse_one(self, path: str) -> tuple[str, str, list[ParsedFunction]] | None:
-        """Read + hash + parse one file in a worker thread; None if unreadable."""
+        """Read + hash + parse one file in a worker thread; None if that failed."""
         try:
             raw = Path(path).read_bytes()
         except OSError as exc:
             logger.warning("Cannot read %s: %s", path, exc)
             return None
         digest = hashlib.sha256(self._rules + raw).hexdigest()
-        return path, digest, self.parser.parse_file(path, raw.decode("utf-8", errors="replace"))
+        try:
+            fns = self.parser.parse_file(path, raw.decode("utf-8", errors="replace"))
+        except ParseError as exc:  # keep the previous functions and retry next run
+            logger.warning("parse failed for %s: %s", path, exc)
+            return None
+        return path, digest, fns
 
     async def _embed_functions(
         self, project_id: str, fns: list[ParsedFunction], job_id: str, st: ProjectState
@@ -428,7 +434,7 @@ class AnalysisWorker:
             new_files.pop(p, None)
             new_hashes.pop(p, None)
         for item, p in zip(parsed, existing, strict=True):
-            if item is None:  # unreadable: keep whatever we had
+            if item is None:  # unreadable or unparsable: keep whatever we had
                 continue
             _, digest, fns = item
             if new_hashes.get(p) == digest and p in new_files:

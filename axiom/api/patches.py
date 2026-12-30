@@ -13,12 +13,12 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project, resolve_in_project
-from axiom.core.database import get_db
+from axiom.core.database import get_db, is_postgres
 from axiom.models.api_models import PatchGenerateRequest, PatchOut
 from axiom.models.db_models import Patch, Project
 from axiom.services.ast_service import EXT_TO_LANG
@@ -61,6 +61,19 @@ async def _owned_patch(db: AsyncSession, project_id: str, patch_id: str) -> Patc
     if patch is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Patch not found")
     return patch
+
+
+async def _lock_file(db: AsyncSession, project_id: str, path: str) -> None:
+    """Serialise generate per file until the transaction ends.
+
+    Without it two requests for different content delete each other's pending rows. SQLite is
+    single-process and serialises writers itself.
+    """
+    if is_postgres():
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
+            {"k": f"patch:{project_id}:{path}"},
+        )
 
 
 def _bom_diff(code: str, patched: str, name: str) -> str:
@@ -131,6 +144,8 @@ async def generate_patches(
 ) -> list[PatchOut]:
     """Detect risk patterns in a project file and persist verified patch candidates."""
     path = resolve_in_project(project, body.file_path)
+    project_id = project.id  # read before any rollback expires the object
+    await _lock_file(db, project_id, str(path))  # before the read: the newest content wins
     loop = asyncio.get_running_loop()
     try:
         raw = await loop.run_in_executor(None, path.read_bytes)
@@ -154,11 +169,11 @@ async def generate_patches(
             if c.diff:
                 c.diff = _bom_diff(code, c.patched_file, str(path))
     digest = hashlib.sha256(raw).hexdigest()
-    project_id = project.id  # read before any rollback expires the object
     try:
         return await _store(db, project_id, str(path), digest, candidates)
     except IntegrityError:  # a concurrent request inserted the same rows first
         await db.rollback()
+        await _lock_file(db, project_id, str(path))
         return await _store(db, project_id, str(path), digest, candidates)
 
 
@@ -191,9 +206,16 @@ async def get_patch(
 
 
 async def _set_status(db: AsyncSession, project: Project, patch_id: str, new: str) -> PatchOut:
-    patch = await _owned_patch(db, project.id, patch_id)
-    patch.status = new
-    await db.flush()
+    # One statement: a concurrent generate may delete the row at any moment.
+    result = await db.execute(
+        update(Patch)
+        .where(Patch.id == patch_id, Patch.project_id == project.id)
+        .values(status=new)
+        .returning(Patch)
+    )
+    patch = result.scalar_one_or_none()
+    if patch is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Patch not found")
     return _to_out(patch)
 
 

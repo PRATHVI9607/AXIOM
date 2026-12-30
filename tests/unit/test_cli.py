@@ -417,3 +417,28 @@ def test_impact_list_runs_everything_when_a_file_was_not_scanned(
     assert cli.main(argv) == cli.EXIT_ERROR
     out = capsys.readouterr()
     assert out.out.strip() == "ALL" and "broken.py" in out.err
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+@pytest.mark.parametrize("command", ["check", "insights", "deadcode", "impact"])
+def test_unreadable_file_fails_the_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    (tmp_path / "ok.py").write_text(SAFE)
+    locked = tmp_path / "locked.py"
+    locked.write_text(SAFE)
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for step in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+        subprocess.run([*git, *step], check=True)
+    locked.chmod(0)
+    args = [command, str(tmp_path), "--format", "json"]
+    args += ["--base", "HEAD"] if command == "impact" else []
+    args += ["--no-cache"] if command == "check" else []
+    try:
+        assert cli.main(args) == cli.EXIT_ERROR
+    finally:
+        locked.chmod(0o644)
+    out = json.loads(capsys.readouterr().out)
+    assert [f["file"] for f in out["failed_files"]] == ["locked.py"]
+    if command == "impact":
+        assert out["run_all"] is True

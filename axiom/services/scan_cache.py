@@ -69,7 +69,7 @@ def scan_one(task: Task) -> dict[str, Any]:
     out: dict[str, Any] = {"functions": [], "patches": [] if want else None, "warn": []}
     try:
         out["functions"] = [f.to_dict() for f in get_parser().parse_file(path)]
-    except Exception as exc:  # one unparsable file must not abort the run
+    except Exception as exc:  # ParseError or anything else: report it, do not abort the run
         out["warn"].append(f"skipping {path}: {exc}")
     if want:
         try:
@@ -199,8 +199,8 @@ def scan_files(
     for i, res in zip(miss, computed, strict=True):
         for w in res["warn"]:
             logger.warning(w)
-            if failed is not None:
-                failed.append((tasks[i][0], w))
+        if failed is not None and res["warn"]:  # one entry per file
+            failed.append((tasks[i][0], "; ".join(res["warn"])))
         out[i] = (
             [ParsedFunction.from_dict(d) for d in res["functions"]],
             [Candidate(**{k: d[k] for k in _PATCH_KEYS}) for d in res["patches"] or []],

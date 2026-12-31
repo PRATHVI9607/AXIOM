@@ -1302,10 +1302,16 @@ class _Resolver:
             return None
         cands_all = self.by_name.get((lang, name), [])  # module alias or imported symbol
         mod = f.imports.get(recv) or target
+        python = lang == "python"
+        if python and recv not in f.imports:
+            mod = target + recv[len(head) :]  # `pkg.sub`, not just `pkg`
         if self.in_module(i, cands_all, mod):  # `recv` names a module
             hit = self.attributes(i, cands_all, mod)
         else:  # a symbol of one: an instance or a class, whose methods are fair
-            hit = self.in_module(i, cands_all, split_target(mod)[0])
+            owner = split_target(f.imports.get(recv) or target)[0]
+            hit = self.in_module(i, cands_all, owner)
+            if python:  # an object's attribute is never its module's function
+                hit = [j for j in hit if self.functions[j].class_name]
         return hit, IMPORT  # external module: nothing to link
 
     def on_receiver(self, i: int, name: str, recv: str) -> tuple[list[int], str, float]:

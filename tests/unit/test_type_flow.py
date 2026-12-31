@@ -233,3 +233,29 @@ def test_reexports_self_rebinding_and_sent_values_are_typed(tmp_path: Path) -> N
     assert edges[("rebinds", "URL.copy_with")] == ("CALLS", "import")
     assert edges[("flow", "URL.copy_with")] == ("CALLS", "import")
     assert ("rebinds", "Other.copy_with") not in edges
+
+
+@pytest.mark.parametrize(
+    "call",
+    ["lib.registry.clear()", "lib.fetch().json().get()"],
+    ids=["module attribute object", "call chain"],
+)
+def test_attribute_call_on_an_object_never_binds_a_module_function(
+    tmp_path: Path, call: str
+) -> None:
+    lib = (
+        "registry = {}\n\n\ndef clear():\n    pass\n\n\ndef get():\n    pass\n\n\n"
+        "def fetch():\n    pass\n"
+    )
+    edges = _edges(tmp_path, {"lib.py": lib, "use.py": f"import lib\n\n\ndef go():\n    {call}\n"})
+    assert ("go", "clear") not in edges and ("go", "get") not in edges
+
+
+def test_attribute_call_on_a_module_still_binds_its_function(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/sub.py": "def clear():\n    pass\n",
+        "use.py": "import pkg.sub\n\n\ndef go():\n    pkg.sub.clear()\n",
+    }
+    assert _edges(tmp_path, files)[("go", "clear")][0] == "CALLS"

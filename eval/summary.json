@@ -528,16 +528,32 @@
   "date": "2026-12-31"
  },
  {
-  "group": "-",
-  "metric": "gnn",
-  "value": null,
-  "lo": null,
-  "hi": null,
+  "group": "ai",
+  "metric": "GNN ROC-AUC, CVE functions",
+  "value": 0.672529636237644,
+  "lo": 0.6056255936373326,
+  "hi": 0.7531704185971494,
   "n": null,
-  "target": null,
-  "status": "PENDING MERGE",
-  "goal": null,
-  "note": "its branch has not merged"
+  "target": 0.9,
+  "status": "FAIL",
+  "goal": "not met",
+  "note": "held-out repos; the GNN was removed, a record of its last run",
+  "source": "eval/cve/manifest.json",
+  "date": "2026-12-31"
+ },
+ {
+  "group": "ai",
+  "metric": "logistic regression ROC-AUC, CVE functions",
+  "value": 0.7173296710092275,
+  "lo": 0.6733897509439558,
+  "hi": 0.7711487613357797,
+  "n": null,
+  "target": 0.9,
+  "status": "FAIL",
+  "goal": "not met",
+  "note": "held-out repos; the GNN was removed, a record of its last run",
+  "source": "eval/cve/manifest.json",
+  "date": "2026-12-31"
  },
  {
   "group": "cve",

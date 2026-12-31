@@ -6,10 +6,9 @@ The labels are noisy: a fix commit touches about five functions on average and n
 are vulnerable, so results are also given for fixes that touch exactly one function.
 
 Dependency: the commit list (which OSV advisories, which fix commits) comes from a dataset built
-by `scripts/build_cve_dataset.py`, which lives on the ML branch and is not part of this one.
-`--samples DATASET/samples` reads it; without it the list recorded in
-eval/cve_rules/results.json is replayed, so reproducing needs no other branch. FILTERS below
-are applied here and by that builder.
+by `scripts/build_cve_dataset.py`. `--samples DATASET/samples` reads it; without it the list
+recorded in eval/cve_rules/results.json is replayed. FILTERS below are applied here and by that
+builder.
 
     python -I scripts/eval_cve_rules.py --work DIR [--samples DATASET/samples]
 

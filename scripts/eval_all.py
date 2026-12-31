@@ -45,7 +45,7 @@ Loaded = tuple[dict[str, Any], str, str]  # payload, source label, date
 Row = dict[str, Any]
 
 
-PENDING = {"embed", "similar_edges", "gnn"}  # produced by branches that have not merged
+PENDING = {"embed", "similar_edges"}  # produced by branches that have not merged
 
 
 def load(name: str, root: Path = ROOT) -> Loaded | None:
@@ -258,7 +258,7 @@ def gnn_rows(d: dict[str, Any]) -> list[Row]:
         interval = res.get("test_ci95", res.get("ci95", {})).get(name, {})
         lo, hi = interval.get("roc_auc", (None, None))
         out.append(row("ai", f"{label} ROC-AUC, CVE functions", r["roc_auc"], AI, lo=lo, hi=hi,
-                       note="held-out repos"))  # fmt: skip
+                       note="held-out repos; the GNN was removed, a record of its last run"))  # fmt: skip
     return out
 
 

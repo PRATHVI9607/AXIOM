@@ -43,7 +43,8 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | ai | LLM patch verified acceptance | - | - | 0 | 0.9 | NOT MEASURED | - | eval/llm_patch/results.json (2026-12-31) | property check cannot run on any of these functions: not measurable |
 | ai | LLM patch gated (compiles, finding gone, nothing new) | 0.700 | 0.000-0.892 | 10 | 0.9 | INSUFFICIENT | not met | eval/llm_patch/results.json (2026-12-31) | qwen2.5-coder:7b, not behaviour-checked; of 21 findings not sent: 5 function already sent once (product sends one call per function); 6 module level: no function to rewrite |
 | ai | LLM answers within the product's 120 s limit | 0.800 | 0.000-1.000 | 10 | - | info | - | eval/llm_patch/results.json (2026-12-31) | depends on hardware and load |
-| - | gnn | - | - | - | - | PENDING MERGE | - | - | its branch has not merged |
+| ai | GNN ROC-AUC, CVE functions | 0.673 | 0.606-0.753 | - | 0.9 | FAIL | not met | eval/cve/manifest.json (2026-12-31) | held-out repos; the GNN was removed, a record of its last run |
+| ai | logistic regression ROC-AUC, CVE functions | 0.717 | 0.673-0.771 | - | 0.9 | FAIL | not met | eval/cve/manifest.json (2026-12-31) | held-out repos; the GNN was removed, a record of its last run |
 | cve | rule risk ROC-AUC, CVE functions | 0.706 | 0.673-0.748 | 205 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | published function-level detectors: about 0.7-0.8 |
 | cve | rule risk PR-AUC, CVE functions | 0.010 | 0.006-0.017 | 205 | - | info | - | eval/cve_rules/results.json (2026-12-31) | base rate 0.0032 |
 | cve | rule gate (risk >= 0.7) precision | 0.031 | 0.014-0.053 | 2197 | - | info | - | eval/cve_rules/results.json (2026-12-31) | unchanged functions are not proven safe |
@@ -83,7 +84,8 @@ CVE dataset filters:
 - The hand labels were written by an AI agent (`eval/clones/labels.json`, protocol inside); a
   human should review them.
 - The LLM gates are AXIOM's own gates, by definition of the metric.
-- Embed, SIMILAR-edge and GNN benchmarks are not on this branch: pending merge, no numbers.
+- Embed and SIMILAR-edge benchmarks have not merged: pending, no numbers. The GNN rows are the
+  recorded result of a model that has since been removed (`eval/cve/manifest.json`).
 
 ## Backlog, weakest first
 

@@ -123,7 +123,8 @@ def test_table_assembly_marks_status_missing_and_pending(tmp_path: Path) -> None
     assert status["LLM patch verified acceptance"] == "FAIL"
     assert status["LLM patch gated (compiles, finding gone, nothing new)"] == "PASS"
     assert status["corpus"] == status["cve_rules"] == "NOT MEASURED"
-    assert status["embed"] == status["gnn"] == "PENDING MERGE"
+    assert status["embed"] == status["similar_edges"] == "PENDING MERGE"
+    assert status["gnn"] == "NOT MEASURED"  # merged: a missing file is not "pending"
     assert "| 0.500 | 0.300-0.700 | 100 | 0.9 | FAIL | not met | f (d) |" in eval_all.render(rows)
     assert eval_all.load("clones", tmp_path) is None
 

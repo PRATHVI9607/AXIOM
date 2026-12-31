@@ -10,7 +10,8 @@
 - The hand labels were written by an AI agent (`eval/clones/labels.json`, protocol inside); a
   human should review them.
 - The LLM gates are AXIOM's own gates, by definition of the metric.
-- Embed, SIMILAR-edge and GNN benchmarks are not on this branch: pending merge, no numbers.
+- Embed and SIMILAR-edge benchmarks have not merged: pending, no numbers. The GNN rows are the
+  recorded result of a model that has since been removed (`eval/cve/manifest.json`).
 
 ## Backlog, weakest first
 

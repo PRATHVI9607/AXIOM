@@ -9,15 +9,24 @@ from __future__ import annotations
 
 import ast
 import functools
+import hashlib
+import json
+import logging
+import os
 import re
 import sys
+import zlib
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from axiom.services.ast_service import EXT_TO_LANG, ParsedFunction
 from axiom.services.module_paths import ModuleIndex
+from axiom.services.scan_cache import rules_hash
+
+logger = logging.getLogger(__name__)
 
 _LEX = re.compile(
     r"""(?P<comment>\#[^\n]*|//[^\n]*|/\*.*?\*/)"""
@@ -130,309 +139,192 @@ def _base(name: str) -> str:
     return re.split(r"[\[<(]", name)[0].split(".")[-1].strip()
 
 
-class MayReach:
-    """Who may run whom. `referrers(i)` are the units that could run function `i`."""
+Mention = tuple[str, str, str]
+_FACTS: dict[str, dict[str, Any]] = {}  # cache file -> {path: [key, facts]}, newest last
+_FACTS_KEPT = 4
 
-    def __init__(
-        self,
-        functions: list[ParsedFunction],
-        edges: Iterable[tuple[str, str]],
-        sources: dict[str, str],
-        is_test: Callable[[str], bool],
-    ) -> None:
-        self.is_test = is_test
+
+@functools.cache
+def _rules() -> str:
+    return hashlib.sha256(Path(__file__).read_bytes() + rules_hash().encode()).hexdigest()
+
+
+def _read_cache(cache: Path) -> dict[str, Any]:
+    if (held := _FACTS.get(str(cache))) is None:
+        try:
+            held = json.loads(zlib.decompress(cache.read_bytes()))
+        except (OSError, zlib.error, ValueError):
+            held = {}
+    return held if isinstance(held, dict) else {}
+
+
+def _scan(
+    functions: list[ParsedFunction], sources: dict[str, str], cache: Path | None
+) -> dict[str, dict[str, Any]]:
+    """Facts of every file, reusing the cached ones of files whose text did not change."""
+    by_file: dict[str, list[ParsedFunction]] = {p: [] for p in sources}
+    for f in functions:
+        by_file.setdefault(f.file_path, []).append(f)
+    held = _read_cache(cache) if cache else {}
+    out: dict[str, Any] = {}
+    changed = len(held) != len(by_file)
+    for path, fns in by_file.items():
+        text = sources.get(path, "")
+        parts = (_rules(), path, str(len(fns)), text)
+        key = hashlib.sha256("\0".join(parts).encode("utf-8", "replace")).hexdigest()
+        entry = held.get(path)
+        if not entry or entry[0] != key:
+            entry, changed = [key, _FileScan(path, text, fns).facts()], True
+        out[path] = entry
+    if cache:
+        _FACTS.pop(str(cache), None)
+        _FACTS[str(cache)] = out
+        for old in list(_FACTS)[:-_FACTS_KEPT]:
+            del _FACTS[old]
+        if changed:
+            _write_cache(cache, out)
+    return {path: entry[1] for path, entry in out.items()}
+
+
+def _write_cache(cache: Path, facts: dict[str, Any]) -> None:
+    tmp = cache.with_name(f"{cache.name}.{os.getpid()}.tmp")
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(zlib.compress(json.dumps(facts).encode(), 1))
+        os.replace(tmp, cache)
+    except OSError as exc:  # a read-only home only costs speed
+        logger.debug("selection cache not written: %s", exc)
+
+
+def facts_cache(root: str) -> Path:
+    """Where `root`'s facts are kept: outside the project, so a repository cannot forge them."""
+    name = hashlib.sha256(os.path.abspath(root).encode("utf-8", "replace")).hexdigest()[:32]
+    return Path.home() / ".cache" / "axiom" / "select" / name
+
+
+class _FileScan:
+    """Everything one file contributes, computed from its text and functions alone."""
+
+    def __init__(self, path: str, text: str, functions: list[ParsedFunction]) -> None:
+        self.path = path
+        self.text = text
         self.functions = functions
-        self.modules: list[_Module] = []
-        ids = {f.id: i for i, f in enumerate(functions)}
-        self.callers: dict[int, list[int]] = defaultdict(list)
-        for source, target in edges:
-            if source in ids and target in ids:
-                self.callers[ids[target]].append(ids[source])
-        # indexes: (language, name) -> units mentioning it
-        self.bare: dict[tuple[str, str], set[int]] = defaultdict(set)
-        self.attr: dict[tuple[str, str], set[int]] = defaultdict(set)
-        self.self_attr: dict[tuple[str, str, str], set[int]] = defaultdict(set)
-        self.prefixes: dict[tuple[str, str], set[int]] = defaultdict(set)
-        # name -> (what it is bound as, in which file; "" = visible everywhere)
-        self.alias: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
-        self.unbounded: set[int] = set()
-        self.test_classes: dict[str, set[tuple[str, str]]] = defaultdict(set)  # base -> (file, cls)
-        self._parts = {
-            part
-            for path in {f.file_path for f in functions} | set(sources)
-            for part in (*PurePosixPath(path).parts, PurePosixPath(path).stem)
-        }
-        self._file_imports = {f.file_path: f.imports for f in functions}
-        trees = {p: _parse(t) for p, t in sources.items() if p.endswith((".py", ".pyi"))}
-        self._hierarchy(trees)
-        self.scopes = {  # (file, line of `def`) -> (parameters, other names bound inside)
-            (path, node.lineno): _bound(node)
-            for path, tree in trees.items()
-            for node in _statements(tree)
-            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
-        }
-        for i, f in enumerate(functions):
-            self._unit(i, f, sources.get(f.file_path, ""))
-        self.importers = self._import_graph(sources, trees)
-        self._visibility(sorted({f.file_path for f in functions} | set(sources)))
-        self.enclosing = _enclosing(functions)
-        self.by_file_name = {(f.file_path, f.function_name): i for i, f in enumerate(functions)}
-        for path, text in sources.items():
-            if path in trees:
-                self._python_module(path, trees[path])
-            else:
-                self._other_module(path, text)
+        self.imports = functions[0].imports if functions else {}
+        self.scopes: dict[int, tuple[set[str], set[str]]] = {}  # line of `def` -> bound names
 
-    # ── imports ─────────────────────────────────────────
-    def _import_graph(
-        self, sources: dict[str, str], trees: dict[str, ast.Module]
-    ) -> dict[str, set[str]]:
-        """Python file -> files whose import (or dotted-path string) runs it."""
-        index = ModuleIndex(sources)
-        out: dict[str, set[str]] = defaultdict(set)
-        inits = {
-            str(PurePosixPath(p).parent): p for p in trees if PurePosixPath(p).name == "__init__.py"
-        }
-        packages: dict[str, set[str]] = defaultdict(set)  # package name -> every file below it
-        for path in trees:
-            for folder in PurePosixPath(path).parents:
-                if init := inits.get(str(folder)):
-                    packages[folder.name].add(path)
-                    if init != path:  # importing a module runs the packages around it
-                        out[init].add(path)
-        for path, text in sources.items():
-            written: set[str] = set()
-            tree = trees.get(path)
-            if tree is None and not path.endswith(_CONFIG):
-                continue
-            for node in _statements(tree) if tree else ():
-                if isinstance(node, ast.Import):
-                    written.update(a.name for a in node.names)
-                elif isinstance(node, ast.ImportFrom):
-                    base = "." * node.level + (node.module or "")
-                    written.add(base)
-                    glue = "" if base.endswith(".") else "."
-                    written.update(f"{base}{glue}{a.name}" for a in node.names if a.name != "*")
-            for module in written:
-                for target in index.files(module, "python", path):
-                    out[target].add(path)
-            # named in a string or config: a framework may load it and anything below it
-            for name in set(_DOTTED_STRING.findall(text) if tree else _DOTTED.findall(text)):
-                targets = set(index.files(name, "python", path)) if "." in name else set()
-                last = name.rsplit(".", 1)[-1]
-                for init in (p for p in targets.copy() if p.endswith("__init__.py")):
-                    targets |= packages.get(PurePosixPath(init).parent.name, set())
-                if "." not in name:
-                    targets |= packages.get(last, set())
-                for target in targets:
-                    out[target].add(path)
-        return out
+    def _external(self, head: str) -> str | None:
+        """None if `head` is stdlib; else the top package that must be in the project for names
+        on it to mean project code ("" when there is nothing to check)."""
+        target = self.imports.get(head, "")
+        root = target.split(".")[0]
+        if root in sys.stdlib_module_names:
+            return None
+        return root if target and not target.startswith(".") else ""
 
-    def _visibility(self, paths: list[str]) -> None:
-        """For each file, a bit mask of itself and every file whose import runs it."""
-        at = {p: k for k, p in enumerate(paths)}
-        adj = [[at[q] for q in self.importers.get(p, ()) if q in at] for p in paths]
-        masks = [0] * len(paths)
-        for comp in tarjan(len(paths), adj):  # importers are finished first
-            mask = 0
-            for v in comp:
-                mask |= 1 << v
-                for w in adj[v]:
-                    mask |= masks[w]
-            for v in comp:
-                masks[v] = mask
-        self.files = paths
-        self.bit = {p: 1 << k for p, k in at.items()}
-        self.masks = dict(zip(paths, masks, strict=True))
-        self.test_mask = 0
-        for p in paths:
-            if p.endswith(_CONFIG) or self.is_test(p):
-                self.test_mask |= self.bit[p]
-
-    def visible(self, path: str) -> int:
-        """Mask of the files that can see `path`'s module level; -1 (all) when not Python."""
-        return self.masks.get(path, 0) if path.endswith((".py", ".pyi")) else _ALL
-
-    def files_in(self, mask: int) -> list[str]:
-        """The files of a mask."""
-        return [self.files[k] for k, c in enumerate(reversed(bin(mask))) if c == "1"]
-
-    # ── classes ─────────────────────────────────────────
-    def _hierarchy(self, trees: dict[str, ast.Module]) -> None:
-        bases: dict[str, set[str]] = defaultdict(set)
-        self.methods: set[tuple[str, str]] = set()  # (class, method)
-        for f in self.functions:
-            if f.class_name:
-                bases[f.class_name].update(_base(b) for b in f.class_bases)
-                self.methods.add((f.class_name, f.function_name))
-        for path, tree in trees.items():
-            for node in _statements(tree):
-                if not isinstance(node, ast.ClassDef):
-                    continue
-                written = {_base(ast.unparse(b)) for b in node.bases}
-                bases[node.name].update(written)
-                for b in written:
-                    self.test_classes[b].add((path, node.name))
-        self.children: dict[str, set[str]] = defaultdict(set)
-        root: dict[str, str] = {c: c for c in bases}
-
-        def find(c: str) -> str:
-            while root[c] != c:
-                root[c] = c = root[root[c]]
-            return c
-
-        external: deque[str] = deque()
-        for cls, written in bases.items():
-            for b in written - {cls}:
-                if b in bases:
-                    self.children[b].add(cls)
-                    root[find(cls)] = find(b)
-                elif b not in _TRANSPARENT_BASES:
-                    external.append(cls)
-        self.component = {c: find(c) for c in bases}
-        self.family_methods = {(self.component[c], m) for c, m in self.methods}
-        # a class with a base outside the project: that base may call any of its methods
-        self.external: set[str] = set()
-        while external:
-            cls = external.popleft()
-            if cls not in self.external:
-                self.external.add(cls)
-                external.extend(self.children.get(cls, ()))
-
-    @functools.cache  # noqa: B019 - an instance lives for one selection
-    def descendants(self, cls: str) -> set[str]:
-        """`cls` and every class deriving from it."""
-        seen, todo = {cls}, [cls]
-        while todo:
-            for sub in self.children.get(todo.pop(), ()):
-                if sub not in seen:
-                    seen.add(sub)
-                    todo.append(sub)
-        return seen
-
-    # ── mentions ────────────────────────────────────────
-    def _outside(self, path: str, head: str) -> bool:
-        """`head` is an imported module or symbol from outside the project."""
-        target = self._file_imports.get(path, {}).get(head, "")
-        if target.split(".")[0] in sys.stdlib_module_names:
-            return True
-        return (
-            bool(target) and not target.startswith(".") and target.split(".")[0] not in self._parts
-        )
-
-    def _mentions(self, code: str, path: str, language: str) -> Iterator[tuple[str, str]]:
-        """(receiver, name) of every name in `code`: "" bare, "." unknown, or self/cls/this."""
+    def mentions(self, code: str, language: str) -> Iterator[Mention]:
+        """(receiver, name, external root) of every name in `code`; receiver "" bare, "." unknown,
+        or self/cls/this. The root says which import must be a project module for it to count."""
         lex = _PY_LEX if language == "python" else _LEX
         for m in lex.finditer(code):
             if (text := m["str"]) is not None:
                 if "f" in (m["prefix"] or "").lower() or text.startswith("`"):
                     for inner in re.findall(r"\{([^{}]*)\}", text):
-                        yield from self._mentions(inner, path, language)
+                        yield from self.mentions(inner, language)
                 body = text.strip("\"'`")
                 if _NAMELIKE.fullmatch(body):  # getattr / registry / dotted-path strings
                     for word in _WORD.findall(body):
-                        yield ".", word
-                        yield "", word
+                        yield ".", word, ""
+                        yield "", word, ""
             elif m["chain"]:
                 parts = [p.strip(" \t\n?") for p in m["chain"].split(".")]
                 if not m["dot"] and len(parts) == 1 and _ASSIGNED.match(code, m.end()):
                     continue  # `name = ..` / `f(name=..)` writes a name, it does not use one
+                ext = ""
                 if not m["dot"]:
-                    if language == "python" and len(parts) > 1 and self._outside(path, parts[0]):
-                        continue
-                    yield "", parts[0]
-                    if target := self._file_imports.get(path, {}).get(parts[0]):
-                        yield "", re.split(r"[./:]", target)[-1]  # `import x as y`
+                    if language == "python" and len(parts) > 1:
+                        outside = self._external(parts[0])
+                        if outside is None:
+                            continue
+                        ext = outside
+                    yield "", parts[0], ext
+                    if target := self.imports.get(parts[0]):
+                        yield "", re.split(r"[./:]", target)[-1], ext  # `import x as y`
                 for k, name in enumerate(parts[0 if m["dot"] else 1 :]):
                     own = not m["dot"] and k == 0 and parts[0] in _SELF
-                    yield parts[0] if own else ".", name
+                    yield parts[0] if own else ".", name, ext
 
-    def _unit(self, i: int, f: ParsedFunction, file_text: str) -> None:
-        lang = _link_lang(f.language)
+    def unit(self, f: ParsedFunction) -> list[Any]:
+        """[mentions, getattr prefixes, computes names, spawns, fixture aliases] of a function."""
         code = "\n".join([*f.decorators, f.source_text or ""])
-        cls = f.class_name
         # `super().name` dispatches inside the hierarchy, or to a base outside the project
         text = _SUPER.sub("__super__.", _HEADER.sub(" ", code))
         # a parameter is a local, except where the framework injects it by name (fixtures)
         fixture = any("fixture" in d for d in f.decorators)
         injected = fixture or f.function_name.startswith("test")
-        params, bound = self.scopes.get((f.file_path, f.start_line), (set(), set()))
+        params, bound = self.scopes.get(f.start_line, (set(), set()))
         local = bound if injected else params | bound
-        for recv, name in self._mentions(text, f.file_path, f.language):
-            if not recv and name in local:
-                continue
-            if recv == "__super__":
-                if (self.component.get(cls, ""), name) in self.family_methods:
-                    self.self_attr[(lang, self.component[cls], name)].add(i)
-            elif name == "__super__":
-                continue
-            elif not recv:
-                self.bare[(lang, name)].add(i)
-            elif recv != "." and (self.component.get(cls, ""), name) in self.family_methods:
-                self.self_attr[(lang, self.component[cls], name)].add(i)
-            else:
-                self.attr[(lang, name)].add(i)
+        found = {
+            mention
+            for mention in self.mentions(text, f.language)
+            if mention[1] != "__super__" and (mention[0] or mention[1] not in local)
+        }
         computed = False
+        prefixes: list[str] = []
         if "getattr" in code:
             for match in _GETATTR.finditer(code):
                 name = match["name"].strip()
-                if found := _PREFIX.match(name):
-                    self.prefixes[(lang, found[1] or found[2])].add(i)
+                if hit := _PREFIX.match(name):
+                    prefixes.append(hit[1] or hit[2])
                 elif (
                     not _WHOLE.match(name)
                     or (name in params and f.function_name not in _FORWARDERS)
-                    or _composed(name, file_text or code)
+                    or _composed(name, self.text or code)
                 ):
                     computed = True
-        spawns = _SPAWNS.search(code) and (self.is_test(f.file_path) or _RUNS_PYTHON.search(code))
-        if (
-            computed
-            or spawns
-            or _UNBOUNDED.search(code)
-            or (lang == "javascript" and _JS_UNBOUNDED.search(code))
-        ):
-            self.unbounded.add(i)
-        for line in f.decorators:
-            if "fixture" in line and (named := re.search(r"""\bname\s*=\s*["'](\w+)""", line)):
-                self.alias[(lang, f.function_name)].add((named[1], ""))
+        spawns = 0
+        if _SPAWNS.search(code):  # 2: runs Python whoever calls it, 1: only matters in a test
+            spawns = 2 if _RUNS_PYTHON.search(code) else 1
+        computed = computed or bool(_UNBOUNDED.search(code))
+        if _link_lang(f.language) == "javascript":
+            computed = computed or bool(_JS_UNBOUNDED.search(code))
+        aliases = [
+            named[1]
+            for line in f.decorators
+            if "fixture" in line and (named := re.search(r"""\bname\s*=\s*["'](\w+)""", line))
+        ]
+        return [list(found), prefixes, computed, spawns, aliases]
 
-    # ── module level ────────────────────────────────────
-    def _module(self, path: str, language: str, called: Iterable[tuple[str, str]]) -> None:
-        unit = len(self.functions) + len(self.modules)
-        lang = _link_lang(language)
-        self.modules.append(_Module(path, language))
-        for recv, name in called:
-            (self.attr if recv else self.bare)[(lang, name)].add(unit)
+    def python_module(self, tree: ast.Module) -> tuple[list[Mention], list[list[str]]]:
+        """(names used while importing, [source, bound as, external root]) of module code."""
+        called: set[Mention] = set()
+        binds: set[tuple[str, str, str]] = set()
+        by_name = {f.function_name: f for f in self.functions}
 
-    def _python_module(self, path: str, tree: ast.Module) -> None:
-        called: set[tuple[str, str]] = set()
+        def names(node: ast.AST) -> Iterator[Mention]:
+            return self.mentions(ast.unparse(node), "python")
 
-        def names(node: ast.AST) -> Iterator[tuple[str, str]]:
-            return self._mentions(ast.unparse(node), path, "python")
-
-        def bind(source: str, target: str) -> None:
+        def bind(source: str, target: str, ext: str = "") -> None:
             if source != target:
-                self.alias[("python", source)].add((target, path))
+                binds.add((source, target, ext))
 
         def register(decorator: ast.expr, bound: str) -> None:
             """A decorator may keep `bound` somewhere: on its object or in a global it uses."""
             head = decorator.func if isinstance(decorator, ast.Call) else decorator
             if isinstance(head, ast.Attribute):
                 owner = ast.unparse(head.value).split(".")[0]
-                if self._outside(path, owner):
-                    return  # `@t.overload`, `@pytest.mark.x`: nothing of ours keeps it
-                imported = self._file_imports.get(path, {}).get(owner)
+                ext = self._external(owner)
+                if ext is None:
+                    return  # `@t.overload`: nothing of ours keeps it
+                imported = self.imports.get(owner)
                 if owner in module_names or (imported and imported.rsplit(".", 1)[-1] == owner):
                     if owner in module_names:
                         bind(bound, owner)
                     return
-                bind(bound, owner)
-            elif isinstance(head, ast.Name):
-                i = self.by_file_name.get((path, head.id))
-                if i is not None:
-                    for used in _WORD.findall(self.functions[i].source_text):
-                        if used in module_names:
-                            bind(bound, used)
+                bind(bound, owner, ext)
+            elif isinstance(head, ast.Name) and (f := by_name.get(head.id)):
+                for used in _WORD.findall(f.source_text):
+                    if used in module_names:
+                        bind(bound, used)
 
         def run(node: ast.AST) -> None:
             """Calls made while importing."""
@@ -477,7 +369,7 @@ class MayReach:
                         continue
                     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                     bound = {w for t in targets for w in _WORD.findall(ast.unparse(t))}
-                    for _, source in names(node.value):
+                    for _, source, _ext in names(node.value):
                         for target in bound:
                             bind(source, target)
                 elif not isinstance(node, ast.Import | ast.ImportFrom):
@@ -486,7 +378,7 @@ class MayReach:
                         call = node.value
                         owners = [w for w in _WORD.findall(ast.unparse(call.func))[:1]]
                         for arg in (*call.args, *(k.value for k in call.keywords)):
-                            for _, source in names(arg):
+                            for _, source, _ext in names(arg):
                                 for owner in owners:
                                     if owner in module_names:
                                         bind(source, owner)
@@ -499,20 +391,266 @@ class MayReach:
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
         }
         visit(tree.body)
-        self._module(path, "python", called)
+        return list(called), [list(b) for b in binds]
 
-    def _other_module(self, path: str, text: str) -> None:
-        language = EXT_TO_LANG.get(PurePosixPath(path).suffix.lower())
-        if not language:
-            return
-        inside = [(f.start_line, f.end_line) for f in self.functions if f.file_path == path]
+    def other_module(self, language: str) -> list[Mention]:
+        """Names used by the code of a non-Python file that is outside every function."""
+        inside = [(f.start_line, f.end_line) for f in self.functions]
         rest = "\n".join(
             line
-            for n, line in enumerate(text.splitlines(), 1)
+            for n, line in enumerate(self.text.splitlines(), 1)
             if not any(a <= n <= b for a, b in inside)
         )
         rest = re.sub(r"(?m)^\s*(?:import|export\s+\{|package|using|#include)\b.*$", "", rest)
-        self._module(path, language, self._mentions(rest, path, language))
+        return list(self.mentions(rest, language))
+
+    def facts(self) -> dict[str, Any]:
+        """JSON-safe facts of the file."""
+        out: dict[str, Any] = {"classes": [], "imports": [], "strings": [], "binds": []}
+        called: list[Mention] | None = None
+        if self.path.endswith((".py", ".pyi")):
+            tree = _parse(self.text)
+            written: set[str] = set()
+            for node in _statements(tree):
+                if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                    self.scopes[node.lineno] = _bound(node)
+                elif isinstance(node, ast.ClassDef):
+                    out["classes"].append([node.name, [_base(ast.unparse(b)) for b in node.bases]])
+                elif isinstance(node, ast.Import):
+                    written.update(a.name for a in node.names)
+                elif isinstance(node, ast.ImportFrom):
+                    base = "." * node.level + (node.module or "")
+                    written.add(base)
+                    glue = "" if base.endswith(".") else "."
+                    written.update(f"{base}{glue}{a.name}" for a in node.names if a.name != "*")
+            out["imports"] = sorted(written)
+            out["strings"] = sorted(set(_DOTTED_STRING.findall(self.text)))
+            called, out["binds"] = self.python_module(tree)
+        elif self.path.endswith(_CONFIG):
+            out["strings"] = sorted(set(_DOTTED.findall(self.text)))
+        elif language := EXT_TO_LANG.get(PurePosixPath(self.path).suffix.lower()):
+            called = self.other_module(language)
+            out["language"] = language
+        out["module"] = called
+        out["units"] = [self.unit(f) for f in self.functions]
+        return out
+
+
+class MayReach:
+    """Who may run whom. `referrers(i)` are the units that could run function `i`."""
+
+    def __init__(
+        self,
+        functions: list[ParsedFunction],
+        edges: Iterable[tuple[str, str]],
+        sources: dict[str, str],
+        is_test: Callable[[str], bool],
+        cache: Path | None = None,
+    ) -> None:
+        self.is_test = is_test
+        self.functions = functions
+        self.modules: list[_Module] = []
+        ids = {f.id: i for i, f in enumerate(functions)}
+        self.callers: dict[int, list[int]] = defaultdict(list)
+        for source, target in edges:
+            if source in ids and target in ids:
+                self.callers[ids[target]].append(ids[source])
+        # indexes: (language, name) -> units mentioning it
+        self.bare: dict[tuple[str, str], set[int]] = defaultdict(set)
+        self.attr: dict[tuple[str, str], set[int]] = defaultdict(set)
+        self.self_attr: dict[tuple[str, str, str], set[int]] = defaultdict(set)
+        self.prefixes: dict[tuple[str, str], set[int]] = defaultdict(set)
+        # name -> (what it is bound as, in which file; "" = visible everywhere)
+        self.alias: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
+        self.unbounded: set[int] = set()
+        self.test_classes: dict[str, set[tuple[str, str]]] = defaultdict(set)  # base -> (file, cls)
+        self._parts = {
+            part
+            for path in {f.file_path for f in functions} | set(sources)
+            for part in (*PurePosixPath(path).parts, PurePosixPath(path).stem)
+        }
+        facts = _scan(functions, sources, cache)
+        self._declared: dict[str, set[str]] = defaultdict(set)  # class -> files
+        self._subclass_tests: dict[str, list[tuple[str, str]]] = {}
+        self._hierarchy(facts)
+        order: dict[str, int] = defaultdict(int)
+        for i, f in enumerate(functions):
+            self._unit(i, f, facts[f.file_path]["units"][order[f.file_path]])
+            order[f.file_path] += 1
+        self.importers = self._import_graph(facts)
+        self._visibility(sorted(facts))
+        self.enclosing = _enclosing(functions)
+        for path in sources:
+            self._module(path, facts[path])
+        self._units_of: dict[str, list[int]] = defaultdict(list)  # file -> its units
+        for u in range(len(functions) + len(self.modules)):
+            self._units_of[self.path_of(u)].append(u)
+        self._in_files: dict[int, set[int]] = {}  # file mask -> units of those files
+
+    # ── imports ─────────────────────────────────────────
+    def _import_graph(self, facts: dict[str, dict[str, Any]]) -> dict[str, set[str]]:
+        """Python file -> files whose import (or dotted-path string) runs it."""
+        index = ModuleIndex(facts)
+        out: dict[str, set[str]] = defaultdict(set)
+        inits = {
+            str(PurePosixPath(p).parent): p for p in facts if PurePosixPath(p).name == "__init__.py"
+        }
+        packages: dict[str, set[str]] = defaultdict(set)  # package name -> every file below it
+        for path in (p for p in facts if p.endswith((".py", ".pyi"))):
+            for folder in PurePosixPath(path).parents:
+                if init := inits.get(str(folder)):
+                    packages[folder.name].add(path)
+                    if init != path:  # importing a module runs the packages around it
+                        out[init].add(path)
+        for path, fact in facts.items():
+            for module in fact["imports"]:
+                for target in index.files(module, "python", path):
+                    out[target].add(path)
+            # named in a string or config: a framework may load it and anything below it
+            for name in fact["strings"]:
+                targets = set(index.files(name, "python", path)) if "." in name else set()
+                last = name.rsplit(".", 1)[-1]
+                for init in (p for p in targets.copy() if p.endswith("__init__.py")):
+                    targets |= packages.get(PurePosixPath(init).parent.name, set())
+                if "." not in name:
+                    targets |= packages.get(last, set())
+                for target in targets:
+                    out[target].add(path)
+        return out
+
+    def _visibility(self, paths: list[str]) -> None:
+        """For each file, a bit mask of itself and every file whose import runs it."""
+        at = {p: k for k, p in enumerate(paths)}
+        adj = [[at[q] for q in self.importers.get(p, ()) if q in at] for p in paths]
+        masks = [0] * len(paths)
+        for comp in tarjan(len(paths), adj):  # importers are finished first
+            mask = 0
+            for v in comp:
+                mask |= 1 << v
+                for w in adj[v]:
+                    mask |= masks[w]
+            for v in comp:
+                masks[v] = mask
+        self.files = paths
+        self.bit = {p: 1 << k for p, k in at.items()}
+        self.masks = dict(zip(paths, masks, strict=True))
+        self.test_mask = 0
+        for p in paths:
+            if p.endswith(_CONFIG) or self.is_test(p):
+                self.test_mask |= self.bit[p]
+
+    def visible(self, path: str) -> int:
+        """Mask of the files that can see `path`'s module level; -1 (all) when not Python."""
+        return self.masks.get(path, 0) if path.endswith((".py", ".pyi")) else _ALL
+
+    def files_in(self, mask: int) -> list[str]:
+        """The files of a mask."""
+        return [self.files[k] for k, c in enumerate(reversed(bin(mask))) if c == "1"]
+
+    # ── classes ─────────────────────────────────────────
+    def _hierarchy(self, facts: dict[str, dict[str, Any]]) -> None:
+        bases: dict[str, set[str]] = defaultdict(set)
+        self.methods: set[tuple[str, str]] = set()  # (class, method)
+        for f in self.functions:
+            if f.class_name:
+                bases[f.class_name].update(_base(b) for b in f.class_bases)
+                self.methods.add((f.class_name, f.function_name))
+        for path, fact in facts.items():
+            for name, written in fact["classes"]:
+                bases[name].update(written)
+                for b in written:
+                    self.test_classes[b].add((path, name))
+        self.children: dict[str, set[str]] = defaultdict(set)
+        root: dict[str, str] = {c: c for c in bases}
+
+        def find(c: str) -> str:
+            while root[c] != c:
+                root[c] = c = root[root[c]]
+            return c
+
+        external: deque[str] = deque()
+        for cls, written in bases.items():
+            for b in written - {cls}:
+                if b in bases:
+                    self.children[b].add(cls)
+                    root[find(cls)] = find(b)
+                elif b not in _TRANSPARENT_BASES:
+                    external.append(cls)
+        self.component = {c: find(c) for c in bases}
+        self.family_methods = {(self.component[c], m) for c, m in self.methods}
+        # a class with a base outside the project: that base may call any of its methods
+        self.external: set[str] = set()
+        while external:
+            cls = external.popleft()
+            if cls not in self.external:
+                self.external.add(cls)
+                external.extend(self.children.get(cls, ()))
+
+    @functools.cache  # noqa: B019 - an instance lives for one selection
+    def descendants(self, cls: str) -> set[str]:
+        """`cls` and every class deriving from it."""
+        seen, todo = {cls}, [cls]
+        while todo:
+            for sub in self.children.get(todo.pop(), ()):
+                if sub not in seen:
+                    seen.add(sub)
+                    todo.append(sub)
+        return seen
+
+    # ── assembly ────────────────────────────────────────
+    def subclass_tests(self, cls: str) -> list[tuple[str, str]]:
+        """(file, class) of every class deriving from `cls` that a file declares."""
+        if cls not in self._subclass_tests:
+            if not self._declared:
+                for subs in self.test_classes.values():
+                    for path, name in subs:
+                        self._declared[name].add(path)
+            self._subclass_tests[cls] = [
+                (path, sub)
+                for sub in self.descendants(cls) - {cls}
+                for path in self._declared.get(sub, ())
+            ]
+        return self._subclass_tests[cls]
+
+    def _outside(self, ext: str) -> bool:
+        return bool(ext) and ext not in self._parts
+
+    def _unit(self, i: int, f: ParsedFunction, facts: list[Any]) -> None:
+        mentions, prefixes, computed, spawns, aliases = facts
+        lang = _link_lang(f.language)
+        family = self.component.get(f.class_name, "")
+        for recv, name, ext in mentions:
+            if self._outside(ext):
+                continue
+            own = recv not in ("", ".") and (family, name) in self.family_methods
+            if own:
+                self.self_attr[(lang, family, name)].add(i)
+            elif recv == "__super__":
+                continue
+            elif recv:
+                self.attr[(lang, name)].add(i)
+            else:
+                self.bare[(lang, name)].add(i)
+        for prefix in prefixes:
+            self.prefixes[(lang, prefix)].add(i)
+        if computed or spawns == 2 or (spawns == 1 and self.is_test(f.file_path)):
+            self.unbounded.add(i)
+        for alias in aliases:
+            self.alias[(lang, f.function_name)].add((alias, ""))
+
+    def _module(self, path: str, facts: dict[str, Any]) -> None:
+        if facts["module"] is None:
+            return
+        language = facts.get("language", "python")
+        unit = len(self.functions) + len(self.modules)
+        lang = _link_lang(language)
+        self.modules.append(_Module(path, language))
+        for recv, name, ext in facts["module"]:
+            if not self._outside(ext):
+                (self.attr if recv else self.bare)[(lang, name)].add(unit)
+        for source, target, ext in facts["binds"]:
+            if not self._outside(ext):
+                self.alias[(lang, source)].add((target, path))
 
     # ── reverse walk ────────────────────────────────────
     @functools.cache  # noqa: B019 - an instance lives for one selection
@@ -561,10 +699,14 @@ class MayReach:
     def _users(
         self, index: dict[tuple[str, str], set[int]], lang: str, word: str, files: int
     ) -> Iterable[int]:
-        users = index.get((lang, word), ())
+        users = index.get((lang, word), set())
         if files == _ALL:
             return users
-        return [u for u in users if files & self.bit.get(self.path_of(u), 0)]
+        if (allowed := self._in_files.get(files)) is None:
+            allowed = self._in_files[files] = {
+                u for path in self.files_in(files) for u in self._units_of.get(path, ())
+            }
+        return users & allowed
 
     def referrers(self, i: int, done: set[tuple[object, ...]]) -> Iterator[Iterable[int]]:
         """Groups of units that may run function `i`, skipping name lookups already in `done`."""
@@ -599,8 +741,14 @@ class MayReach:
                 seen_by = files
             if (free or word != name) and once("bare", lang, word, seen_by):
                 yield self._users(self.bare, lang, word, files)
-        if cls and once("self", lang, self.component[cls], name):
-            yield self.self_attr.get((lang, self.component[cls], name), ())
+        if cls and once("self", lang, cls, name):
+            # `self.m()` in class A reaches B.m only if one object can be both an A and a B
+            mine = self.descendants(cls)
+            yield [
+                u
+                for u in self.self_attr.get((lang, self.component[cls], name), ())
+                if self.descendants(self.functions[u].class_name) & mine
+            ]
         if once("prefix", lang, name):
             for (plang, prefix), users in self.prefixes.items():
                 if plang == lang and name.startswith(prefix):
@@ -617,8 +765,9 @@ class MayReach:
                     continue
                 for word, files in self._spellings(lang, sub).items():
                     for index in (self.bare, self.attr):
-                        found = self._users(index, lang, word, files)
-                        if found and once(kind, lang, "word", word, files, id(index)):
+                        if not once(kind, lang, "word", word, files, id(index)):
+                            continue
+                        if found := self._users(index, lang, word, files):
                             yield [u for u in found if u < first_module] if code_only else found
 
     def walk(self, starts: Iterable[int], stop: Callable[[int], bool] | None = None) -> set[int]:

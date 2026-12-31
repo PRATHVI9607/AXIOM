@@ -338,3 +338,13 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         for it in items:
             if it.name in _SQLITE_ONLY:
                 it.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _selection_cache_in_tmp(monkeypatch, tmp_path_factory):
+    """Test impact must not write its cache into the real home directory."""
+    from axiom.services import static_select
+
+    home = tmp_path_factory.getbasetemp() / "select-cache"
+    name = static_select.facts_cache
+    monkeypatch.setattr("axiom.services.insights.facts_cache", lambda root: home / name(root).name)

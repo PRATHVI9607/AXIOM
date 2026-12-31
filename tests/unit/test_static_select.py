@@ -232,6 +232,25 @@ def test_a_name_composed_elsewhere_still_selects(tmp_path, lib):
     assert "test_composed" in selected(tmp_path, files, "Option.step")[0]
 
 
+def test_self_calls_do_not_reach_a_sibling_override(tmp_path):
+    lib = (
+        "class A:\n    def go(self):\n        return 1\n\n\n"
+        "class B(A):\n    def go(self):\n        return 2\n\n\n"
+        "class C(A):\n    def go(self):\n        return 3\n\n    def use(self):\n        return self.go()\n"
+    )
+    body = "\n\ndef test_c():\n    from pkg.lib import C\n    C().use()\n"
+    files = {"tests/test_core.py": TESTS + body, "pkg/lib.py": lib}
+    assert selected(tmp_path, files, "B.go")[0] == set()
+
+
+def test_cached_facts_follow_the_file_content(tmp_path):
+    files = {"tests/test_core.py": TESTS}
+    assert selected(tmp_path, files, "lonely")[0] == {"test_unrelated"}
+    body = "\n\ndef test_later():\n    lonely(2)\n"
+    again = selected(tmp_path, {"tests/test_core.py": TESTS + body}, "lonely")[0]
+    assert again == {"test_unrelated", "test_later"}
+
+
 def test_javascript_module_code_runs_all(tmp_path):
     files = {
         "src/a.js": "export function lonely(x) { return x }\n",

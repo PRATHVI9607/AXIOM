@@ -23,7 +23,7 @@ from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.services.ast_service import ParsedFunction, collect_source_files
 from axiom.services.gc_pause import gc_paused
 from axiom.services.gnn_service import IntentGraph
-from axiom.services.static_select import MayReach
+from axiom.services.static_select import MayReach, facts_cache
 from axiom.services.static_select import tarjan as _tarjan
 
 _CONF_ORDER = {"high": 0, "medium": 1, "low": 2}
@@ -1268,10 +1268,10 @@ def test_impact(
 
     Not covered: methods called only by code outside the project on a class with no external base;
     names that come from data files, the environment or input, or that reach `getattr` through a
-    data structure filled elsewhere; reflection other than the above (`inspect`, `gc`); modules loaded by name from
-    unscanned files (env vars, packaging metadata); non-test files collected by pytest itself
-    (doctest-modules); source that is not scanned. A helper or fixture in a file that has tests of
-    its own selects those tests when nothing refers to it.
+    data structure filled elsewhere; reflection other than the above (`inspect`, `gc`); modules
+    loaded by name from unscanned files (env vars, packaging metadata); non-test files collected
+    by pytest itself (doctest-modules); source that is not scanned. A helper or fixture in a file
+    that has tests of its own selects those tests when nothing refers to it.
     """
     index = {f.id: i for i, f in enumerate(functions)}
     files = _Files(root)
@@ -1283,17 +1283,25 @@ def test_impact(
             sources[os.path.join(root or "", name)] = text
     with gc_paused():  # millions of short-lived syntax nodes and sets
         reach = MayReach(
-            functions, ((e.source, e.target) for e in graph.call_edges()), sources, is_test
+            functions,
+            ((e.source, e.target) for e in graph.call_edges()),
+            sources,
+            is_test,
+            facts_cache(root) if root else None,
         )
     own_tests = files_with_tests(functions, is_test)
     tests_at = {index[f.id] for fns in own_tests.values() for f in fns}
+
+    tests_in: dict[str, list[int]] = defaultdict(list)
+    for n in tests_at:
+        tests_in[functions[n].file_path].append(n)
 
     @functools.cache
     def under(scope: str) -> tuple[int, ...]:
         if scope.endswith("/"):
             scope = "" if scope == "./" else scope
             return tuple(i for i in tests_at if functions[i].file_path.startswith(scope))
-        return tuple(i for i in tests_at if not scope or functions[i].file_path == scope)
+        return tuple(tests_in.get(scope, ()) if scope else tests_at)
 
     @functools.cache
     def importing(mask: int) -> tuple[int, ...]:
@@ -1337,7 +1345,12 @@ def test_impact(
     if starts:
         # code that computes names may run any change
         added: dict[int, Sequence[int]] = {}  # many modules share one list; kept alive for id()
-        for u in reach.walk([*starts, *reach.computed(starts)]):
+        # once every test is in, only non-Python module code could still say "run all"
+        python = all(functions[i].language == "python" for i in starts)
+        everything = sum(functions[i].language == "python" for i in tests_at)
+
+        def collect(u: int) -> bool:
+            nonlocal reason
             found = runs_tests(u)
             if found is None:
                 path = files.rel(reach.modules[u - len(functions)].path)
@@ -1345,6 +1358,9 @@ def test_impact(
             elif id(found) not in added:
                 added[id(found)] = found
                 hit.update(found)
+            return python and len(hit) >= everything
+
+        reach.walk([*starts, *reach.computed(starts)], stop=collect)
     selected = {functions[i].id: functions[i] for i in hit}
     tests = [
         {
@@ -1358,18 +1374,17 @@ def test_impact(
     for fid, f in selected.items():  # inherited tests also run under each subclass
         if f.language != "python" or not f.class_name:
             continue
-        for cls in reach.descendants(f.class_name) - {f.class_name}:
-            for path in {p for subs in reach.test_classes.values() for p, c in subs if c == cls}:
-                if is_test(path):
-                    node = f"{path}::{cls}::{f.function_name}"
-                    tests.append(
-                        {
-                            "function_id": fid,
-                            "name": f.function_name,
-                            "file_path": path,
-                            "node_id": node,
-                        }
-                    )
+        for path, cls in reach.subclass_tests(f.class_name):
+            if is_test(path):
+                node = f"{path}::{cls}::{f.function_name}"
+                tests.append(
+                    {
+                        "function_id": fid,
+                        "name": f.function_name,
+                        "file_path": path,
+                        "node_id": node,
+                    }
+                )
     tests.sort(key=lambda t: (t["node_id"], t["function_id"]))
     return {
         "tests": tests,

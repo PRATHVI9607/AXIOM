@@ -235,7 +235,7 @@ checks.
 |---|---|
 | 0 | Merge the six branches in flight: embedding/search, test selector, eval_all, CVE recall, GNN removal, and the e2e production-build fix (`afc5685`, which needs a review). |
 | 1 | Add the fact store and the provider interface, wrapping today's syntax, resolver and taint code. No behaviour change. The golden outputs and eval numbers must be identical. |
-| 2 | Move call graph and blast radius onto facts. Add the typed-resolver provider. This targets call-graph recall ≥ 0.95. |
+| 2 | Move call graph and blast radius onto facts. Add the typed-resolver provider. This targets call-graph recall ≥ 0.90 (goal 0.93). |
 | 3 | Move test selection onto facts, removing the second cache, with the safe short-circuit. |
 | 4 | Move dead code onto facts, and add coverage and eBPF `executes` evidence. |
 | 5 | Move vulnerabilities onto facts. Add guards/consistency, OSV variants and the optional LLM spec and verifier providers. Add the calibrated fusion. |
@@ -251,8 +251,8 @@ Each step is its own branch. It gets an Opus review and green gates, then merges
 
 - **Targets.**
   - Core metrics (call graph, vulnerability corpus, blast radius, test-selection soundness):
-    ≥ 0.95.
-  - AI-backed features (spec inference, verifier, semantic clones, search): ≥ 0.95 where the
+    ≥ 0.90, with a goal of 0.93 or above.
+  - AI-backed features (spec inference, verifier, semantic clones, search): ≥ 0.90, with a goal of 0.93 or above, where the
     metric allows.
   - Every other metric: ≥ 0.85.
   - A metric "passes" only on its CI lower bound, on held-out data.

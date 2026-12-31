@@ -14,6 +14,7 @@ from axiom.services.embed_service import is_loopback_url
 logger = logging.getLogger(__name__)
 
 TIMEOUT_S = 120.0  # CPU inference: ~10 tokens/s, and the first call also loads the model
+KEEP_ALIVE: int | None = None  # None: the server default; benchmarks unload with 0
 _SLOT = threading.Semaphore(1)  # one inference at a time: a CPU model is slow
 _FENCE = re.compile(r"```(?:python|py)?\n(.*?)```", re.S)
 
@@ -40,6 +41,7 @@ def suggest(pattern: str, reasons: str, source: str, timeout: float = TIMEOUT_S)
     prompt = _PROMPT.format(pattern=pattern, reasons=reasons, source=source)
     try:
         # trust_env=False: source goes to loopback Ollama, never via HTTP(S)_PROXY.
+        keep = {} if KEEP_ALIVE is None else {"keep_alive": KEEP_ALIVE}
         with _SLOT, httpx.Client(trust_env=False, timeout=min(timeout, TIMEOUT_S)) as client:
             resp = client.post(
                 f"{s.ollama_url.rstrip('/')}/api/generate",
@@ -48,6 +50,7 @@ def suggest(pattern: str, reasons: str, source: str, timeout: float = TIMEOUT_S)
                     "prompt": prompt,
                     "stream": False,
                     "options": {"temperature": 0},
+                    **keep,
                 },
             )
         resp.raise_for_status()

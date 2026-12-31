@@ -1984,9 +1984,12 @@ class PatchGenerator:
         found = _enclosing_function(ctx, f.line)
         # Hash, eval, deserializer and secret fixes change behaviour on purpose: nothing to compare.
         same = f.pattern in _BEHAVIOUR_PRESERVING
-        # The dotted name: a method must never be judged by a module function of the same name
-        # (property_check skips what it cannot import and run, methods and coroutines included).
-        result = property_check.check(ctx.code, patched, found[1]) if found and same else "skipped"
+        if not same:
+            result = "skipped: this fix changes behaviour on purpose"
+        elif found is None:
+            result = "skipped: module level, no function to run"
+        else:  # the dotted name: never judge a method by a module function of the same name
+            result = property_check.check(ctx.code, patched, found[1])
         cand.test_results["property_check"] = result
         if result == "failed":
             cand.verified = False

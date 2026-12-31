@@ -39,6 +39,17 @@ PRODUCT_TIMEOUT_S = llm_patch.TIMEOUT_S
 # Acceptance is a quality measure: do not let a loaded machine turn slow answers into rejections.
 # How many answers would have met the product's own limit is reported separately.
 llm_patch.TIMEOUT_S = 600.0
+llm_patch.KEEP_ALIVE = 0  # the Ollama server is shared: give the memory back after each answer
+MIN_AVAILABLE_GB = 6
+
+
+def available_gb() -> float:
+    """MemAvailable of this machine in GiB (Linux); unlimited where it cannot be read."""
+    try:
+        info = Path("/proc/meminfo").read_text()
+    except OSError:
+        return float("inf")
+    return int(info.split("MemAvailable:")[1].split()[0]) / 1024**2
 
 
 def model_missing() -> str | None:
@@ -46,6 +57,8 @@ def model_missing() -> str | None:
     s = get_settings()
     if not llm_patch.enabled():
         return "LLM patches disabled (air-gapped or non-loopback Ollama)"
+    if available_gb() < MIN_AVAILABLE_GB:
+        return f"less than {MIN_AVAILABLE_GB} GB of memory available to load the model"
     try:
         with httpx.Client(trust_env=False, timeout=5) as client:
             tags = client.get(f"{s.ollama_url.rstrip('/')}/api/tags").json()["models"]
@@ -57,9 +70,8 @@ def model_missing() -> str | None:
 
 def checkable(code: str, fn_name: str, pattern: str) -> bool:
     """Whether the product's property check could run at all for this function and pattern."""
-    return (
-        pattern in patch_service._BEHAVIOUR_PRESERVING
-        and property_check.module_source(ast.parse(code), fn_name) is not None
+    return pattern in patch_service._BEHAVIOUR_PRESERVING and not isinstance(
+        property_check.module_source(ast.parse(code), fn_name), str
     )
 
 
@@ -145,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
             "within_product_timeout": clustered(asked, lambda r: r["seconds"] <= PRODUCT_TIMEOUT_S),
             # None when the property check cannot run on any of the functions: not measurable
             "verified": clustered(able, lambda r: r["outcome"] == "verified"),
+            "verified_of_asked": clustered(asked, lambda r: r["outcome"] == "verified"),
             "gated": clustered(asked, lambda r: r["outcome"] != "rejected"),
             "cases": rows,
         },

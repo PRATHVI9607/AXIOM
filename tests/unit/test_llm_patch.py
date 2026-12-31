@@ -216,14 +216,14 @@ def test_property_behaviour_change_fails():
 
 def test_property_impure_or_unsupported_skipped():
     impure = "def f(x: int):\n    return open(x)\n"
-    assert property_check.check(impure, impure, "f") == "skipped"
+    assert property_check.check(impure, impure, "f").startswith("skipped: ")
     odd = "def f(x: dict):\n    return x\n"
-    assert property_check.check(odd, odd, "f") == "skipped"
+    assert property_check.check(odd, odd, "f").startswith("skipped: ")
 
 
 def test_property_timeout_skipped(monkeypatch):
     monkeypatch.setattr(property_check, "TIMEOUT_S", 0.01)
-    assert property_check.check(SAFE_A, SAFE_A, "f") == "skipped"
+    assert property_check.check(SAFE_A, SAFE_A, "f").startswith("skipped: ")
 
 
 def test_property_check_unverifies_changed_patch(env, monkeypatch):
@@ -241,7 +241,7 @@ def test_property_check_skips_intended_behaviour_changes(env):
     env(AXIOM_PROPERTY_CHECKS="1")
     code = "import hashlib\n\n\ndef g(b: str):\n    return hashlib.md5(b.encode()).hexdigest()\n"
     out = PatchGenerator().generate(code)
-    assert out and out[0].verified and out[0].test_results["property_check"] == "skipped"
+    assert out and out[0].verified and out[0].test_results["property_check"].startswith("skipped: ")
 
 
 @pytest.fixture(autouse=True)
@@ -257,15 +257,15 @@ def _single_user(monkeypatch):
 def test_property_skipped_on_auth_required_server(monkeypatch):
     monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "true")
     get_settings.cache_clear()
-    assert (
-        property_check.check(SAFE_A, "def f(x: int) -> int:\n    return x + 2\n", "f") == "skipped"
-    )
+    assert property_check.check(
+        SAFE_A, "def f(x: int) -> int:\n    return x + 2\n", "f"
+    ).startswith("skipped: ")
 
 
 def _pure(src: str, name: str = "f") -> bool:
     import ast
 
-    return property_check.module_source(ast.parse(src), name) is not None
+    return not isinstance(property_check.module_source(ast.parse(src), name), str)
 
 
 @pytest.mark.parametrize(
@@ -335,8 +335,8 @@ def test_property_missing_hypothesis_logs_once(monkeypatch):
     monkeypatch.setattr(property_check.importlib.util, "find_spec", lambda n: None)
     monkeypatch.setattr(property_check, "_warned_missing", False)
     try:
-        assert property_check.check(SAFE_A, SAFE_A, "f") == "skipped"
-        assert property_check.check(SAFE_A, SAFE_A, "f") == "skipped"
+        assert property_check.check(SAFE_A, SAFE_A, "f").startswith("skipped: ")
+        assert property_check.check(SAFE_A, SAFE_A, "f").startswith("skipped: ")
     finally:
         property_check.logger.removeHandler(h)
     assert sum("hypothesis not installed" in m for m in h.msgs) == 1
@@ -354,7 +354,9 @@ def test_property_missing_hypothesis_logs_once(monkeypatch):
 def test_property_check_rejects_dunder_builtins(body):
     """Regression: dunder builtins reach the import machinery (posix.execv bypasses the sandbox)."""
     code = f"def f(x: int):\n{body}"
-    assert property_check.check(code, code.replace("x: int", "x: int  "), "f") == "skipped"
+    assert property_check.check(code, code.replace("x: int", "x: int  "), "f").startswith(
+        "skipped: "
+    )
 
 
 def test_property_check_result_needs_the_job_token(monkeypatch, tmp_path):
@@ -367,7 +369,7 @@ def test_property_check_result_needs_the_job_token(monkeypatch, tmp_path):
 
     monkeypatch.setattr(property_check, "_spawn", fake_spawn)
     code = "def f(x: int):\n    return x + 1\n"
-    assert property_check.check(code, code, "f") == "skipped"
+    assert property_check.check(code, code, "f").startswith("skipped: ")
 
 
 def test_property_check_multiple_counterexamples_fail():

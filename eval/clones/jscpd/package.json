@@ -1,0 +1,8 @@
+{
+  "name": "axiom-eval-jscpd",
+  "private": true,
+  "description": "Independent clone detector of scripts/eval_clones.py, pinned by package-lock.json",
+  "dependencies": {
+    "jscpd": "4.3.1"
+  }
+}

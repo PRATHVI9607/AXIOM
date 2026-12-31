@@ -1,13 +1,20 @@
 # Measure the rule score and the CVE-class detectors on real fix commits of held-out repos.
 """Ground truth: the functions a published fix commit changed, in the snapshot before it (from
-`git diff`, never from AXIOM). The commit list comes from OSV advisories; only the repos hashed
-into the held-out *test* split are used, so nothing here was available for tuning.
+`git diff`, never from AXIOM). Only repos hashed into the held-out *test* split are used.
+
+The labels are noisy: a fix commit touches about five functions on average and not all of them
+are vulnerable, so results are also given for fixes that touch exactly one function.
+
+Dependency: the commit list (which OSV advisories, which fix commits) comes from a dataset built
+by `scripts/build_cve_dataset.py`, which lives on the ML branch and is not part of this one.
+`--samples DATASET/samples` reads it; without it the list recorded in
+eval/cve_rules/results.json is replayed, so reproducing needs no other branch. FILTERS below
+are applied here and by that builder.
 
     python -I scripts/eval_cve_rules.py --work DIR [--samples DATASET/samples]
 
-`--samples` reads the commit list of a dataset built by scripts/build_cve_dataset.py; without it
-the list recorded in eval/cve_rules/results.json is replayed. Repositories are untrusted: bare
-fetches read through `git cat-file`, never checked out or executed.
+Repositories are untrusted: bare fetches read through `git cat-file`, never checked out, and
+the two product features that run or send analysed code are forced off.
 """
 
 from __future__ import annotations
@@ -27,10 +34,14 @@ from typing import Any
 
 import numpy as np
 
+# Untrusted code must never execute or leave the machine, whatever the caller's environment says.
+os.environ["AXIOM_PROPERTY_CHECKS"] = "0"
+os.environ["AXIOM_LLM_PATCHES"] = "0"
+
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 
 from eval_corpus import CLASS_OF  # noqa: E402
-from evalcommon import ROOT, proportion, write_result  # noqa: E402
+from evalcommon import ROOT, clustered, write_result  # noqa: E402
 
 from axiom.cli import is_test_path  # noqa: E402
 from axiom.services.ast_service import IGNORE_DIRS, MAX_FILE_BYTES, get_parser  # noqa: E402
@@ -40,7 +51,14 @@ from axiom.services.patch_service import PatchGenerator  # noqa: E402
 EXTS = {".py": "python", ".js": "javascript", ".jsx": "javascript", ".mjs": "javascript",
         ".cjs": "javascript", ".ts": "typescript", ".tsx": "typescript"}  # fmt: skip
 MAX_FILES, MAX_CHANGED, MAX_LINE = 3000, 20, 5000
-GATE, FLAG = 0.7, 0.5
+GATE = 0.7
+FILTERS = [
+    f"snapshots with more than {MAX_FILES} source files are dropped",
+    f"fixes changing more than {MAX_CHANGED} source files are dropped",
+    f"files with a line over {MAX_LINE} characters (minified) or over MAX_FILE_BYTES are skipped",
+    "tests, vendored directories and *.min.js are skipped; Python, JavaScript, TypeScript only",
+    "a snapshot needs at least one changed function",
+]
 OUT = ROOT / "eval" / "cve_rules" / "results.json"
 # CWE -> the vulnerability class a rule targets. CWEs not listed have no static rule.
 CWE_CLASS = {
@@ -244,41 +262,68 @@ def summarise(samples: list[dict[str, Any]], rounds: int = 500) -> dict[str, Any
         draws.append((roc_auc(y[idx], risk[idx]), average_precision(y[idx], risk[idx])))
     lo, hi = np.quantile(np.array(draws), [0.025, 0.975], axis=0)
 
-    per_class: dict[str, dict[str, Any]] = {}
-    uncovered = 0
-    for s in samples:
-        classes = {CWE_CLASS[c] for c in s["cwe"] if c in CWE_CLASS}
-        uncovered += not classes
-        for cls in classes:
-            row = per_class.setdefault(cls, {"n": 0, "found": 0, "misses": []})
-            row["n"] += 1
-            if any(cls in v["classes"] for v in s["vulnerable"]):
-                row["found"] += 1
-            elif len(row["misses"]) < 8:
-                row["misses"].append(
-                    f"{s['repo']}@{s['commit'][:10]} {s['vulnerable'][0]['function']}"
-                )
-    found = sum(r["found"] for r in per_class.values())
-    total = sum(r["n"] for r in per_class.values())
-    pos, flagged = int(y.sum()), risk >= GATE
+    single = [s for s in samples if sum(s["label"]) == 1]
+    flagged = [
+        {"repo": str(r), "hit": bool(label)}
+        for r, label, v in zip(repo, y, risk, strict=True)
+        if v >= GATE
+    ]
+    positives = [
+        {"repo": str(r), "hit": bool(v >= GATE)}
+        for r, label, v in zip(repo, y, risk, strict=True)
+        if label
+    ]
     return {
         "repos": len(groups),
         "snapshots": len(samples),
         "functions": len(y),
-        "positives": pos,
-        "base_rate": pos / len(y),
+        "positives": int(y.sum()),
+        "positives_per_snapshot": float(y.sum()) / len(samples),
+        "base_rate": float(y.mean()),
         "roc_auc": {"value": roc_auc(y, risk), "lo": float(lo[0]), "hi": float(hi[0])},
         "pr_auc": {"value": average_precision(y, risk), "lo": float(lo[1]), "hi": float(hi[1])},
-        "gate_precision": proportion(int(y[flagged].sum()), int(flagged.sum())),
-        "gate_recall": proportion(int(y[flagged].sum()), pos),
-        "cwe_detection": {
-            **proportion(found, total),
-            "snapshots_without_covered_cwe": uncovered,
-            "by_class": {
-                c: {**proportion(r["found"], r["n"]), "misses": r["misses"]}
-                for c, r in sorted(per_class.items())
-            },
+        "gate_precision": clustered(flagged, lambda r: r["hit"]),
+        "gate_recall": clustered(positives, lambda r: r["hit"]),
+        "cwe_detection": detection(samples),
+        "single_function_fixes": {
+            "snapshots": len(single),
+            "roc_auc": roc_auc(
+                np.concatenate([s["label"] for s in single]).astype(float),
+                np.concatenate([s["risk"] for s in single]).astype(float),
+            ),
+            "cwe_detection": detection(single),
         },
+        "filters": FILTERS,
+    }
+
+
+def detection(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """Share of fixes with a covered CWE where a changed function carries that class."""
+    rows: list[dict[str, Any]] = []
+    uncovered = 0
+    for s in samples:
+        classes = {CWE_CLASS[c] for c in s["cwe"] if c in CWE_CLASS}
+        uncovered += not classes
+        for cls in sorted(classes):
+            rows.append(
+                {
+                    "repo": s["repo"],
+                    "class": cls,
+                    "found": any(cls in v["classes"] for v in s["vulnerable"]),
+                    "where": f"{s['repo']}@{s['commit'][:10]} {s['vulnerable'][0]['function']}",
+                }
+            )
+    by_class = {}
+    for cls in sorted({r["class"] for r in rows}):
+        mine = [r for r in rows if r["class"] == cls]
+        by_class[cls] = {
+            **clustered(mine, lambda r: r["found"]),
+            "misses": [r["where"] for r in mine if not r["found"]],
+        }
+    return {
+        **clustered(rows, lambda r: r["found"]),
+        "snapshots_without_covered_cwe": uncovered,
+        "by_class": by_class,
     }
 
 

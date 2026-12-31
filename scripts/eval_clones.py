@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import argparse
 import ast
+import difflib
 import io
 import json
 import keyword
 import random
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -28,12 +30,14 @@ from typing import Any
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 
 from eval_dead_code import files_under  # noqa: E402
-from evalcommon import PINNED, ROOT, proportion, snapshot, write_result  # noqa: E402
+from evalcommon import PINNED, ROOT, clustered, snapshot, write_result  # noqa: E402
 
 THRESHOLD = 0.85
 MIN_LINES, MIN_TOKENS = 5, 40  # the product's published size floor
 PER_STRATUM = 100
-JSCPD = "jscpd@4"
+JSCPD_PIN = ROOT / "eval" / "clones" / "jscpd"  # package.json + lock with integrity hashes
+LABELS = ROOT / "eval" / "clones" / "labels.json"
+OFFSET_SLACK = 2  # lines
 _SKIP = {tokenize.COMMENT, tokenize.NL, tokenize.ENCODING, tokenize.ENDMARKER}
 
 _LAYOUT = {"NEWLINE", "INDENT", "DEDENT"}
@@ -123,32 +127,65 @@ def key_of(member: dict[str, Any], root: Path, fns: dict[Key, Any]) -> Key | Non
     return min(inside, key=lambda k: k[1]) if inside else None
 
 
+def load_parsed(root: Path) -> list[tuple[str, Any]]:
+    """(relative file, function) as the product parses the repository."""
+    from axiom.cli import load_project
+
+    out = []
+    for f in load_project(root)[0]:
+        if f.language == "python":
+            path = Path(f.file_path)
+            out.append(((path.relative_to(root) if path.is_absolute() else path).as_posix(), f))
+    return out
+
+
 def axiom_groups(root: Path) -> list[dict[str, Any]]:
     """The product's Python clone groups."""
-    from axiom.cli import load_project
     from axiom.services import insights
 
-    parsed, _ = load_project(root)
-    return insights.clones([f for f in parsed if f.language == "python"])
+    return insights.clones([f for _, f in load_parsed(root)])
 
 
-def jscpd_pairs(root: Path, work: Path, fns: dict[Key, Any]) -> set[frozenset[Key]] | None:
+def install_jscpd(work: Path) -> tuple[Path, str]:
+    """`npm ci` of the committed lock (npm verifies every integrity hash) -> binary, version."""
+    target = work / "jscpd"
+    target.mkdir(parents=True, exist_ok=True)
+    for name in ("package.json", "package-lock.json"):
+        shutil.copy(JSCPD_PIN / name, target / name)
+    subprocess.run(
+        ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
+        cwd=target, check=True, capture_output=True, timeout=600,
+    )  # fmt: skip
+    lock = json.loads((target / "package-lock.json").read_text())["packages"]
+    pin = lock["node_modules/jscpd"]
+    return target / "node_modules" / ".bin" / "jscpd", f"{pin['version']} {pin['integrity']}"
+
+
+def aligned(a: list[Key], b: list[Key], start_a: int, start_b: int) -> list[tuple[Key, Key]]:
+    """Functions of two duplicated fragments that sit at the same offset inside their fragment.
+
+    Pairing by list position would marry unrelated functions when one side covers more of them.
+    """
+    return [
+        (x, y)
+        for x in a
+        for y in b
+        if x != y and abs((x[1] - start_a) - (y[1] - start_b)) <= OFFSET_SLACK
+    ]
+
+
+def jscpd_pairs(root: Path, work: Path, fns: dict[Key, Any], binary: Path) -> set[frozenset[Key]]:
     """Function pairs jscpd reports: a fragment pair covering >= 70% of both functions."""
     report = work / "jscpd-report.json"
     report.unlink(missing_ok=True)
-    cmd = ["npx", "--yes", JSCPD, "--silent", "--reporters", "json", "--output", str(work)]
+    cmd = [str(binary), "--silent", "--reporters", "json", "--output", str(work)]
     cmd += ["--format", "python", "--min-tokens", str(MIN_TOKENS), "--min-lines", str(MIN_LINES)]
     cmd += ["--mode", "weak", str(root)]
-    try:
-        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=600, cwd=work)
-        data = json.loads(report.read_text())
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        print(f"jscpd unavailable: {exc}", file=sys.stderr)
-        return None
+    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=600, cwd=work)
+    data = json.loads(report.read_text())
 
     def covered(side: dict[str, Any]) -> list[Key]:
-        path = Path(side["name"])
-        rel = (work / path).resolve().relative_to(root.resolve()).as_posix()
+        rel = (work / side["name"]).resolve().relative_to(root.resolve()).as_posix()
         lo, hi = side["start"], side["end"]
         return [
             k for k, (end, _) in fns.items()
@@ -157,11 +194,48 @@ def jscpd_pairs(root: Path, work: Path, fns: dict[Key, Any]) -> set[frozenset[Ke
 
     pairs: set[frozenset[Key]] = set()
     for d in data["duplicates"]:
-        a, b = covered(d["firstFile"]), covered(d["secondFile"])
-        for x, y in zip(a, b, strict=False):  # fragments spanning several functions align in order
-            if x != y and not nested(x, y, fns):
+        first, second = d["firstFile"], d["secondFile"]
+        for x, y in aligned(covered(first), covered(second), first["start"], second["start"]):
+            if not nested(x, y, fns):
                 pairs.add(frozenset((x, y)))
     return pairs
+
+
+def axiom_cause(a: Any, b: Any) -> str:
+    """Why the product missed a pair, from its own eligibility rules (a diagnostic, not truth)."""
+    from axiom.services import insights
+
+    if a is None or b is None:
+        return "not parsed by AXIOM"
+    if insights._delegates(a) or insights._delegates(b):
+        return "delegating wrapper, skipped on purpose"
+    x, y = insights._tokens(a.source_text), insights._tokens(b.source_text)
+    if min(len(x), len(y)) < MIN_TOKENS:
+        return "below AXIOM's token floor"
+    j = similarity(x, y)[1]
+    if j >= THRESHOLD:
+        return "eligible and similar in AXIOM's tokens: lost in grouping"
+    return f"AXIOM's tokenizer scores it {'0.75-0.85' if j >= 0.75 else 'below 0.75'}"
+
+
+def lexical_candidates(root: Path, fns: dict[Key, tuple[int, list[str]]]) -> list[tuple[Key, Key]]:
+    """Pairs whose raw lines look alike (difflib): a candidate source for hand labelling that
+    uses neither AXIOM nor the shingle rule."""
+    bodies = {}
+    for key, (end, _) in fns.items():
+        lines = (root / key[0]).read_text(encoding="utf-8").split("\n")[key[1] - 1 : end]
+        bodies[key] = [x.strip() for x in lines if x.strip()]
+    out = []
+    for a, b in combinations(sorted(fns), 2):
+        matcher = difflib.SequenceMatcher(None, bodies[a], bodies[b], autojunk=False)
+        if (
+            matcher.real_quick_ratio() >= 0.6
+            and matcher.quick_ratio() >= 0.6
+            and matcher.ratio() >= 0.6
+            and not nested(a, b, fns)
+        ):
+            out.append((a, b))
+    return out
 
 
 def components(groups: list[list[Key]]) -> dict[Key, Key]:
@@ -187,7 +261,7 @@ def stratum(kind: str, sim: float) -> str:
     return "near 0.95-1.00" if sim >= 0.95 else "near 0.90-0.95" if sim >= 0.9 else "near 0.85-0.90"
 
 
-def measure(name: str, work: Path) -> dict[str, Any]:
+def measure(name: str, work: Path, jscpd: Path) -> dict[str, Any]:
     """Reported pairs with their verdicts, and the oracle's and jscpd's pairs AXIOM found or not."""
     root = snapshot(name, work / "snap" / name)
     fns = functions(root)
@@ -204,14 +278,24 @@ def measure(name: str, work: Path) -> dict[str, Any]:
                  "jaccard": round(j, 3), "true": same or j >= THRESHOLD}
             )  # fmt: skip
     comp = components([g for g in found if g])
+    parsed: dict[str, list[Any]] = {}
+    for f in load_parsed(root):
+        parsed.setdefault(f[0], []).append(f[1])
+
+    def product(k: Key) -> Any:
+        inside = [f for f in parsed.get(k[0], []) if f.start_line <= k[1] <= f.end_line]
+        return max(inside, key=lambda f: f.start_line, default=None)
 
     def detected(a: Key, b: Key) -> bool:
         return a in comp and comp.get(a) == comp.get(b)
 
     def row(a: Key, b: Key) -> dict[str, Any]:
         same, j = similarity(fns[a][1], fns[b][1])
-        return {"repo": name, "a": f"{a[0]}:{a[1]}", "b": f"{b[0]}:{b[1]}",
-                "identical": same, "jaccard": round(j, 3), "found": detected(a, b)}  # fmt: skip
+        out = {"repo": name, "a": f"{a[0]}:{a[1]}", "b": f"{b[0]}:{b[1]}",
+               "identical": same, "jaccard": round(j, 3), "found": detected(a, b)}  # fmt: skip
+        if not out["found"]:
+            out["cause"] = axiom_cause(product(a), product(b))
+        return out
 
     sets = {k: shingles(v[1]) for k, v in fns.items()}
     truth = []
@@ -223,17 +307,70 @@ def measure(name: str, work: Path) -> dict[str, Any]:
             a, b, fns
         ):
             truth.append(row(a, b))
-    other = jscpd_pairs(root, work, fns)
+    other = jscpd_pairs(root, work, fns, jscpd)
+    reported_keys = {frozenset(p) for g in found for p in combinations(g, 2)}
     return {
+        "candidates": [
+            {
+                "repo": name,
+                "a": f"{a[0]}:{a[1]}",
+                "b": f"{b[0]}:{b[1]}",
+                "found": detected(a, b),
+                "reported": frozenset((a, b)) in reported_keys,
+            }
+            for a, b in lexical_candidates(root, fns)
+        ],
         "functions": len(fns),
         "reported": reported,
         "truth": truth,
-        "jscpd": None if other is None else [row(*sorted(p)) for p in sorted(other, key=sorted)],
+        "jscpd": [row(*sorted(p)) for p in sorted(other, key=sorted)],
+    }
+
+
+def draw_labels(per_repo: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The seeded samples to be judged by reading the code, shuffled and without any verdict."""
+    reported = [r for d in per_repo.values() for r in d["reported"]]
+    candidates = [r for d in per_repo.values() for r in d["candidates"]]
+    rng = random.Random(1)
+    picked = {
+        (r["repo"], r["a"], r["b"]): "reported"
+        for r in rng.sample(reported, min(40, len(reported)))
+    }
+    for r in rng.sample(candidates, min(60, len(candidates))):
+        picked.setdefault((r["repo"], r["a"], r["b"]), "candidate")
+    rows = [
+        {"repo": repo, "a": a, "b": b, "sample": sample, "clone": None}
+        for (repo, a, b), sample in picked.items()
+    ]
+    rng.shuffle(rows)
+    return rows
+
+
+def judged(per_repo: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """Precision and recall against the labels committed in labels.json."""
+    if not LABELS.exists():
+        return None
+    data = json.loads(LABELS.read_text())
+    labels = [r for r in data["pairs"] if r["clone"] is not None]
+    seen = {(r["repo"], r["a"], r["b"]): r for d in per_repo.values() for r in d["candidates"]}
+    precision = [r for r in labels if r["sample"] == "reported"]
+    truth = [
+        seen[key] | {"repo": r["repo"]}
+        for r in labels
+        if r["sample"] == "candidate"
+        and r["clone"]
+        and (key := (r["repo"], r["a"], r["b"])) in seen
+    ]
+    return {
+        "labelled_by": data["labelled_by"],
+        "precision": clustered(precision, lambda r: bool(r["clone"])),
+        "recall": clustered(truth, lambda r: bool(r["found"])),
+        "misses": [r for r in truth if not r["found"]],
     }
 
 
 def summarise(per_repo: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Stratified precision (seeded sample) and recall against both oracles."""
+    """Spec conformance (stratified precision, all-pairs recall), jscpd and hand labels."""
     reported = [r for d in per_repo.values() for r in d["reported"]]
     strata: dict[str, Any] = {}
     sample: list[dict[str, Any]] = []
@@ -241,22 +378,21 @@ def summarise(per_repo: dict[str, dict[str, Any]]) -> dict[str, Any]:
         mine = [r for r in reported if r["stratum"] == s]
         picked = random.Random(0).sample(mine, min(PER_STRATUM, len(mine)))
         sample += picked
-        strata[s] = {"reported": len(mine), "precision": proportion(
-            sum(r["true"] for r in picked), len(picked))}  # fmt: skip
+        strata[s] = {"reported": len(mine), "precision": clustered(picked, lambda r: r["true"])}
 
     def recall(rows: list[dict[str, Any]]) -> dict[str, Any]:
-        return proportion(sum(r["found"] for r in rows), len(rows))
+        return clustered(rows, lambda r: r["found"])
 
     truth = [r for d in per_repo.values() for r in d["truth"]]
-    have = [d["jscpd"] for d in per_repo.values() if d["jscpd"] is not None]
-    other = [r for rows in have for r in rows]
+    other = [r for d in per_repo.values() for r in d["jscpd"]]
     return {
-        "precision": proportion(sum(r["true"] for r in sample), len(sample)),
+        "precision": clustered(sample, lambda r: r["true"]),
         "strata": strata,
         "recall": recall(truth),
         "recall_type12": recall([r for r in truth if r["identical"]]),
         "recall_type3": recall([r for r in truth if not r["identical"]]),
-        "recall_jscpd": recall(other) if have else None,
+        "recall_jscpd": recall(other),
+        "labelled": judged(per_repo),
         "false_positives": [r for r in sample if not r["true"]],
         "misses": [r for r in truth if not r["found"]],
         "jscpd_misses": [r for r in other if not r["found"]],
@@ -266,17 +402,23 @@ def summarise(per_repo: dict[str, dict[str, Any]]) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--work", type=Path, required=True)
+    ap.add_argument("--draw-labels", action="store_true", help="redraw the pairs to hand-label")
     ap.add_argument("--out", type=Path, default=ROOT / "eval" / "clones" / "results.json")
     a = ap.parse_args(argv)
     work = a.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
-    per_repo = {name: measure(name, work) for name in PINNED}
+    jscpd, version = install_jscpd(work)
+    per_repo = {name: measure(name, work, jscpd) for name in PINNED}
+    if a.draw_labels:
+        LABELS.write_text(
+            json.dumps({"labelled_by": None, "pairs": draw_labels(per_repo)}, indent=1) + "\n"
+        )
     write_result(
         a.out,
         {
             "repos": {n: {"commit": PINNED[n][1], "functions": d["functions"]}
                       for n, d in per_repo.items()},
-            "jscpd": JSCPD,
+            "jscpd": version,
             **summarise(per_repo),
         },
     )  # fmt: skip

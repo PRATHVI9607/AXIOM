@@ -13,36 +13,50 @@ from __future__ import annotations
 
 import argparse
 import ast
+import builtins
+import importlib
 import json
 import re
 import subprocess
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 
-from evalcommon import PINNED, ROOT, git, proportion, snapshot, write_result  # noqa: E402
+from evalcommon import (  # noqa: E402
+    PINNED,
+    ROOT,
+    clustered,
+    git,
+    snapshot,
+    write_result,
+)
 
+# (url, head): history is mined backwards from these commits.
 HISTORY = {
-    "click": "https://github.com/pallets/click",
-    "requests": "https://github.com/psf/requests",
-    "flask": "https://github.com/pallets/flask",
+    "click": ("https://github.com/pallets/click", "fb0a8e1a6283e5267478120a6cc0a01909fff3b0"),
+    "requests": ("https://github.com/psf/requests", "c184a0aa7339f34552864ca8adcd1b9b5191e9ea"),
+    "flask": ("https://github.com/pallets/flask", "49943b5a94413a530761350f04e896f76e8d620e"),
     # Not in the eval corpus and never used to tune AXIOM: held out.
-    "jinja": "https://github.com/pallets/jinja",
-    "werkzeug": "https://github.com/pallets/werkzeug",
-    "httpx": "https://github.com/encode/httpx",
+    "jinja": ("https://github.com/pallets/jinja", "b09c8735acaa4c2672efd24a254c417c161c0ded"),
+    "werkzeug": ("https://github.com/pallets/werkzeug", "8c997aa1b7b7ebdf837be46896f26e1ac5d57ef9"),
+    "httpx": ("https://github.com/encode/httpx", "e347fb5e93b91f7cf63a575f595f33db8d90fe20"),
 }
 HELD_OUT = ("flask", "jinja", "werkzeug", "httpx")
-TEST_DEPS = {
-    "click": ["pytest", "pytest-timeout"],
-    "requests": ["pytest", "pytest-httpbin==2.1.0", "pytest-mock", "trustme", "PySocks", "chardet"],
-    "flask": ["pytest", "asgiref", "python-dotenv"],
-}
+TEST_DEPS = {  # exact versions of the recorded run
+    "click": ["pytest==9.2.0", "pytest-timeout==2.4.0"],
+    "requests": ["pytest==9.2.0", "pytest-httpbin==2.1.0", "pytest-mock==3.17.0",
+                 "trustme==1.2.1", "PySocks==1.7.1", "chardet==7.8.0"],
+    "flask": ["pytest==9.2.0", "asgiref==3.14.0", "python-dotenv==1.2.5"],
+}  # fmt: skip
+COVERAGE = "coverage==7.18.1"
 BANDS = ("high", "medium", "low")
 _REMOVAL = r"(remov|delet|drop|clean).{0,40}(unused|dead|obsolete|leftover|unnecessary)|unused"
+_DECLARED = re.compile(r"\b(remov|delet|drop)\w*\b.{0,40}\b(unused|dead)\b", re.I)
 _IGNORABLE = {"staticmethod", "classmethod", "property", "cached_property", "lru_cache", "cache",
               "wraps", "contextmanager", "asynccontextmanager", "setter", "overload"}  # fmt: skip
 _DOTTED = re.compile(r"^[A-Za-z_][\w.]*(:[A-Za-z_][\w.]*)?$")
@@ -71,7 +85,6 @@ class Refs:
 
     code: dict[str, list[tuple[str, int]]] = field(default_factory=lambda: defaultdict(list))
     exported: set[str] = field(default_factory=set)  # imported or listed in __all__
-    documented: set[str] = field(default_factory=set)
     prefixes: set[str] = field(default_factory=set)  # getattr(self, f"visit_{kind}")
 
 
@@ -168,10 +181,11 @@ def add_references(refs: Refs, rel: str, tree: ast.AST) -> None:
             refs.prefixes.add(m[1])
 
 
-def scan(root: Path) -> tuple[list[Def], Refs]:
+def scan(root: Path) -> tuple[list[Def], Refs, dict[str, list[Klass]]]:
     """All non-test definitions, and references from every file (tests count as references)."""
     defs: list[Def] = []
     refs = Refs()
+    table: dict[str, list[Klass]] = defaultdict(list)
     for path in files_under(root, ".py"):
         rel = path.relative_to(root).as_posix()
         try:
@@ -179,14 +193,95 @@ def scan(root: Path) -> tuple[list[Def], Refs]:
         except (SyntaxError, UnicodeDecodeError, ValueError):
             continue
         add_references(refs, rel, tree)
+        for name, found in classes(rel, tree).items():
+            table[name] += found
         if not is_test_path(rel) and not rel.startswith(("docs/", "examples/")):
             defs += definitions(rel, tree)
     for path in files_under(root, ".toml", ".cfg", ".ini"):
         for target in re.findall(r"[\w.]+:([A-Za-z_]\w*)", path.read_text(errors="replace")):
             refs.code[target].append((path.name, 0))  # entry points
-    for path in files_under(root, ".rst", ".md", ".txt"):
-        refs.documented.update(re.findall(r"[A-Za-z_]\w*", path.read_text(errors="replace")))
-    return defs, refs
+    return defs, refs, table
+
+
+@dataclass
+class Klass:
+    """A class statement: its bases, resolved through the module's imports, and its methods."""
+
+    bases: list[str]
+    methods: set[str]
+
+
+def classes(rel: str, tree: ast.Module) -> dict[str, list[Klass]]:
+    """name -> class statements of a module; a base is "module.Name" when imported or built in."""
+    imported: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                top = a.name.split(".")[0]
+                imported[a.asname or top] = a.name if a.asname else top
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for a in node.names:
+                imported[a.asname or a.name] = f"{node.module}.{a.name}"
+    out: dict[str, list[Klass]] = defaultdict(list)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        bases = []
+        for b in node.bases:
+            text = ast.unparse(b.value if isinstance(b, ast.Subscript) else b)
+            head, _, tail = text.partition(".")
+            if head in imported:
+                text = imported[head] + (f".{tail}" if tail else "")
+            elif hasattr(builtins, head):
+                text = f"builtins.{text}"
+            bases.append(text)
+        methods = {
+            f.name for f in node.body if isinstance(f, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+        out[node.name].append(Klass(bases, methods))
+    return out
+
+
+def stdlib_member(dotted: str, name: str) -> bool | None:
+    """Whether the standard-library class `dotted` has `name`; None when it cannot be told."""
+    parts = dotted.split(".")
+    if parts[0] not in sys.stdlib_module_names and parts[0] != "builtins":
+        return None
+    try:
+        obj: Any = importlib.import_module(parts[0])
+        for i, part in enumerate(parts[1:], start=2):
+            if not hasattr(obj, part):
+                importlib.import_module(".".join(parts[:i]))
+            obj = getattr(obj, part)
+    except (ImportError, AttributeError):
+        return None
+    return hasattr(obj, name) if isinstance(obj, type) else None
+
+
+def external_protocol(cls: str, name: str, table: dict[str, list[Klass]]) -> str | None:
+    """Why code outside the repository may call method `name` of class `cls` by protocol."""
+    todo, seen = [cls], set()
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        for k in table.get(current, []):
+            if "__getattr__" in k.methods:
+                return "method of a proxy class (__getattr__): it speaks another object's protocol"
+            for base in k.bases:
+                short = base.split(".")[-1]
+                if short == "object":
+                    continue
+                member = stdlib_member(base, name)
+                if member is None and short in table:  # a class of this repository
+                    todo.append(short)
+                    continue
+                if member:
+                    return f"overrides {base}.{name}"
+                if member is None:
+                    return f"base {base} is external and unknown: may be an override"
+    return None
 
 
 def is_referenced(d: Def, refs: Refs) -> bool:
@@ -194,7 +289,18 @@ def is_referenced(d: Def, refs: Refs) -> bool:
     return any(p != d.path or not d.first <= n <= d.end for p, n in refs.code.get(d.name, ()))
 
 
-def label(d: Def, refs: Refs, executed: set[int], hooks: set[tuple[str, int]]) -> tuple[str, str]:
+def owner_class(d: Def) -> str | None:
+    """The class a method is defined in."""
+    return d.qualname.split(".")[-2] if d.in_class else None
+
+
+def label(
+    d: Def,
+    refs: Refs,
+    executed: set[int],
+    hooks: set[tuple[str, int]],
+    table: dict[str, list[Klass]],
+) -> tuple[str, str]:
     """('alive' | 'dead' | 'ambiguous', why). Evidence of life beats every other rule."""
     if executed & set(d.body):
         return "alive", "executed by the test suite"
@@ -202,6 +308,8 @@ def label(d: Def, refs: Refs, executed: set[int], hooks: set[tuple[str, int]]) -
         return "alive", "overrides an external base-class method (framework hook)"
     if is_referenced(d, refs):
         return "alive", "referenced"
+    if (cls := owner_class(d)) and (why := external_protocol(cls, d.name, table)):
+        return "ambiguous", why
     if any(d.name.startswith(p) for p in refs.prefixes):
         return "ambiguous", "matches a dynamically built name"
     if any(x.split(".")[-1] not in _IGNORABLE for x in d.decorators):
@@ -252,8 +360,8 @@ def coverage_and_hooks(
     py = venv / "bin" / "python"
     if not report.exists():
         report.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["uv", "venv", "-q", "-p", "3.12", str(venv)], check=True)
-        install = ["uv", "pip", "install", "-q", "-p", str(py), "-e", str(repo), "coverage>=7.10"]
+        subprocess.run(["uv", "venv", "-q", "--clear", "-p", "3.12", str(venv)], check=True)
+        install = ["uv", "pip", "install", "-q", "-p", str(py), "-e", str(repo), COVERAGE]
         subprocess.run([*install, *TEST_DEPS[name]], check=True)
         rc = report.with_suffix(".rc")
         data = report.with_suffix(".data")
@@ -311,27 +419,33 @@ def band_of(d: Def, flagged: dict[tuple[str, str], list[tuple[int, str]]]) -> st
     )
 
 
+def _is_dead(row: dict[str, Any]) -> bool:
+    return bool(row["label"] == "dead")
+
+
+def _banded(bands: tuple[str, ...]) -> Callable[[dict[str, Any]], bool]:
+    return lambda row: row["band"] in bands
+
+
 def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Per band precision (ambiguous excluded, and counted as wrong) and cumulative recall."""
     truly = [r for r in rows if r["label"] == "dead"]
     out: dict[str, Any] = {}
     for i, band in enumerate(BANDS):
         mine = [r for r in rows if r["band"] == band]
-        right = sum(r["label"] == "dead" for r in mine)
-        decided = sum(r["label"] != "ambiguous" for r in mine)
+        decided = [r for r in mine if r["label"] != "ambiguous"]
         out[band] = {
             "flagged": len(mine),
-            "ambiguous": len(mine) - decided,
-            "precision": proportion(right, decided),
-            "precision_strict": proportion(right, len(mine)),
-            "recall_up_to": proportion(sum(r["band"] in BANDS[: i + 1] for r in truly), len(truly)),
+            "ambiguous": len(mine) - len(decided),
+            "precision": clustered(decided, _is_dead),
+            "precision_strict": clustered(mine, _is_dead),
+            "recall_up_to": clustered(truly, _banded(BANDS[: i + 1])),
         }
-    hit = sum(r["band"] is not None and r["label"] == "dead" for r in rows)
-    decided = sum(r["band"] is not None and r["label"] != "ambiguous" for r in rows)
+    flagged = [r for r in rows if r["band"]]
     out["all"] = {
-        "flagged": sum(r["band"] is not None for r in rows),
-        "precision": proportion(hit, decided),
-        "recall": proportion(hit, len(truly)),
+        "flagged": len(flagged),
+        "precision": clustered([r for r in flagged if r["label"] != "ambiguous"], _is_dead),
+        "recall": clustered(truly, lambda r: r["band"] is not None),
     }
     return out
 
@@ -341,7 +455,7 @@ def snapshot_rows(name: str, work: Path) -> tuple[list[dict[str, Any]], dict[str
     repo = snapshot(name, work / "snap" / name)
     flagged, dead_files = axiom_dead(repo)  # before the test run adds build output
     executed, hooks, unimported, tests = coverage_and_hooks(name, repo, work)
-    defs, refs = scan(repo)
+    defs, refs, table = scan(repo)
     rows = []
     for d in defs:
         if d.name.startswith("__") and d.name.endswith("__"):
@@ -350,7 +464,7 @@ def snapshot_rows(name: str, work: Path) -> tuple[list[dict[str, Any]], dict[str
             (p, d.line) for p, n, line in hooks if (p, n) == (d.path, d.name)
             and d.first <= line <= d.line
         }  # fmt: skip
-        truth, why = label(d, refs, executed.get(d.path, set()), hooked)
+        truth, why = label(d, refs, executed.get(d.path, set()), hooked, table)
         if truth == "dead" and d.in_class and d.path in unimported:
             truth, why = "ambiguous", "method in a module this platform cannot import"
         rows.append(
@@ -367,10 +481,10 @@ def is_private(d: Def) -> bool:
     return d.name.startswith("_") or d.nested
 
 
-def removed_as_unused(repo: Path, limit: int) -> list[tuple[str, str, list[Def]]]:
-    """(commit, subject, deleted definitions): every deletion by a commit claiming to drop unused
-    code, plus the private functions any other commit deleted."""
-    common = ["log", "--no-merges", "--format=%H%x09%s", "--diff-filter=M"]
+def removed_as_unused(repo: Path, head: str, limit: int) -> list[tuple[str, str, list[Def]]]:
+    """(commit, subject, deleted definitions) up to `head`: every deletion by a commit whose
+    message claims to drop unused code, plus the private functions any other commit deleted."""
+    common = ["log", head, "--no-merges", "--format=%H%x09%s", "--diff-filter=M"]
     said = git(*common, "-i", "-E", f"--grep={_REMOVAL}", f"-n{limit}", "--", "*.py", cwd=repo)
     private = git(*common, r"-G^\s*(async )?def _[a-z]", f"-n{limit * 3}", "--", "*.py", cwd=repo)
     claimed = set(said.splitlines())
@@ -393,6 +507,7 @@ def removed_as_unused(repo: Path, limit: int) -> list[tuple[str, str, list[Def]]
                 for d in definitions(rel, before)
                 if d.name not in kept
                 and (row in claimed or is_private(d))
+                and not (d.name.startswith("__") and d.name.endswith("__"))
                 and not any(x.split(".")[-1] == "overload" for x in d.decorators)
             ]
         if gone:
@@ -401,51 +516,69 @@ def removed_as_unused(repo: Path, limit: int) -> list[tuple[str, str, list[Def]]
 
 
 def history_rows(name: str, work: Path, limit: int) -> list[dict[str, Any]]:
-    """Recall on real history: deleted functions that nothing referenced at the parent commit."""
+    """Deleted functions of one repo, tagged with the truth set(s) each belongs to.
+
+    `unreferenced`: nothing at the parent mentions it (the signal AXIOM itself uses, so recall on
+    it says nothing about functions that are still mentioned). `declared`: the commit message
+    says it removes unused or dead code; no reference filter at all.
+    """
+    url, head = HISTORY[name]
     repo = work / "history" / name
     if not repo.exists():
         repo.parent.mkdir(parents=True, exist_ok=True)
-        git("clone", "-q", HISTORY[name], str(repo), cwd=repo.parent)
-    head = git("rev-parse", "HEAD", cwd=repo)
+        git("clone", "-q", url, str(repo), cwd=repo.parent)
     rows: list[dict[str, Any]] = []
-    for sha, subject, gone in removed_as_unused(repo, limit):
+    for sha, subject, gone in removed_as_unused(repo, head, limit):
+        declared = bool(_DECLARED.search(subject))
+        if declared:  # a function that only moved to another file was not removed
+            git("checkout", "-q", "--detach", "--force", sha, cwd=repo)
+            kept = {d.name for d in scan(repo)[0]}
         git("checkout", "-q", "--detach", "--force", f"{sha}^", cwd=repo)
-        _, refs = scan(repo)
-        dead = [
-            d for d in gone
-            if not (d.name.startswith("__") and d.name.endswith("__"))
-            and not is_referenced(d, refs)
-            and not any(d.name.startswith(p) for p in refs.prefixes)
-        ]  # fmt: skip
-        if not dead:
+        _, refs, table = scan(repo)
+        cases = []
+        for d in gone:
+            cls = owner_class(d)
+            if cls and external_protocol(cls, d.name, table):
+                continue  # may be alive by protocol: not ground truth
+            sets = []
+            if not is_referenced(d, refs) and not any(d.name.startswith(p) for p in refs.prefixes):
+                sets.append("unreferenced")
+            if declared and d.name not in kept:
+                sets.append("declared")
+            if sets:
+                cases.append((d, sets))
+        if not cases:
             continue
         flagged, _ = axiom_dead(repo)
-        for d in dead:
-            private = is_private(d)
+        for d, sets in cases:
             rows.append(
                 {"repo": name, "function": f"{d.path}:{d.qualname}", "commit": sha[:10],
-                 "subject": subject, "private": private, "band": band_of(d, flagged),
-                 "decorators": d.decorators, "method": d.in_class}
+                 "subject": subject, "sets": sets, "private": is_private(d),
+                 "band": band_of(d, flagged)}
             )  # fmt: skip
     git("checkout", "-q", "--detach", "--force", head, cwd=repo)
     return rows
 
 
 def history_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Recall by visibility and by held-out status."""
+    """Recall per truth set, by visibility and held-out status."""
 
     def recall(sub: list[dict[str, Any]]) -> dict[str, Any]:
         return {
-            "any": proportion(sum(r["band"] is not None for r in sub), len(sub)),
-            "high_medium": proportion(sum(r["band"] in BANDS[:2] for r in sub), len(sub)),
+            "any": clustered(sub, lambda r: r["band"] is not None),
+            "high_medium": clustered(sub, lambda r: r["band"] in BANDS[:2]),
         }
 
-    return {
-        "all": recall(rows),
-        "private": recall([r for r in rows if r["private"]]),
-        "held_out": recall([r for r in rows if r["repo"] in HELD_OUT]),
-        "bands": dict(Counter(str(r["band"]) for r in rows)),
-    }
+    out: dict[str, Any] = {}
+    for name in ("unreferenced", "declared"):
+        mine = [r for r in rows if name in r["sets"]]
+        out[name] = {
+            "all": recall(mine),
+            "private": recall([r for r in mine if r["private"]]),
+            "held_out": recall([r for r in mine if r["repo"] in HELD_OUT]),
+            "bands": dict(Counter(str(r["band"]) for r in mine)),
+        }
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -464,11 +597,13 @@ def main(argv: list[str] | None = None) -> int:
     past: list[dict[str, Any]] = []
     for name in HISTORY:
         past += history_rows(name, work, a.commits)
-        print(f"history {name}: {sum(r['repo'] == name for r in past)} dead deletions", flush=True)
+        print(f"history {name}: {sum(r['repo'] == name for r in past)} removals", flush=True)
     write_result(
         a.out,
         {
             "held_out": list(HELD_OUT),
+            "history_heads": {n: head for n, (_, head) in HISTORY.items()},
+            "test_deps": TEST_DEPS | {"coverage": COVERAGE},
             "repos": meta,
             "snapshot": summarise(rows),
             "labels": dict(Counter(r["label"] for r in rows)),

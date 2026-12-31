@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import sys
 from pathlib import Path
 
@@ -51,11 +52,11 @@ class _C:
 
 def _labels(tmp_path: Path) -> dict[str, str]:
     (tmp_path / "m.py").write_text(MODULE)
-    defs, refs = dead.scan(tmp_path)
+    defs, refs, table = dead.scan(tmp_path)
     by_name = {d.name: d for d in defs}
     executed = set(by_name["_ran"].body)
     hooks = {("m.py", by_name["hook"].line)}
-    return {d.name: dead.label(d, refs, executed, hooks)[0] for d in defs}
+    return {d.name: dead.label(d, refs, executed, hooks, table)[0] for d in defs}
 
 
 def test_dead_code_labelling_rules(tmp_path: Path) -> None:
@@ -74,10 +75,10 @@ def test_dead_code_labelling_rules(tmp_path: Path) -> None:
 
 def test_dead_code_summary_bands() -> None:
     rows = [
-        {"label": "dead", "band": "high"},
-        {"label": "alive", "band": "low"},
-        {"label": "ambiguous", "band": "low"},
-        {"label": "dead", "band": None},
+        {"repo": "a", "label": "dead", "band": "high"},
+        {"repo": "a", "label": "alive", "band": "low"},
+        {"repo": "a", "label": "ambiguous", "band": "low"},
+        {"repo": "a", "label": "dead", "band": None},
     ]
     s = dead.summarise(rows)
     assert s["high"]["precision"]["value"] == 1.0 and s["high"]["recall_up_to"]["value"] == 0.5
@@ -105,34 +106,82 @@ def test_cve_labels_and_split() -> None:
 
 
 def test_interval_never_claims_certainty() -> None:
-    lo, hi = ci(10, 10)
+    lo, hi = ci([(10, 10)])
     assert 0.6 < lo < 1.0 and hi == 1.0
-    lo, hi = ci(50, 100)
+    lo, hi = ci([(50, 100)])
     assert lo < 0.5 < hi
     assert proportion(0, 0)["value"] is None
-    assert ast.literal_eval(str(eval_all.mean_ci([1.0, 1.0, 1.0])))[0] < 1.0
 
 
-def test_table_assembly_marks_pass_fail_and_missing(tmp_path: Path) -> None:
-    p = {"value": 0.5, "lo": 0.3, "hi": 0.7, "k": 5, "n": 10}
-    loaded = {
-        "llm_patch": (
-            {
-                "model": "m",
-                "findings": 12,
-                "verified": p,
-                "gated": p | {"value": 0.96},
-                "within_product_timeout": p,
-            },
-            "f",
-            "d",
-        )
-    }
-    rows = eval_all.assemble(loaded)
+def test_table_assembly_marks_status_missing_and_pending(tmp_path: Path) -> None:
+    p = {"value": 0.5, "lo": 0.3, "hi": 0.7, "k": 50, "n": 100}
+    high = {"value": 0.99, "lo": 0.97, "hi": 1.0, "k": 990, "n": 1000}
+    llm = {"model": "m", "findings": 12, "not_asked": {"module level": 6}, "verified": p,
+           "gated": high, "within_product_timeout": p}  # fmt: skip
+    rows = eval_all.assemble({"llm_patch": (llm, "f", "d")})
     status = {r["metric"]: r["status"] for r in rows}
     assert status["LLM patch verified acceptance"] == "FAIL"
     assert status["LLM patch gated (compiles, finding gone, nothing new)"] == "PASS"
     assert status["corpus"] == status["cve_rules"] == "NOT MEASURED"
-    table = eval_all.render(rows)
-    assert "| 0.500 | 0.300-0.700 | 10 | 0.95 | FAIL | f (d) |" in table
-    assert eval_all.load("clones", None, tmp_path) is None
+    assert status["embed"] == status["gnn"] == "PENDING MERGE"
+    assert "| 0.500 | 0.300-0.700 | 100 | 0.95 | FAIL | f (d) |" in eval_all.render(rows)
+    assert eval_all.load("clones", tmp_path) is None
+
+
+def test_pass_needs_enough_cases_and_an_interval_above_the_target() -> None:
+    def status(value: float, n: int, lo: float, hi: float) -> str:
+        return str(eval_all.row("g", "m", value, 0.95, lo=lo, hi=hi, n=n)["status"])
+
+    assert status(1.0, 1, 0.2, 1.0) == "INSUFFICIENT"  # 1/1 proves nothing
+    assert status(0.96, 100, 0.90, 0.99) == "INSUFFICIENT"  # straddles the target
+    assert status(0.99, 1000, 0.98, 1.0) == "PASS"
+    assert status(0.50, 100, 0.40, 0.60) == "FAIL"
+
+
+def test_wilson_and_repository_clusters() -> None:
+    lo, hi = ci([(8, 9)])
+    assert (round(lo, 3), round(hi, 3)) == (0.565, 0.980)
+    pooled = ci([(100, 200)])
+    split = ci([(100, 100), (0, 100)])  # the same counts, all the variation between repositories
+    assert split[0] < pooled[0] and split[1] > pooled[1]
+
+
+def test_dead_code_truth_skips_external_protocol_overrides() -> None:
+    """Regression: DebugLogger.getEffectiveLevel and file-object methods were labelled dead."""
+    module = """
+import logging
+from http.cookies import Morsel
+import somewhere
+
+class DebugLogger(logging.Logger): pass
+class _Cookie(Morsel): pass
+class _Proxy:
+    def __getattr__(self, name): return name
+class _Child(DebugLogger): pass
+class _Unknown(somewhere.Base): pass
+class _Plain: pass
+"""
+    table = dead.classes("m.py", ast.parse(module))
+    assert dead.external_protocol("DebugLogger", "getEffectiveLevel", table)
+    assert dead.external_protocol("_Child", "getEffectiveLevel", table)  # through a repo base
+    assert dead.external_protocol("_Cookie", "OutputString", table)
+    assert dead.external_protocol("_Proxy", "sendall", table)
+    assert dead.external_protocol("_Unknown", "anything", table)
+    assert dead.external_protocol("DebugLogger", "_mine", table) is None
+    assert dead.external_protocol("_Plain", "_mine", table) is None
+
+
+def test_clone_fragments_pair_by_offset_not_by_position() -> None:
+    a = [("x.py", 10), ("x.py", 30)]
+    b = [("y.py", 130)]  # only the second function of the fragment is covered on this side
+    assert eval_clones.aligned(a, b, 10, 110) == [(("x.py", 30), ("y.py", 130))]
+
+
+def test_cve_summary_is_json_serialisable() -> None:
+    """Regression: numpy integers reached the result file and the run died after scoring."""
+    sample = {
+        "repo": "o/r", "commit": "a" * 40, "cwe": ["CWE-89"], "risk": [0.9, 0.1],
+        "label": [1, 0], "vulnerable": [{"function": "f.py:g", "classes": ["sql_injection"]}],
+    }  # fmt: skip
+    out = json.loads(json.dumps(eval_cve_rules.summarise([sample, sample | {"repo": "o/s"}], 20)))
+    assert out["gate_precision"]["k"] == 2 and out["single_function_fixes"]["snapshots"] == 2

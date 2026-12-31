@@ -7,6 +7,7 @@ import datetime
 import json
 import math
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -23,26 +24,48 @@ PINNED = {
 }
 
 
-def ci(k: int, n: int, rounds: int = 4000) -> tuple[float, float]:
-    """95% interval of the proportion k/n: bootstrap, or Wilson when every outcome is equal
-    (a bootstrap of identical outcomes collapses to a point and claims certainty)."""
+def wilson(k: float, n: float) -> tuple[float, float]:
+    """95% Wilson score interval of the proportion k/n."""
     if n <= 0:
         return 0.0, 1.0
-    p = k / n
-    if 0 < k < n:
-        draws = np.random.default_rng(0).binomial(n, p, rounds) / n
-        lo, hi = np.quantile(draws, [0.025, 0.975])
-        return float(lo), float(hi)
-    z = 1.96
+    z, p = 1.96, k / n
     mid = (p + z * z / (2 * n)) / (1 + z * z / n)
     half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
     return max(0.0, mid - half), min(1.0, mid + half)
 
 
-def proportion(k: int, n: int) -> dict[str, Any]:
+def ci(clusters: list[tuple[int, int]], rounds: int = 4000) -> tuple[float, float]:
+    """95% interval of sum(k)/sum(n) over (k, n) clusters (one per repository).
+
+    Items of one repository are correlated, so repositories are resampled whole. With few or
+    identical clusters that bootstrap collapses and claims certainty, so the result is never
+    narrower than the Wilson interval of the pooled counts.
+    """
+    used = [(k, n) for k, n in clusters if n]
+    lo, hi = wilson(sum(k for k, _ in used), sum(n for _, n in used))
+    if len(used) > 1:
+        a = np.array(used, float)
+        draws = a[np.random.default_rng(0).integers(len(a), size=(rounds, len(a)))].sum(axis=1)
+        low, high = np.quantile(draws[:, 0] / draws[:, 1], [0.025, 0.975])
+        lo, hi = min(lo, float(low)), max(hi, float(high))
+    return lo, hi
+
+
+def proportion(k: int, n: int, clusters: list[tuple[int, int]] | None = None) -> dict[str, Any]:
     """{value, lo, hi, k, n}; value is None when there is nothing to measure."""
-    lo, hi = ci(k, n)
+    lo, hi = ci(clusters or [(k, n)])
     return {"value": k / n if n else None, "lo": lo, "hi": hi, "k": k, "n": n}
+
+
+def clustered(rows: list[dict[str, Any]], hit: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
+    """The share of `rows` satisfying `hit`, with repositories (row["repo"]) as clusters."""
+    by_repo: dict[str, list[int]] = {}
+    for r in rows:
+        count = by_repo.setdefault(r["repo"], [0, 0])
+        count[0] += hit(r)
+        count[1] += 1
+    pairs = [(k, n) for k, n in by_repo.values()]
+    return proportion(sum(k for k, _ in pairs), sum(n for _, n in pairs), pairs)
 
 
 def git(*args: str, cwd: Path) -> str:

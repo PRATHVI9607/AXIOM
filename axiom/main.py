@@ -90,6 +90,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+    expose_headers=["X-Total-Count"],
 )
 
 # Added last = outermost: bind check runs first, then Host validation (DNS rebinding).

@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from axiom.api.deps import get_owned_project
+from axiom.api.deps import get_owned_project, list_query
 from axiom.core.database import get_db
 from axiom.core.security import CurrentUser, get_current_user
 from axiom.models.api_models import (
+    FileFindingPage,
     FunctionDetail,
+    FunctionPage,
     FunctionRef,
     GraphEdge,
     GraphNode,
@@ -30,13 +33,61 @@ from axiom.models.api_models import (
 from axiom.models.db_models import HealthHistory, Project
 from axiom.services import graph_store
 from axiom.services.ebpf_service import get_tracer
+from axiom.services.gnn_service import GraphNode as Function
 from axiom.services.gnn_service import IntentGraph, prod_nodes
+from axiom.services.graph_view import (
+    file_findings,
+    matching,
+    neighbourhood,
+    risk_order,
+    signals_of,
+)
+from axiom.services.paging import ListQuery, paginate
 from axiom.workers.analysis_worker import get_worker
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/graph", tags=["graph"])
 
 MAX_HISTORY_POINTS = 120
+T = TypeVar("T")
+
+
+async def _offload(compute: Callable[[], T]) -> T:
+    """Graph walks are CPU work: run them off the event loop."""
+    return await asyncio.get_running_loop().run_in_executor(None, compute)
+
+
+def _node(n: Function) -> GraphNode:
+    return GraphNode(
+        id=n.id,
+        label=n.label,
+        risk_score=n.risk_score,
+        language=n.language,
+        file_path=n.file_path,
+        start_line=n.start_line,
+        end_line=n.end_line,
+        signals=signals_of(n),
+        test=bool((n.features or {}).get("test")),
+    )
+
+
+def _edges(graph: IntentGraph, ids: set[str], wanted: set[str]) -> list[GraphEdge]:
+    """Edges of the wanted types that join two of `ids`."""
+    return [
+        GraphEdge(
+            source=e.source,
+            target=e.target,
+            type=e.type,
+            weight=e.weight,
+            confidence=e.confidence,
+        )
+        for e in graph.edges
+        if e.type.upper() in wanted and e.source in ids and e.target in ids
+    ]
+
+
+def _types(edge_types: str) -> set[str]:
+    return {t.strip().upper() for t in edge_types.split(",") if t.strip()}
 
 
 def _utc(dt: datetime) -> datetime:
@@ -72,50 +123,127 @@ async def get_graph(
 ) -> GraphResponse:
     """Return one page of the intent graph, riskiest first. Edges only join nodes on the page."""
     graph = await _graph_or_404(project.id)
-    needle = q.lower()
-    matched = [
-        n
-        for n in prod_nodes(graph, include_tests)
-        if min_risk <= n.risk_score <= risk_max
-        and (not needle or needle in n.label.lower() or needle in n.file_path.lower())
-    ]
-    matched.sort(key=lambda n: (-n.risk_score, n.id))
-    start = (page - 1) * page_size
-    page_nodes = matched[start : start + page_size]
-    ids = {n.id for n in page_nodes}
-    wanted = {t.strip().upper() for t in edge_types.split(",") if t.strip()}
-    return GraphResponse(
-        nodes=[
-            GraphNode(
-                id=n.id,
-                label=n.label,
-                risk_score=n.risk_score,
-                language=n.language,
-                file_path=n.file_path,
-                start_line=n.start_line,
-                end_line=n.end_line,
-                signals=[str(x) for x in (n.features or {}).get("signals", [])],
-                test=bool((n.features or {}).get("test")),
-            )
-            for n in page_nodes
-        ],
-        edges=[
-            GraphEdge(
-                source=e.source,
-                target=e.target,
-                type=e.type,
-                weight=e.weight,
-                confidence=e.confidence,
-            )
-            for e in graph.edges
-            if e.type.upper() in wanted and e.source in ids and e.target in ids
-        ],
-        total_nodes=len(matched),
-        page=page,
-        page_size=page_size,
-        version=int(getattr(graph, "version", 0)),
-        truncated=start + page_size < len(matched),
-    )
+
+    def compute() -> GraphResponse:
+        matched = matching(
+            graph, q=q, min_risk=min_risk, risk_max=risk_max, include_tests=include_tests
+        )
+        matched.sort(key=lambda n: (-n.risk_score, n.id))
+        start = (page - 1) * page_size
+        page_nodes = matched[start : start + page_size]
+        return GraphResponse(
+            nodes=[_node(n) for n in page_nodes],
+            edges=_edges(graph, {n.id for n in page_nodes}, _types(edge_types)),
+            total_nodes=len(matched),
+            page=page,
+            page_size=page_size,
+            version=int(getattr(graph, "version", 0)),
+            truncated=start + page_size < len(matched),
+        )
+
+    return await _offload(compute)
+
+
+@router.get("/{project_id}/functions", response_model=FunctionPage)
+async def list_functions(
+    listing: ListQuery = Depends(list_query),
+    sort: str = Query("risk", pattern="^(risk|name|file|size)$"),
+    min_risk: float = Query(0.0, ge=0.0, le=1.0),
+    include_tests: bool = Query(False),
+    project: Project = Depends(get_owned_project),
+) -> FunctionPage:
+    """Functions without edges: searched, sorted and paged (100 rows unless `limit` says so)."""
+    graph = await _graph_or_404(project.id)
+    limit = listing.limit or 100
+
+    def compute() -> FunctionPage:
+        rows = sorted(
+            matching(graph, q=listing.q, min_risk=min_risk, include_tests=include_tests),
+            key=risk_order,
+        )
+        if sort == "risk" and listing.order == "asc":
+            rows.reverse()
+        page_rows, total = paginate(
+            rows,
+            listing.model_copy(update={"sort": sort, "limit": limit, "q": ""}),
+            text=lambda n: n.label,
+            keys={
+                "name": lambda n: n.label.lower(),
+                "file": lambda n: n.file_path,
+                "size": lambda n: n.end_line - n.start_line,
+            },
+        )
+        return FunctionPage(
+            items=[_node(n) for n in page_rows], total=total, limit=limit, offset=listing.offset
+        )
+
+    return await _offload(compute)
+
+
+@router.get("/{project_id}/files", response_model=FileFindingPage)
+async def list_files(
+    listing: ListQuery = Depends(list_query),
+    sort: str = Query("risk", pattern="^(risk|path|functions)$"),
+    flagged: bool = Query(False, description="Only files with a matched risk signal"),
+    project: Project = Depends(get_owned_project),
+) -> FileFindingPage:
+    """Security findings per file: searched, sorted and paged (50 rows unless `limit` says so)."""
+    graph = await _graph_or_404(project.id)
+    limit = listing.limit or 50
+
+    def compute() -> FileFindingPage:
+        rows = [r for r in file_findings(graph) if r["signals"] or not flagged]
+        page_rows, total = paginate(
+            rows,
+            listing.model_copy(update={"sort": sort, "limit": limit}),
+            text=lambda r: r["file_path"],
+            keys={
+                "risk": lambda r: r["risk_score"],
+                "path": lambda r: r["file_path"],
+                "functions": lambda r: r["functions"],
+            },
+        )
+        return FileFindingPage.model_validate(
+            {"items": page_rows, "total": total, "limit": limit, "offset": listing.offset}
+        )
+
+    return await _offload(compute)
+
+
+@router.get("/{project_id}/subgraph", response_model=GraphResponse)
+async def get_subgraph(
+    focus: list[str] = Query(default=[], max_length=50, description="Expanded functions"),
+    include: list[str] = Query(default=[], max_length=100, description="Extra nodes to show"),
+    seeds: int = Query(40, ge=0, le=200, description="Riskiest matching functions to start from"),
+    limit: int = Query(150, ge=1, le=500),
+    min_risk: float = Query(0.0, ge=0.0, le=1.0),
+    q: str = Query("", max_length=200),
+    include_tests: bool = Query(False),
+    edge_types: str = Query("CALLS,REF", max_length=200),
+    project: Project = Depends(get_owned_project),
+) -> GraphResponse:
+    """The riskiest matching functions plus their neighbourhoods, never the whole graph."""
+    graph = await _graph_or_404(project.id)
+
+    def compute() -> GraphResponse:
+        matched = sorted(
+            matching(graph, q=q, min_risk=min_risk, include_tests=include_tests), key=risk_order
+        )
+        wanted = _types(edge_types)
+        nodes = neighbourhood(
+            graph, matched[:seeds], focus=focus, include=include, wanted=wanted, limit=limit
+        )
+        return GraphResponse(
+            nodes=[_node(n) for n in nodes],
+            edges=_edges(graph, {n.id for n in nodes}, wanted),
+            total_nodes=len(matched),
+            page=1,
+            page_size=limit,
+            version=int(getattr(graph, "version", 0)),
+            truncated=len(nodes) < len(matched),
+        )
+
+    return await _offload(compute)
 
 
 @router.get("/{project_id}/health", response_model=HealthScoreResponse)
@@ -262,7 +390,9 @@ async def similar_functions(
 
 @router.get("/{project_id}/function/{function_id:path}", response_model=FunctionDetail)
 async def function_detail(
-    function_id: str, project: Project = Depends(get_owned_project)
+    function_id: str,
+    refs_limit: int | None = Query(None, ge=1, le=2000, description="Cap callers and callees"),
+    project: Project = Depends(get_owned_project),
 ) -> FunctionDetail:
     """One function's location, risk, signals, and direct callers/callees."""
     graph = await _graph_or_404(project.id)
@@ -278,9 +408,14 @@ async def function_detail(
             id=other.id, label=other.label, file_path=other.file_path, risk_score=other.risk_score
         )
 
-    calls = graph.call_edges(include_guessed=False)
-    callers = [r for e in calls if e.target == function_id and (r := ref(e.source))]
-    callees = [r for e in calls if e.source == function_id and (r := ref(e.target))]
+    def neighbours() -> tuple[list[FunctionRef], list[FunctionRef]]:
+        calls = graph.call_edges(include_guessed=False)
+        return (
+            [r for e in calls if e.target == function_id and (r := ref(e.source))],
+            [r for e in calls if e.source == function_id and (r := ref(e.target))],
+        )
+
+    callers, callees = await _offload(neighbours)
     # `signals` keeps its dict shape (dashboard compat); names/metrics are additive.
     scalars = {k: v for k, v in node.features.items() if isinstance(v, (int, float, str, bool))}
     raw = node.features.get("signals")
@@ -307,6 +442,8 @@ async def function_detail(
         gnn_risk=(
             float(g) if isinstance(g := node.features.get("gnn_risk"), (int, float)) else None
         ),
-        callers=callers,
-        callees=callees,
+        callers=callers[:refs_limit],
+        callees=callees[:refs_limit],
+        caller_total=len(callers),
+        callee_total=len(callees),
     )

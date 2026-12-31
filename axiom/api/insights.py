@@ -9,12 +9,18 @@ import os
 from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import nullcontext
+from operator import itemgetter
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
-from axiom.api.deps import confine_repository, get_owned_project, resolve_in_project
+from axiom.api.deps import (
+    confine_repository,
+    get_owned_project,
+    list_query,
+    resolve_in_project,
+)
 from axiom.cli import (
     GitRepo,
     failed_files,
@@ -42,6 +48,7 @@ from axiom.services.insights_view import (
     present_paths,
     stripper,
 )
+from axiom.services.paging import ListQuery, paginate
 from axiom.workers.analysis_worker import get_worker
 
 logger = logging.getLogger(__name__)
@@ -61,6 +68,8 @@ NO_BASE_REASON = (
     'Send `base` (for example "HEAD" or "origin/main") for a precise selection.'
 )
 _CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
+_PENDING: dict[tuple[Any, ...], asyncio.Future[Any]] = {}
+TOTAL_HEADER = "X-Total-Count"
 
 
 # ── loading + cache ─────────────────────────────────────────────────────────
@@ -85,11 +94,38 @@ async def _cached(
     if key in _CACHE:
         _CACHE.move_to_end(key)
         return cast(T, _CACHE[key])
-    result = await asyncio.get_running_loop().run_in_executor(None, compute, graph, functions)
-    _CACHE[key] = result
+    pending = _PENDING.get(key)
+    if pending is None:  # one computation however many requests (or retries) want it
+        pending = asyncio.get_running_loop().run_in_executor(None, compute, graph, functions)
+        _PENDING[key] = pending
+        pending.add_done_callback(lambda done: _store(key, done))
+    # shielded: a client that gives up must not cancel the work others are waiting for
+    return cast(T, await asyncio.shield(pending))
+
+
+def _store(key: tuple[Any, ...], done: asyncio.Future[Any]) -> None:
+    _PENDING.pop(key, None)
+    if done.cancelled() or done.exception() is not None:
+        return
+    _CACHE[key] = done.result()
     while len(_CACHE) > CACHE_SIZE:
         _CACHE.popitem(last=False)
-    return result
+
+
+async def _page(
+    response: Response,
+    rows: list[dict[str, Any]],
+    query: ListQuery,
+    *,
+    text: Callable[[dict[str, Any]], str],
+    keys: dict[str, Callable[[dict[str, Any]], Any]],
+) -> list[dict[str, Any]]:
+    """One page of a bare-list endpoint; the number of matches goes in `X-Total-Count`."""
+    page, total = await asyncio.get_running_loop().run_in_executor(
+        None, lambda: paginate(rows, query, text=text, keys=keys)
+    )
+    response.headers[TOTAL_HEADER] = str(total)
+    return page
 
 
 def _unused_imports(project: Project, functions: list[ParsedFunction]) -> list[dict[str, Any]]:
@@ -124,12 +160,41 @@ async def get_summary(
     )
 
 
+_DEAD_SECTIONS = ("functions", "unused_imports", "dead_files")
+
+
+def _dead_page(full: dict[str, Any], keep: int, section: str, query: ListQuery) -> dict[str, Any]:
+    out: dict[str, Any] = {"total": {}}
+    for name in _DEAD_SECTIONS:
+        rows: list[dict[str, Any]] = full[name]
+        if name != "dead_files":
+            rows = [r for r in rows if _RANK[r["confidence"]] >= keep]
+        page, out["total"][name] = paginate(
+            rows,
+            query,
+            text=lambda r: f"{r.get('qualified_name') or r.get('name') or ''} {r['file_path']}",
+            keys={
+                "confidence": lambda r: _RANK.get(r.get("confidence", "low"), 0),
+                "file": lambda r: r["file_path"],
+                "name": lambda r: str(r.get("qualified_name") or r.get("name") or "").lower(),
+            },
+        )
+        out[name] = page if section in ("all", name) else []
+    return out
+
+
 @router.get("/{project_id}/deadcode")
 async def get_deadcode(
     min_confidence: str = Query("low", pattern="^(high|medium|low)$"),
+    section: str = Query("all", pattern="^(all|functions|unused_imports|dead_files)$"),
+    sort: str = Query("", pattern="^(confidence|file|name)?$"),
+    listing: ListQuery = Depends(list_query),
     project: Project = Depends(get_owned_project),
 ) -> dict[str, Any]:
-    """Dead functions, unused imports and fully dead files (filtered by confidence)."""
+    """Dead functions, unused imports and fully dead files (filtered by confidence).
+
+    `limit`/`offset`, `q` and `sort` apply to each list; `total` counts its matches.
+    """
     root = project.root_path
 
     def compute(g: IntentGraph, fns: list[ParsedFunction]) -> dict[str, Any]:
@@ -141,23 +206,24 @@ async def get_deadcode(
         }
 
     full = await _cached(project, "deadcode", (), compute)
-    keep = _RANK[min_confidence]
-    return {
-        "functions": [d for d in full["functions"] if _RANK[d["confidence"]] >= keep],
-        "unused_imports": [u for u in full["unused_imports"] if _RANK[u["confidence"]] >= keep],
-        "dead_files": full["dead_files"],
-    }
+    query = listing.model_copy(update={"sort": sort})
+    return await asyncio.get_running_loop().run_in_executor(
+        None, _dead_page, full, _RANK[min_confidence], section, query
+    )
 
 
 @router.get("/{project_id}/cycles")
 async def get_cycles(
+    response: Response,
+    sort: str = Query("", pattern="^(size|edges)?$"),
+    listing: ListQuery = Depends(list_query),
     level: str = Query("file", pattern="^(file|function)$"),
     include_guessed: bool = Query(False, description="Also use guessed call edges"),
     project: Project = Depends(get_owned_project),
 ) -> list[dict[str, Any]]:
     """Import/call cycles with the shortest example path and where to cut."""
     root = project.root_path
-    return await _cached(
+    rows = await _cached(
         project,
         "cycles",
         (level, include_guessed),
@@ -165,23 +231,41 @@ async def get_cycles(
             insights.cycles(g, level=level, include_guessed=include_guessed), level, root
         ),
     )
+    return await _page(
+        response,
+        rows,
+        listing.model_copy(update={"sort": sort}),
+        text=lambda c: " ".join(c["nodes"]),
+        keys={"size": lambda c: c["size"], "edges": lambda c: c["edges"]},
+    )
 
 
 @router.get("/{project_id}/hotspots")
 async def get_hotspots(
+    response: Response,
+    sort: str = Query("", pattern="^(score|pagerank|betweenness|risk_score|fan_in|fan_out|name)?$"),
+    listing: ListQuery = Depends(list_query),
     top: int = Query(20, ge=1, le=500),
     include_guessed: bool = Query(False, description="Also use guessed call edges"),
     project: Project = Depends(get_owned_project),
 ) -> list[dict[str, Any]]:
     """Most central, most risky functions."""
     root = project.root_path
-    return await _cached(
+    rows = await _cached(
         project,
         "hotspots",
         (top, include_guessed),
         lambda g, f: present_paths(
             insights.hotspots(g, top=top, include_guessed=include_guessed), root, "file_path"
         ),
+    )
+    numeric = ("score", "pagerank", "betweenness", "risk_score", "fan_in", "fan_out")
+    return await _page(
+        response,
+        rows,
+        listing.model_copy(update={"sort": sort}),
+        text=lambda h: f"{h['name']} {h['file_path']}",
+        keys={"name": lambda h: h["name"].lower(), **{k: itemgetter(k) for k in numeric}},
     )
 
 
@@ -205,27 +289,77 @@ async def get_articulation(
     )
 
 
+def _module_page(full: dict[str, Any], query: ListQuery) -> dict[str, Any]:
+    nodes, total = paginate(
+        full["nodes"],
+        query,
+        text=lambda n: n["file"],
+        keys={
+            "coupling": lambda n: n["fan_in"] + n["fan_out"],
+            "instability": lambda n: n["instability"],
+            "functions": lambda n: n["functions"],
+            "file": lambda n: n["file"],
+        },
+    )
+    if query.limit is None:
+        return {**full, "nodes": nodes, "total": total}
+    shown = {n["file"] for n in nodes}
+    edges = [e for e in full["edges"] if e["source"] in shown and e["target"] in shown]
+    return {"nodes": nodes, "edges": edges, "packages": {"nodes": [], "edges": []}, "total": total}
+
+
 @router.get("/{project_id}/modules")
-async def get_modules(project: Project = Depends(get_owned_project)) -> dict[str, Any]:
-    """File- and package-level dependency graph with instability."""
+async def get_modules(
+    sort: str = Query("", pattern="^(coupling|instability|functions|file)?$"),
+    listing: ListQuery = Depends(list_query),
+    project: Project = Depends(get_owned_project),
+) -> dict[str, Any]:
+    """File- and package-level dependency graph with instability.
+
+    With `limit`, only that page of files, the edges among them and no package rollup.
+    """
     root = project.root_path
-    return await _cached(
+    full = await _cached(
         project, "modules", (), lambda g, f: insights.modules(g, root=root, functions=f)
     )
+    query = listing.model_copy(update={"sort": sort})
+    return await asyncio.get_running_loop().run_in_executor(None, _module_page, full, query)
 
 
 @router.get("/{project_id}/clones")
 async def get_clones(
-    min_tokens: int = Query(40, ge=10, le=5000), project: Project = Depends(get_owned_project)
+    response: Response,
+    min_tokens: int = Query(40, ge=10, le=5000),
+    sort: str = Query("", pattern="^(members|tokens|similarity)?$"),
+    member_limit: int | None = Query(None, ge=2, le=1000, description="Cap members per group"),
+    listing: ListQuery = Depends(list_query),
+    project: Project = Depends(get_owned_project),
 ) -> list[dict[str, Any]]:
     """Duplicate / near-duplicate function groups, members carrying their source."""
     root = project.root_path
-    return await _cached(
+    rows = await _cached(
         project,
         "clones",
         (min_tokens,),
         lambda g, f: present_clones(insights.clones(f, min_tokens=min_tokens), f, root),
     )
+    page = await _page(
+        response,
+        rows,
+        listing.model_copy(update={"sort": sort}),
+        text=lambda g: " ".join(f"{m['name']} {m['file_path']}" for m in g["members"]),
+        keys={
+            "members": lambda g: len(g["members"]),
+            "tokens": lambda g: g["tokens"],
+            "similarity": lambda g: g["similarity"],
+        },
+    )
+    if member_limit is None:
+        return page
+    return [
+        {**g, "member_count": len(g["members"]), "members": g["members"][:member_limit]}
+        for g in page
+    ]
 
 
 def _rule_files(root: Path, work_tree: Path) -> list[Path]:

@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- **Fixed:** server analysis of larger projects dropped files at random ("the parser is already in use"); each parse
+  thread now has its own tree-sitter parser. Re-run a workspace analysis after upgrading.
+- **API:** `limit`/`offset`/`q`/`sort`/`order` on the insight lists (`X-Total-Count` header, `total` for dead code),
+  new `GET /graph/{id}/functions`, `/files` and `/subgraph`, `refs_limit` on function detail. Defaults are unchanged.
+- **Dashboard:** server-paged tables, neighbourhood graph with click to expand, deep links, breadcrumbs, keyboard
+  shortcuts (`?`), lazy-loaded pages. See `dashboard/PERF.md`.
 
 - **Test selection from coverage:** `axiom impact` and the impact endpoint add tests from
   `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`

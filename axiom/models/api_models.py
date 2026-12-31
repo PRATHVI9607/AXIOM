@@ -196,6 +196,30 @@ class GraphResponse(BaseModel):
     truncated: bool = False
 
 
+class FunctionPage(BaseModel):
+    items: list[GraphNode]
+    total: int
+    limit: int
+    offset: int
+
+
+class FileFinding(BaseModel):
+    file_path: str
+    risk_score: float  # of the riskiest function
+    functions: int
+    signals: list[str]
+    top_id: str
+    top_name: str
+    top_signals: list[str]
+
+
+class FileFindingPage(BaseModel):
+    items: list[FileFinding]
+    total: int
+    limit: int
+    offset: int
+
+
 class FunctionRef(BaseModel):
     id: str
     label: str
@@ -219,6 +243,9 @@ class FunctionDetail(BaseModel):
     gnn_risk: float | None = None  # optional model score; None unless AXIOM_GNN_WEIGHTS is set
     callers: list[FunctionRef] = Field(default_factory=list)
     callees: list[FunctionRef] = Field(default_factory=list)
+    # counts before `refs_limit`
+    caller_total: int = 0
+    callee_total: int = 0
 
 
 class SimilarFunction(BaseModel):

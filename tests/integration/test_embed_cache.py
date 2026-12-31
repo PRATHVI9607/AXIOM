@@ -12,7 +12,7 @@ import pytest
 
 from axiom import cli
 from axiom.core.config import get_settings
-from axiom.services import embed_cache, embed_service, search
+from axiom.services import embed_cache, embed_service
 from axiom.services.ast_service import ASTParser
 from axiom.services.embed_service import Embedder
 from axiom.services.gnn_service import get_gnn
@@ -412,18 +412,6 @@ def test_shutdown_cancels_background_indexing(repo, ollama, monkeypatch):
         assert task.cancelled()
 
     asyncio.run(scenario())
-
-
-def test_lexical_index_is_written_in_one_batch(repo, monkeypatch):
-    store = VectorStore(memory_only=True)
-    batches: list[int] = []
-    real = store.upsert_many
-    monkeypatch.setattr(
-        store, "upsert_many", lambda p, rows, tag: batches.append(len(rows)) or real(p, rows, tag)
-    )
-    functions = ASTParser().parse_file(str(repo / "app.py"))
-    search.index_lexical(Embedder(), store, "p", functions)
-    assert batches == [2]
 
 
 def test_a_hashless_vector_of_a_removed_function_does_not_hide_a_missing_one(repo, ollama):

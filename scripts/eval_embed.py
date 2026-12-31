@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from eval_corpus import checkout  # noqa: E402
 
 from axiom.core.config import get_settings  # noqa: E402
-from axiom.services import embed_service  # noqa: E402
+from axiom.services import embed_service, search  # noqa: E402
 from axiom.services.ast_service import ASTParser, collect_source_files  # noqa: E402
 from axiom.services.embed_service import Embedder, hash_embedding, model_prefixes  # noqa: E402
 from axiom.workers.analysis_worker import EMBED_CONCURRENCY  # noqa: E402
@@ -45,6 +45,7 @@ REPOS = {
 MIN_WORDS = 8
 MAX_PAIRS_PER_REPO = 3000
 CURRENT = "nomic-embed-text (no prefix)"  # production before this benchmark
+WORDS, HYBRID = "search without a model", "search with qwen3 (hybrid)"  # the product's ranking
 MODELS = ["nomic-embed-text", "qwen3-embedding:0.6b", "embeddinggemma"]
 MODES = ("source", "descriptor")
 TIMING_SAMPLE = 300
@@ -237,6 +238,8 @@ async def system_ranks(system: str, repo: Repo, docs: list[str], cache: Path) ->
     """Target ranks of one system over one repo and mode."""
     queries = [q for q, _ in repo.pairs]
     targets = [t for _, t in repo.pairs]
+    if system in (WORDS, HYBRID):
+        return await product_ranks(system, repo, docs, cache)
     if system == "bm25":
         return ranks(bm25(docs, queries), targets)
     if system == "hash":
@@ -252,6 +255,26 @@ async def system_ranks(system: str, repo: Repo, docs: list[str], cache: Path) ->
         q = await embed(embedder, queries, cache, query=True)
         await embedder.aclose()
     return ranks(q @ d.T, targets)
+
+
+async def product_ranks(system: str, repo: Repo, docs: list[str], cache: Path) -> np.ndarray:
+    """Target ranks of ``axiom.services.search``: BM25 alone, or fused with the embedding."""
+    ids = [f.id for f in repo.pool]
+    dense: list[list[str]] = [[] for _ in repo.pairs]
+    if system == HYBRID:
+        embedder = embedder_for(get_settings().ollama_model)
+        d = await embed(embedder, docs, cache)
+        q = await embed(embedder, [x for x, _ in repo.pairs], cache, query=True)
+        await embedder.aclose()
+        order = np.argsort(-(q @ d.T), axis=1, kind="stable")[:, : search.POOL]
+        dense = [[ids[i] for i in row] for row in order]
+    out = []
+    for (query, target), first in zip(repo.pairs, dense, strict=True):
+        found = [i for i, _ in search.bm25(repo.pool, query)]
+        if system == HYBRID:
+            found = [i for i, _ in search.fuse(first, found)]
+        out.append(found.index(ids[target]) + 1 if ids[target] in found else len(ids))
+    return np.asarray(out, dtype=np.float64)
 
 
 async def timings(models: list[str], texts: list[str]) -> dict[str, float]:
@@ -290,7 +313,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         }
         out: dict[str, Any] = result["modes"].setdefault(mode, {})
         rr: dict[str, np.ndarray] = {}
-        for system in [CURRENT, *args.models, "hash", "bm25"]:
+        for system in [CURRENT, *args.models, "hash", "bm25", WORDS, HYBRID]:
             per_repo: dict[str, Any] = {}
             all_ranks = []
             for repo in repos:

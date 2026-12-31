@@ -309,12 +309,13 @@ async def overview(
     `insights` is null until the background computation has finished.
     """
     health = await graph_health(project, db)
-    snapshot = await get_worker().ensure_snapshot(project.id)
+    worker = get_worker()
+    snapshot = await worker.ensure_snapshot(project.id)
     if snapshot is None:  # dropped between the two reads
         raise HTTPException(status.HTTP_409_CONFLICT, "Project has not been analyzed yet")
     graph, functions = snapshot
     cache = insight_cache.of(graph, functions, project.root_path)
-    cache.warm()
+    cache.warm(lambda: worker.get_graph(project.id) is graph)
 
     def compute() -> tuple[list[OverviewFunction], int]:
         rows = sorted(matching(graph), key=risk_order)

@@ -11,6 +11,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import wraps
+from itertools import islice
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
@@ -41,8 +42,10 @@ def _once(method: F) -> F:
             if slot is None:
                 slot = self._slots[key] = Future()
                 slot.set_running_or_notify_cancel()  # a caller that gives up cannot cancel it
-                while len(self._slots) > MAX_ENTRIES:
-                    self._slots.popitem(last=False)
+                # running computations stay: evicting one would let a second copy start
+                done = (k for k, s in self._slots.items() if s.done())
+                for old in list(islice(done, max(0, len(self._slots) - MAX_ENTRIES))):
+                    del self._slots[old]
             else:
                 self._slots.move_to_end(key)
         if not owner:
@@ -51,7 +54,8 @@ def _once(method: F) -> F:
             value = method(self, *args)
         except BaseException as exc:
             with self._lock:
-                self._slots.pop(key, None)  # the next request tries again
+                if self._slots.get(key) is slot:
+                    del self._slots[key]  # the next request tries again
             slot.set_exception(exc)
             raise
         slot.set_result(value)
@@ -162,7 +166,7 @@ class GraphInsights:
             return slot.result()
         return await asyncio.shield(asyncio.wrap_future(slot))
 
-    def warm(self, current: Callable[[], bool] = lambda: True) -> None:
+    def warm(self, current: Callable[[], bool]) -> None:
         """Compute what the dashboard shows first, in the background, once per graph.
 
         Stops between steps when `current` says the graph was replaced or evicted.

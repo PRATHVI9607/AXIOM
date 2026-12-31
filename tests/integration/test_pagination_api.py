@@ -173,7 +173,7 @@ def test_concurrent_requests_share_one_computation(project, worker, monkeypatch)
     cache = insight_cache.of(worker.graphs[pid], worker.functions[pid], str(Path.cwd()))
 
     async def run() -> list[Any]:
-        cache.warm()  # the background job and five requests want the same result
+        cache.warm(lambda: True)  # the background job and five requests want the same result
         first = asyncio.ensure_future(cache.get("clones", 40))
         rest = [cache.get("clones", 40) for _ in range(5)]
         await asyncio.sleep(0.05)

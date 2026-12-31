@@ -152,7 +152,7 @@ def test_computed_once_per_graph_version(client, pid, worker, monkeypatch):
     for path in ("", "/deadcode", "/clones", "/cycles", "/hotspots", "/modules", ""):
         assert _get(client, pid, path).status_code == 200
     _get(client, pid, "/hotspots", top=5)  # a prefix of the same ranking
-    worker.graphs[pid].insights.warm()
+    worker.graphs[pid].insights.warm(lambda: True)
     assert sorted(calls) == ["clones", "cycles", "dead_code", "hotspots", "modules"]
     worker.graphs[pid].version += 1  # new graph version -> recompute
     _get(client, pid, "/hotspots")
@@ -196,3 +196,29 @@ def test_impact_constants_only_module_runs_all(client, pid, tmp_path):
 @pytest.mark.parametrize("path", ["", "/deadcode", "/cycles", "/hotspots", "/articulation"])
 def test_include_guessed_accepted(client, pid, path):
     assert _get(client, pid, path, include_guessed=True).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["insights/{}/cycles", "graph/{}/overview"])
+def test_evicting_the_graph_stops_the_warm_up(client, pid, worker, monkeypatch, path) -> None:
+    import threading
+
+    from axiom.services import insight_cache, insights
+
+    running, release, later = threading.Event(), threading.Event(), []
+    real = insights.hotspots
+
+    def hotspots(*args, **kwargs):
+        running.set()
+        assert release.wait(5)
+        return real(*args, **kwargs)
+
+    insight_cache._POOL.submit(lambda: None).result()  # the analysis' own warm-up is over
+    worker.graphs[pid].insights = None  # as after a restart: the request warms it
+    monkeypatch.setattr(insights, "hotspots", hotspots)
+    monkeypatch.setattr(insights, "modules", lambda *a, **k: later.append(1) or {})
+    assert client.get(f"/api/v1/{path.format(pid)}", headers=pid.headers).status_code == 200
+    assert running.wait(5)
+    del worker.graphs[pid]
+    release.set()
+    insight_cache._POOL.submit(lambda: None).result()
+    assert later == []

@@ -70,7 +70,8 @@ async def _insights(project: Project) -> insight_cache.GraphInsights:
     """Shared results for the project's current graph, warming the rest in the background."""
     graph, functions = await _load(project)
     cache = insight_cache.of(graph, functions, project.root_path)
-    cache.warm()
+    worker = get_worker()
+    cache.warm(lambda: worker.get_graph(project.id) is graph)
     return cache
 
 

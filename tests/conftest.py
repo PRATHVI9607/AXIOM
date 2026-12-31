@@ -169,6 +169,9 @@ class FakeWorker:
         self.fail = False
         self.gnn = SimpleNamespace(_model_ready=True, codebase_health=lambda g: 0.75)
 
+    def get_graph(self, project_id: str) -> Any:
+        return self.graphs.get(project_id)
+
     async def ensure_graph(self, project_id: str) -> Any:
         return self.graphs.get(project_id)
 

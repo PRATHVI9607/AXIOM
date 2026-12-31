@@ -146,7 +146,8 @@ def measure(cache: Path) -> list[dict[str, Any]]:
                      "function": found[1] if found else None, "asked": asked,
                      "outcome": result, "rejected_by": why or None, "gates": gates,
                      "seconds": round(time.monotonic() - start, 1),
-                     "property_check": checked}
+                     "property_check": checked,
+                     "reply": replies[-1] if asked else None}
                 )  # fmt: skip
                 print(json.dumps(rows[-1]), flush=True)
     llm_patch.suggest = suggest

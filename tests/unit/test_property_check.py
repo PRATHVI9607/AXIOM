@@ -230,3 +230,17 @@ def test_frame_escape_cannot_forge_a_pass():
 def test_format_string_cannot_walk_attributes():
     code = 'def f(x: str):\n    return "{0.__init__.__globals__}".format(open)\n'
     assert check(code, code, "f").startswith("skipped: ")
+
+
+@pytest.mark.parametrize(
+    "patched",
+    [
+        # benign inputs never get here, so only the sink-reaching ones can show these
+        LAB_FIX.replace("(name,))", "(shlex.quote(name),))"),  # NameError: shlex is not imported
+        LAB.replace("""        c = sqlite3""", """        return None\n        c = sqlite3"""),
+    ],
+    ids=["broken-sink-path", "reads-input-then-nothing"],
+)
+def test_broken_sink_path_fails(patched):
+    assert patched not in (LAB, LAB_FIX)
+    assert check(LAB, patched, "lab") == "failed"

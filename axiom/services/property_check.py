@@ -96,6 +96,7 @@ SINK = re.compile(
     r"(^|\.)(execute|executemany|executescript|raw|system|popen|Popen|eval|exec|open|urlopen"
     r"|send_file|render_template_string|unsafe_load)$"
     r"|(^|\.)subprocess\.\w+$|(^|\.)(pickle|cPickle|marshal|yaml)\.(load|loads|load_all)$")
+READS = re.compile(r"\.(get|getlist|get_json|read|getvalue|recv)\(")
 ENVELOPES = ("args", "form", "values", "cookies", "headers", "files", "json", "GET", "POST")
 class Sink(BaseException):  # not an Exception: the analysed code's handlers do not swallow it
     pass
@@ -214,10 +215,16 @@ def run(v, args, pool):
         out = ("ok", asyncio.run(r) if inspect.iscoroutine(r) else r)
     except Sink:
         out = ("sink",)
+    except NameError as e:  # a patch that forgot an import or a local
+        out = ("broken", type(e).__name__)
     except Exception as e:
         out = ("err", type(e).__name__)
     return world["reached"], out, repr((out, args, state(obj, cls), world["trace"])), world["trace"]
-seen = {"returned": 0, "benign": 0, "sunk": 0, "alive": 0, "unstable": 0}
+def does_something(reached, out, trace):  # beyond reading its input
+    if out[0] == "broken":
+        return False
+    return reached or out != ("ok", None) or any(not READS.search(t) for t in trace)
+seen = {"broken": 0, "returned": 0, "benign": 0, "sunk": 0, "alive": 0, "unstable": 0}
 @settings(max_examples=job["n"], deadline=None, database=None, derandomize=True)
 @given(st.tuples(*[S[t] for t in job["types"]]), st.lists(WORDS, min_size=8, max_size=8))
 def check(args, pool):
@@ -225,7 +232,8 @@ def check(args, pool):
     reached, pout, b, trace = run("patched", args, pool)
     if sunk:  # not a benign input: the patch is meant to change what happens here
         seen["sunk"] += 1
-        seen["alive"] += bool(reached or trace or pout[0] != "ok" or pout[1] is not None)
+        seen["alive"] += does_something(reached, pout, trace)
+        seen["broken"] += pout[0] == "broken" and out[0] != "broken"
         return
     seen["benign"] += 1
     if re.search(r" at 0x[0-9a-fA-F]+>", a + b):
@@ -244,7 +252,9 @@ except (Exception, Sink) as e:
     sys.exit()
 try:
     check()
-    if seen["sunk"] and not seen["alive"]:
+    if seen["broken"]:
+        say("failed: patched code raises NameError where the original reached a sink")
+    elif seen["sunk"] and not seen["alive"]:
         say("failed: patched code does nothing where the original reached a sink")
     elif not seen["benign"]:
         say("skipped: every generated input reaches a sink")

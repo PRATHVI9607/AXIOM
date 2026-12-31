@@ -8,24 +8,24 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | core | vulnerability precision (corpus) | 0.957 | 0.858-1.000 | 47 | 0.9 | INSUFFICIENT | not met | eval/corpus_results/results.json (2026-12-31) | tuning repos (not held-out) |
 | core | vulnerability recall (corpus) | 1.000 | 0.932-1.000 | 53 | 0.9 | PASS | met | eval/corpus_results/results.json (2026-12-31) | tuning repos (not held-out); see the CVE rows |
 | core | security findings on clean repos | 0.000 | - | - | - | info | - | eval/corpus_results/results.json (2026-12-31) |  |
-| core | call graph exact CALLS precision | 0.999 | 0.996-1.000 | 2412 | 0.9 | PASS | met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
-| core | call graph default CALLS precision | 0.993 | 0.989-0.997 | 6021 | 0.9 | PASS | met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
-| core | call graph default CALLS recall | 0.910 | 0.893-0.918 | 6568 | 0.9 | INSUFFICIENT | not met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
-| core | call graph REF precision | 0.996 | 0.989-1.000 | 833 | 0.9 | PASS | met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
-| core | call graph REF recall | 0.747 | 0.566-0.788 | 1111 | 0.9 | FAIL | not met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
+| core | call graph exact CALLS precision | 0.999 | 0.997-1.000 | 2544 | 0.9 | PASS | met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
+| core | call graph default CALLS precision | 0.991 | 0.987-0.997 | 6259 | 0.9 | PASS | met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
+| core | call graph default CALLS recall | 0.908 | 0.893-0.918 | 6830 | 0.9 | INSUFFICIENT | not met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
+| core | call graph REF precision | 0.997 | 0.990-1.000 | 858 | 0.9 | PASS | met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
+| core | call graph REF recall | 0.743 | 0.566-0.775 | 1150 | 0.9 | FAIL | not met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
 | core | test selection: commits with no missed test (static, fail-safe) | 0.783 | 0.581-0.903 | 23 | 0.9 | INSUFFICIENT | not met | eval/test_selection/results.json (2026-12-31) | mean recall 0.825; selects 73% of the suite |
 | core | test selection: commits with no missed test (coverage+static, fail-safe) | 1.000 | 0.857-1.000 | 23 | 0.9 | INSUFFICIENT | not met | eval/test_selection/results.json (2026-12-31) | mean recall 1.000; selects 84% of the suite |
-| core | test selection: commits with no missed test (coverage+static, listed only) | 0.609 | 0.408-0.778 | 23 | 0.9 | INSUFFICIENT | not met | eval/test_selection/results.json (2026-12-31) | mean recall 0.952; selects 69% of the suite |
+| core | test selection: commits with no missed test (coverage+static, listed only) | 0.609 | 0.408-0.778 | 23 | 0.9 | FAIL | not met | eval/test_selection/results.json (2026-12-31) | mean recall 0.952; selects 69% of the suite |
 | core | dead code precision, high | 1.000 | 0.207-1.000 | 1 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | 1 flagged, 0 ambiguous; 1.00 if ambiguous counts as wrong |
-| core | dead code precision, medium | 0.000 | 0.000-0.434 | 5 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | 21 flagged, 16 ambiguous; 0.00 if ambiguous counts as wrong |
+| core | dead code precision, medium | 0.000 | 0.000-0.434 | 5 | 0.9 | FAIL | not met | eval/dead_code/results.json (2026-12-31) | 21 flagged, 16 ambiguous; 0.00 if ambiguous counts as wrong |
 | core | dead code precision, low | 0.009 | 0.000-0.059 | 106 | 0.9 | FAIL | not met | eval/dead_code/results.json (2026-12-31) | 117 flagged, 11 ambiguous; 0.01 if ambiguous counts as wrong |
 | core | dead code recall, pinned repos (all bands) | 1.000 | 0.342-1.000 | 2 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | click, requests, flask: coverage + reference oracle |
-| core | dead code recall on directly-unreferenced deletions (high+medium) | 0.500 | 0.182-0.829 | 26 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | truth filtered to names nothing mentions, AXIOM's own signal |
-| core | dead code recall on directly-unreferenced deletions (high+medium), held-out repos | 0.632 | 0.250-0.926 | 19 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | truth filtered to names nothing mentions, AXIOM's own signal |
-| core | dead code recall on directly-unreferenced deletions, any band | 0.846 | 0.520-1.000 | 26 | - | info | - | eval/dead_code/results.json (2026-12-31) | information only: low-band precision is near 0 |
-| core | dead code recall on declared dead-code removals (high+medium) | 0.211 | 0.085-0.714 | 19 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | commit message says unused/dead; no reference filter |
-| core | dead code recall on declared dead-code removals (high+medium), held-out repos | 0.333 | 0.077-1.000 | 9 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | commit message says unused/dead; no reference filter |
-| core | dead code recall on declared dead-code removals, any band | 0.579 | 0.363-0.769 | 19 | - | info | - | eval/dead_code/results.json (2026-12-31) | information only: low-band precision is near 0 |
+| core | dead code recall on directly-unreferenced deletions (high+medium) | 0.480 | 0.182-0.812 | 25 | 0.9 | FAIL | not met | eval/dead_code/results.json (2026-12-31) | truth filtered to names nothing mentions, AXIOM's own signal |
+| core | dead code recall on directly-unreferenced deletions (high+medium), held-out repos | 0.611 | 0.250-0.917 | 18 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | truth filtered to names nothing mentions, AXIOM's own signal |
+| core | dead code recall on directly-unreferenced deletions, any band | 0.840 | 0.500-1.000 | 25 | - | info | - | eval/dead_code/results.json (2026-12-31) | information only: low-band precision is near 0 |
+| core | dead code recall on declared dead-code removals (high+medium) | 0.267 | 0.109-1.000 | 15 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | commit message says unused/dead; no reference filter |
+| core | dead code recall on declared dead-code removals (high+medium), held-out repos | 0.600 | 0.231-1.000 | 5 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | commit message says unused/dead; no reference filter |
+| core | dead code recall on declared dead-code removals, any band | 0.600 | 0.357-1.000 | 15 | - | info | - | eval/dead_code/results.json (2026-12-31) | information only: low-band precision is near 0 |
 | core | dead files precision (never executed) | - | - | 0 | 0.9 | NOT MEASURED | - | eval/dead_code/results.json (2026-12-31) |  |
 | core | clone spec conformance, precision | 0.985 | 0.946-1.000 | 130 | 0.9 | PASS | met | eval/clones/results.json (2026-12-31) | the oracle re-implements AXIOM's definition with an independent tokenizer |
 | core | clone spec conformance, precision, exact | 0.974 | 0.909-1.000 | 76 | 0.9 | PASS | not met | eval/clones/results.json (2026-12-31) | 76 pairs reported |
@@ -35,33 +35,34 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | core | clone spec conformance, recall | 0.778 | 0.692-0.887 | 167 | 0.9 | FAIL | not met | eval/clones/results.json (2026-12-31) | the oracle re-implements AXIOM's definition with an independent tokenizer |
 | core | clone spec conformance, recall, type 1/2 | 0.885 | 0.600-0.976 | 87 | 0.9 | INSUFFICIENT | not met | eval/clones/results.json (2026-12-31) | the oracle re-implements AXIOM's definition with an independent tokenizer |
 | core | clone spec conformance, recall, type 3 (J >= 0.85) | 0.662 | 0.554-1.000 | 80 | 0.9 | INSUFFICIENT | not met | eval/clones/results.json (2026-12-31) | the oracle re-implements AXIOM's definition with an independent tokenizer |
-| core | clone recall vs jscpd | 0.632 | 0.000-0.809 | 19 | 0.9 | INSUFFICIENT | not met | eval/clones/results.json (2026-12-31) | independent detector |
-| core | clone precision, hand labels | 0.925 | 0.800-1.000 | 40 | 0.9 | INSUFFICIENT | not met | eval/clones/results.json (2026-12-31) | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
-| core | clone recall, hand labels | 0.229 | 0.000-0.600 | 48 | 0.9 | FAIL | not met | eval/clones/results.json (2026-12-31) | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
-| - | embed | - | - | - | - | PENDING MERGE | - | - | its branch has not merged |
+| core | clone recall vs jscpd | 0.632 | 0.000-0.809 | 19 | 0.9 | FAIL | not met | eval/clones/results.json (2026-12-31) | independent detector |
+| core | clone precision, hand labels | 0.925 | 0.800-1.000 | 40 | 0.9 | UNREVIEWED (not independent) | - | eval/clones/results.json (2026-12-31) | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
+| core | clone recall, hand labels | 0.339 | 0.194-0.733 | 56 | 0.9 | UNREVIEWED (not independent) | - | eval/clones/results.json (2026-12-31) | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
+| ai | code search R@10 | 0.887 | 0.875-0.897 | 3070 | 0.9 | FAIL | not met | eval/embed/results.json (2026-12-31) | qwen3-embedding:0.6b; docstring-as-query proxy |
+| ai | code search MRR@10 | 0.676 | 0.662-0.689 | 3070 | 0.9 | FAIL | not met | eval/embed/results.json (2026-12-31) | qwen3-embedding:0.6b; docstring-as-query proxy |
 | - | similar_edges | - | - | - | - | PENDING MERGE | - | - | its branch has not merged |
 | ai | LLM patch verified acceptance | - | - | 0 | 0.9 | NOT MEASURED | - | eval/llm_patch/results.json (2026-12-31) | property check cannot run on any of these functions: not measurable |
-| ai | LLM patch gated (compiles, finding gone, nothing new) | 0.700 | 0.000-0.892 | 10 | 0.9 | INSUFFICIENT | not met | eval/llm_patch/results.json (2026-12-31) | qwen2.5-coder:7b, not behaviour-checked; of 21 findings not sent: 5 function already sent once (product sends one call per function); 6 module level: no function to rewrite |
+| ai | LLM patch gated (compiles, finding gone, nothing new) | 0.700 | 0.000-0.892 | 10 | 0.9 | FAIL | not met | eval/llm_patch/results.json (2026-12-31) | qwen2.5-coder:7b, not behaviour-checked; of 21 findings not sent: 5 function already sent once (one call per function); 6 module level: no function to rewrite |
 | ai | LLM answers within the product's 120 s limit | 0.800 | 0.000-1.000 | 10 | - | info | - | eval/llm_patch/results.json (2026-12-31) | depends on hardware and load |
 | ai | GNN ROC-AUC, CVE functions | 0.673 | 0.606-0.753 | - | 0.9 | FAIL | not met | eval/cve/manifest.json (2026-12-31) | held-out repos; the GNN was removed, a record of its last run |
 | ai | logistic regression ROC-AUC, CVE functions | 0.717 | 0.673-0.771 | - | 0.9 | FAIL | not met | eval/cve/manifest.json (2026-12-31) | held-out repos; the GNN was removed, a record of its last run |
 | cve | rule risk ROC-AUC, CVE functions | 0.706 | 0.673-0.748 | 205 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | published function-level detectors: about 0.7-0.8 |
 | cve | rule risk PR-AUC, CVE functions | 0.010 | 0.006-0.017 | 205 | - | info | - | eval/cve_rules/results.json (2026-12-31) | base rate 0.0032 |
 | cve | rule gate (risk >= 0.7) precision | 0.031 | 0.014-0.053 | 2197 | - | info | - | eval/cve_rules/results.json (2026-12-31) | unchanged functions are not proven safe |
-| cve | rule gate (risk >= 0.7) recall | 0.060 | 0.026-0.109 | 1127 | - | info | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve | CVE function detected, covered CWE classes | 0.198 | 0.116-0.289 | 96 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | 117 of 205 snapshots have no covered CWE |
-| cve |   detected: code_injection | 0.333 | 0.091-0.714 | 9 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve |   detected: command_injection | 0.333 | 0.000-0.609 | 12 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve |   detected: deserialization | 0.333 | 0.000-0.800 | 6 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve |   detected: hardcoded_secret | 0.000 | 0.000-0.658 | 2 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve |   detected: open_redirect | 0.000 | 0.000-0.434 | 5 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve |   detected: path_traversal | 0.154 | 0.034-0.335 | 26 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve |   detected: sql_injection | 0.250 | 0.000-0.699 | 4 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve |   detected: ssrf | 0.000 | 0.000-0.228 | 13 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve |   detected: ssti | 0.000 | 0.000-0.793 | 1 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve |   detected: verify_disabled | 0.000 | 0.000-0.793 | 1 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve |   detected: xss | 0.294 | 0.111-0.531 | 17 | 0.85 | INSUFFICIENT | - | eval/cve_rules/results.json (2026-12-31) |  |
-| cve | rule risk ROC-AUC, single-function fixes | 0.740 | - | 83 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | less label noise |
+| cve | rule gate (risk >= 0.7) recall | 0.060 | 0.026-0.107 | 1127 | - | info | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve | CVE function detected, covered CWE classes | 0.198 | 0.116-0.293 | 96 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | 117 of 205 snapshots have no covered CWE |
+| cve |   detected: code_injection | 0.333 | 0.091-0.714 | 9 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve |   detected: command_injection | 0.333 | 0.000-0.609 | 12 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve |   detected: deserialization | 0.333 | 0.000-0.800 | 6 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve |   detected: hardcoded_secret | 0.000 | 0.000-0.658 | 2 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve |   detected: open_redirect | 0.000 | 0.000-0.434 | 5 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve |   detected: path_traversal | 0.154 | 0.034-0.335 | 26 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve |   detected: sql_injection | 0.250 | 0.000-0.699 | 4 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve |   detected: ssrf | 0.000 | 0.000-0.228 | 13 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve |   detected: ssti | 0.000 | 0.000-0.793 | 1 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve |   detected: verify_disabled | 0.000 | 0.000-0.793 | 1 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve |   detected: xss | 0.294 | 0.111-0.531 | 17 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
+| cve | rule risk ROC-AUC, single-function fixes | 0.740 | 0.674-0.797 | 83 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | less label noise |
 | cve | CVE function detected, single-function fixes | 0.033 | 0.000-0.167 | 30 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | less label noise |
 
 CVE dataset filters:
@@ -80,9 +81,10 @@ CVE dataset filters:
 - Held out: the CVE rows use only repos hashed into the test split. Dead-code history uses jinja,
   werkzeug, httpx and flask as held-out repos. Corpus and call-graph rows are tuning repos.
 - Clone "spec conformance" compares AXIOM with a second implementation of its own definition.
-  The hand-labelled and jscpd rows are the independent ones.
-- The hand labels were written by an AI agent (`eval/clones/labels.json`, protocol inside); a
-  human should review them.
+  Only the jscpd row is independent of AXIOM.
+- The hand-label rows are UNREVIEWED: an AI agent wrote them (`eval/clones/labels.json`), not
+  blind. They count once the owner fills every verdict in `eval/clones/to_label.md`, which names
+  no sample.
 - The LLM gates are AXIOM's own gates, by definition of the metric.
 - Embed and SIMILAR-edge benchmarks have not merged: pending, no numbers. The GNN rows are the
   recorded result of a model that has since been removed (`eval/cve/manifest.json`).
@@ -118,10 +120,10 @@ the precision of what is flagged; report ROC-AUC without gating on it.
 - Recall on removals that commit messages call unused or dead is the honest number, and it is
   low at high+medium. Misses are listed in `eval/dead_code/results.json` (`history_cases`):
   `click/core.py:Command._format_extra_help`, `click/_optparse.py:OptionParser.get_option_group`,
-  `httpx/concurrency/base.py:BaseEvent.is_set`, `jinja2/optimizer.py:ContextStack.undef`,
+  `httpx/concurrency/base.py:BaseEvent.is_set`,
   `click/utils.py:_get_binary_stream`. Causes: the name exists elsewhere, so a name match
   keeps it alive or demotes it to low. Resolve the receiver type instead of matching names.
-  Some commits in this set say "unused imports" and remove whole classes; they are kept, unfiltered.
+  Commits that only say "unused imports" are left out of this set.
 - medium precision: wrong on methods the standard library calls by protocol
   (`click/_compat.py:_FixupStream.read1`, `requests/cookies.py:MockRequest.has_header`,
   `click/testing.py:EchoingStdin.read1`). Treat duck-typed protocols as entry points.
@@ -148,7 +150,7 @@ the precision of what is flagged; report ROC-AUC without gating on it.
 
 ### 4. Clone recall
 
-- Against the hand labels recall is much lower than against the spec oracle: people call
+- Against the unreviewed hand labels recall is much lower than against the spec oracle: people call
   near-identical tests and sibling decorator methods clones well below Jaccard 0.85. Misses are in
   `results.json` (`labelled.misses`). Decide whether AXIOM should report that class.
 - Against the spec oracle, each miss carries its cause (`misses[].cause`): mostly the regex
@@ -159,11 +161,9 @@ the precision of what is flagged; report ROC-AUC without gating on it.
 
 ### 5. Call graph recall
 
-- decorator-returned objects: calls to `click/core.py:Group.command` and `Group.group`, uses of
-  `pass_context`.
-- methods on values of unknown type: `Request.prepare`, `Response.json`, `Session.get`.
-- properties read on locals: `Result.output`, `Response.content`. Type the result of
-  `runner.invoke(...)` and `requests.get(...)`.
+- Work to try, not a measured breakdown of the misses: calls through decorator-returned objects,
+  methods on values of unknown type, and properties read on locals (type the results of factory
+  calls).
 
 ### 6. Vulnerability precision and recall on the corpus
 

@@ -1,10 +1,10 @@
 {
  "date": "2026-12-31",
- "axiom_commit": "47f475a",
+ "axiom_commit": "45835d0",
  "model": "qwen2.5-coder:7b",
  "findings": 21,
  "not_asked": {
-  "function already sent once (product sends one call per function)": 5,
+  "function already sent once (one call per function)": 5,
   "module level: no function to rewrite": 6
  },
  "within_product_timeout": {
@@ -51,7 +51,7 @@
    "asked": false,
    "checkable": false,
    "outcome": "rejected",
-   "rejected_by": "function already sent once (product sends one call per function)",
+   "rejected_by": "function already sent once (one call per function)",
    "seconds": 0.0,
    "property_check": null
   },
@@ -64,7 +64,7 @@
    "asked": false,
    "checkable": false,
    "outcome": "rejected",
-   "rejected_by": "function already sent once (product sends one call per function)",
+   "rejected_by": "function already sent once (one call per function)",
    "seconds": 0.0,
    "property_check": null
   },
@@ -77,7 +77,7 @@
    "asked": false,
    "checkable": false,
    "outcome": "rejected",
-   "rejected_by": "function already sent once (product sends one call per function)",
+   "rejected_by": "function already sent once (one call per function)",
    "seconds": 0.0,
    "property_check": null
   },
@@ -90,7 +90,7 @@
    "asked": false,
    "checkable": false,
    "outcome": "rejected",
-   "rejected_by": "function already sent once (product sends one call per function)",
+   "rejected_by": "function already sent once (one call per function)",
    "seconds": 0.0,
    "property_check": null
   },
@@ -103,7 +103,7 @@
    "asked": false,
    "checkable": false,
    "outcome": "rejected",
-   "rejected_by": "function already sent once (product sends one call per function)",
+   "rejected_by": "function already sent once (one call per function)",
    "seconds": 0.0,
    "property_check": null
   },
@@ -156,7 +156,7 @@
    "checkable": false,
    "outcome": "rejected",
    "rejected_by": "not one function with the same name, signature and decorators",
-   "seconds": 126.7,
+   "seconds": 127.1,
    "property_check": null
   },
   {
@@ -169,7 +169,7 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 87.2,
+   "seconds": 87.3,
    "property_check": "skipped"
   },
   {
@@ -182,7 +182,7 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 48.4,
+   "seconds": 48.7,
    "property_check": "skipped"
   },
   {
@@ -195,7 +195,7 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 58.1,
+   "seconds": 59.0,
    "property_check": "skipped"
   },
   {
@@ -221,7 +221,7 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 59.6,
+   "seconds": 60.7,
    "property_check": "skipped"
   },
   {
@@ -234,7 +234,7 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 37.8,
+   "seconds": 37.7,
    "property_check": "skipped"
   },
   {
@@ -247,7 +247,7 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 66.7,
+   "seconds": 65.0,
    "property_check": "skipped"
   },
   {
@@ -273,7 +273,7 @@
    "checkable": false,
    "outcome": "rejected",
    "rejected_by": "not one function with the same name, signature and decorators",
-   "seconds": 79.0,
+   "seconds": 76.0,
    "property_check": null
   },
   {
@@ -286,7 +286,7 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 68.6,
+   "seconds": 65.2,
    "property_check": "skipped"
   },
   {

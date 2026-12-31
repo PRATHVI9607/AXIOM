@@ -1,6 +1,6 @@
 {
  "date": "2026-12-31",
- "axiom_commit": "47f475a",
+ "axiom_commit": "45835d0",
  "repos": {
   "click": {
    "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
@@ -95,6 +95,8 @@
  },
  "labelled": {
   "labelled_by": "Claude, an AI agent, reading both functions; no human has reviewed them",
+  "blind_human": false,
+  "unsure": 0,
   "precision": {
    "value": 0.925,
    "lo": 0.8,
@@ -103,11 +105,11 @@
    "n": 40
   },
   "recall": {
-   "value": 0.22916666666666666,
-   "lo": 0.0,
-   "hi": 0.6,
-   "k": 11,
-   "n": 48
+   "value": 0.3392857142857143,
+   "lo": 0.1935483870967742,
+   "hi": 0.7333333333333333,
+   "k": 19,
+   "n": 56
   },
   "misses": [
    {

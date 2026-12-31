@@ -1,6 +1,6 @@
 {
  "date": "2026-12-31",
- "axiom_commit": "47f475a",
+ "axiom_commit": "45835d0",
  "split": "test",
  "listed": 206,
  "repos": 111,
@@ -21,22 +21,22 @@
  },
  "gate_precision": {
   "value": 0.030951297223486572,
-  "lo": 0.013951873385012921,
-  "hi": 0.053177567450209885,
+  "lo": 0.01417812766540578,
+  "hi": 0.05263157894736842,
   "k": 68,
   "n": 2197
  },
  "gate_recall": {
   "value": 0.06033717834960071,
-  "lo": 0.026084133258046302,
-  "hi": 0.10914332759657701,
+  "lo": 0.026115069636544,
+  "hi": 0.10706737099171801,
   "k": 68,
   "n": 1127
  },
  "cwe_detection": {
   "value": 0.19791666666666666,
-  "lo": 0.11606437969924813,
-  "hi": 0.2891707014975791,
+  "lo": 0.11578947368421053,
+  "hi": 0.2929430171277998,
   "k": 19,
   "n": 96,
   "snapshots_without_covered_cwe": 117,
@@ -169,8 +169,8 @@
      "davidjurgens/potato@4e6f4d8c4a potato/server_utils/url_guard.py:validate_url",
      "dmunozv04/isponsorblocktv@7d315115f4 src/iSponsorBlockTV/dial_client.py:__init__",
      "ethereum/web3.py@b1c57bb0a1 web3/_utils/module_testing/module_testing_utils.py:mock_offchain_lookup_request_response",
-     "keras-team/keras@61ac8c1e51 keras/src/layers/preprocessing/index_lookup.py:__init__",
      "kozea/cairosvg@12d31c653c cairosvg/__main__.py:main",
+     "keras-team/keras@61ac8c1e51 keras/src/layers/preprocessing/index_lookup.py:__init__",
      "tony/django-docutils@274caaf14c src/django_docutils/lib/directives/code.py:run",
      "tony/django-docutils@57fd751a10 src/django_docutils/lib/directives/code.py:run",
      "zcaceres/markdownify-mcp@0284aa8f34 src/server.ts:createServer"
@@ -203,8 +203,8 @@
     "k": 5,
     "n": 17,
     "misses": [
-     "apache/echarts@1e39b00eed src/chart/lines/LinesSeries.ts:formatTooltip",
      "archivebox/archivebox@a6548df8d0 archivebox/core/host_utils.py:get_admin_host",
+     "apache/echarts@1e39b00eed src/chart/lines/LinesSeries.ts:formatTooltip",
      "basecamp/trix@1a5c68a14d src/trix/models/html_parser.js:parseTrixDataAttribute",
      "clevertap/clevertap-web-sdk@84695b726a src/modules/notification.js:#handleNotificationRegistration",
      "clevertap/clevertap-web-sdk@766f75f0c9 src/modules/notification.js:#handleNotificationRegistration",
@@ -221,7 +221,11 @@
  },
  "single_function_fixes": {
   "snapshots": 83,
-  "roc_auc": 0.740388496993154,
+  "roc_auc": {
+   "value": 0.740388496993154,
+   "lo": 0.6742021782391237,
+   "hi": 0.7971415118768845
+  },
   "cwe_detection": {
    "value": 0.03333333333333333,
    "lo": 0.0,

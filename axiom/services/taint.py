@@ -7,6 +7,19 @@ import functools
 import re
 import textwrap
 
+from axiom.services.sink_models import (
+    JS_DOM_REDIRECT_SOURCE,
+    JS_PARAM_SOURCE,
+    JS_SOURCE,
+    PY_CLIENT_CLASSES,
+    PY_CLIENT_METHODS,
+    PY_CLIENT_NAMES,
+    PY_CONNECTIONS,
+    PY_FILE_SENDERS,
+    PY_REDIRECTS,
+    PY_SELF_SOURCES,
+)
+
 # Request-flow sinks: reported only when the argument provably derives from a request source
 # (Flask/Django `request`, Express `req`, BaseHTTPRequestHandler); otherwise the signal is dropped.
 REQUEST_SINKS = frozenset(
@@ -165,7 +178,6 @@ def _sink_args(kind: str, call: ast.Call) -> list[ast.expr] | None:
 
 
 _ROUTE_DECOS = frozenset({"route", "get", "post", "put", "delete", "patch"})
-_SELF_SOURCES = frozenset({"self.path", "self.headers", "self.rfile"})
 _HTML_RX = re.compile(r"<[A-Za-z/!]")
 _REQ_CALLS = ("requests.", "httpx.")
 
@@ -208,12 +220,12 @@ def _taints(e: ast.AST, tainted: set[str], html: bool = False) -> bool:
             return False
     if isinstance(e, ast.Name):
         return e.id == "request" or e.id in tainted
-    if isinstance(e, ast.Attribute) and (
-        _dotted(e) in _SAFE_ATTRS or _dotted(e) in {f"request.user.{a}" for a in _USER_SAFE}
-    ):
-        return False
-    if isinstance(e, ast.Attribute) and _dotted(e) in _SELF_SOURCES:
-        return True
+    if isinstance(e, ast.Attribute):
+        dotted = _dotted(e).removeprefix("self.")
+        if dotted in _SAFE_ATTRS or dotted in {f"request.user.{a}" for a in _USER_SAFE}:
+            return False
+        if _dotted(e) in PY_SELF_SOURCES:
+            return True
     return any(_taints(c, tainted, html) for c in ast.iter_child_nodes(e))
 
 
@@ -338,7 +350,7 @@ def _request_verdict(
     if kind == "file_inclusion":
         return any(
             (_dotted(c.func) in ("open", "io.open") and arg(c))
-            or (last(c) == "send_file" and arg(c))
+            or (last(c) in PY_FILE_SENDERS and arg(c, 0, "path"))
             # werkzeug safe_joins the filename: risky when the directory is user-chosen, or is
             # the app root (the filename then reaches source, .env, the DB)
             or (last(c) == "send_from_directory" and arg(c, 0, "directory"))
@@ -346,13 +358,23 @@ def _request_verdict(
             for c in calls
         )
     if kind == "ssrf":
+        dump = ast.dump(tree)
+        client = any(n.rsplit(".", 1)[-1] in dump for n in PY_CLIENT_CLASSES)
         return any(
-            (_dotted(c.func).startswith(_REQ_CALLS) or last(c) == "urlopen") and arg(c, 0, "url")
+            ((_dotted(c.func).startswith(_REQ_CALLS) or last(c) == "urlopen") and arg(c, 0, "url"))
+            or (last(c) in PY_CONNECTIONS and arg(c, 0, "host"))
+            or (
+                client
+                and last(c) in PY_CLIENT_METHODS
+                and _dotted(c.func).split(".")[-2:-1] != []
+                and _dotted(c.func).split(".")[-2] in PY_CLIENT_NAMES
+                and arg(c, 0, "url")
+            )
             for c in calls
         )
     if kind == "open_redirect":
         return any(
-            (last(c) in ("redirect", "HttpResponseRedirect") and arg(c) and not _internal_url(c))
+            (last(c) in PY_REDIRECTS and arg(c, 0, "url") and not _internal_url(c))
             or (last(c) == "send_header" and _is_header(c, "location") and arg(c, 1))
             for c in calls
         )
@@ -395,7 +417,23 @@ def _request_verdict(
             n.value for n in nodes if isinstance(n, (ast.Return, ast.AugAssign)) and n.value
         ]
         sinks += [a for c in calls if last(c) in ("Markup", "write") for a in c.args]
-        return any(_html_built(x, t) for e in sinks for x in ast.walk(e))
+        if any(_html_built(x, t) for e in sinks for x in ast.walk(e)):
+            return True
+        # a template tag's output and `mark_safe(..)` skip auto-escaping: parameters count too
+        trusted: list[ast.AST] = [
+            a for c in calls if last(c) in ("mark_safe", "SafeString") for a in c.args
+        ]
+        if any(
+            _dotted(d.func if isinstance(d, ast.Call) else d).startswith("register.")
+            for n in nodes
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            for d in n.decorator_list
+        ):
+            trusted += sinks
+        if not trusted:
+            return False
+        seeded = _tainted_names(nodes, frozenset(_params(nodes)))
+        return any(_html_built(x, seeded) for e in trusted for x in ast.walk(e))
     if kind == "xxe":
         parsers = [c for c in calls if last(c) == "XMLParser"]
         explicit = any(
@@ -495,6 +533,12 @@ def _arg_names(f: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> frozen
 Helper = tuple[list[str], dict[str, set[str]]]  # (positional params, sink kind -> params)
 
 
+def _positional(f: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> list[str]:
+    """Parameter names a call site's positional arguments bind to (a method's self is bound)."""
+    names = [a.arg for a in (*f.args.posonlyargs, *f.args.args)]
+    return names[1:] if names[:1] in (["self"], ["cls"]) else names
+
+
 def wrapper_sinks(text: str, kinds: list[str], name: str = "") -> dict[str, Helper]:
     """Helpers in ``text`` whose own parameters flow into a request sink.
 
@@ -528,13 +572,13 @@ def wrapper_sinks(text: str, kinds: list[str], name: str = "") -> dict[str, Help
         calls = [c for c in nodes if isinstance(c, ast.Call)]
         const = _const_names(nodes)
         reach: dict[str, set[str]] = {}
-        for p in _arg_names(f) - _allow_checked(nodes):
+        for p in _arg_names(f) - _allow_checked(nodes) - {"self", "cls"}:
             t = _tainted_names(nodes, frozenset({p}))
             for kind in kinds:
                 if _request_verdict(kind, f, const, nodes, calls, t):
                     reach.setdefault(kind, set()).add(p)
         if reach:
-            out[hname] = ([a.arg for a in (*f.args.posonlyargs, *f.args.args)], reach)
+            out[hname] = (_positional(f), reach)
     return out
 
 
@@ -580,7 +624,7 @@ def wrapper_helper(text: str, helpers: dict[str, Helper]) -> Helper | None:
     for p in _arg_names(f) - _allow_checked(nodes):
         for kind in _fed_kinds(nodes, _tainted_names(nodes, frozenset({p})), helpers) - base:
             reach.setdefault(kind, set()).add(p)
-    return ([a.arg for a in (*f.args.posonlyargs, *f.args.args)], reach) if reach else None
+    return (_positional(f), reach) if reach else None
 
 
 def _fed_kinds(nodes: list[ast.AST], t: set[str], helpers: dict[str, Helper]) -> set[str]:
@@ -608,12 +652,19 @@ def _fed_kinds(nodes: list[ast.AST], t: set[str], helpers: dict[str, Helper]) ->
 
     out: set[str] = set()
     for c in nodes:
-        # `fetch(x)`, not `obj.get(x)`: no receiver guessing
-        if not (isinstance(c, ast.Call) and isinstance(c.func, ast.Name)):
+        # `fetch(x)` or a method on itself (`self.fetch(x)`), not `obj.get(x)`: no guessing
+        if not isinstance(c, ast.Call):
             continue
-        if c.func.id not in helpers:
+        f = c.func
+        if isinstance(f, ast.Name):
+            name = f.id
+        elif isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+            name = f"{f.value.id}.{f.attr}"
+        else:
             continue
-        order, reach = helpers[c.func.id]
+        if name not in helpers:
+            continue
+        order, reach = helpers[name]
         fed: set[str] = set()
         for i, a in enumerate(c.args):
             if isinstance(a, ast.Starred):
@@ -715,6 +766,8 @@ def _region(text: str, m: re.Match[str], kind: str) -> str:
     while end < len(text) and depth and end - start < 400:
         depth += (text[end] == "(") - (text[end] == ")")
         end += 1
+    if kind == "ssrf":  # the URL (or options) argument: request data in a body is not SSRF
+        return _split_args(text, start)[0]
     tail = ""
     if kind == "rust_command":  # chained `.arg(x)` calls on the same statement
         semi = text.find(";", end)
@@ -722,18 +775,16 @@ def _region(text: str, m: re.Match[str], kind: str) -> str:
     return text[start:end] + tail
 
 
-_JS_SRC = re.compile(
-    r"\breq(?:uest)?\.(?:query|body|params|cookies|signedCookies|headers|files|url|originalUrl)\b"
-    # Koa: ctx.query / ctx.params / ctx.request.body / ctx.cookies.get(...)
-    r"|\bctx\.(?:query|querystring|params|headers|cookies|url|href|request\.(?:body|query|files))\b"
-)
+_JS_SRC = re.compile(JS_SOURCE)
 # Browser-side attacker input (DOM XSS): the URL, referrer and window.name
 _DOM_SRC = re.compile(
     r"\blocation\.(?:search|hash|href|pathname)\b|\bdocument\.(?:URL|documentURI|referrer|baseURI)\b"
     r"|\bwindow\.name\b"
 )
 _ASSIGN_RX = re.compile(
-    r"(?:\b(?:var|let|const)\s+)?(\{[^}=]*\}|(?<![\w$])[\w$]+)\s*=(?![=>])\s*([^;\n]*)"
+    r"(?:\b(?:var|let|const)\s+)?(\{[^}=]*\}|(?<![\w$])[\w$]+)"
+    r"(?:\s*(?<=[\w$}]):\s*[A-Z\w$.]+(?:<[^=;\n]*>)?(?:\[\])?(?=\s*=))?"  # TS annotation
+    r"\s*=(?![=>])\s*([^;\n]*)"
 )
 _IDENT_RX = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*")
 
@@ -744,15 +795,47 @@ def _js_sees(raw: str, tainted: set[str] | frozenset[str], src: re.Pattern[str] 
     return bool(src.search(code)) or any(i in tainted for i in _IDENT_RX.findall(code))
 
 
-@functools.lru_cache(maxsize=8)
-def _js_tainted(text: str, src: re.Pattern[str] = _JS_SRC) -> frozenset[str]:
-    """Names assigned (transitively) from ``src`` data; computed once per function text."""
-    tainted: set[str] = set()
-    assigns = [(re.findall(r"[\w$]+", a), r) for a, r in _ASSIGN_RX.findall(text)]
+_NEVER = re.compile(r"(?!)")  # no source: only the seeded names count
+
+
+@functools.lru_cache(maxsize=32)
+def _js_derived(text: str, seed: frozenset[str]) -> frozenset[str]:
+    """Names assigned (transitively) from the names in ``seed``."""
+    tainted = set(seed)
+    _propagate(text, tainted, _NEVER)
+    return frozenset(tainted)
+
+
+_OPEN, _CLOSE = "([{", ")]}"
+
+
+def _assignments(text: str) -> list[tuple[list[str], str]]:
+    """(bound names, right-hand side) pairs; an unclosed bracket runs on to its close."""
+    out = []
+    for m in _ASSIGN_RX.finditer(text):
+        rhs = m[2]
+        depth = sum(rhs.count(c) for c in _OPEN) - sum(rhs.count(c) for c in _CLOSE)
+        end = m.end(2)
+        while depth > 0 and end < len(text) and end - m.start(2) < 1000:
+            depth += (text[end] in _OPEN) - (text[end] in _CLOSE)
+            end += 1
+        out.append((re.findall(r"[\w$]+", m[1]), text[m.start(2) : end]))
+    return out
+
+
+def _propagate(text: str, tainted: set[str], src: re.Pattern[str]) -> None:
+    assigns = _assignments(text)
     for _ in range(4):  # shortcut: bounded propagation depth, enough for handler-sized code
         for names, rhs in assigns:
             if _js_sees(rhs, tainted, src):
                 tainted.update(names)
+
+
+@functools.lru_cache(maxsize=8)
+def _js_tainted(text: str, src: re.Pattern[str] = _JS_SRC) -> frozenset[str]:
+    """Names assigned (transitively) from ``src`` data; computed once per function text."""
+    tainted: set[str] = set(JS_PARAM_SOURCE.findall(text)) if src is _JS_SRC else set()
+    _propagate(text, tainted, src)
     return frozenset(tainted)
 
 
@@ -763,6 +846,10 @@ def _js_request_verdict(kind: str, text: str, region: str) -> bool:
         region = re.split(r"\?(?![.?])", _JS_HTML_SANITIZER.sub("0", region), maxsplit=1)[-1]
         return _js_sees(region, _js_tainted(text, _DOM_SRC), _DOM_SRC)
     tainted = _js_tainted(text)
+    if kind == "open_redirect" and _js_sees(
+        region, _js_tainted(text, JS_DOM_REDIRECT_SOURCE), JS_DOM_REDIRECT_SOURCE
+    ):
+        return True
     if kind == "xxe":
         return bool(re.search(r"\bnoent\s*:\s*true", region))
     if kind == "xss":
@@ -774,6 +861,96 @@ def _js_request_verdict(kind: str, text: str, region: str) -> bool:
     if kind == "nosql_injection" and (re.search(r"(?<!\$)\bwhere\s*:|=>|\bfunction\b", region)):
         return False  # Sequelize `{where: ...}` is parameterized SQL; Array.find takes a callback
     return _js_sees(region, tainted)
+
+
+def _split_args(text: str, start: int) -> list[str]:
+    """Top-level comma parts of the bracketed list opening just before ``start``."""
+    parts, depth, last, quote = [], 1, start, ""
+    i = start
+    while i < len(text) and i - start < 2000:
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "\"'`":
+            quote = ch
+        elif ch in "([{<":
+            depth += ch != "<"
+        elif ch in ")]}":
+            depth -= 1
+            if not depth:
+                break
+        elif ch == "," and depth == 1:
+            parts.append(text[last:i])
+            last = i + 1
+        i += 1
+    parts.append(text[last:i])
+    return parts
+
+
+_DECORATOR_RX = re.compile(r"@[\w.]+(?:\s*\((?:[^()]|\([^()]*\))*\))?")
+_MODIFIER_RX = re.compile(r"^(?:(?:public|private|protected|readonly)\s+)+")
+
+
+def _js_params(text: str) -> list[list[str]]:
+    """Names bound by each positional parameter of the function ``text``."""
+    text = _DECORATOR_RX.sub("", text)
+    head = re.match(r"[^(=]*?(?<![\w$])([A-Za-z_$][\w$]*)\s*=>", text)  # `x => ..`
+    if head:
+        return [[head[1]]]
+    p = text.find("(")
+    if p < 0:
+        return []
+    out: list[list[str]] = []
+    for part in _split_args(text, p + 1):
+        part = _MODIFIER_RX.sub("", part.strip()).removeprefix("...")
+        if part[:1] in ("{", "["):
+            out.append(re.findall(r"[A-Za-z_$][\w$]*", part.split("}")[0].split("]")[0]))
+        else:
+            out.append(re.findall(r"^[A-Za-z_$][\w$]*", part))
+    return out
+
+
+JsHelper = dict[str, set[int]]  # sink kind -> parameter positions that reach it
+
+
+def js_wrapper_sinks(text: str, hits: dict[str, tuple[str, re.Match[str]]]) -> JsHelper:
+    """Which parameters of the JS/TS function ``text`` flow into its request sinks ``hits``."""
+    out: JsHelper = {}
+    params = _js_params(text)
+    for kind, (view, m) in hits.items():
+        regions = [_region(view, mm, kind) for mm in m.re.finditer(view)]
+        for pos, names in enumerate(params):
+            seed = frozenset(names)
+            tainted = seed | _js_derived(view, seed)
+            if names and any(_js_sees(r, tainted, _NEVER) for r in regions):
+                out.setdefault(kind, set()).add(pos)
+    return out
+
+
+def js_wrapper_calls(text: str, name: str, helper: JsHelper) -> tuple[set[str], JsHelper]:
+    """``text`` calling ``name``: (kinds fed with request data, kinds fed by its own params)."""
+    fed: set[str] = set()
+    reach: JsHelper = {}
+    params = _js_params(text)
+    request = _js_tainted(text)
+    for m in re.finditer(rf"(?<![\w$]){re.escape(name)}\s*(?:<[^<>()]*>)?\(", text):
+        if re.search(r"\bfunction\s+$", text[: m.start()]):
+            continue
+        args = _split_args(text, m.end())
+        for kind, positions in helper.items():
+            for i in positions:
+                if i >= len(args):
+                    continue
+                if _js_sees(args[i], request):
+                    fed.add(kind)
+                for pos, names in enumerate(params):
+                    seed = frozenset(names)
+                    if names and _js_sees(args[i], seed | _js_derived(text, seed), _NEVER):
+                        reach.setdefault(kind, set()).add(pos)
+    return fed, reach
 
 
 def _has_data(raw: str) -> bool:

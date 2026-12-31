@@ -13,6 +13,7 @@ import itertools
 import logging
 import re
 import tokenize
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -29,14 +30,18 @@ from axiom.services.module_paths import (
     split_target,
 )
 from axiom.services.scope_scan import Scope, scan_scope
+from axiom.services.sink_models import EXTRA_RULES, Matcher, unalias
 from axiom.services.taint import (
     CONSTANT_FACTOR,
     DOM_XSS_RX,
     INNER_HTML_RX,
     SINKS,
     Helper,
+    JsHelper,
     analyze,
     constant_html_writes,
+    js_wrapper_calls,
+    js_wrapper_sinks,
     wrapper_calls,
     wrapper_helper,
     wrapper_sinks,
@@ -148,7 +153,7 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "file_inclusion",
         0.75,
         ("python",),
-        r"(?<![\w.])open\s*\(|\b(?:send_file|send_from_directory)\s*\(",
+        r"(?<![\w.])open\s*\(|\b(?:send_file|send_from_directory|FileResponse)\s*\(",
     ),
     (
         "file_inclusion",
@@ -160,7 +165,8 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "ssrf",
         0.75,
         ("python",),
-        r"\b(?:requests|httpx)\.(?:get|post|put|delete|patch|head|options|request)\s*\(|(?<![\w.])urlopen\s*\(|\burllib\.request\.urlopen\s*\(",
+        r"\b(?:requests|httpx)\.(?:get|post|put|delete|patch|head|options|request)\s*\(|(?<![\w.])urlopen\s*\(|\burllib\.request\.urlopen\s*\("
+        r"|\bHTTPS?Connection\s*\(|\b(?:session|client|http_client)\.(?:get|post|put|patch|delete|head|request|fetch)\s*\(",
     ),
     (
         "ssrf",
@@ -172,9 +178,15 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "open_redirect",
         0.60,
         ("python",),
-        r"\b(?:redirect|HttpResponseRedirect)\s*\(|\.send_header\s*\(",
+        r"\b(?:redirect|HttpResponseRedirect|RedirectResponse|HTTP(?:Found|MovedPermanently|SeeOther|TemporaryRedirect))\s*\(|\.send_header\s*\(",
     ),
-    ("open_redirect", 0.60, _JS, r"\b(?:res|ctx|reply)\.redirect\s*\("),
+    (  # server redirects, a hand-written Location header, and browser navigation
+        "open_redirect",
+        0.60,
+        _JS,
+        r"\b(?:res|ctx|reply|response)\.redirect\s*\(|\bwriteHead\s*\(\s*30\d\s*,"
+        r"|\blocation(?:\.href)?\s*=(?!=)|\blocation\.(?:assign|replace)\s*\(|\bwindow\.open\s*\(",
+    ),
     (
         "ssti",
         0.85,
@@ -185,7 +197,7 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "xss",
         0.75,
         ("python",),
-        r"(?:\breturn|\+=|\bMarkup\s*\(|\bwrite\s*\()(?s:.){0,300}?<[A-Za-z/!]",
+        r"(?:\breturn|\+=|\bMarkup\s*\(|\bmark_safe\s*\(|\bwrite\s*\()(?s:.){0,300}?<[A-Za-z/!]",
     ),
     ("xss", 0.75, _JS, r"\b(?:res|reply)\.(?:send|write|end)\s*\(|\bctx\.body\s*=(?!=)"),
     (
@@ -259,20 +271,28 @@ _REQ: dict[tuple[str, str], tuple[tuple[bool, tuple[str, ...]], ...]] = {
                 "private_key", "privatekey", "credential")),
     ),  # fmt: skip
     ("path_traversal", "python"): ((False, ("../",)),),
-    ("file_inclusion", "python"): ((False, ("open", "send_file", "send_from_directory")),),
+    ("file_inclusion", "python"): (
+        (False, ("open", "send_file", "send_from_directory", "FileResponse")),
+    ),
     ("file_inclusion", "javascript"): (
         (False, ("readFile", "createReadStream", "readdir", "sendFile", "sendfile", "download")),
     ),
-    ("ssrf", "python"): ((False, ("requests.", "httpx.", "urlopen")),),
+    ("ssrf", "python"): (
+        (False, ("requests.", "httpx.", "urlopen", "Connection", "session.", "client.")),
+    ),
     ("ssrf", "javascript"): (
         (False, ("fetch", "axios", "needle", "got", "request", "superagent", "http")),
     ),
-    ("open_redirect", "python"): ((False, ("redirect", "HttpResponseRedirect", ".send_header")),),
-    ("open_redirect", "javascript"): ((False, ("res.redirect", "ctx.redirect", "reply.redirect")),),
+    ("open_redirect", "python"): (
+        (False, ("redirect", "Redirect", "HTTPFound", "HTTPMoved", "HTTPSeeOther", ".send_header")),
+    ),
+    ("open_redirect", "javascript"): (
+        (False, (".redirect", "writeHead", "location", "window.open")),
+    ),
     ("ssti", "python"): (
         (False, ("render_template_string", ".format", "Template", "from_string")),
     ),
-    ("xss", "python"): ((False, ("return", "+=", "Markup", "write")), (False, ("<",))),
+    ("xss", "python"): ((False, ("return", "+=", "Markup", "mark_safe", "write")), (False, ("<",))),
     ("xss", "javascript"): (
         (False, ("res.send", "res.write", "res.end", "reply.send", "reply.write", "ctx.body")),
     ),
@@ -303,7 +323,7 @@ _REQ: dict[tuple[str, str], tuple[tuple[bool, tuple[str, ...]], ...]] = {
     ("rust_command", "rust"): ((False, ("Command::new",)),),
 }
 _Req = tuple[tuple[bool, tuple[str, ...]], ...]
-_Rule = tuple[str, float, "re.Pattern[str] | SecretMatcher", bool, _Req]
+_Rule = tuple[str, float, "Matcher | SecretMatcher", bool, _Req]
 _SIGNALS: dict[str, list[_Rule]] = {lang: [] for lang in _ALL}
 _SEV: dict[str, float] = {}
 for _name, _w, _langs, _rx in _SIGNAL_DEFS:
@@ -316,6 +336,10 @@ for _name, _w, _langs, _rx in _SIGNAL_DEFS:
     for _lang in _langs:
         _SIGNALS[_lang].append((_public, _w, _pat, _name in _STRING_SIGNALS, _req))
     _SEV[_public] = _w
+for _name, _w, _langs, _matcher, _needs_str, _req in EXTRA_RULES:
+    for _lang in _langs:
+        _SIGNALS[_lang].append((_name, _w, _matcher, _needs_str, _req))
+    _SEV[_name] = _w
 
 
 _PY_RX = re.compile(
@@ -1443,6 +1467,7 @@ class GNNEngine:
             GraphEdge(ids[s], ids[t], kind, w, conf) for (s, t), (kind, w, conf) in resolved.items()
         ]
         graph.edges += flows
+        self._js_wrapper_sinks(functions, graph, resolved, signal_names, sev_lists, taints, dropped)
         callers: list[list[str]] = [[] for _ in range(n)]
         fan_in = np.zeros(n, np.int64)
         fan_out = np.zeros(n, np.int64)
@@ -1514,6 +1539,8 @@ class GNNEngine:
         """
         rules = _SIGNALS.get(fn.language)
         text = fn.source_text
+        if fn.language == "python" and fn.imports:
+            text = unalias(text, fn.imports)
         if not rules or not text:
             return [], [], {}, []
         # Masking only blanks characters, so a literal absent from the raw text is absent from both
@@ -1589,14 +1616,21 @@ class GNNEngine:
             if fn.language == "python":
                 by_file.setdefault(fn.file_path, []).append(i)
         file_helpers: dict[str, dict[str, Helper]] = {}
+        methods: dict[tuple[str, str], dict[str, Helper]] = defaultdict(dict)
         helper_id: dict[tuple[str, str], str] = {}
         for path, idxs in by_file.items():
             helpers: dict[str, Helper] = {}
             for i in idxs:
                 fn = functions[i]
-                if dropped[i] and fn.source_text and fn.qualified_name == fn.function_name:
+                if not (dropped[i] and fn.source_text):
+                    continue
+                if fn.qualified_name == fn.function_name:
                     helpers |= wrapper_sinks(fn.source_text, dropped[i], fn.function_name)
                     helper_id[(path, fn.function_name)] = fn.id
+                elif fn.class_name:  # a method, called as `self.name(..)` by its class
+                    found = wrapper_sinks(fn.source_text, dropped[i], fn.function_name)
+                    for name, helper in found.items():
+                        methods[(path, fn.class_name)][f"self.{name}"] = helper
             if helpers:
                 file_helpers[path] = helpers
 
@@ -1669,6 +1703,13 @@ class GNNEngine:
         for idxs in by_file.values():
             for i in idxs:
                 fn = functions[i]
+                own_methods = methods.get((fn.file_path, fn.class_name))
+                if (
+                    own_methods
+                    and fn.source_text
+                    and (kinds := wrapper_calls(fn.source_text, fn.decorators, own_methods))
+                ):
+                    apply(i, kinds)
                 vis = visible(fn) if fn.source_text else {}
                 if not vis:
                     continue
@@ -1683,6 +1724,57 @@ class GNNEngine:
                     ):
                         flows.append(GraphEdge(fn.id, helper_id[(home, real)], DATA_FLOWS_TO))
         return flows
+
+    @staticmethod
+    def _js_wrapper_sinks(
+        functions: list[ParsedFunction],
+        graph: IntentGraph,
+        resolved: dict[tuple[int, int], tuple[str, float, str]],
+        signal_names: list[list[str]],
+        sev_lists: list[list[float]],
+        taints: list[dict[str, str]],
+        dropped: list[list[str]],
+    ) -> None:
+        """JS/TS counterpart of `_wrapper_sinks`, over non-guessed call edges: a caller that
+        hands request data to a callee whose parameter reaches a sink gets that sink."""
+        calls = [
+            (s, t)
+            for (s, t), (_, _, conf) in resolved.items()
+            if conf != GUESS and s != t and functions[s].language in _JS
+        ]
+        helpers: dict[int, JsHelper] = {}
+        for t in {t for _, t in calls}:
+            fn = functions[t]
+            if not dropped[t] or fn.language not in _JS:
+                continue
+            code, nocomment = mask_source(fn.source_text, fn.language)
+            hits: dict[str, tuple[str, re.Match[str]]] = {}
+            for name, _, pat, needs_str, _ in _SIGNALS[fn.language]:
+                view = nocomment if needs_str else code
+                if name in dropped[t] and name not in hits and (m := pat.search(view)):
+                    hits[name] = (view, m)
+            if reach := js_wrapper_sinks(fn.source_text, hits):
+                helpers[t] = reach
+        for _ in range(3):  # shortcut: helper chains up to 4 calls deep, as for Python
+            grew = False
+            for s, t in calls:
+                if t not in helpers:
+                    continue
+                fed, reach = js_wrapper_calls(
+                    functions[s].source_text, functions[t].function_name, helpers[t]
+                )
+                for kind in sorted(fed - set(signal_names[s])):
+                    signal_names[s].append(kind)
+                    sev_lists[s].append(_SEV[kind])
+                    taints[s][kind] = "tainted"
+                    graph.nodes[functions[s].id].features["taint"] = taints[s]
+                own = helpers.get(s, {})
+                merged = {k: own.get(k, set()) | reach.get(k, set()) for k in {*own, *reach}}
+                if merged != own:
+                    helpers[s] = merged
+                    grew = True
+            if not grew:
+                break
 
     # ── scoring ─────────────────────────────────────────
     @staticmethod

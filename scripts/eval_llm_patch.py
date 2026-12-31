@@ -55,32 +55,6 @@ def model_missing() -> str | None:
     return None if s.llm_patch_model in names else f"model {s.llm_patch_model} not pulled"
 
 
-def rejection(gen: Any, ctx: Any, fn: Any, reply: str | None, f: Any) -> str:
-    """The first of the product's gates an LLM reply does not get through."""
-    if reply is None:
-        return "no reply (error or timeout)"
-    try:
-        body = ast.parse(reply).body
-    except (SyntaxError, ValueError):
-        return "reply is not Python"
-    if len(body) != 1 or not patch_service._same_signature(fn, body[0]):
-        return "not one function with the same name, signature and decorators"
-    s, e = patch_service._top_ranges(ctx, [fn])[0]
-    indent = ctx.code[s : s + fn.col_offset]
-    text = patch_service._indented(reply.rstrip("\n"), indent)
-    applied = patch_service._apply(ctx.code, [patch_service.Edit(s, e, text)])
-    assert applied is not None  # one edit cannot overlap
-    patched, spans = applied
-    before = sum(x.pattern == f.pattern for x in patch_service._detect_all(ctx))
-    checks = patch_service._verify(ctx, f, [patch_service.Edit(s, e, text)], patched, spans, before)
-    for key in patch_service._GATE_KEYS:
-        if not checks[key]:
-            return f"gate {key}"
-    if patch_service._new_findings(ctx, patched):
-        return "introduces a new finding"
-    return "property check failed"
-
-
 def checkable(code: str, fn_name: str, pattern: str) -> bool:
     """Whether the product's property check could run at all for this function and pattern."""
     return (
@@ -129,33 +103,18 @@ def measure(cache: Path) -> list[dict[str, Any]]:
                 )  # fmt: skip
                 state = patch_service._LlmState(time.monotonic() + llm_patch.TIMEOUT_S)
                 state.tried = tried
-                repeat = found is not None and id(found[0]) in tried
                 start, asked_before = time.monotonic(), len(replies)
-                cand = gen._llm_candidate(ctx, f, base, before[f.pattern], (a, b), state)
+                cand, why = gen._llm_candidate(ctx, f, base, before[f.pattern], (a, b), state)
                 asked = len(replies) > asked_before
                 if cand is not None:
                     result = "verified" if cand.verified else "unverified"
-                    why = None
                 else:
                     result = "rejected"
-                    if asked:
-                        assert found is not None
-                        why = rejection(gen, ctx, found[0], replies[-1], f)
-                    else:
-                        why = (
-                            "module level: no function to rewrite"
-                            if found is None
-                            else (
-                                "function already sent once (product sends one call per function)"
-                                if repeat
-                                else "not sent"
-                            )
-                        )
                 rows.append(
                     {"repo": name, "file": rel, "line": f.line, "pattern": f.pattern,
                      "function": found[1] if found else None, "asked": asked,
                      "checkable": found is not None and checkable(code, found[1], f.pattern),
-                     "outcome": result, "rejected_by": why,
+                     "outcome": result, "rejected_by": why or None,
                      "seconds": round(time.monotonic() - start, 1),
                      "property_check": cand.test_results.get("property_check")
                      if cand and cand.test_results else None}

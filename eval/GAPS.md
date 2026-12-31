@@ -6,9 +6,10 @@
 - Held out: the CVE rows use only repos hashed into the test split. Dead-code history uses jinja,
   werkzeug, httpx and flask as held-out repos. Corpus and call-graph rows are tuning repos.
 - Clone "spec conformance" compares AXIOM with a second implementation of its own definition.
-  The hand-labelled and jscpd rows are the independent ones.
-- The hand labels were written by an AI agent (`eval/clones/labels.json`, protocol inside); a
-  human should review them.
+  Only the jscpd row is independent of AXIOM.
+- The hand-label rows are UNREVIEWED: an AI agent wrote them (`eval/clones/labels.json`), not
+  blind. They count once the owner fills every verdict in `eval/clones/to_label.md`, which names
+  no sample.
 - The LLM gates are AXIOM's own gates, by definition of the metric.
 - Embed and SIMILAR-edge benchmarks have not merged: pending, no numbers. The GNN rows are the
   recorded result of a model that has since been removed (`eval/cve/manifest.json`).
@@ -44,10 +45,10 @@ the precision of what is flagged; report ROC-AUC without gating on it.
 - Recall on removals that commit messages call unused or dead is the honest number, and it is
   low at high+medium. Misses are listed in `eval/dead_code/results.json` (`history_cases`):
   `click/core.py:Command._format_extra_help`, `click/_optparse.py:OptionParser.get_option_group`,
-  `httpx/concurrency/base.py:BaseEvent.is_set`, `jinja2/optimizer.py:ContextStack.undef`,
+  `httpx/concurrency/base.py:BaseEvent.is_set`,
   `click/utils.py:_get_binary_stream`. Causes: the name exists elsewhere, so a name match
   keeps it alive or demotes it to low. Resolve the receiver type instead of matching names.
-  Some commits in this set say "unused imports" and remove whole classes; they are kept, unfiltered.
+  Commits that only say "unused imports" are left out of this set.
 - medium precision: wrong on methods the standard library calls by protocol
   (`click/_compat.py:_FixupStream.read1`, `requests/cookies.py:MockRequest.has_header`,
   `click/testing.py:EchoingStdin.read1`). Treat duck-typed protocols as entry points.
@@ -74,7 +75,7 @@ the precision of what is flagged; report ROC-AUC without gating on it.
 
 ### 4. Clone recall
 
-- Against the hand labels recall is much lower than against the spec oracle: people call
+- Against the unreviewed hand labels recall is much lower than against the spec oracle: people call
   near-identical tests and sibling decorator methods clones well below Jaccard 0.85. Misses are in
   `results.json` (`labelled.misses`). Decide whether AXIOM should report that class.
 - Against the spec oracle, each miss carries its cause (`misses[].cause`): mostly the regex
@@ -85,11 +86,9 @@ the precision of what is flagged; report ROC-AUC without gating on it.
 
 ### 5. Call graph recall
 
-- decorator-returned objects: calls to `click/core.py:Group.command` and `Group.group`, uses of
-  `pass_context`.
-- methods on values of unknown type: `Request.prepare`, `Response.json`, `Session.get`.
-- properties read on locals: `Result.output`, `Response.content`. Type the result of
-  `runner.invoke(...)` and `requests.get(...)`.
+- Work to try, not a measured breakdown of the misses: calls through decorator-returned objects,
+  methods on values of unknown type, and properties read on locals (type the results of factory
+  calls).
 
 ### 6. Vulnerability precision and recall on the corpus
 

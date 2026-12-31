@@ -74,11 +74,13 @@ def row(
         status = "NOT MEASURED"
     elif target is None:
         status = "info"
+    elif hi is not None and hi < target:
+        status = "FAIL"  # even the best plausible value misses, however few the cases
     elif n is not None and n < MIN_N:
         status = "INSUFFICIENT"
     elif lo is not None and lo >= target:
         status = "PASS"
-    elif (value if hi is None else hi) < target:
+    elif hi is None and value < target:
         status = "FAIL"
     else:
         status = "INSUFFICIENT"
@@ -204,8 +206,11 @@ def clone_rows(d: dict[str, Any]) -> list[Row]:
     labelled = d.get("labelled")
     if labelled:
         who = f"labelled by {labelled['labelled_by']}"
-        out.append(prop("core", "clone precision, hand labels", labelled["precision"], CORE, who))
-        out.append(prop("core", "clone recall, hand labels", labelled["recall"], CORE, who))
+        for metric in ("precision", "recall"):
+            got = prop("core", f"clone {metric}, hand labels", labelled[metric], CORE, who)
+            if not labelled.get("blind_human"):
+                got |= {"status": "UNREVIEWED (not independent)", "goal": None}
+            out.append(got)
     else:
         out.append(row("core", "clone precision/recall, hand labels", None, CORE))
     return out
@@ -278,8 +283,10 @@ def cve_rows(d: dict[str, Any]) -> list[Row]:
     ]  # fmt: skip
     out += [prop("cve", f"  detected: {c}", p, CVE_TARGET) for c, p in cwe["by_class"].items()]
     one = d["single_function_fixes"]
-    out.append(row("cve", "rule risk ROC-AUC, single-function fixes", one["roc_auc"], CVE_TARGET,
-                   n=one["snapshots"], note="less label noise"))  # fmt: skip
+    roc1 = one["roc_auc"]
+    out.append(row("cve", "rule risk ROC-AUC, single-function fixes", roc1["value"], CVE_TARGET,
+                   lo=roc1["lo"], hi=roc1["hi"], n=one["snapshots"],
+                   note="less label noise"))  # fmt: skip
     out.append(prop("cve", "CVE function detected, single-function fixes",
                     one["cwe_detection"], CVE_TARGET, "less label noise"))  # fmt: skip
     return out

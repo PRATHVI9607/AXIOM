@@ -57,6 +57,7 @@ COVERAGE = "coverage==7.18.1"
 BANDS = ("high", "medium", "low")
 _REMOVAL = r"(remov|delet|drop|clean).{0,40}(unused|dead|obsolete|leftover|unnecessary)|unused"
 _DECLARED = re.compile(r"\b(remov|delet|drop)\w*\b.{0,40}\b(unused|dead)\b", re.I)
+_UNUSED_IMPORTS = re.compile(r"\b(unused|dead)\s+imports?\b", re.I)
 _IGNORABLE = {"staticmethod", "classmethod", "property", "cached_property", "lru_cache", "cache",
               "wraps", "contextmanager", "asynccontextmanager", "setter", "overload"}  # fmt: skip
 _DOTTED = re.compile(r"^[A-Za-z_][\w.]*(:[A-Za-z_][\w.]*)?$")
@@ -96,9 +97,15 @@ def is_test_path(rel: str) -> bool:
     )
 
 
+def declares_removal(subject: str) -> bool:
+    """Whether a commit subject says it removes unused code, not merely unused imports."""
+    return bool(_DECLARED.search(_UNUSED_IMPORTS.sub("imports", subject)))
+
+
 def is_product(rel: str) -> bool:
-    """Shipped code: tests, docs tooling and examples are outside the dead-code question."""
-    return not is_test_path(rel) and not rel.startswith(("docs/", "examples/"))
+    """Shipped code: tests, docs tooling, examples and benchmarks are outside the question."""
+    outside = ("docs/", "examples/", "bench/", "benchmarks/")
+    return not is_test_path(rel) and not rel.startswith(outside)
 
 
 def files_under(root: Path, *suffixes: str) -> list[Path]:
@@ -534,7 +541,7 @@ def history_rows(name: str, work: Path, limit: int) -> list[dict[str, Any]]:
         git("clone", "-q", url, str(repo), cwd=repo.parent)
     rows: list[dict[str, Any]] = []
     for sha, subject, gone in removed_as_unused(repo, head, limit):
-        declared = bool(_DECLARED.search(subject))
+        declared = declares_removal(subject)
         if declared:  # a function that only moved to another file was not removed
             git("checkout", "-q", "--detach", "--force", sha, cwd=repo)
             kept = {d.name for d in scan(repo)[0]}

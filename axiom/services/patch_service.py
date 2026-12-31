@@ -1940,7 +1940,7 @@ class PatchGenerator:
             if ctx is not None and f.edits:
                 self._attach_patch(ctx, f, cand, counts[f.pattern], (a, b))
             if ctx is not None and not cand.verified:
-                alt = self._llm_candidate(ctx, f, cand, counts[f.pattern], (a, b), llm)
+                alt, _ = self._llm_candidate(ctx, f, cand, counts[f.pattern], (a, b), llm)
                 if alt is not None:
                     cand = alt
             out.append(cand)
@@ -2000,35 +2000,40 @@ class PatchGenerator:
         before: int,
         region: tuple[int, int],
         llm: _LlmState,
-    ) -> PatchCandidate | None:
+    ) -> tuple[PatchCandidate | None, str]:
         """Local-LLM rewrite of the enclosing function.
 
         Rejected unless it is one function with the original name and signature, compiles, drops
         the finding and adds no finding of any pattern. It is ``verified`` only when the opt-in
         property check also passed; otherwise it stays an unverified suggestion.
+        The second value says why there is no candidate ("" when there is one).
         """
         found = _enclosing_function(ctx, f.line)
-        if found is None or not llm_patch.enabled():
-            return None
+        if found is None:
+            return None, "module level: no function to rewrite"
+        if not llm_patch.enabled():
+            return None, "LLM patches disabled"
         fn = found[0]
         remaining = llm.deadline - time.monotonic()
-        if id(fn) in llm.tried or remaining <= 0:  # one call per function, bounded per file
-            return None
+        if id(fn) in llm.tried:  # one call per function
+            return None, "function already sent once (one call per function)"
+        if remaining <= 0:  # bounded per file
+            return None, "out of time for this file"
         llm.tried.add(id(fn))
         s, e = _top_ranges(ctx, [fn])[0]
         indent = ctx.code[s : s + fn.col_offset]
         if indent.strip():  # `class A: def f(self): ...` on one line: no block to replace
-            return None
+            return None, "one-line class definition"
         source = _dedented(ctx.code[s:e], indent)
         new = llm_patch.suggest(f.pattern, f.description, source, timeout=remaining)
         if new is None:
-            return None
+            return None, "no reply (error or timeout)"
         try:
             body = ast.parse(new).body
         except (SyntaxError, ValueError, RecursionError, MemoryError):
-            return None
+            return None, "reply is not Python"
         if len(body) != 1 or not _same_signature(fn, body[0]):
-            return None
+            return None, "not one function with the same name, signature and decorators"
         cand = PatchCandidate(**{**base.__dict__, "source": "llm"})
         fin = _Finding(
             f.pattern,
@@ -2040,14 +2045,17 @@ class PatchGenerator:
         )
         self._attach_patch(ctx, fin, cand, before, region)
         checks = cand.test_results or {}
-        if not cand.patched_file or not all(checks.get(k) for k in _GATE_KEYS):
-            return None
-        if checks.get("property_check") == "failed" or _new_findings(ctx, cand.patched_file):
-            return None
+        failed = next((k for k in _GATE_KEYS if not checks.get(k)), None)
+        if failed or not cand.patched_file:
+            return None, f"gate {failed}" if failed else "edit did not apply"
+        if checks.get("property_check") == "failed":
+            return None, "property check failed"
+        if _new_findings(ctx, cand.patched_file):
+            return None, "introduces new finding"
         cand.verified = checks.get("property_check") == "passed"
         if not cand.verified:
             cand.description += " LLM suggestion: needs review (not verified)."
-        return cand
+        return cand, ""
 
     def apply_all(self, code: str, candidates: list[PatchCandidate]) -> str:
         """Apply every verified, non-overlapping candidate to ``code``; the result always compiles."""

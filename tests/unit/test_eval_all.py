@@ -189,3 +189,80 @@ def test_cve_summary_is_json_serialisable() -> None:
     }  # fmt: skip
     out = json.loads(json.dumps(eval_cve_rules.summarise([sample, sample | {"repo": "o/s"}], 20)))
     assert out["gate_precision"]["k"] == 2 and out["single_function_fixes"]["snapshots"] == 2
+    roc = out["single_function_fixes"]["roc_auc"]
+    assert roc["lo"] <= roc["value"] <= roc["hi"]
+
+
+def test_upper_bound_below_target_fails_whatever_the_count() -> None:
+    """Regression: ssrf 0/13 was INSUFFICIENT although even its upper bound misses the target."""
+    p = proportion(0, 13)
+    got = eval_all.row("cve", "ssrf", p["value"], 0.85, lo=p["lo"], hi=p["hi"], n=13)
+    assert got["status"] == "FAIL"
+
+
+def _clone_repo() -> dict:
+    def pair(i: int, **extra: object) -> dict:
+        return {"repo": "r", "a": f"m.py:{i}", "b": f"n.py:{i}", **extra}
+
+    return {
+        "r": {
+            "reported": [pair(1), pair(2)],
+            "candidates": [pair(1, found=True), pair(3, found=False)],
+        }
+    }
+
+
+def test_drawn_labels_are_blind_and_keep_both_tags() -> None:
+    """Regression: the drawn file said which sample a pair came from, and a pair in both
+    samples lost its candidate tag."""
+    rows, key = eval_clones.draw_labels(_clone_repo())
+    assert all(set(r) == {"id", "repo", "a", "b", "verdict"} for r in rows)
+    both = next(r["id"] for r in rows if r["a"] == "m.py:1")
+    assert key[both] == ["candidate", "reported"]
+    for r in rows:
+        r["verdict"] = "clone"
+    labels = {"labelled_by": "x", "blind_human": False, "pairs": rows}
+    got = eval_clones.judged(_clone_repo(), labels, key)
+    assert (got["precision"]["k"], got["precision"]["n"]) == (2, 2)
+    assert (got["recall"]["k"], got["recall"]["n"]) == (1, 2)
+
+
+def test_sheet_shows_whole_functions_and_reads_verdicts_back(tmp_path: Path) -> None:
+    body = "def f(x):\n" + "".join(f"    x += {i}\n" for i in range(30)) + "    return x\n"
+    (tmp_path / "r").mkdir()
+    (tmp_path / "r" / "m.py").write_text(body)
+    pairs = [{"id": "abc123", "repo": "r", "a": "m.py:1", "b": "m.py:1", "verdict": None}]
+    sheet = eval_clones.render_sheet(pairs, tmp_path)
+    assert "x += 29" in sheet and "reported" not in sheet and "candidate" not in sheet
+    assert eval_clones.parse_sheet(sheet) == {"abc123": None}
+    assert eval_clones.parse_sheet(sheet.replace("verdict:", "verdict: unsure")) == {
+        "abc123": "unsure"
+    }
+
+
+def test_unreviewed_hand_labels_are_not_a_result() -> None:
+    p = {"value": 1.0, "lo": 0.99, "hi": 1.0, "k": 500, "n": 500}
+    labelled = {"labelled_by": "an AI", "blind_human": False, "precision": p, "recall": p}
+    data = {"precision": p, "strata": {}, "recall": p, "recall_type12": p, "recall_type3": p,
+            "recall_jscpd": p, "labelled": labelled}  # fmt: skip
+    rows = [r for r in eval_all.clone_rows(data) if "hand" in r["metric"]]
+    assert [r["status"] for r in rows] == ["UNREVIEWED (not independent)"] * 2
+    assert all(r["goal"] is None for r in rows)
+
+
+def test_declared_removals_and_product_paths() -> None:
+    assert not dead.declares_removal("removed unused imports")
+    assert dead.declares_removal("Remove unused imports and dead code")
+    assert dead.declares_removal("Remove the unused private stream helpers")
+    assert not dead.is_product("bench/run.py") and not dead.is_product("benchmarks/x/y.py")
+    assert dead.is_product("src/pkg/benchmark.py")
+
+
+def test_check_fails_on_a_stale_summary_and_writes_nothing(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(eval_all, "ROOT", tmp_path)
+    (tmp_path / "eval").mkdir()
+    assert eval_all.main([]) == 0 and eval_all.main(["--check"]) == 0
+    summary = tmp_path / "eval" / "SUMMARY.md"
+    summary.write_text("old\n")
+    assert eval_all.main(["--check"]) == 1
+    assert summary.read_text() == "old\n"

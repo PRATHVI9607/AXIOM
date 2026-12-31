@@ -14,10 +14,12 @@ from __future__ import annotations
 import argparse
 import ast
 import difflib
+import hashlib
 import io
 import json
 import keyword
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +39,7 @@ MIN_LINES, MIN_TOKENS = 5, 40  # the product's published size floor
 PER_STRATUM = 100
 JSCPD_PIN = ROOT / "eval" / "clones" / "jscpd"  # package.json + lock with integrity hashes
 LABELS = ROOT / "eval" / "clones" / "labels.json"
+SHEET = ROOT / "eval" / "clones" / "to_label.md"
 OFFSET_SLACK = 2  # lines
 _SKIP = {tokenize.COMMENT, tokenize.NL, tokenize.ENCODING, tokenize.ENDMARKER}
 
@@ -327,43 +330,101 @@ def measure(name: str, work: Path, jscpd: Path) -> dict[str, Any]:
     }
 
 
-def draw_labels(per_repo: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    """The seeded samples to be judged by reading the code, shuffled and without any verdict."""
+def draw_labels(
+    per_repo: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, list[str]]]:
+    """The seeded samples to judge, shuffled, and which sample(s) each pair belongs to.
+
+    The second value is the key: it is derived again at scoring time and never written where
+    the labeller can see it.
+    """
     reported = [r for d in per_repo.values() for r in d["reported"]]
     candidates = [r for d in per_repo.values() for r in d["candidates"]]
     rng = random.Random(1)
-    picked = {
-        (r["repo"], r["a"], r["b"]): "reported"
-        for r in rng.sample(reported, min(40, len(reported)))
-    }
-    for r in rng.sample(candidates, min(60, len(candidates))):
-        picked.setdefault((r["repo"], r["a"], r["b"]), "candidate")
-    rows = [
-        {"repo": repo, "a": a, "b": b, "sample": sample, "clone": None}
-        for (repo, a, b), sample in picked.items()
+    rows: dict[str, dict[str, Any]] = {}
+    key: dict[str, set[str]] = {}
+    for tag, pool, size in (("reported", reported, 40), ("candidate", candidates, 60)):
+        for r in rng.sample(pool, min(size, len(pool))):
+            ident = hashlib.sha256(f"{r['repo']} {r['a']} {r['b']}".encode()).hexdigest()[:8]
+            row = {"id": ident, "repo": r["repo"], "a": r["a"], "b": r["b"], "verdict": None}
+            rows.setdefault(ident, row)
+            key.setdefault(ident, set()).add(tag)
+    shuffled = list(rows.values())
+    rng.shuffle(shuffled)
+    return shuffled, {i: sorted(tags) for i, tags in key.items()}
+
+
+def body(source: Path, line: int) -> str:
+    """The whole function defined at `line`, without docstring and decorators."""
+    for n in ast.walk(ast.parse(source.read_text())):
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.lineno == line:
+            if ast.get_docstring(n) and len(n.body) > 1:
+                n.body = n.body[1:]
+            n.decorator_list = []
+            return ast.unparse(n)
+    raise ValueError(f"no function at {source}:{line}")
+
+
+def render_sheet(pairs: list[dict[str, Any]], snap: Path) -> str:
+    """The blind labelling sheet: whole functions, no hint of who proposed a pair."""
+    out = [
+        "# Clone pairs to label (blind, one owner)",
+        "",
+        "Write `clone`, `not` or `unsure` after each verdict line. clone = at least 70% of the",
+        "longer body's statements correspond one to one (names, literals or small edits may",
+        "differ), so a fix to one would likely be needed in the other.",
     ]
-    rng.shuffle(rows)
-    return rows
+    for r in pairs:
+        out += ["", f"## {r['id']}", "verdict:"]
+        for side in (r["a"], r["b"]):
+            file, line = side.rsplit(":", 1)
+            code = body(snap / r["repo"] / file, int(line))
+            out += ["", f"`{r['repo']}/{side}`", "", "```python", code, "```"]
+    return "\n".join(out) + "\n"
 
 
-def judged(per_repo: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
-    """Precision and recall against the labels committed in labels.json."""
-    if not LABELS.exists():
-        return None
-    data = json.loads(LABELS.read_text())
-    labels = [r for r in data["pairs"] if r["clone"] is not None]
+def parse_sheet(text: str) -> dict[str, str | None]:
+    """Verdict per pair id as written in the sheet; None where it is still blank."""
+    out: dict[str, str | None] = {}
+    for ident, verdict in re.findall(r"^## (\w+)\nverdict:[ \t]*(.*)$", text, re.M):
+        verdict = verdict.strip().lower()
+        if verdict not in ("", "clone", "not", "unsure"):
+            raise ValueError(f"pair {ident}: unknown verdict {verdict!r}")
+        out[ident] = verdict or None
+    return out
+
+
+def committed_labels(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The owner's verdicts once every sheet row is filled, else the unreviewed ones."""
+    got = parse_sheet(SHEET.read_text()) if SHEET.exists() else {}
+    if got and set(got) != {r["id"] for r in rows}:
+        raise ValueError(f"{SHEET} does not match the drawn pairs; redraw it")
+    if got and all(got.values()):
+        pairs = [r | {"verdict": got[r["id"]]} for r in rows]
+        return {"labelled_by": "the owner, from the blind sheet", "blind_human": True,
+                "pairs": pairs}  # fmt: skip
+    return json.loads(LABELS.read_text()) if LABELS.exists() else None
+
+
+def judged(
+    per_repo: dict[str, dict[str, Any]], labels: dict[str, Any], key: dict[str, list[str]]
+) -> dict[str, Any]:
+    """Precision and recall against hand verdicts; `unsure` counts for neither."""
     seen = {(r["repo"], r["a"], r["b"]): r for d in per_repo.values() for r in d["candidates"]}
-    precision = [r for r in labels if r["sample"] == "reported"]
+    rows = [r for r in labels["pairs"] if r["verdict"] in ("clone", "not")]
+    precision = [r for r in rows if "reported" in key.get(r["id"], [])]
     truth = [
-        seen[key] | {"repo": r["repo"]}
-        for r in labels
-        if r["sample"] == "candidate"
-        and r["clone"]
-        and (key := (r["repo"], r["a"], r["b"])) in seen
+        seen[pair] | {"repo": r["repo"]}
+        for r in rows
+        if "candidate" in key.get(r["id"], [])
+        and r["verdict"] == "clone"
+        and (pair := (r["repo"], r["a"], r["b"])) in seen
     ]
     return {
-        "labelled_by": data["labelled_by"],
-        "precision": clustered(precision, lambda r: bool(r["clone"])),
+        "labelled_by": labels["labelled_by"],
+        "blind_human": labels["blind_human"],
+        "unsure": sum(r["verdict"] == "unsure" for r in labels["pairs"]),
+        "precision": clustered(precision, lambda r: r["verdict"] == "clone"),
         "recall": clustered(truth, lambda r: bool(r["found"])),
         "misses": [r for r in truth if not r["found"]],
     }
@@ -383,6 +444,8 @@ def summarise(per_repo: dict[str, dict[str, Any]]) -> dict[str, Any]:
     def recall(rows: list[dict[str, Any]]) -> dict[str, Any]:
         return clustered(rows, lambda r: r["found"])
 
+    rows, key = draw_labels(per_repo)
+    labels = committed_labels(rows)
     truth = [r for d in per_repo.values() for r in d["truth"]]
     other = [r for d in per_repo.values() for r in d["jscpd"]]
     return {
@@ -392,7 +455,7 @@ def summarise(per_repo: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "recall_type12": recall([r for r in truth if r["identical"]]),
         "recall_type3": recall([r for r in truth if not r["identical"]]),
         "recall_jscpd": recall(other),
-        "labelled": judged(per_repo),
+        "labelled": judged(per_repo, labels, key) if labels else None,
         "false_positives": [r for r in sample if not r["true"]],
         "misses": [r for r in truth if not r["found"]],
         "jscpd_misses": [r for r in other if not r["found"]],
@@ -402,7 +465,9 @@ def summarise(per_repo: dict[str, dict[str, Any]]) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--work", type=Path, required=True)
-    ap.add_argument("--draw-labels", action="store_true", help="redraw the pairs to hand-label")
+    ap.add_argument(
+        "--draw-labels", action="store_true", help="rewrite the blind sheet to_label.md"
+    )
     ap.add_argument("--out", type=Path, default=ROOT / "eval" / "clones" / "results.json")
     a = ap.parse_args(argv)
     work = a.work.resolve()
@@ -410,9 +475,9 @@ def main(argv: list[str] | None = None) -> int:
     jscpd, version = install_jscpd(work)
     per_repo = {name: measure(name, work, jscpd) for name in PINNED}
     if a.draw_labels:
-        LABELS.write_text(
-            json.dumps({"labelled_by": None, "pairs": draw_labels(per_repo)}, indent=1) + "\n"
-        )
+        if SHEET.exists() and any(parse_sheet(SHEET.read_text()).values()):
+            raise SystemExit(f"{SHEET} already holds verdicts; move it away first")
+        SHEET.write_text(render_sheet(draw_labels(per_repo)[0], work / "snap"))
     write_result(
         a.out,
         {

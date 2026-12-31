@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import dataclasses
+import time
 
 import httpx
 import pytest
@@ -424,3 +425,27 @@ def test_llm_reaches_methods_and_async_functions(env, monkeypatch, code, reply, 
     if qualname == "Repo.run":  # siblings untouched, string content not re-indented
         assert patched.startswith("def run(cur, x):\n    return 1\n")
         assert '"""\nkept at column zero\n"""' in patched and "    def other(self):" in patched
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        (None, "no reply (error or timeout)"),
+        ("def run(c:\n", "reply is not Python"),
+        ("def other(c):\n    return 1\n", "not one function with the same name, signature"),
+        ("def run(c):\n    os.system(c)\n    return 1\n", "gate pattern_removed"),
+    ],
+)
+def test_llm_candidate_says_why_it_rejected(env, monkeypatch, reply, reason):
+    env(**LLM)
+    monkeypatch.setattr(llm_patch, "suggest", lambda *a, **k: reply)
+    generator = PatchGenerator()
+    ctx, findings = generator._findings(CODE_OS, "python")
+    f = findings[0]
+    base = patch_service.PatchCandidate(
+        pattern=f.pattern, original="", patched="", confidence=1.0, line=f.line,
+        end_line=f.end_line, description="", file_path="a.py",
+    )  # fmt: skip
+    state = patch_service._LlmState(time.monotonic() + 60)
+    cand, why = generator._llm_candidate(ctx, f, base, 1, (0, 0), state)
+    assert cand is None and why.startswith(reason)

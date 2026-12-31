@@ -248,8 +248,8 @@ def average_precision(y: np.ndarray, s: np.ndarray) -> float:
     return float((np.diff(tp, prepend=0) * tp / n).sum() / tp[-1])
 
 
-def summarise(samples: list[dict[str, Any]], rounds: int = 500) -> dict[str, Any]:
-    """Ranking quality (intervals resample whole repos) and per-class detection rates."""
+def ranking(samples: list[dict[str, Any]], rounds: int) -> dict[str, dict[str, float]]:
+    """ROC and PR AUC over all functions; intervals resample whole repos."""
     y = np.concatenate([s["label"] for s in samples]).astype(float)
     risk = np.concatenate([s["risk"] for s in samples]).astype(float)
     repo = np.concatenate([[s["repo"]] * len(s["label"]) for s in samples])
@@ -260,7 +260,17 @@ def summarise(samples: list[dict[str, Any]], rounds: int = 500) -> dict[str, Any
         idx = np.concatenate([groups[g] for g in rng.integers(len(groups), size=len(groups))])
         draws.append((roc_auc(y[idx], risk[idx]), average_precision(y[idx], risk[idx])))
     lo, hi = np.quantile(np.array(draws), [0.025, 0.975], axis=0)
+    return {
+        "roc_auc": {"value": roc_auc(y, risk), "lo": float(lo[0]), "hi": float(hi[0])},
+        "pr_auc": {"value": average_precision(y, risk), "lo": float(lo[1]), "hi": float(hi[1])},
+    }
 
+
+def summarise(samples: list[dict[str, Any]], rounds: int = 500) -> dict[str, Any]:
+    """Ranking quality (intervals resample whole repos) and per-class detection rates."""
+    y = np.concatenate([s["label"] for s in samples]).astype(float)
+    risk = np.concatenate([s["risk"] for s in samples]).astype(float)
+    repo = np.concatenate([[s["repo"]] * len(s["label"]) for s in samples])
     single = [s for s in samples if sum(s["label"]) == 1]
     flagged = [
         {"repo": str(r), "hit": bool(label)}
@@ -273,23 +283,19 @@ def summarise(samples: list[dict[str, Any]], rounds: int = 500) -> dict[str, Any
         if label
     ]
     return {
-        "repos": len(groups),
+        "repos": len(set(repo)),
         "snapshots": len(samples),
         "functions": len(y),
         "positives": int(y.sum()),
         "positives_per_snapshot": float(y.sum()) / len(samples),
         "base_rate": float(y.mean()),
-        "roc_auc": {"value": roc_auc(y, risk), "lo": float(lo[0]), "hi": float(hi[0])},
-        "pr_auc": {"value": average_precision(y, risk), "lo": float(lo[1]), "hi": float(hi[1])},
+        **ranking(samples, rounds),
         "gate_precision": clustered(flagged, lambda r: r["hit"]),
         "gate_recall": clustered(positives, lambda r: r["hit"]),
         "cwe_detection": detection(samples),
         "single_function_fixes": {
             "snapshots": len(single),
-            "roc_auc": roc_auc(
-                np.concatenate([s["label"] for s in single]).astype(float),
-                np.concatenate([s["risk"] for s in single]).astype(float),
-            ),
+            "roc_auc": ranking(single, rounds)["roc_auc"],
             "cwe_detection": detection(single),
         },
         "filters": FILTERS,

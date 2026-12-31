@@ -1,655 +1,656 @@
 {
  "labelled_by": "Claude, an AI agent, reading both functions; no human has reviewed them",
  "protocol": [
-  "Pairs come from eval_clones.py --draw-labels: 40 of AXIOM's reported pairs and 60 candidates that difflib line similarity >= 0.6 proposes (seed 1), shuffled, shown without verdicts.",
-  "Each body was read with docstrings and decorators removed, up to its first 14 lines (the length of the rest was shown).",
-  "clone = true when at least 70% of the longer body's statements correspond one to one, differing only in names, literals or small edits, so that a fix to one would likely be needed in the other.",
-  "Limit: the labeller had already seen AXIOM's clone results, so the labelling is not fully blind."
+  "Pairs come from eval_clones.draw_labels: 40 of AXIOM's reported pairs and 60 candidates that difflib line similarity >= 0.6 proposes (seed 1), shuffled.",
+  "Not blind: the drawn file recorded which sample each pair came from, and the labeller had already seen AXIOM's clone results.",
+  "Each body was read without docstrings and decorators, only up to its first 14 lines: too little to apply the 70% rule to longer functions.",
+  "clone = at least 70% of the longer body's statements correspond one to one, differing only in names, literals or small edits, so that a fix to one would likely be needed in the other."
  ],
  "pairs": [
   {
+   "id": "36588928",
    "repo": "flask",
    "a": "src/flask/ctx.py:528",
    "b": "src/flask/globals.py:65",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "583a2bf6",
    "repo": "requests",
    "a": "tests/test_utils.py:924",
    "b": "tests/test_utils.py:985",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "5bc626ab",
    "repo": "requests",
    "a": "src/requests/api.py:117",
    "b": "src/requests/api.py:154",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "7bb703fd",
    "repo": "flask",
    "a": "tests/test_blueprints.py:459",
    "b": "tests/test_templating.py:227",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "d0802aad",
    "repo": "flask",
    "a": "tests/test_blueprints.py:653",
    "b": "tests/test_templating.py:318",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "4adcaecc",
    "repo": "click",
    "a": "tests/test_types/test_FloatRange.py:27",
    "b": "tests/test_types/test_IntRange.py:34",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "7130a844",
    "repo": "flask",
    "a": "tests/test_blueprints.py:547",
    "b": "tests/test_blueprints.py:573",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "64fc7ba9",
    "repo": "click",
    "a": "tests/test_formatting.py:222",
    "b": "tests/test_formatting.py:237",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "4f12d050",
    "repo": "click",
    "a": "tests/test_arguments.py:898",
    "b": "tests/test_options.py:66",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "003347cc",
    "repo": "requests",
    "a": "tests/test_requests.py:2039",
    "b": "tests/test_requests.py:2059",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "7e686fda",
    "repo": "flask",
    "a": "src/flask/sansio/blueprints.py:624",
    "b": "src/flask/sansio/blueprints.py:634",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "1b1aa73b",
    "repo": "click",
    "a": "tests/test_shell_completion.py:213",
    "b": "tests/test_shell_completion.py:293",
-   "sample": "reported",
-   "clone": false
+   "verdict": "not"
   },
   {
+   "id": "f779eff2",
    "repo": "flask",
    "a": "tests/test_blueprints.py:426",
    "b": "tests/test_templating.py:187",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a82b3f7d",
    "repo": "flask",
    "a": "src/flask/app.py:390",
    "b": "src/flask/blueprints.py:82",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "318715d5",
    "repo": "flask",
    "a": "tests/test_blueprints.py:459",
    "b": "tests/test_templating.py:214",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a9f95ed6",
    "repo": "flask",
    "a": "tests/test_cli.py:397",
    "b": "tests/test_cli.py:412",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a5ce19fc",
    "repo": "click",
    "a": "tests/test_formatting.py:57",
    "b": "tests/test_formatting.py:92",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "462d3268",
    "repo": "click",
    "a": "tests/test_stream_lifecycle.py:66",
    "b": "tests/test_stream_lifecycle.py:89",
-   "sample": "reported",
-   "clone": false
+   "verdict": "not"
   },
   {
+   "id": "022ef95e",
    "repo": "click",
    "a": "tests/test_arguments.py:1205",
    "b": "tests/test_options.py:1317",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "d84a125c",
    "repo": "click",
    "a": "tests/test_basic.py:197",
    "b": "tests/test_basic.py:271",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "0f2d965e",
    "repo": "flask",
    "a": "src/flask/sansio/app.py:671",
    "b": "src/flask/sansio/blueprints.py:450",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "5ed90c57",
    "repo": "click",
    "a": "src/click/shell_completion.py:431",
    "b": "src/click/shell_completion.py:525",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "649744fe",
    "repo": "flask",
    "a": "tests/test_templating.py:24",
    "b": "tests/test_templating.py:33",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "752239d9",
    "repo": "click",
    "a": "tests/test_basic.py:536",
    "b": "tests/test_basic.py:584",
-   "sample": "candidate",
-   "clone": false
+   "verdict": "not"
   },
   {
+   "id": "a580e6eb",
    "repo": "flask",
    "a": "src/flask/sansio/app.py:721",
    "b": "src/flask/sansio/blueprints.py:562",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "c05f842c",
    "repo": "requests",
    "a": "tests/test_requests.py:2039",
    "b": "tests/test_requests.py:2082",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "3c3c23ce",
    "repo": "flask",
    "a": "tests/test_basic.py:1435",
    "b": "tests/test_basic.py:1446",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "6924f9a4",
    "repo": "flask",
    "a": "tests/test_blueprints.py:426",
    "b": "tests/test_templating.py:214",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "342ff9cc",
    "repo": "click",
    "a": "tests/test_shell_completion.py:516",
    "b": "tests/test_shell_completion.py:562",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "4110028c",
    "repo": "flask",
    "a": "tests/test_blueprints.py:636",
    "b": "tests/test_blueprints.py:653",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "64d47625",
    "repo": "flask",
    "a": "src/flask/sansio/blueprints.py:624",
    "b": "src/flask/sansio/blueprints.py:673",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "5f08d5ae",
    "repo": "flask",
    "a": "tests/test_helpers.py:229",
    "b": "tests/test_helpers.py:275",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "0cddd5e3",
    "repo": "requests",
    "a": "tests/test_requests.py:277",
    "b": "tests/test_requests.py:292",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a6e39f76",
    "repo": "requests",
    "a": "tests/test_requests.py:292",
    "b": "tests/test_requests.py:306",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "260bf4cf",
    "repo": "flask",
    "a": "tests/test_views.py:17",
    "b": "tests/test_views.py:182",
-   "sample": "candidate",
-   "clone": false
+   "verdict": "not"
   },
   {
+   "id": "3c63b756",
    "repo": "flask",
    "a": "src/flask/sansio/blueprints.py:614",
    "b": "src/flask/sansio/blueprints.py:644",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a3f4f2af",
    "repo": "flask",
    "a": "tests/test_blueprints.py:413",
    "b": "tests/test_templating.py:167",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "bc9de768",
    "repo": "click",
    "a": "tests/test_options.py:1202",
    "b": "tests/test_options.py:1235",
-   "sample": "reported",
-   "clone": false
+   "verdict": "not"
   },
   {
+   "id": "61c023b2",
    "repo": "flask",
    "a": "tests/test_blueprints.py:493",
    "b": "tests/test_templating.py:214",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "f7359cca",
    "repo": "click",
    "a": "examples/imagepipe/imagepipe.py:165",
    "b": "examples/imagepipe/imagepipe.py:178",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "e0b46a80",
    "repo": "click",
    "a": "tests/test_arguments.py:908",
    "b": "tests/test_options.py:128",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "76c5ca60",
    "repo": "click",
    "a": "tests/test_formatting.py:150",
    "b": "tests/test_formatting.py:222",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a27f5d61",
    "repo": "flask",
    "a": "tests/test_basic.py:778",
    "b": "tests/test_basic.py:796",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "f094677d",
    "repo": "click",
    "a": "src/click/shell_completion.py:431",
    "b": "src/click/shell_completion.py:453",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "cf5da85e",
    "repo": "flask",
    "a": "tests/test_templating.py:305",
    "b": "tests/test_templating.py:332",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "2693213d",
    "repo": "flask",
    "a": "tests/test_blueprints.py:400",
    "b": "tests/test_templating.py:177",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "5680b64a",
    "repo": "click",
    "a": "src/click/termui.py:139",
    "b": "src/click/termui.py:154",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "88c1ed9e",
    "repo": "click",
    "a": "tests/test_testing.py:16",
    "b": "tests/test_testing.py:34",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "2cd71975",
    "repo": "flask",
    "a": "tests/test_basic.py:1803",
    "b": "tests/test_basic.py:1816",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "84bdc8ae",
    "repo": "flask",
    "a": "tests/test_blueprints.py:400",
    "b": "tests/test_templating.py:167",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "95fcae7b",
    "repo": "flask",
    "a": "tests/test_basic.py:120",
    "b": "tests/test_views.py:136",
-   "sample": "candidate",
-   "clone": false
+   "verdict": "not"
   },
   {
+   "id": "54205747",
    "repo": "flask",
    "a": "tests/test_blueprints.py:586",
    "b": "tests/test_templating.py:305",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "8f971cca",
    "repo": "click",
    "a": "tests/test_context.py:536",
    "b": "tests/test_context.py:590",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "82b0962b",
    "repo": "flask",
    "a": "tests/test_templating.py:318",
    "b": "tests/test_templating.py:332",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "064e5dd4",
    "repo": "click",
    "a": "tests/test_formatting.py:337",
    "b": "tests/test_formatting.py:366",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "20ca536a",
    "repo": "flask",
    "a": "tests/test_blueprints.py:426",
    "b": "tests/test_blueprints.py:443",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "ae643531",
    "repo": "flask",
    "a": "tests/test_cli.py:502",
    "b": "tests/test_cli.py:511",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "50fa361f",
    "repo": "click",
    "a": "src/click/exceptions.py:241",
    "b": "src/click/exceptions.py:277",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a6ba6103",
    "repo": "flask",
    "a": "tests/test_templating.py:187",
    "b": "tests/test_templating.py:214",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "fd8ac7f3",
    "repo": "requests",
    "a": "tests/test_requests.py:299",
    "b": "tests/test_requests.py:313",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "3fd66c72",
    "repo": "flask",
    "a": "src/flask/sansio/blueprints.py:504",
    "b": "src/flask/sansio/blueprints.py:562",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "24144c12",
    "repo": "click",
    "a": "src/click/core.py:1487",
    "b": "src/click/core.py:1497",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "be8fcbf3",
    "repo": "click",
    "a": "tests/test_arguments.py:950",
    "b": "tests/test_arguments.py:963",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "64e77a6d",
    "repo": "requests",
    "a": "tests/test_requests.py:1355",
    "b": "tests/test_requests.py:1387",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a3db41da",
    "repo": "requests",
    "a": "src/requests/api.py:117",
    "b": "src/requests/api.py:137",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "4215cb42",
    "repo": "flask",
    "a": "tests/test_blueprints.py:619",
    "b": "tests/test_blueprints.py:636",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a8b05991",
    "repo": "flask",
    "a": "src/flask/sansio/blueprints.py:634",
    "b": "src/flask/sansio/blueprints.py:685",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "c3297f4d",
    "repo": "flask",
    "a": "tests/test_blueprints.py:619",
    "b": "tests/test_templating.py:332",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "27cfd7d8",
    "repo": "requests",
    "a": "tests/test_requests.py:1316",
    "b": "tests/test_requests.py:1336",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "465befdd",
    "repo": "click",
    "a": "tests/test_stream_lifecycle.py:340",
    "b": "tests/test_stream_lifecycle.py:503",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "60e75711",
    "repo": "flask",
    "a": "src/flask/sansio/blueprints.py:673",
    "b": "src/flask/sansio/blueprints.py:685",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "86ab79a8",
    "repo": "flask",
    "a": "tests/test_blueprints.py:586",
    "b": "tests/test_templating.py:345",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "2a9f6192",
    "repo": "flask",
    "a": "src/flask/templating.py:151",
    "b": "src/flask/templating.py:200",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "b0a8b9d3",
    "repo": "flask",
    "a": "tests/test_templating.py:200",
    "b": "tests/test_templating.py:227",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "dbea9778",
    "repo": "flask",
    "a": "tests/test_blueprints.py:413",
    "b": "tests/test_templating.py:177",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "3b88876d",
    "repo": "flask",
    "a": "tests/test_blueprints.py:636",
    "b": "tests/test_templating.py:318",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "07584f83",
    "repo": "flask",
    "a": "tests/test_blueprints.py:459",
    "b": "tests/test_templating.py:200",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "3b5c0d60",
    "repo": "click",
    "a": "tests/test_types/test_Path.py:76",
    "b": "tests/test_types/test_Path.py:147",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "ac5e3fbd",
    "repo": "requests",
    "a": "src/requests/api.py:137",
    "b": "src/requests/api.py:154",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "9e19ef41",
    "repo": "flask",
    "a": "tests/test_helpers.py:188",
    "b": "tests/test_templating.py:524",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "1f943df2",
    "repo": "click",
    "a": "src/click/shell_completion.py:453",
    "b": "src/click/shell_completion.py:525",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a188db21",
    "repo": "flask",
    "a": "src/flask/sansio/app.py:671",
    "b": "src/flask/sansio/app.py:721",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "dc0ad42b",
    "repo": "requests",
    "a": "tests/test_requests.py:617",
    "b": "tests/test_requests.py:624",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "5f7053ad",
    "repo": "flask",
    "a": "tests/test_blueprints.py:426",
    "b": "tests/test_blueprints.py:459",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "a3e1b9a1",
    "repo": "flask",
    "a": "src/flask/sansio/blueprints.py:614",
    "b": "src/flask/sansio/blueprints.py:673",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "9f76b029",
    "repo": "requests",
    "a": "tests/test_requests.py:2059",
    "b": "tests/test_requests.py:2082",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "47115122",
    "repo": "flask",
    "a": "tests/test_templating.py:214",
    "b": "tests/test_templating.py:227",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "c8c22517",
    "repo": "requests",
    "a": "tests/test_requests.py:2959",
    "b": "tests/test_requests.py:2992",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "d27cfb1a",
    "repo": "flask",
    "a": "tests/test_blueprints.py:636",
    "b": "tests/test_templating.py:305",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "93d5ef3c",
    "repo": "click",
    "a": "tests/test_testing.py:16",
    "b": "tests/test_testing.py:138",
-   "sample": "candidate",
-   "clone": false
+   "verdict": "not"
   },
   {
+   "id": "ae5bc014",
    "repo": "flask",
    "a": "tests/test_templating.py:332",
    "b": "tests/test_templating.py:345",
-   "sample": "candidate",
-   "clone": true
+   "verdict": "clone"
   },
   {
+   "id": "81ab4044",
    "repo": "flask",
    "a": "src/flask/sansio/blueprints.py:450",
    "b": "src/flask/sansio/blueprints.py:504",
-   "sample": "reported",
-   "clone": true
+   "verdict": "clone"
   }
- ]
+ ],
+ "blind_human": false
 }

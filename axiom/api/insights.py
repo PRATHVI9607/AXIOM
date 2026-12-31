@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import os
 from collections import OrderedDict
@@ -256,6 +257,8 @@ def _recorded_coverage(root: str) -> coverage_select.Recorded | str:
             )
         return coverage_select.load(data, sidecar)
     except OSError as exc:
+        if exc.errno == errno.EFBIG:
+            return coverage_select.TOO_LARGE
         logger.info("coverage of %s not readable: %s", root, exc)
         return "no readable .coverage and sidecar in the project root"
     except coverage_select.CoverageUnusable as exc:
@@ -290,9 +293,7 @@ async def post_impact(
     snapshot = await _load(project) if body.base is None else None
     root = project.root_path
 
-    def compute(
-        repo: GitRepo | None, recorded: coverage_select.Recorded | str | None
-    ) -> dict[str, Any]:
+    def compute(repo: GitRepo | None) -> dict[str, Any]:
         before: dict[str, str | None] | None = None
         failed: list[tuple[str, str]] = []
         commit: str | None = None
@@ -322,6 +323,13 @@ async def post_impact(
             base=before,
         )
         res = present_impact(insights.test_impact(graph, functions, ids, is_test=is_test), root)
+        recorded: coverage_select.Recorded | str | None = None
+        if body.coverage:  # parsed here: inside the sandbox whenever there is one
+            recorded = (
+                _recorded_coverage(root)
+                if body.base is not None
+                else "coverage needs `base` to tell which commit changed"
+            )
         res = coverage_select.apply(
             res, recorded, commit, functions, ids, before or {}, root=root, is_test=is_test
         )
@@ -341,10 +349,7 @@ async def post_impact(
 
     def run() -> dict[str, Any]:
         if body.base is None:
-            needs_base = "coverage needs `base` to tell which commit changed"
-            return compute(None, needs_base if body.coverage else None)
-        # read and parsed before the sandbox, which cannot write the private copy sqlite opens
-        recorded = _recorded_coverage(root) if body.coverage else None
+            return compute(None)
         allowed = settings.allowed_roots_for(project.owner_id)
         try:
             with untrusted_repo():
@@ -352,12 +357,12 @@ async def post_impact(
         except RuntimeError as exc:
             raise _unusable(body.base, exc) from exc
         if not settings.auth_required:
-            return compute(repo, recorded)
+            return compute(repo)
         try:
             # not the work tree: it can be a parent holding other users' directories
             grant = [Path(root), repo.git_dir, repo.common_dir]
             rules = _rule_files(Path(root), repo.work_tree)  # else the file set differs
-            return sandbox.run_sandboxed(lambda: compute(repo, recorded), grant, files=rules)
+            return sandbox.run_sandboxed(lambda: compute(repo), grant, files=rules)
         except sandbox.PathChanged as exc:
             raise _unusable(body.base, exc) from exc
         except sandbox.SandboxError as exc:

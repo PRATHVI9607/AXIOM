@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
 import sys
 from pathlib import Path
 
+from axiom import cli
 from tests.conftest import write_files
 from tests.unit.test_cli_insights import _git
 
@@ -52,19 +51,22 @@ class TestStartup:
 FILES = {"m.py": SOURCE, "test_m.py": TESTS, ".gitignore": "__pycache__/\n"}
 
 
-def run_tests(root: Path, *extra: str) -> None:
-    """Run the project's tests in a clean interpreter, recording which test ran which line."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_", "PYTEST_"))}
+def recording_command(*extra: str) -> list[str]:
+    """The pytest command that records which test ran which line."""
     cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", "."]
-    cmd += ["--cov=.", "--cov-context=test", "--cov-report=", *extra]
-    subprocess.run(cmd, cwd=root, env=env, check=True, capture_output=True)
+    return [*cmd, "--cov=.", "--cov-context=test", "--cov-report=", *extra]
+
+
+def record(root: Path, *extra: str) -> None:
+    """`axiom impact --record-coverage` with the project's tests."""
+    cli.record_coverage(root, root / ".coverage", recording_command(*extra))
 
 
 def make_repo(root: Path, files: dict[str, str] = FILES) -> Path:
-    """Commit `files` and run their tests."""
+    """Commit `files` and record their tests' coverage."""
     write_files(root, files)
     _git(root, "init", "-q", "-b", "main")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "init")
-    run_tests(root)
+    record(root)
     return root

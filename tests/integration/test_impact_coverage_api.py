@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import shutil
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from axiom import cli
 from axiom.api import insights as api
-from axiom.core import sandbox
+from axiom.core import safe_open, sandbox
+from axiom.services import coverage_select as cov
 from tests.coverage_repo import make_repo
 from tests.unit.test_cli_insights import _git
 
@@ -24,7 +26,6 @@ def project(client, make_user, make_project, worker, monkeypatch, tmp_path, set_
     root = tmp_path / "covered"
     root.mkdir()
     make_repo(root)
-    cli.record_coverage(root, root / ".coverage")
     _git(root, "checkout", "-q", "-b", "feature")
     (root / "m.py").write_text((root / "m.py").read_text().replace("x * 2", "x * 3"))
     _git(root, "commit", "-qam", "edit")
@@ -38,13 +39,35 @@ def project(client, make_user, make_project, worker, monkeypatch, tmp_path, set_
     return root, post
 
 
-def test_coverage_selects_inside_the_sandbox(project):
+def test_coverage_is_parsed_inside_the_sandbox(project, monkeypatch, tmp_path):
     _, post = project
+    outside = tmp_path / "outside"
+    outside.write_text("x")
+    seen: list[tuple[str, bool]] = []
+    load = cov.load
+
+    def spy(data: bytes, sidecar: bytes) -> cov.Recorded:
+        try:
+            outside.read_text()
+            denied = False
+        except PermissionError:
+            denied = True
+        seen.append((threading.current_thread().name, denied))
+        return load(data, sidecar)
+
+    monkeypatch.setattr(cov, "load", spy)
     r = post(BODY)
-    assert r.status_code == 200
+    assert r.status_code == 200 and seen == [("axiom-sandbox", True)]
     body = r.json()
-    assert body["coverage"] == {"used": True, "reason": None} and body["run_all"] is False
+    assert body["coverage"] == {"used": True, "reason": None} and body["run_all"] is True
     assert [(t["node_id"], t["sources"]) for t in body["tests"]] == [(DISPATCH, ["coverage"])]
+
+
+def test_oversized_data_says_so(project, monkeypatch):
+    _, post = project
+    monkeypatch.setattr(cov, "MAX_DATA_BYTES", 10)
+    body = post(BODY).json()
+    assert body["coverage"] == {"used": False, "reason": "coverage file too large"}
 
 
 def test_without_coverage_the_static_selection_is_unchanged(project):
@@ -70,13 +93,30 @@ def test_auth_bad_input_and_foreign_project(project, make_user):
     assert post(BODY, auth=stranger).status_code == 404
 
 
-def test_coverage_link_out_of_the_root_is_never_read(project, tmp_path):
+def test_data_swapped_for_a_link_during_the_request_is_never_read(project, monkeypatch, tmp_path):
+    """The link appears after the request passed every check, just before the read."""
     root, post = project
     victim = tmp_path / "victim"
-    victim.mkdir()
-    for name in (".coverage", ".coverage-axiom.json"):
-        shutil.move(root / name, victim / name)
-        (root / name).symlink_to(victim / name)
-    body = post(BODY).json()
+    shutil.copy(root / ".coverage", victim)  # valid data: reading it would be used
+    read = safe_open.ProjectDir.read
+    swapped: list[str] = []
+
+    def swap() -> None:
+        (root / ".coverage").unlink()
+        (root / ".coverage").symlink_to(victim)
+        swapped.append(".coverage")
+
+    # the request thread may write nothing: the swap comes from a thread started outside it
+    with ThreadPoolExecutor(1) as attacker:
+        attacker.submit(int).result()
+
+        def swap_then_read(self: safe_open.ProjectDir, rel: str, max_bytes: int) -> bytes:
+            if rel == ".coverage":
+                attacker.submit(swap).result()
+            return read(self, rel, max_bytes)
+
+        monkeypatch.setattr(safe_open.ProjectDir, "read", swap_then_read)
+        body = post(BODY).json()
+    assert swapped == [".coverage"]
     assert body["coverage"]["used"] is False and body["tests"] == []
     assert "victim" not in body["coverage"]["reason"]

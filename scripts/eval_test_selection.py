@@ -106,9 +106,12 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
     git(repo, "checkout", "-qf", "--detach", parent)
     git(repo, "clean", "-qfdx")
     patch = git(repo, "diff", "--binary", parent, commit, "--", src)
-    universe = run_suite(repo, python, src, "--cov=.", "--cov-context=test", "--cov-report=")
-    record = [sys.executable, "-m", "axiom.cli", "impact", str(repo), "--record-coverage"]
-    subprocess.run(record, check=True, capture_output=True)
+    universe = run_suite(repo, python, src)
+    record = [sys.executable, "-m", "axiom.cli", "impact", str(repo), "--record-coverage", "--"]
+    record += [python, "-m", "pytest", "-q", "--rootdir", ".", "-p", "no:cacheprovider"]
+    record += ["--continue-on-collection-errors", "--cov=.", "--cov-context=test", "--cov-report="]
+    env = {**os.environ, "PYTHONPATH": str(repo / src), "PYTHONDONTWRITEBYTECODE": "1"}
+    subprocess.run(record, check=True, capture_output=True, env=env)
     subprocess.run(["git", "apply", "-"], cwd=repo, input=patch, text=True, check=True)
     git(repo, "add", "--", src)
     git(repo, "commit", "-qm", f"source changes of {commit}")

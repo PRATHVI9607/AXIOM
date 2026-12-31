@@ -81,25 +81,28 @@ Every section opens with what it is and what to do:
 
 ### Test selection with coverage (Python)
 
-`axiom impact` selects tests from the call graph. With per-test coverage it also selects every
-test that ran the changed code, including calls the graph cannot see.
+`axiom impact` selects tests from the call graph. With per-test coverage it also adds every test
+that ran the changed code, including calls the graph cannot see.
 
 ```bash
-pytest --cov=. --cov-context=test      # on a clean checkout, whole suite
-axiom impact . --record-coverage       # writes .coverage-axiom.json next to .coverage
+pip install 'loki-axiom[coverage]' pytest-cov
+# on a clean checkout: AXIOM runs your tests and records which commit they ran on
+axiom impact . --record-coverage -- pytest --cov=. --cov-context=test
 # ...commit or check out the change...
 axiom impact . --base origin/main --format pytest --fail-safe
 ```
 
-In CI, run the first two on the main branch and cache `.coverage` and `.coverage-axiom.json`.
-The data is used only if the merge base of the change is the recorded commit; otherwise
-selection is static and the reason is printed. `--coverage PATH` points at another data file.
-`POST /api/v1/insights/{id}/impact` takes `"coverage": true` with `base`.
+In CI, record on the main branch and cache `.coverage` and `.coverage-axiom.json`. The data is
+used only if the merge base of the change is the recorded commit; otherwise selection is static
+and the reason is printed. Recording is refused if the work tree changes while the tests run.
+`--coverage PATH` names another data file. `POST /api/v1/insights/{id}/impact` takes
+`"coverage": true` with `base`.
 
-- The result is the union of both selections; each test lists its `sources`.
-- "Run all" is lifted for a changed function only if tests ran its body and import time did not.
+- Coverage only adds tests. It never removes one and never cancels "run all": a recording cannot
+  show values cached by an earlier test or session fixture, subprocesses, code imported before
+  coverage started, or what another test order would do.
 - Tests absent from the recording (new, skipped, deselected) are always selected.
-- Not seen: code run in subprocesses, and values cached by an earlier test.
+- Without `--fail-safe` (or ignoring `run_all`) the list can miss affected tests.
 - Python only. No other language has a standard per-test coverage format.
 
 ## Performance

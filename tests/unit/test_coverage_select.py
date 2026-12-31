@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ import pytest
 
 from axiom import cli
 from axiom.services import coverage_select as cov
-from tests.coverage_repo import FILES, SOURCE, TESTS, make_repo, run_tests
+from tests.coverage_repo import FILES, SOURCE, TESTS, make_repo, record, recording_command
 from tests.unit.test_cli_insights import _git
 
 DIRECT = "test_m.py::test_direct"
@@ -23,15 +24,13 @@ AGAIN = "test_m.py::TestStartup::test_again"
 
 @pytest.fixture(scope="module")
 def recorded(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    root = make_repo(tmp_path_factory.mktemp("cov"))
-    cli.record_coverage(root, root / ".coverage")
-    return root
+    return make_repo(tmp_path_factory.mktemp("cov"))
 
 
 @pytest.fixture
 def repo(recorded: Path, tmp_path: Path) -> Path:
     root = tmp_path / "p"
-    shutil.copytree(recorded, root)  # keeps mtimes; the sidecar names the old root
+    shutil.copytree(recorded, root)  # the sidecar names the old root
     return root
 
 
@@ -67,7 +66,7 @@ def test_coverage_finds_what_the_call_graph_cannot(repo, capsys):
     res = against_main(repo, capsys)
     assert res["coverage"] == {"used": True, "reason": None}
     assert chosen(res) == {DISPATCH: ["coverage"]}
-    assert res["run_all"] is False and res["unmapped"] == []
+    assert res["run_all"] is True and res["unmapped"]  # coverage only adds tests
 
 
 def test_union_keeps_static_tests_and_marks_both(repo, capsys):
@@ -93,25 +92,25 @@ def test_import_time_code_still_runs_all(repo, capsys):
     assert AGAIN in chosen(res) and res["run_all"] is True
 
 
-def test_fixture_only_execution_does_not_clear_run_all(tmp_path, capsys):
-    """A module fixture runs in the first test's set-up only; the second depends on it too."""
+def test_a_value_cached_by_an_earlier_test_still_runs_all(tmp_path, capsys):
+    """Only test_a executes `load`, yet test_b fails too: coverage may never lift `run_all`."""
     files = {
-        "m.py": "def _build():\n    return 1\n\n\ndef make():\n    return globals()['_build']()\n",
-        "test_m.py": "import pytest\n\nfrom m import make\n\n\n@pytest.fixture(scope='module')\n"
-        "def made():\n    return make()\n\n\ndef test_a(made):\n    assert made\n\n\n"
-        "def test_b(made):\n    assert made\n",
+        "m.py": "_cache = {}\n\n\ndef load():\n    value = 1\n    return value\n\n\n"
+        'def get():\n    if "v" not in _cache:\n        _cache["v"] = globals()["load"]()\n'
+        '    return _cache["v"]\n',
+        "test_m.py": "from m import get\n\n\ndef test_a():\n    assert get() == 1\n\n\n"
+        "def test_b():\n    assert get() == 1\n",
         ".gitignore": "__pycache__/\n",
     }
     root = make_repo(tmp_path, files)
-    cli.record_coverage(root, root / ".coverage")
-    edit(root, "return 1", "return 2")
-    assert against_main(root, capsys)["run_all"] is True
+    edit(root, "value = 1", "value = 2")
+    res = against_main(root, capsys)
+    assert res["run_all"] is True and res["unmapped"]
 
 
 def test_tests_the_recording_never_ran_are_selected(tmp_path, capsys):
     root = make_repo(tmp_path)
-    run_tests(root, "-k", "test_direct")
-    cli.record_coverage(root, root / ".coverage")
+    record(root, "-k", "test_direct")
     edit(root, "return x + 1", "return x + 2")
     assert set(chosen(against_main(root, capsys))) == {DIRECT, DISPATCH, AGAIN}
 
@@ -123,7 +122,6 @@ def test_inherited_and_removed_tests(tmp_path, capsys):
     files["base.py"] += '        assert dispatch("double", 1)\n'
     files["test_child.py"] = "from base import Base\n\n\nclass TestChild(Base):\n    pass\n"
     root = make_repo(tmp_path, files)
-    cli.record_coverage(root, root / ".coverage")
     gone = TESTS[TESTS.index("@pytest.mark") : TESTS.index("class TestStartup")]
     edit(root, gone, "", "test_m.py")
     (root / "m.py").write_text(SOURCE.replace("y = x * 2", "y = x * 3"))
@@ -132,31 +130,49 @@ def test_inherited_and_removed_tests(tmp_path, capsys):
     assert "test_child.py::TestChild::test_up" in res and DISPATCH not in res
 
 
-def test_record_refuses_a_tree_the_tests_did_not_see(repo, capsys):
+def _then(*git: str) -> list[str]:
+    """A test command after which someone runs git in the work tree, before it returns."""
+    script = "import subprocess, sys\nsubprocess.run(sys.argv[1:], check=True)\n"
+    script += "".join(f"subprocess.run(['git', *{g.split()!r}], check=True)\n" for g in git)
+    return [sys.executable, "-c", script, *recording_command()]
+
+
+@pytest.mark.parametrize(
+    "during",
+    [("checkout -q other",), ("checkout -q other", "checkout -q main")],
+    ids=["checkout", "there-and-back"],
+)
+def test_record_refuses_a_checkout_during_the_run(repo, during):
+    _git(repo, "checkout", "-q", "-b", "other")
+    (repo / "m.py").write_text(SOURCE.replace("x * 2", "x * 3"))
+    _git(repo, "commit", "-qam", "other")
+    _git(repo, "checkout", "-q", "main")
+    with pytest.raises(RuntimeError, match="changed while the tests ran"):
+        cli.record_coverage(repo, repo / ".coverage", _then(*during))
+    assert not (repo / ".coverage-axiom.json").exists()
+
+
+def test_record_refuses_what_it_cannot_vouch_for(repo):
     data = repo / ".coverage"
     (repo / "m.py").write_text(SOURCE + "\n# dirty\n")
     with pytest.raises(RuntimeError, match="uncommitted"):
-        cli.record_coverage(repo, data)
-    _git(repo, "commit", "-qam", "after the run")
-    with pytest.raises(RuntimeError, match="after the tests ran"):
-        cli.record_coverage(repo, data)
+        cli.record_coverage(repo, data, recording_command())
+    _git(repo, "checkout", "-q", "m.py")
+    with pytest.raises(RuntimeError, match="wrote no coverage data"):  # old data is not reused
+        cli.record_coverage(repo, data, [sys.executable, "-c", ""])
+    with pytest.raises(RuntimeError, match="exited with 3"):
+        cli.record_coverage(repo, data, [sys.executable, "-c", "raise SystemExit(3)"])
+    with pytest.raises(RuntimeError, match="cannot run"):
+        cli.record_coverage(repo, data, [str(repo / "nothing")])
+    with pytest.raises(RuntimeError, match="not overwriting"):
+        cli.record_coverage(repo, repo / "m.py", recording_command())
+    assert (repo / "m.py").read_text() == SOURCE
+
+
+def test_record_from_the_command_line(repo):
     assert cli.main(["impact", str(repo), "--record-coverage"]) == 2
-    run_tests(repo)
-    assert cli.main(["impact", str(repo), "--record-coverage"]) == 0
+    assert cli.main(["impact", str(repo), "--record-coverage", "--", *recording_command()]) == 0
     assert cli.main(["impact", str(repo)]) == 2  # --base is still needed to select
-
-
-def test_record_refuses_a_checkout_that_only_deletes(repo):
-    """Deleting a file leaves every remaining mtime older than the data; HEAD's log does not."""
-    _git(repo, "checkout", "-q", "-b", "gone")
-    _git(repo, "rm", "-q", ".gitignore")
-    _git(repo, "commit", "-qm", "drop")
-    reflog = repo / ".git" / "logs" / "HEAD"
-    ran = (repo / ".coverage").stat().st_mtime_ns
-    assert reflog.stat().st_mtime_ns > ran
-    shutil.rmtree(repo / "__pycache__")
-    with pytest.raises(RuntimeError, match="HEAD changed"):
-        cli.record_coverage(repo, repo / ".coverage")
 
 
 @pytest.mark.parametrize(
@@ -270,8 +286,20 @@ def test_ids_that_are_not_plain_functions_are_still_selected(tmp_path, capsys):
     files["test_made.py"] += '        assert dispatch("double", 1)\n\n    return check\n\n\n'
     files["test_made.py"] += "test_made = _make()\n"
     root = make_repo(tmp_path, files)
-    run_tests(root, "--doctest-modules")
-    cli.record_coverage(root, root / ".coverage")
+    record(root, "--doctest-modules")
     edit(root, "y = x * 2", "y = x * 3")
     res = chosen(against_main(root, capsys))
     assert {"d.py::d.show", "test_made.py::test_made"} <= set(res)
+
+
+def test_branch_data_is_read_too(tmp_path, capsys):
+    root = make_repo(tmp_path)
+    record(root, "--cov-branch")
+    edit(root, "y = x * 2", "y = x * 3")
+    assert chosen(against_main(root, capsys)) == {DISPATCH: ["coverage"]}
+
+
+def test_without_the_extra_the_reason_names_it(recorded, monkeypatch):
+    monkeypatch.setattr(cov, "SCHEMA", "")
+    with pytest.raises(cov.CoverageUnusable, match=r"loki-axiom\[coverage\]"):
+        cov.load(b"", b"")

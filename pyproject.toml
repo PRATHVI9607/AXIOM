@@ -53,8 +53,6 @@ dependencies = [
     # Vector DB + numerics
     "chromadb>=1.5,<2",
     "numpy>=2.0,<3",
-    # Reads .coverage files for test selection
-    "coverage>=7.5,<8",
 ]
 
 [project.urls]
@@ -66,6 +64,10 @@ Issues = "https://github.com/PRATHVI9607/AXIOM/issues"
 axiom = "axiom.cli:main"
 
 [project.optional-dependencies]
+# Test selection from per-test coverage data.
+coverage = [
+    "coverage>=7.5,<8",
+]
 # Heavy ML stack — optional so the API can boot without torch installed.
 ml = [
     "torch>=2.3",

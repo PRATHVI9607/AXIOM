@@ -780,7 +780,8 @@
           "missed": []
         }
       }
-    ]
+    ],
+    "derived": "union rows recomputed after coverage stopped lifting run_all; not re-run"
   },
   "flask": {
     "head": "49943b5a94413a530761350f04e896f76e8d620e",
@@ -798,7 +799,7 @@
       },
       "union": {
         "recall": 1.0,
-        "selected": 0.6467,
+        "selected": 0.7063,
         "commits_missing_tests": 0
       },
       "static_listed": {
@@ -813,7 +814,7 @@
       },
       "run_all": {
         "static": 5,
-        "union": 4
+        "union": 5
       },
       "gate_passed": true
     },
@@ -1141,7 +1142,7 @@
         "faults": 1,
         "run_all": {
           "static": true,
-          "union": false
+          "union": true
         },
         "dropped_from_static": [],
         "static": {
@@ -1156,7 +1157,7 @@
         },
         "union": {
           "recall": 1.0,
-          "selected": 0.5233,
+          "selected": 1.0,
           "missed": []
         },
         "static_listed": {
@@ -1176,6 +1177,7 @@
           "missed": []
         }
       }
-    ]
+    ],
+    "derived": "union rows recomputed after coverage stopped lifting run_all; not re-run"
   }
 }

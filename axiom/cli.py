@@ -1966,51 +1966,72 @@ def merge_base(root: Path, base: str) -> str:
     return _git(root, "merge-base", "--end-of-options", base, "HEAD")
 
 
-def record_coverage(root: Path, data: Path) -> Path:
-    """Tie the coverage `data` of a test run to HEAD by writing its sidecar; return that file.
+def _tree_state(root: Path) -> tuple[str, list[str], dict[str, tuple[int, int] | None]]:
+    """What the work tree is now: HEAD, the uncommitted files, and a stamp of each tracked one.
 
-    Refused (RuntimeError) unless the work tree is still the commit the tests ran on: nothing
-    changed, and nothing written or checked out since the data was.
+    Stamps (mtime, size), HEAD's log included, also show a change that was undone again.
     """
-    from axiom.services import coverage_select as cov
     from axiom.services.ast_service import detect_language
 
     repo = find_repository(root)
     top = _toplevel(root)
-    try:
-        content, ran = data.read_bytes(), data.stat().st_mtime_ns
-    except OSError as exc:
-        raise RuntimeError(f"cannot read {data}: {exc}") from exc
     status = _git(top, "status", "--porcelain", "-z", "--no-renames", "-uall", raw=True)
     dirty = [
         entry[3:]
         for entry in status.split("\0")
         if entry and (entry[:2] != "??" or detect_language(entry[3:]) is not None)
     ]
-    if dirty:
-        raise RuntimeError(f"uncommitted changes ({', '.join(dirty[:5])}): commit, then re-test")
-    try:  # a checkout that only deletes files leaves no newer file, but HEAD's log moved
-        moved = (repo.git_dir / "logs" / "HEAD").stat().st_mtime_ns > ran
+    stamps: dict[str, tuple[int, int] | None] = {}
+    names = _git(top, "ls-files", "-z", raw=True).split("\0")
+    for path in [repo.git_dir / "logs" / "HEAD", *(top / n for n in names if n)]:
+        try:
+            st = path.lstat()
+            stamps[os.path.relpath(path, top)] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            stamps[os.path.relpath(path, top)] = None
+    return _git(root, "rev-parse", "HEAD"), dirty, stamps
+
+
+def record_coverage(root: Path, data: Path, command: Sequence[str]) -> Path:
+    """Run the tests with `command` in `root` and tie the coverage `data` they write to HEAD.
+
+    Returns the sidecar. RuntimeError if the work tree is not a clean commit, changes while the
+    tests run (a checkout, an edit), or the command does not end normally.
+    """
+    from axiom.services import coverage_select as cov
+
+    before = _tree_state(root)
+    if before[1]:
+        raise RuntimeError(f"uncommitted changes ({', '.join(before[1][:5])}): commit them first")
+    target = data.with_name(data.name + cov.SIDECAR_SUFFIX)
+    try:  # data left by an earlier run must never be tied to this commit
+        if data.exists():
+            with data.open("rb") as fh:
+                if fh.read(16) != b"SQLite format 3\0":
+                    raise RuntimeError(f"{data} is not a coverage data file: not overwriting it")
+            data.unlink()
+        target.unlink(missing_ok=True)
+        done = subprocess.run(
+            list(command), cwd=root, env={**os.environ, "COVERAGE_FILE": str(data)}, check=False
+        )
     except OSError as exc:
-        raise RuntimeError(f"cannot tell whether HEAD moved since the tests ran: {exc}") from exc
-    tracked = _git(top, "ls-files", "-z", raw=True).split("\0")
-    newer = [
-        name
-        for name in tracked
-        if name
-        and (path := top / name) != data
-        and not path.is_dir()
-        and path.lstat().st_mtime_ns > ran
-    ]
-    if moved or newer:
-        what = ", ".join(newer[:5]) or "HEAD"
-        raise RuntimeError(f"{what} changed after the tests ran: run the tests again")
-    sidecar = cov.sidecar_text(_git(root, "rev-parse", "HEAD"), content, str(root))
+        raise RuntimeError(f"cannot run {command[0]}: {exc}") from exc
+    if done.returncode not in (0, 1):  # 1: some tests failed, the run is still complete
+        raise RuntimeError(f"the test command exited with {done.returncode}")
+    after = _tree_state(root)
+    if after != before:
+        moved = [n for n, stamp in after[2].items() if before[2].get(n) != stamp]
+        what = ", ".join([*after[1], *moved][:5]) or "HEAD"
+        raise RuntimeError(f"the work tree changed while the tests ran ({what}): run them again")
+    try:
+        content = data.read_bytes()
+    except OSError as exc:
+        raise RuntimeError(f"the command wrote no coverage data to {data}") from exc
+    sidecar = cov.sidecar_text(before[0], content, str(root))
     try:
         cov.load(content, sidecar.encode())  # fail now, not at the next selection
     except cov.CoverageUnusable as exc:
         raise RuntimeError(f"{data}: {exc}") from exc
-    target = data.with_name(data.name + cov.SIDECAR_SUFFIX)
     target.write_text(sidecar, encoding="utf-8")
     return target
 
@@ -2024,7 +2045,7 @@ def _read_coverage(root: Path, given: str | None) -> Any:
         return None
     try:
         if data.stat().st_size > cov.MAX_DATA_BYTES:
-            return f"{data.name} is too large"
+            return cov.TOO_LARGE
         sidecar = data.with_name(data.name + cov.SIDECAR_SUFFIX)
         if not sidecar.is_file():
             return "not recorded; run `axiom impact --record-coverage` right after the tests"
@@ -2047,7 +2068,12 @@ def cmd_impact(args: argparse.Namespace) -> int:
     if args.record_coverage:
         try:
             data = Path(args.coverage).resolve() if args.coverage else root / ".coverage"
-            print(f"recorded: {record_coverage(root, data)}")
+            if not args.test_command:
+                raise RuntimeError(
+                    "give the test command: axiom impact --record-coverage -- "
+                    "pytest --cov=. --cov-context=test"
+                )
+            print(f"recorded: {record_coverage(root, data, args.test_command)}")
         except RuntimeError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return EXIT_ERROR
@@ -2195,7 +2221,7 @@ def main(argv: list[str] | None = None) -> int:
     p_imp.add_argument(
         "--record-coverage",
         action="store_true",
-        help="Tie the coverage data to HEAD; run right after `pytest --cov --cov-context=test`",
+        help="Run the test command given after `--` and tie its coverage data to HEAD",
     )
     p_imp.add_argument("--format", choices=["text", "json", "pytest", "list"], default="text")
     p_imp.add_argument(
@@ -2206,7 +2232,13 @@ def main(argv: list[str] | None = None) -> int:
     p_ver = sub.add_parser("version", help="Print version")
     p_ver.set_defaults(func=lambda _a: (print(f"AXIOM {__version__}"), 0)[1])
 
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command: list[str] = []
+    if argv[:1] == ["impact"] and "--" in argv:  # the test command of --record-coverage
+        at = argv.index("--")
+        argv, command = argv[:at], argv[at + 1 :]
     args = parser.parse_args(argv)
+    args.test_command = command
     return int(args.func(args))
 
 

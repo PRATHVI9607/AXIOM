@@ -1,12 +1,14 @@
 """Test selection from per-test coverage (`pytest --cov --cov-context=test`). Python only.
 
 coverage.py does not say which code a data file was recorded on, so `axiom impact
---record-coverage` writes a sidecar (commit, data hash, root) next to it. Without a sidecar that
-matches both the data file and the commit being compared with, coverage is not used.
+--record-coverage -- <pytest command>` runs the tests itself and writes a sidecar (commit, data
+hash, root) next to the data. Without a sidecar that matches both the data file and the commit
+being compared with, coverage is not used.
 
-The result is the union with the static selection. Coverage adds tests, and it lifts `run_all`
-only for a changed function that recorded test calls executed and import time did not. It cannot
-see code run in a subprocess, or a value computed once and cached for later tests.
+The result is the union with the static selection: coverage only ADDS tests. It never removes one
+and never lifts `run_all`, because a recording cannot show every dependency (values cached by an
+earlier test or a session fixture, subprocesses, code imported before coverage started, another
+test order).
 
 No other language has a standard per-test coverage format, so their changes stay with the call
 graph.
@@ -18,7 +20,6 @@ import hashlib
 import json
 import re
 import sqlite3
-import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
@@ -29,11 +30,18 @@ from typing import Any
 from axiom.services.ast_service import ParsedFunction, get_parser
 from axiom.services.insights import files_with_tests
 
+try:  # the `coverage` extra; imported here so a sandboxed thread never has to
+    from coverage.numbits import numbits_to_nums
+    from coverage.sqldata import SCHEMA
+except ImportError:
+    SCHEMA = ""
+
 DATA_NAME = ".coverage"
 SIDECAR_SUFFIX = "-axiom.json"  # not ".coverage.*": `coverage combine` would swallow that
 MAX_DATA_BYTES = 64 * 1024 * 1024
 MAX_SIDECAR_BYTES = 64 * 1024
 MAX_LINE_HITS = 5_000_000  # (line, test) pairs held in memory
+TOO_LARGE = "coverage file too large"
 _PHASES = ("setup", "run", "teardown")
 _PLAIN = re.compile(r"[\w.]+")  # a test or doctest name; ids reach command lines
 
@@ -71,35 +79,51 @@ def _plain_schema(db: sqlite3.Connection) -> dict[tuple[str, str], str]:
     return {(t, n): " ".join(re.sub(r"--[^\n]*", "", sql).split()) for t, n, sql in rows}
 
 
-def _check_data(path: Path) -> None:
+def _check_schema(db: sqlite3.Connection) -> None:
     """Refuse a database that is not exactly coverage.py's: it may come from a tenant.
 
-    A view or a table without its unique constraints could make coverage's queries run for ever,
-    and a few large blobs could expand to any amount of memory.
+    A view, a trigger or a table without its unique constraints could make a query run for ever.
     """
-    from coverage import CoverageData
-
-    ours = path.with_name("schema")
-    CoverageData(basename=str(ours)).add_lines({"x": [1]})
-    with closing(sqlite3.connect(ours)) as good, closing(sqlite3.connect(path)) as db:
+    with closing(sqlite3.connect(":memory:")) as good:
+        good.executescript(SCHEMA)
         if _plain_schema(db) != _plain_schema(good):
             raise CoverageUnusable("the data file does not have coverage.py's schema")
-        hits = db.execute("select count(*) from arc").fetchone()[0]
-        for (blob,) in db.execute("select numbits from line_bits"):
-            hits += int.from_bytes(blob, "little").bit_count()
-            if hits > MAX_LINE_HITS:
-                break
-    if hits > MAX_LINE_HITS:
-        raise CoverageUnusable("the data file is too large")
+
+
+def _line_hits(db: sqlite3.Connection) -> dict[int, dict[int, set[str]]]:
+    """file id -> line -> contexts, from line or branch data, bounded by MAX_LINE_HITS."""
+    contexts = {i: str(name) for i, name in db.execute("select id, context from context")}
+    found: dict[int, dict[int, set[str]]] = {}
+    seen = 0
+
+    def add(file: int, context: int, numbers: Iterable[int]) -> None:
+        nonlocal seen
+        lines = found.setdefault(file, {})
+        name = contexts.get(context, "")
+        seen += 1  # a row without lines still costs a step
+        for n in numbers:
+            if n > 0:  # arcs use negative numbers for entering and leaving code
+                seen += 1
+                lines.setdefault(n, set()).add(name)
+        if seen > MAX_LINE_HITS:
+            raise CoverageUnusable(TOO_LARGE)
+
+    for file, context, blob in db.execute("select file_id, context_id, numbits from line_bits"):
+        add(file, context, numbits_to_nums(blob))
+    for file, context, a, b in db.execute("select file_id, context_id, fromno, tono from arc"):
+        add(file, context, (a, b))
+    return found
 
 
 def load(data: bytes, sidecar: bytes) -> Recorded:
-    """Read coverage bytes and their sidecar from a private copy; CoverageUnusable if unsound."""
-    try:
-        from coverage import CoverageData
-        from coverage.exceptions import CoverageException
-    except ImportError as exc:
-        raise CoverageUnusable("the `coverage` package is not installed") from exc
+    """Read coverage bytes and their sidecar, in memory; CoverageUnusable if unsound.
+
+    Nothing is written and no SQL taken from the data is run, so this works in the sandbox.
+    """
+    if not SCHEMA:
+        raise CoverageUnusable(
+            "the `coverage` package is not installed: pip install 'loki-axiom[coverage]'"
+        )
     try:
         meta = json.loads(sidecar)
         commit, digest, root = (str(meta[k]) for k in ("commit", "sha256", "root"))
@@ -109,44 +133,28 @@ def load(data: bytes, sidecar: bytes) -> Recorded:
         raise CoverageUnusable("the data changed after it was recorded; record it again")
     prefix = root.rstrip("/\\").replace("\\", "/") + "/"
     lines: dict[str, dict[int, list[str]]] = {}
-    with tempfile.TemporaryDirectory(prefix="axiom-cov-") as tmp:
-        copy = Path(tmp) / "data"
-        copy.write_bytes(data)
-        try:
-            _check_data(copy)
-            stored = CoverageData(basename=str(copy))
-            stored.read()
-            contexts = stored.measured_contexts()
-            for name in stored.measured_files():
+    try:
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.deserialize(data)
+            _check_schema(db)
+            hits = _line_hits(db)
+            for file, name in db.execute("select id, path from file"):
                 path = name.replace("\\", "/")
                 if Path(name).is_absolute():
                     if not path.startswith(prefix):
                         continue  # installed packages and other code outside the project
                     path = path.removeprefix(prefix)
-                lines[path] = stored.contexts_by_lineno(name)
-            tests = frozenset(n for c in contexts if (n := _node_of(c)) is not None)
-        except (CoverageException, sqlite3.Error, ValueError, TypeError, AttributeError) as exc:
-            raise CoverageUnusable("the data file cannot be read") from exc
+                lines[path] = {n: sorted(c) for n, c in hits.get(file, {}).items()}
+            tests = frozenset(
+                node
+                for (context,) in db.execute("select context from context")
+                if (node := _node_of(context)) is not None
+            )
+    except (sqlite3.Error, ValueError, TypeError, AttributeError, OverflowError) as exc:
+        raise CoverageUnusable("the data file cannot be read") from exc
     if not tests:
         raise CoverageUnusable("no per-test contexts; run `pytest --cov --cov-context=test`")
     return Recorded(commit, lines, tests)
-
-
-_HEADER = ("def ", "async def ", "class ", "@")
-
-
-def _body_contexts(
-    covered: Mapping[int, list[str]], functions: Iterable[ParsedFunction]
-) -> set[str]:
-    """Contexts that executed the bodies of `functions` (headers also run at import)."""
-    out: set[str] = set()
-    for fn in functions:
-        source = fn.source_text.split("\n")
-        for n in range(fn.start_line, fn.end_line + 1):
-            i = n - fn.start_line
-            if i < len(source) and not source[i].lstrip().startswith(_HEADER):
-                out.update(covered.get(n, ()))
-    return out
 
 
 def _tests_in(contexts: Iterable[str]) -> set[str]:
@@ -190,6 +198,8 @@ def select(
     is_test: Callable[[str], bool],
 ) -> dict[str, Any]:
     """The static `test_impact` result (paths relative to `root`) united with coverage evidence.
+
+    Only `tests` grows; `unmapped` and `run_all` stay the static ones.
 
     `changed` is what `changed_ids` returned and `before` the old source of the changed files.
     Raises CoverageUnusable if the recorded test ids do not name files of this project.
@@ -244,18 +254,6 @@ def select(
         else:  # module-level change, removed function: anything that ran the file
             hit |= _tests_in(c for contexts in covered.values() for c in contexts)
 
-    unmapped: list[str] = []
-    for item in result["unmapped"]:
-        fn = by_id.get(item)
-        contexts = (
-            _body_contexts(recorded.lines.get(rel(fn.file_path), {}), counterparts(fn))
-            if fn is not None and fn.language == "python"
-            else set()
-        )
-        # "" is import time: then any test may depend on it. Set-up only can be a shared fixture.
-        if "" in contexts or not any(c.endswith("|run") for c in contexts):
-            unmapped.append(item)
-
     if changed:
         hit |= _unrecorded(recorded.tests, files_with_tests(functions, is_test), rel)
 
@@ -286,12 +284,7 @@ def select(
             "node_id": node,
             "sources": ["coverage"],
         }
-    return {
-        **result,
-        "tests": [tests[n] for n in sorted(tests)],
-        "unmapped": unmapped,
-        "run_all": bool(unmapped),
-    }
+    return {**result, "tests": [tests[n] for n in sorted(tests)]}
 
 
 def apply(

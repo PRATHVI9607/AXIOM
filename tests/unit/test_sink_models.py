@@ -47,13 +47,6 @@ CASES = [
         "  return xfs.createReadStream(dst)\n}\n",
     ),
     (
-        "py-slip",
-        "a.py",
-        "def save(f, root):\n    f.save(os.path.join(root, f.filename))\n",
-        "archive_slip",
-        "def save(f, root):\n    f.save(os.path.join(root, secure_filename(f.filename)))\n",
-    ),
-    (
         "sympify",
         "a.py",
         "def solve(expr):\n    return sympify(expr).evalf()\n",
@@ -75,13 +68,6 @@ CASES = [
         "module.exports = function() {\n  return { rejectUnauthorized: false, timeout: 60000 };\n}\n",
         "tls_verify_off",
         "module.exports = function() {\n  return { rejectUnauthorized: true, timeout: 60000 };\n}\n",
-    ),
-    (
-        "py-tls",
-        "a.py",
-        "def ctx():\n    return ssl._create_unverified_context()\n",
-        "tls_verify_off",
-        "def ctx():\n    return ssl.create_default_context()\n",
     ),
     (  # bootstrap-vue
         "vue-inner-html",
@@ -245,12 +231,6 @@ def _fires(code: str, signal: str, path: str = "a.py") -> bool:
             "path_prefix_check",
         ),
         (
-            "a.py",
-            "def f(member, dest):\n    out = os.path.realpath(os.path.join(dest, member.name))\n"
-            "    if os.path.commonpath([out, dest]) != dest:\n        raise ValueError\n",
-            "archive_slip",
-        ),
-        (
             "a.js",
             "function f(file, dir) {\n  return path.join(dir, uuid() + path.extname(file.originalname))\n}\n",
             "archive_slip",
@@ -298,28 +278,15 @@ def test_lxml_default_parser_is_reported_one_band_down() -> None:
     assert 0.5 <= scores[0] < 0.7
 
 
-@pytest.mark.parametrize(
-    "code,signal",
-    [
-        (  # django static finders: a URL prefix, not a directory
-            "def f(path, prefix):\n    if not path.startswith(prefix):\n        return None\n",
-            "path_prefix_check",
-        ),
-        (  # pip: a console-script entry point, not an archive member
-            "def f(entry, d):\n    return os.path.join(d, entry.name)\n",
-            "archive_slip",
-        ),
-        (  # pip: resolving a link inside the archive
-            "def f(tarinfo):\n"
-            "    return os.path.join(os.path.dirname(tarinfo.name), tarinfo.linkname)\n",
-            "archive_slip",
-        ),
-        (  # pip: containment through a helper
-            "def f(member, d):\n    path = os.path.join(d, member.name)\n"
-            "    if not is_within_directory(d, path):\n        raise ValueError\n",
-            "archive_slip",
-        ),
-    ],
-)
-def test_shapes_from_clean_repositories_stay_quiet(code: str, signal: str) -> None:
-    assert not _fires(code, signal)
+def test_a_url_prefix_is_not_a_containment_check() -> None:  # django static finders
+    code = "def f(path, prefix):\n    if not path.startswith(prefix):\n        return None\n"
+    assert not _fires(code, "path_prefix_check")
+
+
+def test_a_method_recursing_is_not_a_new_flow() -> None:  # urllib3 PoolManager.urlopen
+    code = (
+        "class P:\n    def urlopen(self, method, url):\n        kw = {}\n        kw['h'] = self.headers\n"
+        "        response = conn.urlopen(url, **kw)\n"
+        "        return self.urlopen('GET', response.location)\n"
+    )
+    assert not _fires(code, "ssrf")

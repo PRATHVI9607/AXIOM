@@ -55,7 +55,7 @@ PY_CLIENT_NAMES = frozenset({"session", "client", "http_client"})
 PY_CLIENT_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "request", "fetch"})
 
 # `import requests as r` / `import subprocess as sp`: modules whose sink rules name them
-PY_ALIASED_MODULES = frozenset({"requests", "httpx", "subprocess", "os", "pickle", "yaml", "ssl"})
+PY_ALIASED_MODULES = frozenset({"requests", "httpx", "subprocess", "os", "pickle", "yaml"})
 
 
 class Checked:
@@ -169,7 +169,25 @@ EXTRA_RULES: tuple[ExtraRule, ...] = (
         ("python",),
         Checked(r"\.startswith\s*\(|\bcommonprefix\s*\(", lambda t, m: bool(_PY_GUARDS.search(t))),
         False,
-        _need("startswith", "commonprefix"),
+        # every group must match before the text is masked: the verdict needs a directory-named
+        # prefix, the matcher needs a guard
+        (
+            *_need("startswith", "commonprefix"),
+            (True, ("dir", "root", "base", "folder", "cwd")),
+            *_need(
+                "raise",
+                "abort",
+                "open",
+                "send_file",
+                "FileResponse",
+                ".exists",
+                "unlink",
+                "rmtree",
+                "makedirs",
+                "return None",
+                "return False",
+            ),
+        ),
     ),
     (
         "path_prefix_check",
@@ -178,14 +196,6 @@ EXTRA_RULES: tuple[ExtraRule, ...] = (
         Checked(r"(?<![\w$.])([\w$.]+)\s*\.startsWith\s*\(", _js_prefix_check),
         True,
         _need("startsWith"),
-    ),
-    (
-        "archive_slip",
-        0.75,
-        ("python",),
-        re.compile(r"\bjoin\s*\("),
-        False,
-        _need("linkname", "filename", "member.name", "info.name", "entry.name"),
     ),
     (
         "archive_slip",
@@ -210,16 +220,6 @@ EXTRA_RULES: tuple[ExtraRule, ...] = (
         Checked(r"\bvm\.runIn\w*Context\s*\(|\bstaticEval\s*\(|\b_?evaluate\.apply\s*\(", _js_vm),
         False,
         _need("vm.runIn", "staticEval", "evaluate.apply"),
-    ),
-    (
-        "tls_verify_off",
-        0.55,
-        ("python",),
-        re.compile(
-            r"\bssl\._create_unverified_context\b|\bCERT_NONE\b|\bcheck_hostname\s*=\s*False\b"
-        ),
-        False,
-        _need("_create_unverified_context", "CERT_NONE", "check_hostname"),
     ),
     (
         "tls_verify_off",

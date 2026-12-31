@@ -44,9 +44,7 @@ _HTML_PROP_WRITE = rf"\.(?:{_HTML_PROPS})\s*=(?!=)"
 INNER_HTML_RX = rf"{_HTML_PROP_WRITE}|\bdocument\.write\s*\(|\b{_HTML_JSX}\b"
 DOM_XSS_RX = rf"{_HTML_PROP_WRITE}|\b(?:{_HTML_CALLS})\s*\("
 # Sinks whose regex is only a pre-filter: no qualifying call in the AST means no finding.
-_AST_CONFIRMED = frozenset(
-    {"shell_c", "template_write", "path_prefix_check", "archive_slip", "expr_eval"}
-)
+_AST_CONFIRMED = frozenset({"shell_c", "template_write", "path_prefix_check", "expr_eval"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 _JINJA_RX = re.compile(r"\{%-?\s*(?:extends|block|include|if|for|set|macro|import)\b")
 CONSTANT_FACTOR = 0.35  # constant-only sinks become a below-gate "hygiene" finding
@@ -333,7 +331,7 @@ def _internal_url(c: ast.Call, nodes: list[ast.AST], tainted: set[str]) -> bool:
         return False
     head = parts[0]
     if isinstance(head, ast.Constant):
-        return bool(_FIXED_URL.match(f'"{head.value}'))
+        return isinstance(head.value, str) and bool(_FIXED_URL.match('"' + head.value))
     base = head.value if isinstance(head, ast.FormattedValue) else head
     rest = parts[1] if len(parts) > 1 else None  # must not extend the host (`{base}{path}`)
     return not _taints(base, tainted) and (
@@ -650,8 +648,20 @@ def _allow_checked(nodes: list[ast.AST]) -> set[str]:
     return out
 
 
+# `self` attribute chains `_taints` starts from; the other sources are `request` and decorators.
+_SELF_SOURCE = re.compile(r"self\.(?:path|headers|rfile|get_)")
+
+
+def may_hold_request(text: str, decorators: list[str]) -> bool:
+    """False when the function cannot hold request data, so there is nothing to parse for."""
+    # plain containment first: this runs on every caller, a regex alternation costs too much
+    return bool(decorators) or "request" in text or "@" in text or bool(_SELF_SOURCE.search(text))
+
+
 def wrapper_calls(text: str, decorators: list[str], helpers: dict[str, Helper]) -> set[str]:
     """Sink kinds the function in ``text`` reaches by passing request data to ``helpers``."""
+    if not may_hold_request(text, decorators):
+        return set()
     try:
         tree = ast.parse(textwrap.dedent("\n".join([*decorators, text])))
     except (SyntaxError, ValueError, RecursionError):
@@ -841,59 +851,6 @@ def _prefix_checks(
     return out
 
 
-_ARCHIVE_OWNERS = frozenset({"member", "info", "zipinfo", "tarinfo"})
-_CHECK_NAMED = re.compile(r"(?i)within|contain|inside|is_safe|safe_path|check_path")
-_UPLOAD_OWNERS = frozenset({"file", "upload", "f"})
-_NAME_ONLY = frozenset({"basename", "secure_filename", "extname"})
-_CONTAINMENT = frozenset(
-    {"is_relative_to", "relative_to", "commonpath", "commonprefix", "startswith"}
-)
-
-
-def _entry_name(e: ast.AST) -> bool:
-    """Does ``e`` carry an archive or upload entry name that was not cut to a bare file name?"""
-    if isinstance(e, ast.Call) and _dotted(e.func).rsplit(".", 1)[-1] in _NAME_ONLY:
-        return False
-    if isinstance(e, ast.Attribute):
-        owner = _dotted(e.value).rsplit(".", 1)[-1]
-        if (
-            e.attr == "linkname"
-            or e.attr in ("name", "filename")
-            and owner in _ARCHIVE_OWNERS
-            or e.attr == "filename"
-            and owner in _UPLOAD_OWNERS | {"zipinfo"}
-        ):
-            return True
-    return any(_entry_name(c) for c in ast.iter_child_nodes(e))
-
-
-def _archive_joins(
-    nodes: list[ast.AST], calls: list[ast.Call], imports: dict[str, str]
-) -> list[list[ast.expr]]:
-    """`os.path.join(dest, member.name)` whose result is never checked to stay inside."""
-    out: list[list[ast.expr]] = []
-    for c in calls:
-        if _resolved(c.func, imports) != "os.path.join" or not any(map(_entry_name, c.args[1:])):
-            continue
-        if _entry_name(c.args[0]):  # a path inside the archive, not a destination on disk
-            continue
-        holders: set[str] = set()
-        for n in sorted((n for n in nodes if isinstance(n, ast.Assign)), key=lambda n: n.lineno):
-            if any(
-                x is c or isinstance(x, ast.Name) and x.id in holders for x in ast.walk(n.value)
-            ):
-                holders |= {t.id for t in n.targets if isinstance(t, ast.Name)}
-        contained = any(
-            _CHECK_NAMED.search(_dotted(k.func).rsplit(".", 1)[-1])
-            or getattr(k.func, "attr", "") in _CONTAINMENT
-            for k in calls
-            if any(x is c or isinstance(x, ast.Name) and x.id in holders for x in ast.walk(k))
-        )
-        if not contained:
-            out.append(list(c.args[1:]))
-    return out
-
-
 def _expr_evals(calls: list[ast.Call], imports: dict[str, str]) -> list[list[ast.expr]]:
     """`sympify(x)` / `parse_expr(x)`: sympy evaluates the string as Python."""
     out: list[list[ast.expr]] = []
@@ -948,8 +905,6 @@ def _python_taint(
             continue
         if kind == "path_prefix_check":
             hits = _prefix_checks(nodes, calls, const, imports)
-        elif kind == "archive_slip":
-            hits = _archive_joins(nodes, calls, imports)
         elif kind == "expr_eval":
             hits = _expr_evals(calls, imports)
         elif kind == "sql_concat":

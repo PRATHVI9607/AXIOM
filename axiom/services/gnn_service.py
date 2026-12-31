@@ -43,6 +43,7 @@ from axiom.services.taint import (
     analyze,
     constant_html_writes,
     js_wrapper_sinks,
+    may_hold_request,
     wrapper_calls,
     wrapper_helper,
     wrapper_sinks,
@@ -1631,6 +1632,7 @@ class GNNEngine:
             (path, functions[i].class_name, callee)
             for path, idxs in by_file.items()
             for i in idxs
+            if may_hold_request(functions[i].source_text, functions[i].decorators)
             for callee, receiver in functions[i].call_refs
             if receiver in ("self", "cls")
         }
@@ -1723,7 +1725,11 @@ class GNNEngine:
         for idxs in by_file.values():
             for i in idxs:
                 fn = functions[i]
-                own_methods = methods.get((fn.file_path, fn.class_name))
+                own_methods = {  # recursion is not a new flow, as for module-level helpers
+                    n: h
+                    for n, h in methods.get((fn.file_path, fn.class_name), {}).items()
+                    if n != f"self.{fn.function_name}"
+                }
                 if (
                     own_methods
                     and any(f"self.{c}" in own_methods for c in fn.calls)

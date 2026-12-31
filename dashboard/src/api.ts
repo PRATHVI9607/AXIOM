@@ -1,4 +1,4 @@
-// api.ts — typed client for the AXIOM REST API: 10 s timeouts, typed errors, 401 notification.
+// api.ts — typed client for the AXIOM REST API: timeouts, typed errors, 401 notification, paged lists.
 import { getToken } from "./lib/session";
 
 export interface HealthResponse {
@@ -81,6 +81,9 @@ export interface FunctionDetail {
   risk_score: number;
   callers: FnRef[];
   callees: FnRef[];
+  /** Counts before the server's cap on the two lists above. */
+  caller_total: number;
+  callee_total: number;
   /** Matched risk names. */
   signals: string[];
   metrics: Record<string, number>;
@@ -178,6 +181,8 @@ export function isNoGraph(e: unknown): boolean {
 /** Fires on every 401 so the shell can prompt for a token. */
 export const authEvents = new EventTarget();
 const TIMEOUT_MS = 10_000;
+/** The first insight computation on a big project takes longer than an ordinary request. */
+const SLOW_MS = 120_000;
 
 async function errorFromResponse(res: Response): Promise<ApiError> {
   let detail = res.statusText;
@@ -190,9 +195,9 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
   return new ApiError(detail || `HTTP ${res.status}`, res.status);
 }
 
-export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function send<T>(path: string, init: RequestInit, timeout: number): Promise<{ body: T; total: string | null }> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeout);
   const token = getToken();
   try {
     const url = /^\/(health|ready)/.test(path) ? path : `/api/v1${path}`;
@@ -210,14 +215,49 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
       if (err.isUnauthorized) authEvents.dispatchEvent(new Event("unauthorized"));
       throw err;
     }
-    return (await res.json()) as T;
+    return { body: (await res.json()) as T, total: res.headers.get("X-Total-Count") };
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    if (e instanceof DOMException && e.name === "AbortError") throw new ApiError("Request timed out after 10 s.", 0);
+    if (e instanceof DOMException && e.name === "AbortError") throw new ApiError(`Request timed out after ${timeout / 1000} s.`, 0);
     throw new ApiError("Cannot reach the AXIOM backend.", 0);
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function request<T>(path: string, init: RequestInit = {}, timeout = TIMEOUT_MS): Promise<T> {
+  return (await send<T>(path, init, timeout)).body;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+}
+
+/** A bare-list endpoint: the body is one page, the header says how many match. */
+async function listPage<T>(path: string, normalize: (raw: unknown) => T[]): Promise<Page<T>> {
+  const { body, total } = await send<unknown>(path, {}, SLOW_MS);
+  const items = normalize(body);
+  return { items, total: total === null ? items.length : Number(total) };
+}
+
+export interface ListParams {
+  limit: number;
+  offset?: number;
+  q?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+}
+
+/** Query string from the set values only; arrays repeat the key. */
+export function queryString(params: Record<string, string | number | boolean | readonly string[] | undefined>): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (Array.isArray(v)) v.forEach((x: string) => p.append(k, x));
+    else if (v !== undefined && v !== "" && v !== false && v !== 0) p.set(k, String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : "";
 }
 
 const enc = encodeURIComponent;
@@ -273,6 +313,8 @@ export function normalizeDetail(raw: Record<string, unknown>): FunctionDetail {
     risk_score: r.risk_score ?? 0,
     callers: asRefs(r.callers),
     callees: asRefs(r.callees),
+    caller_total: typeof r.caller_total === "number" ? r.caller_total : asRefs(r.callers).length,
+    callee_total: typeof r.callee_total === "number" ? r.callee_total : asRefs(r.callees).length,
     ...splitSignals(r.signals, r.metrics, r.signal_names),
     risk_breakdown: pickMap(r.risk_breakdown, (v): v is number => typeof v === "number"),
     taint: pickMap(r.taint, (v): v is string => typeof v === "string"),
@@ -356,6 +398,8 @@ export interface Hotspot {
   fan_out: number;
   risk_score: number;
   score: number;
+  /** Weighted shares of the score, normalised over the whole project. */
+  parts: { pagerank: number; betweenness: number; risk: number };
 }
 export interface ModuleNode {
   file: string;
@@ -384,6 +428,8 @@ export interface CloneGroup {
   similarity: number;
   tokens: number;
   members: CloneMember[];
+  /** Members in the group, including ones the server did not send. */
+  memberCount: number;
 }
 
 type Rec = Record<string, unknown>;
@@ -447,7 +493,7 @@ function normalizeCycle(c: Rec): Cycle {
 
 export function normalizeCycles(raw: unknown): Cycle[] {
   const items = Array.isArray(raw) ? raw : rec(raw).cycles;
-  return list(items).map(normalizeCycle).sort((a, b) => b.size - a.size);
+  return list(items).map(normalizeCycle);
 }
 
 export function normalizeHotspots(raw: unknown): Hotspot[] {
@@ -462,6 +508,7 @@ export function normalizeHotspots(raw: unknown): Hotspot[] {
     fan_out: num(h.fan_out),
     risk_score: num(h.risk_score),
     score: num(h.score),
+    parts: { pagerank: num(rec(h.parts).pagerank), betweenness: num(rec(h.parts).betweenness), risk: num(rec(h.parts).risk) },
   }));
 }
 
@@ -486,6 +533,7 @@ export function normalizeClones(raw: unknown): CloneGroup[] {
     kind: str(g.kind, "exact"),
     similarity: num(g.similarity, 1),
     tokens: num(g.tokens),
+    memberCount: num(g.member_count, list(g.members).length),
     members: list(g.members).map((m) => ({
       id: str(m.function_id ?? m.id),
       name: str(m.name),
@@ -497,14 +545,30 @@ export function normalizeClones(raw: unknown): CloneGroup[] {
   }));
 }
 
-export interface GraphQuery {
+export interface GraphFilters {
   q?: string;
   minRisk?: number;
   /** Also list test/fixture functions (hidden by default, like `axiom check`). */
   includeTests?: boolean;
 }
 
+export interface FileFinding {
+  file_path: string;
+  risk_score: number;
+  functions: number;
+  signals: string[];
+  top_id: string;
+  top_name: string;
+  top_signals: string[];
+}
+
+export type DeadSection = "functions" | "unused_imports" | "dead_files";
+export type DeadPage = DeadCode & { total: Record<DeadSection, number> };
+
+export type Modules = ReturnType<typeof normalizeModules> & { total: number };
+
 const ins = (pid: string, tail = "") => `/insights/${enc(pid)}${tail}`;
+const listQuery = ({ limit, offset, q, sort, order }: ListParams) => ({ limit, offset, q, sort, order });
 
 export const api = {
   health: () => request<HealthResponse>("/health"),
@@ -513,35 +577,46 @@ export const api = {
     request<ProjectOut>("/projects", { method: "POST", body: JSON.stringify({ name, root_path: rootPath, languages: [] }) }),
   fsDirs: (path?: string) => request<FsDirs>(`/fs/dirs${path ? `?path=${enc(path)}` : ""}`),
   analyzeWorkspace: (pid: string) => request<JobResponse>(`/analyze/workspace?project_id=${enc(pid)}`, { method: "POST" }),
-  graph: (pid: string, { q, minRisk, includeTests }: GraphQuery = {}) => {
-    const p = new URLSearchParams({ page: "1", page_size: "2000" });
-    if (q) p.set("q", q);
-    if (minRisk) p.set("min_risk", String(minRisk));
-    if (includeTests) p.set("include_tests", "true");
-    return request<GraphResponse>(`/graph/${enc(pid)}?${p}`);
-  },
-  healthScore: (pid: string) => request<HealthScore>(`/graph/${enc(pid)}/health`),
+  functions: (pid: string, params: ListParams & GraphFilters) =>
+    request<Page<GraphNode>>(
+      `/graph/${enc(pid)}/functions${queryString({ ...listQuery(params), min_risk: params.minRisk, include_tests: params.includeTests })}`,
+      {},
+      SLOW_MS,
+    ),
+  files: (pid: string, params: ListParams & { flagged?: boolean }) =>
+    request<Page<FileFinding>>(`/graph/${enc(pid)}/files${queryString({ ...listQuery(params), flagged: params.flagged })}`, {}, SLOW_MS),
+  subgraph: (pid: string, { q, minRisk, includeTests, focus, include }: GraphFilters & { focus: readonly string[]; include: readonly string[] }) =>
+    request<GraphResponse>(`/graph/${enc(pid)}/subgraph${queryString({ q, min_risk: minRisk, include_tests: includeTests, focus, include })}`, {}, SLOW_MS),
+  healthScore: (pid: string) => request<HealthScore>(`/graph/${enc(pid)}/health`, {}, SLOW_MS),
   functionDetail: async (pid: string, fid: string) =>
-    normalizeDetail(await request<Record<string, unknown>>(`/graph/${enc(pid)}/function/${enc(fid)}`)),
+    normalizeDetail(await request<Record<string, unknown>>(`/graph/${enc(pid)}/function/${enc(fid)}?refs_limit=200`, {}, SLOW_MS)),
   similarFunctions: async (pid: string, fid: string) =>
     normalizeSimilar(await request<unknown>(`/graph/${enc(pid)}/function/${enc(fid)}/similar?k=5`)),
   runtime: (pid: string, fid?: string) =>
     request<RuntimeInfo>(`/graph/${enc(pid)}/runtime${fid ? `?function_id=${enc(fid)}` : ""}`),
   analyzeFunction: (pid: string, fid: string) =>
-    request<FunctionAnalysis>("/analyze/function", {
-      method: "POST",
-      body: JSON.stringify({ project_id: pid, function_id: fid }),
-    }),
-  insightsSummary: async (pid: string) => normalizeSummary(await request<Rec>(ins(pid))),
-  deadCode: async (pid: string, minConfidence: Confidence = "low") =>
-    normalizeDeadCode(await request<Rec>(ins(pid, `/deadcode?min_confidence=${minConfidence}`))),
-  cycles: async (pid: string) => normalizeCycles(await request<unknown>(ins(pid, "/cycles?level=file"))),
-  hotspots: async (pid: string) => normalizeHotspots(await request<unknown>(ins(pid, "/hotspots?top=50"))),
-  modules: async (pid: string) => normalizeModules(await request<Rec>(ins(pid, "/modules"))),
-  clones: async (pid: string) => normalizeClones(await request<unknown>(ins(pid, "/clones"))),
+    request<FunctionAnalysis>("/analyze/function", { method: "POST", body: JSON.stringify({ project_id: pid, function_id: fid }) }, SLOW_MS),
+  insightsSummary: async (pid: string) => normalizeSummary(await request<Rec>(ins(pid), {}, SLOW_MS)),
+  deadCode: async (pid: string, params: ListParams & { section: DeadSection; minConfidence: Confidence }): Promise<DeadPage> => {
+    const raw = await request<Rec>(
+      ins(pid, `/deadcode${queryString({ ...listQuery(params), section: params.section, min_confidence: params.minConfidence })}`),
+      {},
+      SLOW_MS,
+    );
+    const total = rec(raw.total);
+    return {
+      ...normalizeDeadCode(raw),
+      total: { functions: num(total.functions), unused_imports: num(total.unused_imports), dead_files: num(total.dead_files) },
+    };
+  },
+  cycles: (pid: string, params: ListParams) => listPage(ins(pid, `/cycles${queryString({ level: "file", ...listQuery(params) })}`), normalizeCycles),
+  hotspots: (pid: string, params: ListParams) => listPage(ins(pid, `/hotspots${queryString({ top: 500, ...listQuery(params) })}`), normalizeHotspots),
+  clones: (pid: string, params: ListParams) => listPage(ins(pid, `/clones${queryString({ member_limit: 10, ...listQuery(params) })}`), normalizeClones),
+  modules: async (pid: string, params: ListParams): Promise<Modules> => {
+    const raw = await request<Rec>(ins(pid, `/modules${queryString(listQuery(params))}`), {}, SLOW_MS);
+    const m = normalizeModules(raw);
+    return { ...m, total: num(raw.total, m.nodes.length) };
+  },
   generatePatches: (pid: string, filePath: string) =>
-    request<PatchOut[]>(`/patches/${enc(pid)}/generate`, {
-      method: "POST",
-      body: JSON.stringify({ file_path: filePath }),
-    }),
+    request<PatchOut[]>(`/patches/${enc(pid)}/generate`, { method: "POST", body: JSON.stringify({ file_path: filePath }) }, SLOW_MS),
 };

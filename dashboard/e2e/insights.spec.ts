@@ -24,6 +24,9 @@ test("dead code: confidence filter, groups, collapse, unused imports and dead fi
   await expect(page.getByTestId("dead-group")).toHaveCount(1);
   await page.getByRole("button", { name: /src\/log\.py/ }).click();
   await expect(page.getByText("log_event")).toHaveCount(0);
+  await page.getByRole("button", { name: /Unused imports/ }).click();
+  await expect(page.getByRole("region", { name: "Unused imports" })).toContainText("src/io.py:1");
+  await page.getByRole("button", { name: /Dead files/ }).click();
   await expect(page.getByText("src/legacy.py")).toBeVisible();
   await page.getByRole("button", { name: "Why?" }).last().click();
   await expect(page.getByText("nothing imports it")).toBeVisible();

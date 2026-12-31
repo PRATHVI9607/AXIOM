@@ -1,6 +1,6 @@
-// Layout.tsx — app shell: collapsible sidebar (project switcher, nav, status), mobile top drawer, progress strip, failure toast, token prompt.
+// Layout.tsx — app shell: sidebar nav, breadcrumb header with a search slot, function panel, shortcuts, progress, toast, token prompt.
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import {
   CaretUpDownIcon,
   GaugeIcon,
@@ -15,8 +15,14 @@ import {
 } from "@phosphor-icons/react";
 import { api, authEvents, type ProjectOut } from "../api";
 import { AppContext } from "../context";
+import { useFunctionPanel } from "../hooks/useFunctionPanel";
 import { useProjectSocket } from "../hooks/useProjectSocket";
+import { useUrlParams } from "../hooks/useUrlParams";
+import { clearCache } from "../lib/queryCache";
+import { TABS } from "../lib/tabs";
 import { clearProject, getProject, setProject, setToken } from "../lib/session";
+import FunctionPanel from "./FunctionPanel";
+import Shortcuts from "./Shortcuts";
 import { StatusDot } from "./ui";
 
 const NAV = [
@@ -29,7 +35,8 @@ const NAV = [
 const COLLAPSE_KEY = "axiom_sidebar_collapsed";
 const ICON = 20;
 
-export default function Layout({ children }: { children: ReactNode }) {
+/** `search` is the header slot for the global search box. */
+export default function Layout({ children, search }: { children: ReactNode; search?: ReactNode }) {
   const [online, setOnline] = useState<boolean | null>(null);
   const [projectId, setPid] = useState<string | null>(getProject());
   const [projects, setProjects] = useState<ProjectOut[]>([]);
@@ -41,11 +48,24 @@ export default function Layout({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const socket = useProjectSocket(projectId);
   const { pathname } = useLocation();
+  const [params, patch] = useUrlParams();
+  const [help, setHelp] = useState(false);
+  const fid = params.get("fn");
+  const panel = useFunctionPanel(projectId, fid, socket.version);
+  const openFunction = useCallback((id: string) => patch({ fn: id }, true), [patch]);
+  const closeFunction = useCallback(() => patch({ fn: null }), [patch]);
+  const closeOnEsc = useCallback(() => {
+    if (new URLSearchParams(window.location.search).has("fn")) closeFunction();
+  }, [closeFunction]);
 
-  const setProjectId = useCallback((id: string) => {
-    setProject(id);
-    setPid(id);
-  }, []);
+  const setProjectId = useCallback(
+    (id: string) => {
+      setProject(id);
+      setPid(id);
+      patch({ project: id, fn: null, page: null });
+    },
+    [patch],
+  );
   const dropProject = useCallback(() => {
     clearProject();
     setPid(null);
@@ -105,6 +125,13 @@ export default function Layout({ children }: { children: ReactNode }) {
   }, [socket.blocked]);
 
   useEffect(() => setDrawer(false), [pathname]);
+  // a copied URL names its project, so the link restores the same view elsewhere
+  useEffect(() => {
+    if (projectId && params.get("project") !== projectId) patch({ project: projectId });
+  }, [projectId, params, patch]);
+  useEffect(() => {
+    if (socket.status !== "open") clearCache(); // an analysis may finish while we are not listening
+  }, [socket.status]);
 
   const toggleCollapsed = () =>
     setCollapsed((v) => {
@@ -126,9 +153,11 @@ export default function Layout({ children }: { children: ReactNode }) {
   const projectName = current?.name ?? (projectId ? projectId.slice(0, 8) : "No project");
   // Labels hide only when the rail is collapsed on desktop; the mobile drawer is always expanded.
   const hideLbl = collapsed ? "lg:hidden" : "";
+  const page = NAV.find((n) => n.to === pathname);
+  const item = fid ? (panel.detail?.label ?? "function") : TABS.find((t) => t.id === params.get("tab"))?.label;
 
   return (
-    <AppContext.Provider value={{ projectId, setProjectId, socket, epoch, refresh }}>
+    <AppContext.Provider value={{ projectId, setProjectId, socket, epoch, refresh, panel, openFunction, closeFunction }}>
       <a href="#main" className="sr-only z-50 rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-fg focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
         Skip to content
       </a>
@@ -247,7 +276,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
       </aside>
 
-      <div className={`min-h-dvh pt-14 lg:pt-0 ${collapsed ? "lg:pl-16" : "lg:pl-60"}`}>
+      <div className={`min-h-dvh pt-14 lg:pt-0 ${collapsed ? "lg:pl-16" : "lg:pl-60"} ${fid ? "xl:pr-[420px]" : ""}`}>
         {socket.analyzing && (
           <div className="sticky top-14 z-20 lg:top-0">
             <div role="progressbar" aria-label="Analysis progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-1 bg-ink-700">
@@ -261,10 +290,63 @@ export default function Layout({ children }: { children: ReactNode }) {
             )}
           </div>
         )}
+        <header className="flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-2 sm:px-6">
+          <nav aria-label="Breadcrumb" className="min-w-0">
+            <ol className="flex items-center gap-2 text-sm text-slate-400">
+              <li className="max-w-48 truncate">
+                <Link to="/" className="transition-colors hover:text-slate-100">
+                  {projectName}
+                </Link>
+              </li>
+              <li aria-hidden>/</li>
+              <li aria-current={item ? undefined : "page"} className={item ? "" : "text-slate-100"}>
+                {item ? (
+                  <Link to={pathname} className="transition-colors hover:text-slate-100">
+                    {page?.label ?? "Not found"}
+                  </Link>
+                ) : (
+                  (page?.label ?? "Not found")
+                )}
+              </li>
+              {item && (
+                <>
+                  <li aria-hidden>/</li>
+                  <li aria-current="page" className="max-w-64 truncate text-slate-100">
+                    {item}
+                  </li>
+                </>
+              )}
+            </ol>
+          </nav>
+          <div className="flex items-center gap-3">
+            <div data-testid="search-slot">{search}</div>
+            <button type="button" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)} className="grid h-8 w-8 place-items-center rounded-md border border-line font-mono text-xs text-slate-300 transition-colors hover:border-slate-400">
+              ?
+            </button>
+          </div>
+        </header>
         <main id="main" tabIndex={-1} key={epoch} className="mx-auto max-w-[1440px] px-4 py-6 outline-none sm:px-6">
           {children}
         </main>
       </div>
+
+      {fid && projectId && (
+        <aside aria-label="Function details" className="fixed inset-y-0 right-0 z-40 w-[420px] max-w-full overflow-y-auto border-l border-line bg-ink-900 p-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <button type="button" aria-label="Close details" onClick={closeFunction} className="grid h-8 w-8 place-items-center rounded-md text-slate-300 transition-colors hover:bg-ink-800">
+              <XIcon size={14} weight="bold" />
+            </button>
+            {pathname !== "/graph" && (
+              <Link to={`/graph?project=${encodeURIComponent(projectId)}&fn=${encodeURIComponent(fid)}`} className="text-xs text-accent hover:underline">
+                Show in graph
+              </Link>
+            )}
+          </div>
+          <FunctionPanel key={fid} projectId={projectId} detail={panel.detail} analysis={panel.analysis} error={panel.error} onSelect={openFunction} />
+        </aside>
+      )}
+
+      <Shortcuts open={help} setOpen={setHelp} onClose={closeOnEsc} />
 
       {toast && (
         <div role="alert" className="fixed bottom-4 right-4 z-50 flex max-w-sm items-start gap-3 rounded-lg border border-risk-crit/40 bg-ink-850 px-4 py-3 text-sm text-slate-200">

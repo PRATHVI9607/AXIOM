@@ -16,17 +16,29 @@ interface Props {
   onSelect: (id: string) => void;
 }
 
-function RefList({ title, items, onSelect }: { title: string; items: FnRef[]; onSelect: (id: string) => void }) {
+const STEP = 30;
+
+function MoreButton({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
+  if (shown >= total) return null;
+  return (
+    <button type="button" onClick={onMore} className="mt-2 text-xs text-accent hover:underline">
+      Show more ({shown} of {total})
+    </button>
+  );
+}
+
+function RefList({ title, items, total, onSelect }: { title: string; items: FnRef[]; total: number; onSelect: (id: string) => void }) {
+  const [limit, setLimit] = useState(STEP);
   return (
     <div>
       <h3 className="mb-1 text-xs text-slate-400">
-        {title} ({items.length})
+        {title} ({total})
       </h3>
       {items.length === 0 ? (
-        <div className="text-xs text-slate-500">none</div>
+        <div className="text-xs text-slate-400">none</div>
       ) : (
         <ul className="flex flex-wrap gap-1">
-          {items.slice(0, 30).map((r) => (
+          {items.slice(0, limit).map((r) => (
             <li key={r.id}>
               <button
                 type="button"
@@ -39,6 +51,8 @@ function RefList({ title, items, onSelect }: { title: string; items: FnRef[]; on
           ))}
         </ul>
       )}
+      <MoreButton shown={Math.min(limit, items.length)} total={items.length} onMore={() => setLimit((n) => n + STEP)} />
+      {total > items.length && limit >= items.length && <p className="mt-1 text-xs text-slate-400">Only the first {items.length} are listed.</p>}
     </div>
   );
 }
@@ -153,6 +167,7 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
   const [patches, setPatches] = useState<PatchOut[] | null>(null);
   const [patchError, setPatchError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [blastShown, setBlastShown] = useState(25);
 
   async function generate() {
     if (!detail) return;
@@ -187,8 +202,8 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
 
       {detail && (
         <>
-          <RefList title="Callers" items={detail.callers} onSelect={onSelect} />
-          <RefList title="Callees" items={detail.callees} onSelect={onSelect} />
+          <RefList title="Callers" items={detail.callers} total={detail.caller_total} onSelect={onSelect} />
+          <RefList title="Callees" items={detail.callees} total={detail.callee_total} onSelect={onSelect} />
           {detail.signals.length > 0 && (
             <ul aria-label="Risk signals" className="flex flex-wrap gap-1">
               {detail.signals.map((sig) => (
@@ -221,7 +236,7 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
           <InfoTip label="Blast radius">{TIP.blast}</InfoTip>
         </h3>
         <ul className="space-y-2">
-          {analysis?.blast_radius.map((b) => (
+          {analysis?.blast_radius.slice(0, blastShown).map((b) => (
             <li key={b.function_id} className="rounded-md border border-line bg-ink-850 p-2" data-testid="blast-entry">
               <div className="flex items-center justify-between gap-2">
                 <button type="button" onClick={() => onSelect(b.function_id)} className="truncate font-mono text-xs text-slate-200 hover:text-accent">
@@ -231,12 +246,13 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
               </div>
               <div className="mt-1 text-[11px] text-slate-400">{b.failure_reason}</div>
               {b.failure_path.length > 1 && (
-                <div className="mt-1 break-words font-mono text-[11px] text-slate-500">{b.failure_path.join(" › ")}</div>
+                <div className="mt-1 break-words font-mono text-[11px] text-slate-400">{b.failure_path.join(" › ")}</div>
               )}
             </li>
           ))}
           {analysis && analysis.blast_radius.length === 0 && <li className="text-xs text-slate-400">Nothing upstream breaks.</li>}
         </ul>
+        {analysis && <MoreButton shown={Math.min(blastShown, analysis.blast_radius.length)} total={analysis.blast_radius.length} onMore={() => setBlastShown((n) => n + 50)} />}
       </section>
 
       {detail && (

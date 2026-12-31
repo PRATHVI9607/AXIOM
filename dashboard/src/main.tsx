@@ -10,17 +10,18 @@ import "@fontsource/geist-mono/400.css";
 import "@fontsource/geist-mono/500.css";
 import "./index.css";
 import { setProject, setToken } from "./lib/session";
+import { scrubbed } from "./lib/urlState";
 
-// Accept ?token=&project= or the OAuth redirect's #token= once
-// (token -> sessionStorage, project -> localStorage), then scrub the URL so tokens don't linger.
+// Accept ?token=&project= or the OAuth redirect's #token= once (token -> sessionStorage,
+// project -> localStorage), then scrub the secrets so they don't linger; the rest of a deep link stays.
 const params = new URLSearchParams(window.location.search);
 const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
 const urlToken = hash.get("token") ?? params.get("token");
 const urlProject = params.get("project");
 if (urlToken) setToken(urlToken);
 if (urlProject) setProject(urlProject);
-if (urlToken || urlProject || hash.has("refresh_token")) {
-  window.history.replaceState({}, "", window.location.pathname);
+if (urlToken || hash.has("refresh_token")) {
+  window.history.replaceState({}, "", scrubbed(window.location.pathname, window.location.search));
 }
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

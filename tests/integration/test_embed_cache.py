@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 from pathlib import Path
 
 import httpx
+import numpy as np
 import pytest
 
 from axiom import cli
@@ -15,7 +17,7 @@ from axiom.core.config import get_settings
 from axiom.services import embed_cache, embed_service
 from axiom.services.ast_service import ASTParser
 from axiom.services.embed_service import Embedder
-from axiom.services.gnn_service import get_gnn
+from axiom.services.gnn_service import get_gnn, semantic_edges
 from axiom.services.vector_store import VectorStore
 from axiom.workers.analysis_worker import AnalysisWorker
 
@@ -227,3 +229,31 @@ def test_uncalibrated_model_keeps_nearest_neighbours_and_warns(repo, ollama, set
         )
     assert [e.type for e in graph.edges] == ["SEMANTICALLY_SIMILAR"]
     assert "No calibrated similarity threshold" in caplog.text
+
+
+@pytest.mark.parametrize("model,linked", [("qwen3-embedding:0.6b", False), ("other-model", True)])
+def test_the_worker_applies_the_model_table(repo, ollama, set_env, monkeypatch, model, linked):
+    """Cosine 0.92 is under qwen3's cut-off; an uncalibrated model has none (top-k bounds it)."""
+    set_env(AXIOM_OLLAMA_MODEL=model, AXIOM_SEMANTIC_EDGES="1")
+    vectors = iter([[1.0, 0.0], [0.92, 0.3919]])
+
+    async def embed(self, texts):
+        return [next(vectors) for _ in texts]
+
+    monkeypatch.setattr(Embedder, "_embed_ollama", embed)
+    worker = AnalysisWorker()
+    worker.embedder, worker.store = Embedder(), VectorStore(memory_only=True)
+    graph, _ = asyncio.run(
+        worker.analyze_paths(model, [str(repo / "app.py")], root=str(repo), full=True)
+    )
+    assert bool([e for e in graph.edges if e.type == "SEMANTICALLY_SIMILAR"]) is linked
+
+
+def test_edges_are_bounded_even_without_a_cut_off():
+    """The cut-off has no default: every caller says which one, and top-k always bounds."""
+    assert (
+        inspect.signature(semantic_edges).parameters["threshold"].default is inspect.Parameter.empty
+    )
+    n = 50
+    edges = semantic_edges([f"{i:02d}" for i in range(n)], np.ones((n, 4)), None)
+    assert 0 < len(edges) <= 3 * n

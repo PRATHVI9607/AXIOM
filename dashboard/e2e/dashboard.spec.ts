@@ -206,17 +206,33 @@ test("files that failed to parse are called out after an analysis", async ({ pag
   await expect(page.getByRole("alert").filter({ hasText: "2 files failed to parse" })).toBeVisible();
 });
 
-test("code search: a result opens in the function panel, failures are shown", async ({ page }) => {
+test("code search: from any page, a result opens the panel through ?fn=; failures are shown", async ({ page }) => {
   await mockBackend(page);
-  await page.goto("/graph");
+  await page.goto("/security");
   const search = page.getByRole("region", { name: "Search code by description" });
-  const input = search.getByLabel("Describe what you are looking for");
+  const input = search.getByLabel("Describe the code you are looking for");
   await input.fill("where do we charge a card");
-  await search.getByRole("button", { name: "Search code" }).click();
+  await input.press("Enter");
   await expect(search).toContainText("words only");
   await search.getByTestId("search-result").click();
+  await expect(page).toHaveURL(/\/security\?.*fn=f2/);
   await expect(page.getByRole("complementary", { name: "Function details" }).getByRole("heading", { name: "charge_card" })).toBeVisible();
+  await expect(search.getByTestId("search-result")).toHaveCount(0);
+
   await input.fill("boom");
   await input.press("Enter");
   await expect(search.getByRole("alert")).toContainText("Search failed");
+  await input.press("Escape"); // closes the results, not the panel
+  await expect(search.getByRole("alert")).toHaveCount(0);
+  await expect(page).toHaveURL(/fn=f2/);
+});
+
+test("a URL-backed checkbox keeps the click (router updates are not deferred)", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/graph");
+  const box = page.getByLabel("Include tests");
+  await expect(box).toBeVisible();
+  // read in the same task as the click: a deferred URL update leaves the box reverted here
+  expect(await box.evaluate((el: HTMLInputElement) => (el.click(), el.checked))).toBe(true);
+  await expect(page).toHaveURL(/tests=1/);
 });

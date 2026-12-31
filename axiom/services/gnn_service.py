@@ -837,7 +837,7 @@ class IntentGraph:
 
 
 def semantic_edges(
-    ids: list[str], vecs: np.ndarray, threshold: float | None = None, top_k: int = 3
+    ids: list[str], vecs: np.ndarray, threshold: float | None, top_k: int = 3
 ) -> list[GraphEdge]:
     """SEMANTICALLY_SIMILAR edges: each node keeps its ``top_k`` neighbours with cosine
     similarity >= ``threshold`` (all of them when None: a model with no calibrated cut-off);

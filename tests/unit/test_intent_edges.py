@@ -52,7 +52,7 @@ def test_semantic_edges_threshold_topk_and_once():
     assert {(x.source, x.target) for x in e} == {("a", "b"), ("a", "c"), ("b", "c")}
     assert all(x.type == "SEMANTICALLY_SIMILAR" for x in e)
     assert semantic_edges(["a", "b", "c", "d"], v, 0.9, 1) != e or len(e) == 3
-    assert semantic_edges(["a"], v[:1]) == []
+    assert semantic_edges(["a"], v[:1], 0.9) == []
 
 
 def test_runtime_edges_need_fields_and_different_processes():

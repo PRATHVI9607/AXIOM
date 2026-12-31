@@ -1,23 +1,25 @@
-// CodeSearch.tsx — plain-language code search; a result opens in the function panel.
+// CodeSearch.tsx — header search by plain-language description; a result opens in the function panel.
 import { useState, type FormEvent } from "react";
+import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { api, describeError, type SearchResponse } from "../api";
+import { useApp } from "../context";
 import { RiskBadge } from "./ui";
 
 export function SearchResults({ data, onSelect }: { data: SearchResponse; onSelect: (id: string) => void }) {
   return (
     <>
       {!data.semantic && (
-        <p className="mt-2 text-xs text-amber-300">No embedding model in use: these results match words only, not meaning.{data.hint ? ` ${data.hint}` : ""}</p>
+        <p className="mb-2 text-xs text-amber-300">No embedding model in use: these results match words only, not meaning.{data.hint ? ` ${data.hint}` : ""}</p>
       )}
       {data.indexed < data.total && (
-        <p className="mt-2 text-xs text-amber-300">
+        <p className="mb-2 text-xs text-amber-300">
           {data.indexed} of {data.total} functions are searchable. Scan the project again to index the rest.
         </p>
       )}
       {data.results.length === 0 ? (
-        <p className="mt-2 text-xs text-slate-400">No functions found.</p>
+        <p className="mb-2 text-xs text-slate-400">No functions found.</p>
       ) : (
-        <ul className="mt-2 space-y-1">
+        <ul className="mb-2 space-y-1">
           {data.results.map((r) => (
             <li key={r.function_id}>
               <button
@@ -42,17 +44,25 @@ export function SearchResults({ data, onSelect }: { data: SearchResponse; onSele
   );
 }
 
-export default function CodeSearch({ projectId, onSelect }: { projectId: string; onSelect: (id: string) => void }) {
+/** Header search box; a result opens the function panel through the `?fn=` deep link. */
+export default function CodeSearch() {
+  const { projectId, openFunction } = useApp();
+  return projectId ? <SearchBox key={projectId} projectId={projectId} onSelect={openFunction} /> : null;
+}
+
+function SearchBox({ projectId, onSelect }: { projectId: string; onSelect: (id: string) => void }) {
   const [query, setQuery] = useState("");
   const [data, setData] = useState<SearchResponse | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!query.trim()) return;
     setBusy(true);
     setError(null);
+    setOpen(true);
     try {
       setData(await api.search(projectId, query.trim()));
     } catch (err) {
@@ -64,29 +74,57 @@ export default function CodeSearch({ projectId, onSelect }: { projectId: string;
   }
 
   return (
-    <section aria-label="Search code by description" className="mb-4">
-      <form onSubmit={(e) => void submit(e)} className="flex gap-2">
-        <label className="min-w-0 flex-1">
-          <span className="sr-only">Describe what you are looking for</span>
+    <section
+      aria-label="Search code by description"
+      className="relative"
+      onFocus={() => setOpen(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !open || !(data || error)) return;
+        e.preventDefault(); // close the results only, not the function panel
+        setOpen(false);
+      }}
+    >
+      <form onSubmit={(e) => void submit(e)} className="relative">
+        <label>
+          <span className="sr-only">Describe the code you are looking for</span>
+          <MagnifyingGlassIcon size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
           <input
-            type="text"
+            type="search"
             value={query}
             maxLength={500}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Describe code, e.g. where do we charge a card"
-            className="h-10 w-full rounded-md border border-line bg-ink-850 px-3 text-sm text-slate-200 placeholder:text-slate-500"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setOpen(true);
+            }}
+            placeholder="Search code by description"
+            aria-busy={busy}
+            className="h-8 w-44 rounded-md border border-line bg-ink-850 pl-8 pr-2 text-xs text-slate-200 placeholder:text-slate-500 sm:w-72"
           />
         </label>
-        <button type="submit" disabled={busy || !query.trim()} className="h-10 rounded-md border border-line px-4 text-sm text-slate-200 hover:bg-ink-850 disabled:opacity-50">
-          {busy ? "Searching…" : "Search code"}
-        </button>
       </form>
-      {error && (
-        <p role="alert" className="mt-2 text-xs text-red-300">
-          Search failed: {error}
-        </p>
+      {open && (busy || error || data) && (
+        // keeps focus in the box, so clicking a result does not close the list first
+        <div onMouseDown={(e) => e.preventDefault()} className="absolute right-0 top-10 z-30 max-h-96 w-96 max-w-[90vw] overflow-y-auto rounded-lg border border-line bg-ink-900 p-2 shadow-lg">
+          {busy && <p className="text-xs text-slate-400">Searching…</p>}
+          {!busy && error && (
+            <p role="alert" className="text-xs text-red-300">
+              Search failed: {error}
+            </p>
+          )}
+          {!busy && data && (
+            <SearchResults
+              data={data}
+              onSelect={(id) => {
+                setOpen(false);
+                onSelect(id);
+              }}
+            />
+          )}
+        </div>
       )}
-      {data && <SearchResults data={data} onSelect={onSelect} />}
     </section>
   );
 }

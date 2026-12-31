@@ -6,6 +6,8 @@
   it did not earn its code or its torch dependency. Gone: `axiom/ml`, `scripts/train_gnn.py`, the
   `ml` extra, `gnn_risk` in the API and dashboard. `AXIOM_GNN_WEIGHTS` is ignored with a warning.
   Numbers and limits: `eval/cve/README.md`. `scripts/build_cve_dataset.py` stays.
+- **Fix (dashboard):** a checkbox whose state lives in the URL (for example "Include tests") no longer snaps back for a
+  frame after a click.
 - **Fixed:** `axiom serve` dropped every INFO log line and ignored `AXIOM_LOG_LEVEL` (a lowercase value crashed
   `--reload`). `/impact` no longer keeps a parser and a compiled query per request thread.
 - **Fixed:** server analysis of larger projects dropped files at random ("the parser is already in use"); each parse
@@ -23,7 +25,7 @@
   `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`
   (needs the `coverage` extra).
 - **Code search:** `GET /api/v1/search/{project_id}?q=&k=`, `axiom search "<words>" [--path .] [-k 10]` (no server
-  needed), a search box on the dashboard Graph page and `AXIOM: Search Code` in VS Code. Without an embedding model the
+  needed), a search box in the dashboard header (every page) and `AXIOM: Search Code` in VS Code. Without an embedding model the
   ranking is by shared words and the answer says so (`semantic: false`). With a remote embedding provider your query
   text is sent to it; project source still is not.
 - **Embedding model:** the default is now `qwen3-embedding:0.6b` (was `nomic-embed-text`). Run

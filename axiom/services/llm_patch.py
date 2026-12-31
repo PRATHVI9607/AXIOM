@@ -22,9 +22,11 @@ _PROMPT = (
     "You are fixing a security finding in a Python function.\n"
     "Pattern: {pattern}\nRisk reasons: {reasons}\n\n"
     "Function source:\n{source}\n\n"
-    "Return only the complete corrected function, same name and signature, with the "
-    "vulnerability removed and behaviour otherwise unchanged. No explanation."
+    "Return only the new body of this function: the statements that go under its def line, "
+    "without the def line or decorators, with the vulnerability removed and behaviour "
+    "otherwise unchanged. No explanation."
 )
+_REPAIR = "\n\nYour previous answer was rejected.\n{feedback}\nReturn only the corrected body."
 
 
 def enabled() -> bool:
@@ -33,12 +35,17 @@ def enabled() -> bool:
     return s.llm_patches and not s.air_gapped and is_loopback_url(s.ollama_url)
 
 
-def suggest(pattern: str, reasons: str, source: str, timeout: float = TIMEOUT_S) -> str | None:
-    """Ask Ollama for a patched function; None on any failure."""
+def suggest(
+    pattern: str, reasons: str, source: str, timeout: float = TIMEOUT_S, feedback: str = ""
+) -> str | None:
+    """Ask Ollama for the patched body of ``source``; None on any failure. ``feedback`` is the
+    previous answer and the check it failed, for a repair round."""
     if not enabled():
         return None
     s = get_settings()
     prompt = _PROMPT.format(pattern=pattern, reasons=reasons, source=source)
+    if feedback:
+        prompt += _REPAIR.format(feedback=feedback)
     try:
         # trust_env=False: source goes to loopback Ollama, never via HTTP(S)_PROXY.
         keep = {} if KEEP_ALIVE is None else {"keep_alive": KEEP_ALIVE}

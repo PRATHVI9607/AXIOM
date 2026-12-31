@@ -86,18 +86,31 @@ def model_missing() -> str | None:
     return None if s.llm_patch_model in names else f"model {s.llm_patch_model} not pulled"
 
 
+def _checked(cand: Any, why: str) -> str | None:
+    """The property-check result of one attempt, None when it never got that far."""
+    if why.startswith("property check "):
+        return why.removeprefix("property check ")
+    return str(cand.test_results.get("property_check")) if cand and cand.test_results else None
+
+
+def _judged(cand: Any, why: str) -> tuple[bool, bool]:
+    """(passed the gates, verified) of one attempt."""
+    gates = cand is not None or why.startswith("property check ")
+    return gates, cand is not None and cand.verified
+
+
 def measure(cache: Path) -> list[dict[str, Any]]:
     """One LLM attempt per Python security finding of the vulnerable corpus repos."""
     spec = yaml.safe_load((ROOT / "eval" / "corpus.yaml").read_text())["repos"]
     gen = patch_service.PatchGenerator()
-    suggest = llm_patch.suggest
-    replies: list[str | None] = []
+    attempt = gen._llm_attempt
+    attempts: list[tuple[Any, str, str | None]] = []
 
-    def recording(*args: Any, **kwargs: Any) -> str | None:
-        replies.append(suggest(*args, **kwargs))
-        return replies[-1]
+    def recording(*args: Any) -> tuple[Any, str, str | None]:
+        attempts.append(attempt(*args))
+        return attempts[-1]
 
-    llm_patch.suggest = recording
+    gen._llm_attempt = recording  # type: ignore[method-assign]
     rows: list[dict[str, Any]] = []
     spec |= {
         name: {"url": f"https://github.com/{slug}", "commit": commit}
@@ -128,29 +141,32 @@ def measure(cache: Path) -> list[dict[str, Any]]:
                     pattern=f.pattern, original=code[a:b], patched="", confidence=f.confidence,
                     line=f.line, end_line=f.end_line, description=f.description, file_path=str(path),
                 )  # fmt: skip
-                state = patch_service._LlmState(time.monotonic() + llm_patch.TIMEOUT_S)
+                state = patch_service._LlmState(time.monotonic() + 2 * llm_patch.TIMEOUT_S)
                 state.tried = tried
-                start, asked_before = time.monotonic(), len(replies)
+                start = time.monotonic()
+                attempts.clear()
                 cand, why = gen._llm_candidate(ctx, f, base, before[f.pattern], (a, b), state)
-                asked = len(replies) > asked_before
+                asked = bool(attempts)
                 if cand is not None:
                     result = "verified" if cand.verified else "unverified"
                 else:
                     result = "rejected"
-                gates = cand is not None or why == "property check failed"
-                checked = "failed" if why == "property check failed" else None
-                if cand and cand.test_results:
-                    checked = str(cand.test_results.get("property_check"))
+                tries = [_judged(c, w) for c, w, _ in attempts]
                 rows.append(
                     {"repo": name, "file": rel, "line": f.line, "pattern": f.pattern,
                      "function": found[1] if found else None, "asked": asked,
-                     "outcome": result, "rejected_by": why or None, "gates": gates,
+                     "outcome": result, "rejected_by": why or None,
+                     # (1)+(2) and (1)+(2)+(3), on the first answer and with the repair round
+                     "first_gates": asked and tries[0][0], "first_verified": asked and tries[0][1],
+                     "gates": any(g for g, _ in tries), "verified": any(v for _, v in tries),
+                     "attempts": [
+                         {"rejected_by": w or None, "property_check": _checked(c, w), "reply": r}
+                         for c, w, r in attempts
+                     ],
                      "seconds": round(time.monotonic() - start, 1),
-                     "property_check": checked,
-                     "reply": replies[-1] if asked else None}
+                     "property_check": _checked(cand, why)}
                 )  # fmt: skip
                 print(json.dumps(rows[-1]), flush=True)
-    llm_patch.suggest = suggest
     return rows
 
 
@@ -165,8 +181,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     rows = measure(a.cache)
     asked = [r for r in rows if r["asked"]]
-    # (3) ran to a verdict: the rest are "skipped: <reason>", never counted as verified
-    able = [r for r in asked if r["property_check"] in ("passed", "failed")]
     write_result(
         a.out,
         {
@@ -174,12 +188,15 @@ def main(argv: list[str] | None = None) -> int:
             "findings": len(rows),
             "not_asked": dict(Counter(r["rejected_by"] for r in rows if not r["asked"])),
             "within_product_timeout": clustered(asked, lambda r: r["seconds"] <= PRODUCT_TIMEOUT_S),
-            # (1)+(2): compiles, finding gone from the function, no new finding
+            # (1)+(2): compiles, names resolve, finding gone from the function, no new finding
+            "first_gates": clustered(asked, lambda r: r["first_gates"]),
             "gates": clustered(asked, lambda r: r["gates"]),
             # (1)+(2)+(3): and equal behaviour on inputs that reach no sink
-            "verified": clustered(asked, lambda r: r["outcome"] == "verified"),
-            "property_checked": clustered(asked, lambda r: r in able),
-            "property_check": dict(Counter(r["property_check"] for r in asked if r["gates"])),
+            "first_verified": clustered(asked, lambda r: r["first_verified"]),
+            "verified": clustered(asked, lambda r: r["verified"]),
+            "property_check": dict(
+                Counter((r["property_check"] or "").split(":")[0] for r in asked if r["gates"])
+            ),
             "cases": rows,
         },
     )

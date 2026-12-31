@@ -77,7 +77,7 @@ def llm_cands(code):
     return [c for c in gen(code) if c.source == "llm"]
 
 
-SQL_FIX = 'def run(cur, x):\n    cur.execute("SELECT * FROM t WHERE id=%s", (x,))\n'
+SQL_FIX = 'cur.execute("SELECT * FROM t WHERE id=%s", (x,))\n'
 
 
 def test_llm_verified_only_with_property_pass(env, monkeypatch):
@@ -112,9 +112,7 @@ def test_llm_rejects_new_finding_in_other_pattern(env, monkeypatch):
     env(**LLM, AXIOM_PROPERTY_CHECKS="1")
     fake(
         monkeypatch,
-        SQL_FIX.replace(
-            "def run(cur, x):\n", "def run(cur, x):\n    import os\n    os.system(x)\n"
-        ),
+        "import os\nos.system(x)\n" + SQL_FIX,
     )
     monkeypatch.setattr(property_check, "check", lambda *a: "passed")
     assert llm_cands(_unsupported_code()) == []
@@ -164,13 +162,12 @@ def test_llm_real_client_goes_direct_despite_proxy(env, monkeypatch):
 @pytest.mark.parametrize(
     "reply",
     [
-        "def run(cur, x:\n    return",  # does not compile
-        'def run(cur, x):\n    cur.execute(f"SELECT * FROM t WHERE id={x}")\n',  # pattern remains
-        "def run(cur, x):\n    pass\n\n\ndef other():\n    return 3\n",  # touches another function
-        "def renamed(cur, x):\n    pass\n",
-        "class run:\n    pass\n",  # same name, not a function
-        "def run(cur, x, extra=1):\n    pass\n",  # signature changed
-        "@staticmethod\ndef run(cur, x):\n    pass\n",  # decorators changed
+        "cur.execute(x:\n    return",  # does not compile
+        'cur.execute(f"SELECT * FROM t WHERE id={x}")\n',  # pattern remains
+        "def run(cur, x):\n    pass\n",  # redefines the function
+        "@staticmethod\ndef run(cur, x):\n    pass\n",
+        "async def run(cur, x):\n    pass\n",
+        "# nothing to do\n",
         httpx.ConnectError("down"),
     ],
 )
@@ -181,9 +178,7 @@ def test_llm_rejected(env, monkeypatch, reply):
 
 
 def test_llm_not_called_when_off_remote_or_airgapped(env, monkeypatch):
-    calls = fake(
-        monkeypatch, 'def run(cur, x):\n    cur.execute("SELECT * FROM t WHERE id=%s", (x,))\n'
-    )
+    calls = fake(monkeypatch, SQL_FIX)
     for kw in (
         {},
         {**LLM, "AXIOM_OLLAMA_URL": "http://example.com:11434"},
@@ -209,9 +204,9 @@ def test_property_equivalent_passes():
 
 
 def test_property_behaviour_change_fails():
-    assert (
-        property_check.check(SAFE_A, "def f(x: int) -> int:\n    return x + 2\n", "f") == "failed"
-    )
+    assert property_check.check(
+        SAFE_A, "def f(x: int) -> int:\n    return x + 2\n", "f"
+    ).startswith("failed")
 
 
 def test_property_impure_or_unsupported_skipped():
@@ -375,7 +370,7 @@ def test_property_check_multiple_counterexamples_fail():
     """Regression: hypothesis raises an ExceptionGroup for several distinct failures."""
     orig = "def f(x: int):\n    if x > 0:\n        return 1\n    return 0\n"
     patched = "def f(x: int):\n    if x > 0:\n        return 6\n    raise ValueError(x)\n"
-    assert property_check.check(orig, patched, "f") == "failed"
+    assert property_check.check(orig, patched, "f").startswith("failed")
 
 
 METHOD_CODE = '''def run(cur, x):
@@ -393,15 +388,14 @@ kept at column zero
     def other(self):
         return 2
 '''
-METHOD_FIX = '''def run(self, cur, x):
-    note = """
+METHOD_FIX = '''    note = """
 kept at column zero
 """
     cur.execute("SELECT * FROM t WHERE id=%s", (x,))
     return note
 '''
 ASYNC_CODE = 'async def run(cur, x):\n    cur.execute(f"SELECT * FROM t WHERE id={x}")\n'
-ASYNC_FIX = 'async def run(cur, x):\n    cur.execute("SELECT * FROM t WHERE id=%s", (x,))\n'
+ASYNC_FIX = 'cur.execute("SELECT * FROM t WHERE id=%s", (x,))\n'
 
 
 @pytest.mark.parametrize(
@@ -432,9 +426,9 @@ def test_llm_reaches_methods_and_async_functions(env, monkeypatch, code, reply, 
     ("reply", "reason"),
     [
         (None, "no reply (error or timeout)"),
-        ("def run(c:\n", "reply is not Python"),
-        ("def other(c):\n    return 1\n", "not one function with the same name, signature"),
-        ("def run(c):\n    os.system(c)\n    return 1\n", "gate pattern_removed"),
+        ("run(c:\n", "reply is not Python"),
+        ("def run(c):\n    return 1\n", "body redefines the function"),
+        ("os.system(c)\nreturn 1\n", "gate pattern_removed"),
     ],
 )
 def test_llm_candidate_says_why_it_rejected(env, monkeypatch, reply, reason):
@@ -458,7 +452,7 @@ def test_llm_verified_needs_the_property_check(env, monkeypatch):
         "def run(cur, x: str):\n    if not x:\n        return []\n"
         '    return cur.execute(f"SELECT * FROM t WHERE id={x}")\n'
     )
-    fix = code.replace('f"SELECT * FROM t WHERE id={x}")', '"SELECT * FROM t WHERE id=?", (x,))')
+    fix = 'if not x:\n    return []\nreturn cur.execute("SELECT * FROM t WHERE id=?", (x,))\n'
     env(**LLM, AXIOM_PROPERTY_CHECKS="1")
     fake(monkeypatch, fix)
     out = llm_cands(code)
@@ -477,5 +471,122 @@ def test_llm_rejects_finding_left_in_the_function(env, monkeypatch):
         '    cur.execute(f"SELECT * FROM b WHERE id={x}")\n'
     )
     env(**LLM)
-    fake(monkeypatch, code.replace('f"SELECT * FROM a WHERE id={x}"', '"SELECT 1"'))
+    fake(monkeypatch, 'cur.execute("SELECT 1")\ncur.execute(f"SELECT * FROM b WHERE id={x}")\n')
     assert llm_cands(code) == []
+
+
+def replies(monkeypatch, *texts: str) -> list[str]:
+    """Answer successive requests with ``texts``; returns the feedback each request carried."""
+    seen: list[str] = []
+
+    def suggest(_pattern, _reasons, _source, timeout=0.0, feedback=""):
+        seen.append(feedback)
+        return texts[min(len(seen), len(texts)) - 1]
+
+    monkeypatch.setattr(llm_patch, "suggest", suggest)
+    return seen
+
+
+def test_llm_splices_the_body_under_the_original_header(env, monkeypatch):
+    env(**LLM)
+    code = (
+        "class R:\n    @staticmethod\n    def run(cur, x: str = 'a') -> None:  # keep\n"
+        '        cur.execute(f"SELECT * FROM t WHERE id={x}")\n'
+    )
+    replies(monkeypatch, SQL_FIX)
+    out = llm_cands(code)
+    assert out
+    patched = PatchGenerator().apply_all(code, [dataclasses.replace(out[0], verified=True)])
+    assert patched.startswith(code.split("        cur")[0])
+    assert patched.endswith('        cur.execute("SELECT * FROM t WHERE id=%s", (x,))\n')
+
+
+@pytest.mark.parametrize(
+    ("body", "module"),
+    [
+        ("return cur.run(ast.literal_eval(x))", "ast"),
+        ("return cur.run(json.loads(x))", "json"),
+    ],
+)
+def test_llm_adds_the_missing_stdlib_import(env, monkeypatch, body, module):
+    """Regression: a fix using ast or json without importing it was offered broken."""
+    env(**LLM)
+    code = "def run(cur, x):\n    return cur.run(eval(x))\n"
+    replies(monkeypatch, body)
+    cand, _ = ask(code)  # a template also fixes eval, so ask the model directly
+    assert cand and cand.imports == (module,) and cand.test_results["compiles"] == 1
+    patched = PatchGenerator().apply_all(code, [dataclasses.replace(cand, verified=True)])
+    assert patched.startswith(f"import {module}\n")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return cur.run(safe_eval(x))",  # nothing to import
+        "return cur.run(json(x))",  # not used as a module
+        "return cur.run(ast.no_such_thing(x))",
+    ],
+)
+def test_llm_rejects_unresolved_names(env, monkeypatch, body):
+    env(**LLM)
+    replies(monkeypatch, body)
+    cand, why = ask("def run(cur, x):\n    return cur.run(eval(x))\n")
+    assert cand is None and why.startswith("unresolved name")
+
+
+def test_name_local_to_another_function_is_unresolved():
+    """Regression: a name stored anywhere in the module counted as defined everywhere."""
+    code = "def a():\n    data = 1\n    return data\n\n\ndef f():\n    return data\n"
+    assert property_check.unbound_names(code, "f") == {"data"}
+    ok = (
+        "import os\nX = 1\n\n\nclass C:\n    def m(self, p):\n        q = [os.sep for _ in p]\n"
+        "        return X, q, len(p), __name__\n"
+    )
+    assert property_check.unbound_names(ok, "C.m") == set()
+
+
+def ask(code: str):
+    generator = PatchGenerator()
+    ctx, findings = generator._findings(code, "python")
+    f = findings[0]
+    base = patch_service.PatchCandidate(
+        pattern=f.pattern, original="", patched="", confidence=1.0, line=f.line,
+        end_line=f.end_line, description="", file_path="a.py",
+    )  # fmt: skip
+    state = patch_service._LlmState(time.monotonic() + 60)
+    return generator._llm_candidate(ctx, f, base, 1, (0, 0), state)
+
+
+def test_llm_repair_round_gets_the_failing_check(env, monkeypatch):
+    env(**LLM)
+    seen = replies(monkeypatch, "os.system(c)\nreturn 1\n", "return 1\n")
+    cand, why = ask(CODE_OS)
+    assert cand is not None and why == "" and cand.test_results["repaired"] == 1
+    assert seen[0] == "" and "os.system(c)" in seen[1] and "gate pattern_removed" in seen[1]
+
+
+def test_llm_repairs_only_once(env, monkeypatch):
+    env(**LLM)
+    seen = replies(monkeypatch, "os.system(c)\n")
+    cand, why = ask(CODE_OS)
+    assert cand is None and why == "gate pattern_removed" and len(seen) == 2
+
+
+def test_llm_repair_gets_the_counterexample(env, monkeypatch):
+    env(**LLM, AXIOM_PROPERTY_CHECKS="1")
+    code = (
+        "def run(cur, x: str):\n    if not x:\n        return []\n"
+        '    return cur.execute(f"SELECT * FROM t WHERE id={x}")\n'
+    )
+    good = 'if not x:\n    return []\nreturn cur.execute("SELECT * FROM t WHERE id=?", (x,))\n'
+    seen = replies(monkeypatch, good.replace("return []", "return None"), good)
+    cand, _ = ask(code)
+    assert cand is not None and cand.verified and cand.test_results["repaired"] == 1
+    assert "property check failed" in seen[1] and "None" in seen[1]
+
+
+def test_llm_rejects_one_line_function(env, monkeypatch):
+    env(**LLM)
+    replies(monkeypatch, "return 1\n")
+    cand, why = ask("import os\n\n\ndef run(c): os.system(c)\n")
+    assert cand is None and why == "body shares a line with the def"

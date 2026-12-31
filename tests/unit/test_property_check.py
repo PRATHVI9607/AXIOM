@@ -38,11 +38,11 @@ METHOD = """class C:
 
 def test_method_equivalent_and_changed():
     assert check(METHOD, METHOD.replace("x * self.SCALE", "self.SCALE * x")) == "passed"
-    assert check(METHOD, METHOD.replace("x * self.SCALE", "x + self.SCALE")) == "failed"
+    assert check(METHOD, METHOD.replace("x * self.SCALE", "x + self.SCALE")).startswith("failed")
 
 
 def test_method_state_change_fails():
-    assert check(METHOD, METHOD.replace("self.total += x", "self.total -= x")) == "failed"
+    assert check(METHOD, METHOD.replace("self.total += x", "self.total -= x")).startswith("failed")
 
 
 @pytest.mark.parametrize("deco", ["staticmethod", "classmethod"])
@@ -50,7 +50,7 @@ def test_static_and_class_methods(deco):
     first = "cls, " if deco == "classmethod" else ""
     code = f"class C:\n    @{deco}\n    def m({first}x: int):\n        return x + 1\n"
     assert check(code, code.replace("x + 1", "1 + x")) == "passed"
-    assert check(code, code.replace("x + 1", "x + 2")) == "failed"
+    assert check(code, code.replace("x + 1", "x + 2")).startswith("failed")
 
 
 CORO = "async def f(x: int):\n    return x + 1\n"
@@ -58,7 +58,7 @@ CORO = "async def f(x: int):\n    return x + 1\n"
 
 def test_coroutine_runs_to_completion():
     assert check(CORO, CORO.replace("x + 1", "1 + x"), "f") == "passed"
-    assert check(CORO, CORO.replace("x + 1", "x + 2"), "f") == "failed"
+    assert check(CORO, CORO.replace("x + 1", "x + 2"), "f").startswith("failed")
 
 
 def test_async_method_with_asyncio():
@@ -66,7 +66,7 @@ def test_async_method_with_asyncio():
         "import asyncio\n\n\nclass C:\n    async def m(self, x: int):\n"
         "        await asyncio.sleep(0)\n        return x\n"
     )
-    assert check(code, code.replace("return x", "return x + 1")) == "failed"
+    assert check(code, code.replace("return x", "return x + 1")).startswith("failed")
     assert check(code, code) == "passed"
 
 
@@ -121,13 +121,13 @@ def test_always_raising_is_not_a_pass(body):
 
 def test_type_change_fails():
     orig = "def f(x: bool):\n    return 1\n"
-    assert check(orig, orig.replace("return 1", "return True"), "f") == "failed"
+    assert check(orig, orig.replace("return 1", "return True"), "f").startswith("failed")
 
 
 def test_argument_mutation_is_compared_and_isolated():
     orig = "def f(x: list[str]):\n    return len(x)\n"
     patched = "def f(x: list[str]):\n    n = len(x)\n    x.append('a')\n    return n\n"
-    assert check(orig, patched, "f") == "failed"
+    assert check(orig, patched, "f").startswith("failed")
     assert check(patched, patched, "f") == "passed"
 
 
@@ -194,13 +194,13 @@ def test_sink_fix_passes_on_benign_inputs():
     ],
 )
 def test_benign_behaviour_change_fails(patched):
-    assert check(LAB, patched, "lab") == "failed"
+    assert check(LAB, patched, "lab").startswith("failed")
 
 
 def test_patch_that_forgets_an_import_fails():
     orig = "def f(x: str):\n    if not x:\n        return []\n    return os.system(x)\n"
     patched = orig.replace("return []", "return shlex.split(x)")
-    assert check("import os\n" + orig, "import os\n" + patched, "f") == "failed"
+    assert check("import os\n" + orig, "import os\n" + patched, "f").startswith("failed")
 
 
 def test_every_input_reaching_a_sink_is_skipped():
@@ -243,7 +243,7 @@ def test_format_string_cannot_walk_attributes():
 )
 def test_broken_sink_path_fails(patched):
     assert patched not in (LAB, LAB_FIX)
-    assert check(LAB, patched, "lab") == "failed"
+    assert check(LAB, patched, "lab").startswith("failed")
 
 
 def test_stubbed_exception_class_can_be_caught():
@@ -252,5 +252,5 @@ def test_stubbed_exception_class_can_be_caught():
         "import sqlite3\n\n\ndef f(x: int):\n    try:\n        raise ValueError(x)\n"
         "    except sqlite3.Error:\n        return 1\n    except ValueError:\n        return 2\n"
     )
-    assert check(orig, orig.replace("return 2", "return 3"), "f") == "failed"
+    assert check(orig, orig.replace("return 2", "return 3"), "f").startswith("failed")
     assert check(orig, orig, "f") == "passed"

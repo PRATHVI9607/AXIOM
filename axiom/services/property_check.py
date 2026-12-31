@@ -10,6 +10,7 @@ import math
 import os
 import secrets
 import subprocess
+import symtable
 import sys
 import sysconfig
 import tempfile
@@ -80,6 +81,7 @@ SAFE_BUILTINS = frozenset(n for n in dir(builtins) if not n.startswith("_") and 
 # and through them the real builtins.
 _FRAME_ATTRS = ("gi_", "cr_", "ag_", "f_", "tb_", "co_")
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
+_MODULE_NAMES = {"__name__", "__file__", "__doc__", "__package__", "__spec__", "__builtins__"}
 _SIMPLE = {"int": "int", "str": "str", "bool": "bool", "float": "float"}
 _LIST_STR = {"list[str]", "List[str]"}
 
@@ -261,7 +263,8 @@ try:
     else:
         say("passed")
 except (AssertionError, ExceptionGroup) as e:  # several distinct counterexamples -> a group
-    say("failed: " + str(e).splitlines()[0][:200])
+    first = e.exceptions[0] if isinstance(e, ExceptionGroup) else e
+    say("failed: " + " ".join(str(first).split())[:600])
 """
 
 
@@ -426,26 +429,34 @@ class _Unit(NamedTuple):
     types: list[str]
     kind: str
     words: set[str]
-    unbound: set[str]
 
 
-def _unbound(tree: ast.Module, fn: _Function) -> set[str]:
-    """Names ``fn`` reads that neither it, the module nor the builtins ever bind. Checked
-    statically: at run time a broad ``except`` can swallow the NameError."""
-    known = set(dir(builtins))
-    for node in [*ast.walk(fn), *tree.body]:
-        if isinstance(node, ast.Import | ast.ImportFrom):
-            known |= {a.asname or a.name.split(".")[0] for a in node.names}
-        elif isinstance(node, _Function | ast.ClassDef):
-            known.add(node.name)
-    for node in [*ast.walk(fn), *(n for top in tree.body for n in ast.walk(top))]:
-        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
-            known.add(node.id)
-        elif isinstance(node, ast.arg):
-            known.add(node.arg)
-        elif isinstance(node, ast.ExceptHandler) and node.name:
-            known.add(node.name)
-    return {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)} - known
+def unbound_names(source: str, name: str) -> set[str]:
+    """Globals that ``name`` ("f" or "Class.method") reads but neither the module nor the
+    builtins bind. Static, because a broad ``except`` can swallow the NameError at run time."""
+    top = symtable.symtable(source, "<module>", "exec")
+    bound = set(dir(builtins)) | _MODULE_NAMES
+    bound |= {
+        s.get_name()
+        for s in top.get_symbols()
+        if s.is_assigned() or s.is_imported() or s.is_namespace()
+    }
+    tables, scope = [top], top
+    while tables:  # `global x` inside any function binds a module name
+        table = tables.pop()
+        tables.extend(table.get_children())
+        bound |= {
+            s.get_name() for s in table.get_symbols() if s.is_declared_global() and s.is_assigned()
+        }
+    for part in name.split("."):
+        scope = [c for c in scope.get_children() if c.get_name() == part][-1]
+    used: set[str] = set()
+    tables = [scope]
+    while tables:  # nested functions and comprehensions belong to the function
+        table = tables.pop()
+        tables.extend(table.get_children())
+        used |= {s.get_name() for s in table.get_symbols() if s.is_global() and s.is_referenced()}
+    return used - bound
 
 
 def module_source(tree: ast.Module, name: str) -> _Unit | str:
@@ -483,7 +494,7 @@ def module_source(tree: ast.Module, name: str) -> _Unit | str:
     if cls is None:  # a route decorator wraps the function; it is not part of its behaviour
         fn.decorator_list = []
     body = "\n".join(ast.unparse(n) for n in [*imports, *constants, unit])
-    return _Unit(body, stubbed, params, types, kind, words, _unbound(tree, fn))
+    return _Unit(body, stubbed, params, types, kind, words)
 
 
 def _limits() -> None:
@@ -538,7 +549,8 @@ def check(orig_code: str, patched_code: str, name: str) -> str:
     """Compare ``name`` ("f" or "Class.method", sync or async) in original and patched source,
     on the inputs for which the original reaches no sink.
 
-    Returns "passed", "failed" or "skipped: <reason>"; only "passed" means behaviour was compared.
+    Returns "passed", "failed: <why>" or "skipped: <reason>"; only "passed" means behaviour
+    was compared.
     This EXECUTES analysed repository code (with every outside object stubbed, in a limited
     subprocess), so it is a single-user local feature: skipped on an auth-required server.
     """
@@ -561,9 +573,8 @@ def check(orig_code: str, patched_code: str, name: str) -> str:
         return f"skipped: patched code: {p}"
     if (o.types, o.kind) != (p.types, p.kind):
         return "skipped: the patch changes the signature"
-    if new := p.unbound - o.unbound:
-        logger.info("property check %s: patched code uses undefined %s", name, sorted(new))
-        return "failed"
+    if new := unbound_names(patched_code, name) - unbound_names(orig_code, name):
+        return f"failed: patched code uses undefined name {', '.join(sorted(new))}"
     token = secrets.token_hex(16)  # a payload that escapes cannot forge this job's result line
     job = json.dumps(
         {
@@ -592,7 +603,4 @@ def check(orig_code: str, patched_code: str, name: str) -> str:
     if not out.startswith(token + " "):
         return "skipped: sandbox process failed"
     out = out[len(token) + 1 :]
-    if out.startswith("failed"):
-        logger.info("property check %s: %s", name, out)
-        return "failed"
     return out

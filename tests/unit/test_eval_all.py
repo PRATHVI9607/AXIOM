@@ -117,7 +117,7 @@ def test_table_assembly_marks_status_missing_and_pending(tmp_path: Path) -> None
     p = {"value": 0.5, "lo": 0.3, "hi": 0.7, "k": 50, "n": 100}
     high = {"value": 0.99, "lo": 0.97, "hi": 1.0, "k": 990, "n": 1000}
     llm = {"model": "m", "findings": 12, "not_asked": {"module level": 6}, "verified": p,
-           "gates": high, "within_product_timeout": p}  # fmt: skip
+           "gates": high, "first_gates": high, "first_verified": p, "within_product_timeout": p}  # fmt: skip
     rows = eval_all.assemble({"llm_patch": (llm, "f", "d")})
     status = {r["metric"]: r["status"] for r in rows}
     assert status["LLM patch verified (gates and benign-input property check)"] == "FAIL"

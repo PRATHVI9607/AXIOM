@@ -65,13 +65,16 @@ async def search_functions(
         if tag == FALLBACK_TAG:
             index_lexical(embedder, store, project_id, functions)
         current = {i: f.content_hash for i, f in by_id.items()}
-        indexed = len(by_id.keys() & store.indexed_ids(project_id, tag, len(vector), current))
-        hits = store.search(project_id, vector, k, tag) if indexed else []
+        fresh = by_id.keys() & store.indexed_ids(project_id, tag, len(vector), current)
+        hits = []
+        if fresh:  # ask for enough to still have k once outdated vectors are left out
+            outdated = len(store.indexed_ids(project_id, tag, len(vector)) - fresh)
+            hits = store.search(project_id, vector, k + outdated, tag)
         return SearchResult(
             semantic=tag != FALLBACK_TAG,
-            indexed=indexed,
+            indexed=len(fresh),
             total=len(by_id),
-            hits=[(by_id[i], score) for i, score in hits if i in by_id],
+            hits=[(by_id[i], score) for i, score in hits if i in fresh][:k],
             hint=embedder.hint if tag == FALLBACK_TAG else None,
         )
 

@@ -388,8 +388,9 @@ def test_slow_backfill_never_overwrites_an_edited_function(repo, ollama):
             assert worker.store.get("edit", old.id, 2, worker.embedder.tag) != pytest.approx(
                 [0.7071, 0.7071], abs=1e-3
             )
-        await worker.drop_project("edit")
-        worker._write_vector("edit", functions[1], [1.0, 0.0], worker.embedder.tag)
+        with worker._writing("edit"):  # a write still on its way when the project is deleted
+            await worker.drop_project("edit")
+            worker._write_vector("edit", functions[1], [1.0, 0.0], worker.embedder.tag)
         assert worker.store.indexed_ids("edit", worker.embedder.tag) == set()
 
     asyncio.run(scenario())
@@ -422,3 +423,29 @@ def test_lexical_index_is_written_in_one_batch(repo, monkeypatch):
     functions = ASTParser().parse_file(str(repo / "app.py"))
     search.index_lexical(Embedder(), store, "p", functions)
     assert batches == [2]
+
+
+def test_a_hashless_vector_of_a_removed_function_does_not_hide_a_missing_one(repo, ollama):
+    worker = _worker()
+    args = ("orphan", [str(repo / "app.py")])
+
+    async def scenario():
+        _, functions = await _analyze(worker, *args, root=str(repo))
+        tag, lost = worker.embedder.tag, functions[0]
+        worker.store.delete_functions("orphan", [lost.id])
+        worker.store.upsert("orphan", "removed", [1.0, 0.0], {}, tag)
+        await _analyze(worker, *args, root=str(repo))
+        assert worker.store.get("orphan", lost.id, 2, tag) is not None
+
+    asyncio.run(scenario())
+
+
+def test_deleted_projects_are_not_remembered_forever(repo, ollama):
+    worker = _worker()
+
+    async def scenario():
+        await _analyze(worker, "bye", [str(repo / "app.py")], root=str(repo))
+        await worker.drop_project("bye")
+
+    asyncio.run(scenario())
+    assert worker._deleted == set() and not worker._writers

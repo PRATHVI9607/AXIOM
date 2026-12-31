@@ -264,7 +264,8 @@ class VectorStore:
 
         def add(key: str, meta: Any) -> None:
             function_id = key[len(prefix) :]
-            if current is None or (meta or {}).get("content_hash") == current.get(function_id):
+            stored = (meta or {}).get("content_hash")
+            if current is None or (stored is not None and stored == current.get(function_id)):
                 out.add(function_id)
 
         with self._lock:

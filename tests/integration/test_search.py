@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 
 from axiom import cli
 from axiom.core.config import get_settings
+from axiom.services import search
 from axiom.services.ast_service import ASTParser
-from axiom.services.embed_service import Embedder
+from axiom.services.embed_service import FALLBACK_TAG, Embedder, hash_embedding
 from axiom.services.gnn_service import get_gnn
+from axiom.services.search import index_lexical, search_functions
 from axiom.services.vector_store import VectorStore
 
 SOURCE = """def send_invoice_email(customer):
@@ -121,3 +125,24 @@ def test_cli_search_provider_down_is_lexical(cli_repo, capsys, monkeypatch, set_
 def test_cli_search_bad_input(args, capsys):
     assert cli.main(["search", *args]) == 2
     assert "error:" in capsys.readouterr().err
+
+
+async def test_an_edited_function_gets_a_new_hashing_vector_and_outdated_hits_are_left_out():
+    set_up = ASTParser().parse_file("/p/app.py", SOURCE)
+    edited = ASTParser().parse_file("/p/app.py", SOURCE.replace("smtp.send", "mail.post"))
+    embedder, store = Embedder(), VectorStore(memory_only=True)
+    old, new = set_up[0], edited[0]
+    size = len(hash_embedding("x"))
+    index_lexical(embedder, store, "p", set_up)
+    before = store.get("p", old.id, size, FALLBACK_TAG)
+    index_lexical(embedder, store, "p", edited)
+    assert store.get("p", new.id, size, FALLBACK_TAG) != before
+
+    stale = {"content_hash": old.content_hash}
+    query = hash_embedding("send invoice email")
+    store.upsert("p", new.id, query, stale, FALLBACK_TAG)  # a late write of the old code
+    with patch.object(search, "index_lexical"):  # nothing repairs it before the query
+        found = await search_functions(
+            embedder, store, "p", edited, "send invoice email", 1, lexical=True
+        )
+    assert [f.id for f, _ in found.hits] == [edited[1].id] and found.indexed == 1

@@ -1,12 +1,13 @@
 """Call-graph resolution: edge confidence, REF edges, typed receivers, scoping and monorepos."""
 
+import gc
 from pathlib import Path
 
 import pytest
 
 from axiom.cli import load_project, main
-from axiom.services import insights
-from axiom.services.gnn_service import IntentGraph
+from axiom.services import gnn_service, insights
+from axiom.services.gnn_service import IntentGraph, get_gnn
 from axiom.services.module_paths import file_segs as _file_segs
 from axiom.services.predict_service import get_predictor
 
@@ -558,3 +559,70 @@ def test_a_module_attribute_is_never_a_method(tmp_path, use):
         for e in g.call_edges()
     ]
     assert got == [("run", "api.py", "import")]
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_build_graph_pauses_gc_and_restores_it(tmp_path, monkeypatch, enabled):
+    seen = []
+    real = gnn_service._Resolver.resolve
+
+    def resolve(self):
+        seen.append(gc.isenabled())
+        if len(seen) > 1:
+            raise RuntimeError("boom")
+        return real(self)
+
+    monkeypatch.setattr(gnn_service._Resolver, "resolve", resolve)
+    was = gc.isenabled()
+    (gc.enable if enabled else gc.disable)()
+    try:
+        build(tmp_path, {"a.py": "def f():\n    pass\n"})
+        assert gc.isenabled() is enabled
+        with pytest.raises(RuntimeError):
+            build(tmp_path, {"b.py": "def f():\n    pass\n"})
+        assert gc.isenabled() is enabled
+    finally:
+        (gc.enable if was else gc.disable)()
+    assert seen == [False, False]
+
+
+def _edge_set(graph: IntentGraph) -> list[tuple[str, str, str, float, str]]:
+    return sorted((e.source, e.target, e.type, e.weight, e.confidence) for e in graph.edges)
+
+
+# Real repos when the benchmark has cloned them (scripts/eval_callgraph.py), fixtures always.
+_EVAL_ROOTS = [
+    Path(__file__).parents[1] / "fixtures",
+    *sorted(p for p in (Path(__file__).parents[2] / ".axiom" / "corpus").glob("*") if p.is_dir()),
+]
+
+
+@pytest.mark.parametrize("root", _EVAL_ROOTS, ids=lambda p: p.name)
+def test_skipping_scope_parses_never_changes_an_edge(root, monkeypatch):
+    """The textual pre-check before typing a receiver gives the edges typing it always would."""
+    functions, graph = load_project(root)
+    monkeypatch.setattr(gnn_service._Resolver, "could_supply", lambda *_: True)
+    assert _edge_set(graph) == _edge_set(get_gnn().build_graph(functions))
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        "x = Foo()",
+        "x: Foo = make()",
+        'x: typing.Optional["Foo"] = None',
+        "x: None | Foo = make()",
+        "x: Optional[\n        Foo\n    ] = None",
+        "x = pkg.Foo()",
+    ],
+)
+def test_the_pre_check_sees_every_spelling_of_a_type(tmp_path, typed):
+    g = build(
+        tmp_path,
+        {
+            "pkg.py": "class Foo:\n    def get(self):\n        pass\n",
+            "other.py": "class Bar:\n    def get(self):\n        pass\n",
+            "main.py": f"import pkg\nfrom pkg import Foo\n\ndef run():\n    {typed}\n    x.get()\n",
+        },
+    )
+    assert [Path(g.nodes[e.target].file_path).name for e in g.call_edges()] == ["pkg.py"]

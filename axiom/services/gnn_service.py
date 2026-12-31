@@ -8,12 +8,15 @@ All passes are O(V+E) and vectorised with numpy.
 
 from __future__ import annotations
 
+import gc
 import io
 import itertools
 import logging
 import re
+import threading
 import tokenize
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -614,6 +617,11 @@ _TYPED_RE = re.compile(
 _ASSIGN_RE = re.compile(r"[ \t]*:?=(?![=>])[ \t]*(?:(?:new[ \t]+)?([A-Z]\w*)[ \t]*[({])?")
 
 
+# What follows a binding of a name, for every class `scope_scan` could read off it.
+_CLASS_TEXT_RE = re.compile(r"""\s*\??(?::=|:|=)((?:\s*new\b)?[\w$.\[\]"'|\s\\]*)""")
+_DOTTED_RE = re.compile(r"[\w$]+(?:\.[\w$]+)*")
+
+
 def _after_word(source: str, name: str, tail: re.Pattern[str]) -> re.Match[str] | None:
     """First match of `tail` right after a whole-word occurrence of `name`."""
     at = source.find(name)
@@ -1086,8 +1094,26 @@ class _Resolver:
                 return found, min(conf, up, key=_CONFIDENCE_RANK.__getitem__)
         return [], conf
 
-    def receiver_type(self, i: int, recv: str) -> str:
-        """Class of the variable `recv`, only when all its bindings agree on one."""
+    def could_supply(self, i: int, recv: str, name: str) -> bool:
+        """Some class written after `recv :` / `recv =` (in `i` or a function around it) has a
+        method `name`. A superset of what the parse tree can call `recv`'s type: if not, typing
+        `recv` cannot produce an edge, so the parse is skipped."""
+        at: int | None = i
+        while at is not None:
+            source = self.functions[at].source_text
+            start = source.find(recv)
+            while start >= 0:
+                if m := _CLASS_TEXT_RE.match(source, start + len(recv)):
+                    for cls in _DOTTED_RE.findall(m.group(1)):
+                        if self.method(i, cls, name)[0]:
+                            return True
+                start = source.find(recv, start + len(recv))
+            at = self.parent.get(at)
+        return False
+
+    def receiver_type(self, i: int, recv: str, wanted: str | None = None) -> str:
+        """Class of the variable `recv`, only when all its bindings agree on one. With `wanted`
+        the caller only cares about a class that has that method."""
         f = self.functions[i]
         if f.language not in _IMPORTED_TYPES:
             kinds: set[str] = set()
@@ -1106,10 +1132,12 @@ class _Resolver:
             scope_of = self.parent.get(scope_of)
         if scope_of is None:  # nothing reads like `recv: T` or `recv = Foo(`: no need to parse
             return ""
+        if wanted is not None and not self.could_supply(i, recv, wanted):
+            return ""
         at_fn: int | None = i
         while at_fn is not None and recv not in self.scope(at_fn).bound:
             at_fn = self.parent.get(at_fn)  # closure variable
-        return "" if at_fn is None else self.scope(at_fn).types.get(recv, "")
+        return "" if at_fn is None else self.scope(at_fn).type_of(recv)
 
     # ── resolution ──────────────────────────────────────
     def on_self(self, i: int, name: str, recv: str) -> _Cands:
@@ -1224,14 +1252,17 @@ class _Resolver:
         lang = self.lang[i]
         if found := self.qualified(i, name, recv):
             return *found, 1.0
+        cands_all = self.by_name.get((lang, name), [])
+        guessable = len(cands_all) == 1 and name not in _COMMON_METHODS
         if made := _CONSTRUCTED_RE.fullmatch(recv):  # Foo().bar()
             cls = made.group(1)
+        elif recv.isidentifier():  # any known type blocks a guess; else only one with `name` counts
+            cls = self.receiver_type(i, recv, None if guessable else name)
         else:
-            cls = self.receiver_type(i, recv) if recv.isidentifier() else ""
+            cls = ""
         if cls:
             return *self.method(i, cls, name), 1.0  # a known type never falls back to a guess
-        cands_all = self.by_name.get((lang, name), [])
-        if name in _COMMON_METHODS or len(cands_all) != 1:
+        if not guessable:
             return [], GUESS, 0.0
         return cands_all, GUESS, 0.5
 
@@ -1300,7 +1331,7 @@ class _Resolver:
                 found: _Cands | None = self.on_self(i, name, base)
             elif base:
                 found = self.qualified(i, name, base)
-                if found is None and (cls := self.receiver_type(i, base)):
+                if found is None and (cls := self.receiver_type(i, base, name)):
                     found = self.method(i, cls, name)
             elif name in f.imports and (f.file_path, name) not in self.by_file_name:
                 found = self.imported(i, name)
@@ -1325,6 +1356,30 @@ class _Resolver:
         return self.edges
 
 
+_gc_lock = threading.Lock()
+_gc_pauses = 0
+_gc_resume = False
+
+
+@contextmanager
+def _gc_paused() -> Iterator[None]:
+    """No cyclic collection while any graph is being built: a build allocates a mass of objects
+    that stay alive, so collecting mid-way rescans them to free nothing."""
+    global _gc_pauses, _gc_resume
+    with _gc_lock:
+        if not _gc_pauses:
+            _gc_resume = gc.isenabled()
+            gc.disable()
+        _gc_pauses += 1
+    try:
+        yield
+    finally:
+        with _gc_lock:
+            _gc_pauses -= 1
+            if not _gc_pauses and _gc_resume:
+                gc.enable()
+
+
 class GNNEngine:
     """Constructs intent graphs and produces node risk scores."""
 
@@ -1332,6 +1387,7 @@ class GNNEngine:
         self._model_ready = True  # transparent rule-based scorer is always available
 
     # ── graph construction ──────────────────────────────
+    @_gc_paused()
     def build_graph(
         self,
         functions: list[ParsedFunction],

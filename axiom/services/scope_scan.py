@@ -91,9 +91,14 @@ class Scope:
 
     bound: set[str] = field(default_factory=set)  # parameters and local variables
     imported: set[str] = field(default_factory=set)  # names bound by an import inside it
-    # name -> its class, only when every binding of the name agrees on one
-    types: dict[str, str] = field(default_factory=dict)
+    bindings: dict[str, list[Any]] = field(default_factory=dict)  # name -> binding nodes
     values: set[tuple[str, str]] = field(default_factory=set)  # (base, name) used as a value
+
+    def type_of(self, name: str) -> str:
+        """Class of `name`, only when every binding of it agrees on one. Worked out on demand:
+        resolution asks about few of the names a function binds."""
+        kinds = {k for n in self.bindings.get(name, ()) if (k := _binding_type(n)) is not None}
+        return str(kinds.pop()) if len(kinds) == 1 else ""
 
 
 def _type_name(text: str) -> str:
@@ -166,7 +171,6 @@ def scan_scope(fn: ParsedFunction, children: Sequence[tuple[int, int]] = ()) -> 
             root = wrapped
 
     outer: set[str] = set()  # `global x` / `nonlocal x`: assigned here, bound elsewhere
-    kinds: dict[str, set[str]] = {}
     captures = QueryCursor(_query(grammar, parser)).captures(root)
     for tag, nodes in captures.items():
         for node in nodes:
@@ -185,8 +189,6 @@ def scan_scope(fn: ParsedFunction, children: Sequence[tuple[int, int]] = ()) -> 
             else:
                 if tag == "b":
                     out.bound.add(name)
-                if (kind := _binding_type(node)) is not None:
-                    kinds.setdefault(name, set()).add(kind)
+                out.bindings.setdefault(name, []).append(node)
     out.bound -= outer
-    out.types = {n: next(iter(k)) for n, k in kinds.items() if len(k) == 1 and "" not in k}
     return out

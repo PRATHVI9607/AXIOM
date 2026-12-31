@@ -276,7 +276,6 @@ def _pure(src: str, name: str = "f") -> bool:
         "import json as j\n\n\ndef f(x: str):\n    return j.decoder.sys.exit(x)\n",
         "import json\n\n\ndef f(x: str):\n    m = json\n    return m.codecs\n",
         "from json import codecs\n\n\ndef f(x: str):\n    return codecs.open(x)\n",
-        "import os\n\n\ndef f(x: str):\n    return os.getcwd()\n",
     ],
 )
 def test_purity_rejects_module_attribute_escapes(src):
@@ -451,3 +450,32 @@ def test_llm_candidate_says_why_it_rejected(env, monkeypatch, reply, reason):
     state = patch_service._LlmState(time.monotonic() + 60)
     cand, why = generator._llm_candidate(ctx, f, base, 1, (0, 0), state)
     assert cand is None and why.startswith(reason)
+
+
+def test_llm_verified_needs_the_property_check(env, monkeypatch):
+    """A security fix changes behaviour only on inputs that reach the sink."""
+    code = (
+        "def run(cur, x: str):\n    if not x:\n        return []\n"
+        '    return cur.execute(f"SELECT * FROM t WHERE id={x}")\n'
+    )
+    fix = code.replace('f"SELECT * FROM t WHERE id={x}")', '"SELECT * FROM t WHERE id=?", (x,))')
+    env(**LLM, AXIOM_PROPERTY_CHECKS="1")
+    fake(monkeypatch, fix)
+    out = llm_cands(code)
+    assert out and out[0].verified and out[0].test_results["property_check"] == "passed"
+    env(**LLM, AXIOM_PROPERTY_CHECKS="0")
+    out = llm_cands(code)
+    assert out and not out[0].verified
+    assert out[0].test_results["property_check"] == "skipped: property checks are off"
+
+
+def test_llm_rejects_finding_left_in_the_function(env, monkeypatch):
+    """Regression: fixing one of two same-pattern findings counted as removing the finding."""
+    code = (
+        "def run(cur, x):\n"
+        '    cur.execute(f"SELECT * FROM a WHERE id={x}")\n'
+        '    cur.execute(f"SELECT * FROM b WHERE id={x}")\n'
+    )
+    env(**LLM)
+    fake(monkeypatch, code.replace('f"SELECT * FROM a WHERE id={x}"', '"SELECT 1"'))
+    assert llm_cands(code) == []

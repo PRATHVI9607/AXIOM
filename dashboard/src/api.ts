@@ -156,6 +156,7 @@ export interface PatchOut {
   file_path?: string | null;
   original: string;
   patched: string;
+  test_results?: Record<string, number | string>;
 }
 
 export class ApiError extends Error {

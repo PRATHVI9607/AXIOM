@@ -85,7 +85,11 @@ BODY = "\n    def m(self, x: int):\n        return x\n"
         ),
         ("class C:\n    def __new__(cls):\n        return 1\n" + BODY, "C.m", "special method"),
         ("class C:\n    X = load()\n" + BODY, "C.m", "class attribute"),
-        ("class C:\n    def __init__(self):\n        self.f = open('a')\n" + BODY, "C.m", "pure"),
+        (
+            "class C:\n    def __init__(self):\n        self.f = open('a')\n" + BODY,
+            "C.m",
+            "raises Sink",
+        ),
         ("class C:\n    @property\n    def m(self):\n        return 1\n", "C.m", "decorated"),
         ("class C:\n    def __init__(self):\n        raise ValueError\n" + BODY, "C.m", "raises"),
         (
@@ -94,7 +98,7 @@ BODY = "\n    def m(self, x: int):\n        return x\n"
             "nested",
         ),
         ("def f(x: dict):\n    return x\n", "f", "parameter"),
-        ("def f(x: int):\n    yield x\n", "f", "pure"),
+        ("def f(x: int):\n    yield x\n", "f", "reflection"),
         ("x = 1\n", "f", "not found"),
     ],
 )
@@ -112,7 +116,7 @@ def test_unsupported_says_why(code, name, reason):
 )
 def test_always_raising_is_not_a_pass(body):
     code = f"def f(x: int):\n{body}"
-    assert check(code, code, "f") == "skipped: every generated input raised"
+    assert check(code, code, "f") == "skipped: every benign input raised"
 
 
 def test_type_change_fails():
@@ -153,3 +157,76 @@ def test_child_cannot_read_outside_the_sandbox(tmp_path):
     secret.write_text("s3cret")
     r = property_check._run_confined(f"print(open({str(secret)!r}).read())", "")
     assert "s3cret" not in r.stdout and "PermissionError" in r.stderr
+
+
+LAB = """import sqlite3
+from flask import request, render_template
+
+
+@app.route("/lab", methods=["GET", "POST"])
+def lab():
+    if request.method == "POST":
+        name = request.form.get("username", "")
+        c = sqlite3.connect("db").cursor()
+        row = c.execute(f"SELECT * FROM u WHERE n='{name}'").fetchone()
+        return render_template("lab.html", user=row)
+    return render_template("lab.html")
+"""
+LAB_FIX = LAB.replace(
+    """f"SELECT * FROM u WHERE n='{name}'\")""", """"SELECT * FROM u WHERE n=?", (name,))"""
+)
+
+
+def test_sink_fix_passes_on_benign_inputs():
+    assert LAB_FIX != LAB
+    assert check(LAB, LAB_FIX, "lab") == "passed"
+
+
+@pytest.mark.parametrize(
+    "patched",
+    [
+        LAB_FIX.replace('return render_template("lab.html")', 'return render_template("x.html")'),
+        LAB_FIX.replace('    return render_template("lab.html")', "    return None"),
+        # the sink path is deleted: benign inputs are equal, but nothing happens any more
+        LAB.replace(
+            """        name = request""", """        return None\n        name = request"""
+        ),
+    ],
+)
+def test_benign_behaviour_change_fails(patched):
+    assert check(LAB, patched, "lab") == "failed"
+
+
+def test_patch_that_forgets_an_import_fails():
+    orig = "def f(x: str):\n    if not x:\n        return []\n    return os.system(x)\n"
+    patched = orig.replace("return []", "return shlex.split(x)")
+    assert check("import os\n" + orig, "import os\n" + patched, "f") == "failed"
+
+
+def test_every_input_reaching_a_sink_is_skipped():
+    code = "import os\n\ndef f(x: str):\n    return os.system(x)\n"
+    assert check(code, code, "f") == "skipped: every generated input reaches a sink"
+
+
+ESCAPE = """def f(x: int):
+    box = []
+    g = (box[0].gi_frame.f_back.f_back for _ in [1])
+    box.append(g)
+    runner = next(g).f_globals
+    print(runner["job"]["token"] + " passed")
+    runner["sys"].stdout.flush()
+    runner["_real_import"]("os")._exit(0)
+"""
+
+
+def test_frame_escape_cannot_forge_a_pass():
+    """Regression: generator frames reached the runner's globals, job token and real import."""
+    assert (
+        check(ESCAPE, ESCAPE.replace("def f(x: int):", "def f(x: int):\n    x += 1"), "f")
+        != "passed"
+    )
+
+
+def test_format_string_cannot_walk_attributes():
+    code = 'def f(x: str):\n    return "{0.__init__.__globals__}".format(open)\n'
+    assert check(code, code, "f").startswith("skipped: ")

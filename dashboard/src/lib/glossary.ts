@@ -16,7 +16,8 @@ export const TIP = {
   fanOut: "Functions this one calls. High means many things can make it fail.",
   confidence: "How sure the analysis is. High: no references found anywhere. Low: may be used dynamically.",
   instability: "Outgoing dependencies divided by all dependencies, 0 to 1. Near 0 is stable, near 1 changes often.",
-  verified: "The patched file was re-parsed and compiled, and the fixed pattern no longer matches.",
+  verified:
+    "The patched file was re-parsed and compiled, and the fixed pattern no longer matches. An LLM patch also behaved the same as the original on inputs that reach no dangerous call.",
   analysis: "When the project was last fully analyzed. Re-run after large changes.",
 } as const;
 

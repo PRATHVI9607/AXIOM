@@ -1851,6 +1851,15 @@ def _same_signature(fn: ast.AST, new: ast.AST) -> bool:
     )
 
 
+def _still_reported(patched: str, pattern: str, function: str) -> bool:
+    """True when ``pattern`` is still found inside ``function`` (dotted name) of ``patched``."""
+    ctx = _Ctx(patched, ast.parse(patched))
+    return any(
+        (at := _enclosing_function(ctx, x.line)) is not None and at[1] == function
+        for x in _detect_all(ctx, only=pattern)
+    )
+
+
 def _new_findings(ctx: _Ctx, patched: str) -> bool:
     """True when the patched file has more findings of any pattern than the original."""
     try:
@@ -1979,7 +1988,10 @@ class PatchGenerator:
     @staticmethod
     def _property_check(ctx: _Ctx, f: _Finding, cand: PatchCandidate, patched: str) -> None:
         """Opt-in differential check of a verified patch; a behaviour change un-verifies it."""
+        # An LLM patch is judged in _llm_candidate, after its gates, whatever its pattern.
         if not cand.verified or not get_settings().property_checks or cand.test_results is None:
+            return
+        if cand.source == "llm":
             return
         found = _enclosing_function(ctx, f.line)
         # Hash, eval, deserializer and secret fixes change behaviour on purpose: nothing to compare.
@@ -2006,9 +2018,10 @@ class PatchGenerator:
     ) -> tuple[PatchCandidate | None, str]:
         """Local-LLM rewrite of the enclosing function.
 
-        Rejected unless it is one function with the original name and signature, compiles, drops
-        the finding and adds no finding of any pattern. It is ``verified`` only when the opt-in
-        property check also passed; otherwise it stays an unverified suggestion.
+        Rejected unless it is one function with the original name and signature, compiles, the
+        finding's pattern is no longer reported in that function and no new finding appears. It is
+        ``verified`` only when the opt-in property check also passed (equal behaviour on inputs
+        that reach no sink); otherwise it stays an unverified suggestion.
         The second value says why there is no candidate ("" when there is one).
         """
         found = _enclosing_function(ctx, f.line)
@@ -2051,11 +2064,18 @@ class PatchGenerator:
         failed = next((k for k in _GATE_KEYS if not checks.get(k)), None)
         if failed or not cand.patched_file:
             return None, f"gate {failed}" if failed else "edit did not apply"
-        if checks.get("property_check") == "failed":
-            return None, "property check failed"
+        if _still_reported(cand.patched_file, f.pattern, found[1]):
+            return None, "finding still reported in the function"
         if _new_findings(ctx, cand.patched_file):
             return None, "introduces new finding"
-        cand.verified = checks.get("property_check") == "passed"
+        result = "skipped: property checks are off"
+        if get_settings().property_checks:
+            result = property_check.check(ctx.code, cand.patched_file, found[1])
+        checks["property_check"] = result
+        cand.test_results = checks
+        if result.startswith("failed"):
+            return None, "property check failed"
+        cand.verified = result == "passed"
         if not cand.verified:
             cand.description += " LLM suggestion: needs review (not verified)."
         return cand, ""

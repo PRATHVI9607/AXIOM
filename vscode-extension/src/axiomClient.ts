@@ -175,6 +175,10 @@ export class AxiomClient {
     return this.request(`/api/v1/graph/${enc(projectId)}/health`);
   }
 
+  searchCode(projectId: string, query: string): Promise<{ semantic: boolean; results: { label: string; file_path: string; start_line: number }[] }> {
+    return this.request(`/api/v1/search/${enc(projectId)}?q=${enc(query)}&k=20`, {}, T_PATCH);
+  }
+
   /** Dead-code candidates; tolerates `name`/`function_name` and a bare-array body. */
   async getDeadFunctions(projectId: string): Promise<DeadFunction[]> {
     const r = await this.request<{ functions?: DeadFunction[] } | DeadFunction[]>(`/api/v1/insights/${enc(projectId)}/deadcode?min_confidence=medium`);

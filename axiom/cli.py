@@ -5,6 +5,7 @@ axiom migrate                       apply database migrations and exit
 axiom check [PATH] [--base REF]     offline risk gate for CI / pre-commit (no server, no DB)
 axiom analyze PATH                  like check, but never fails the build
 axiom insights|deadcode|impact      dead code, cycles, hotspots, duplicates; tests for a change
+axiom search QUERY [--path P] [-k N]  find functions by description (no server, no DB)
 axiom trace [--comm C] [--stop]     start the eBPF tracer (separate root process, via sudo)
 axiom version
 """
@@ -1513,6 +1514,56 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     return _check(args, gate=False)
 
 
+# --------------------------------------------------------------------------- search
+async def _search(root: Path, query: str, k: int) -> int:
+    from axiom.services.ast_service import ASTParser, ParseError, collect_source_files
+    from axiom.services.embed_service import Embedder
+    from axiom.services.search import search_functions
+    from axiom.services.vector_store import VectorStore
+
+    parser, functions, failed = ASTParser(), [], []
+    for file in collect_source_files(str(root)):
+        try:
+            functions.extend(parser.parse_file(file))
+        except (ParseError, OSError) as exc:
+            failed.append((file, str(exc)))
+    embedder = Embedder()
+    store = VectorStore(memory_only=True)
+    texts = [embedder.build_input(f) for f in functions]
+    # batches of 16: a CPU-only Ollama must answer each within the request timeout
+    vectors = await embedder.embed_batch_with_source(texts, batch_size=16)
+    lexical = any(tag != embedder.tag for _, tag in vectors)
+    if not lexical:
+        for fn, (vector, tag) in zip(functions, vectors, strict=True):
+            store.upsert("cli", fn.id, vector, {"file_path": fn.file_path}, tag)
+    result = await search_functions(
+        embedder, store, "cli", functions, query, k, lexical=lexical or embedder.tag == "fallback"
+    )
+    await embedder.aclose()
+    if not result.semantic:
+        print("note: no embedding model in use; ranking by shared words only", file=sys.stderr)
+    for fn, score in result.hits:
+        rel = fn.file_path.removeprefix(f"{root}{os.sep}")
+        print(f"{rel}:{fn.start_line}  {fn.qualified_name or fn.function_name}  {score:.3f}")
+    if not result.hits:
+        print("no functions found", file=sys.stderr)
+    for file, reason in failed:
+        print(f"error: could not scan {file}: {reason}", file=sys.stderr)
+    return EXIT_ERROR if failed else EXIT_OK
+
+
+def cmd_search(args: argparse.Namespace) -> int:
+    """Find functions matching a plain-language description."""
+    root = Path(args.path).resolve()
+    if not root.is_dir():
+        print(f"error: not a directory: {root}", file=sys.stderr)
+        return EXIT_ERROR
+    if not args.query.strip() or len(args.query) > 500 or not 1 <= args.k <= 50:
+        print("error: query must be 1-500 characters and -k 1-50", file=sys.stderr)
+        return EXIT_ERROR
+    return asyncio.run(_search(root, args.query.strip(), args.k))
+
+
 # --------------------------------------------------------------------------- insights
 SECTIONS = ("dead", "imports", "cycles", "hotspots", "modules", "clones")
 _ROWS = 10  # rows per text section; the JSON format has everything
@@ -2196,6 +2247,12 @@ def main(argv: list[str] | None = None) -> int:
     p_an.add_argument("--json", default="", help="Also write the JSON report to this file")
     _add_scan_flags(p_an)
     p_an.set_defaults(func=cmd_analyze)
+
+    p_se = sub.add_parser("search", help="Find functions by plain-language description")
+    p_se.add_argument("query", help="What the code does, in words")
+    p_se.add_argument("--path", default=".", help="Project root (default: .)")
+    p_se.add_argument("-k", type=int, default=10, help="Results to print (1-50)")
+    p_se.set_defaults(func=cmd_search)
 
     p_ins = sub.add_parser("insights", help="Dead code, cycles, hotspots, duplicates")
     p_ins.add_argument("path", nargs="?", default=".", help="Project root (default: .)")

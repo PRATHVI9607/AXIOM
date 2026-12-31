@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 import numpy as np
 
 from axiom.core.config import Settings, get_settings
+from axiom.services.embed_service import FALLBACK_TAG, vector_tag
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +52,12 @@ def _unit(vec: list[float]) -> np.ndarray:
 
 
 class VectorStore:
-    """Per-(provider, dim) collections with graceful fallback to process memory."""
+    """Per-(vector-space tag, dim) collections with graceful fallback to process memory."""
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(self, settings: Settings | None = None, *, memory_only: bool = False) -> None:
         self.settings = settings or get_settings()
         self._client: Any = None
-        self._chroma_ok: bool | None = None  # None = not probed yet
+        self._chroma_ok: bool | None = False if memory_only else None  # None = not probed yet
         self._collections: dict[str, Any] = {}
         # name -> {namespaced id -> (unit vector, metadata)}
         self._mem: dict[str, dict[str, tuple[np.ndarray, dict[str, Any]]]] = {}
@@ -185,23 +186,59 @@ class VectorStore:
             hit = self._mem.get(name, {}).get(key)
         return [float(x) for x in hit[0]] if hit else None
 
-    def similar(self, project_id: str, function_id: str, top_k: int = 5) -> list[dict[str, Any]]:
-        """Nearest neighbours of a stored function (itself included), [] if it has no vector."""
+    def _names(self) -> list[str]:
+        """Collections of the configured vector space, then the hashing fallback's.
+
+        Collections left over from another model or provider are never read.
+        """
         with self._lock:
             names = list(self._mem)
-        if self._chroma_ok:
+        if self._chroma() is not None:
             try:
                 names += [n for n in self._known_collections() if n not in names]
             except Exception as exc:  # noqa: BLE001
                 self._chroma_failed(exc)
-        for name in names:
-            provider, _, dim = name[len(COLLECTION_PREFIX) + 1 :].rpartition("_")
-            if not dim.isdigit():
-                continue
-            vec = self.get(project_id, function_id, int(dim), provider)
+        tags = [vector_tag(self.settings), FALLBACK_TAG]
+        current = [(n, *n[len(COLLECTION_PREFIX) + 1 :].rpartition("_")[::2]) for n in names]
+        usable = [(n, t, int(d)) for n, t, d in current if t in tags and d.isdigit()]
+        return [n for n, _, _ in sorted(usable, key=lambda x: tags.index(x[1]))]
+
+    def similar(self, project_id: str, function_id: str, top_k: int = 5) -> list[dict[str, Any]]:
+        """Nearest neighbours of a stored function (itself included), [] if it has no vector."""
+        for name in self._names():
+            tag, _, dim = name[len(COLLECTION_PREFIX) + 1 :].rpartition("_")
+            vec = self.get(project_id, function_id, int(dim), tag)
             if vec is not None:
-                return self.query_similar(project_id, vec, top_k, provider)
+                return self.query_similar(project_id, vec, top_k, tag)
         return []
+
+    def search(
+        self, project_id: str, vector: list[float], top_k: int, provider: str
+    ) -> list[tuple[str, float]]:
+        """(function_id, cosine similarity) of the vectors closest to a query, best first."""
+        hits = self.query_similar(project_id, vector, top_k, provider)
+        return [(h["function_id"], 1.0 - float(h["distance"])) for h in hits]
+
+    def indexed_ids(self, project_id: str, provider: str) -> set[str]:
+        """Function ids of the project that have a vector under ``provider``."""
+        prefix = f"{project_id}:"
+        out: set[str] = set()
+        head = f"{COLLECTION_PREFIX}_{provider}_"
+        with self._lock:
+            for name, items in self._mem.items():
+                if name.startswith(head):
+                    out.update(k[len(prefix) :] for k in items if k.startswith(prefix))
+        if self._chroma() is not None:
+            try:
+                for name in self._known_collections():
+                    if name.startswith(head):
+                        res = self._collection(name).get(
+                            where={"project_id": project_id}, include=[]
+                        )
+                        out.update(k[len(prefix) :] for k in res["ids"])
+            except Exception as exc:  # noqa: BLE001
+                self._chroma_failed(exc)
+        return out
 
     def delete_functions(self, project_id: str, function_ids: list[str]) -> None:
         """Remove specific functions' vectors from every collection."""
@@ -236,19 +273,12 @@ class VectorStore:
     def get_many(
         self, project_id: str, function_ids: list[str]
     ) -> dict[str, tuple[np.ndarray, str]]:
-        """Stored non-fallback vectors as {function_id: (vector, provider)}, any provider/size."""
-        with self._lock:
-            names = list(self._mem)
-        if self._chroma_ok:
-            try:
-                names += [n for n in self._known_collections() if n not in names]
-            except Exception as exc:  # noqa: BLE001
-                self._chroma_failed(exc)
+        """Stored non-fallback vectors as {function_id: (vector, tag)}, configured space only."""
         out: dict[str, tuple[np.ndarray, str]] = {}
         keys = [f"{project_id}:{i}" for i in function_ids]
-        for name in names:
-            provider, _, dim = name[len(COLLECTION_PREFIX) + 1 :].rpartition("_")
-            if not dim.isdigit() or provider == "fallback":
+        for name in self._names():
+            provider = name[len(COLLECTION_PREFIX) + 1 :].rpartition("_")[0]
+            if provider == FALLBACK_TAG:
                 continue
             found: dict[str, Any] = {}
             try:

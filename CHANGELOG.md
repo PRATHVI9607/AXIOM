@@ -22,6 +22,16 @@
 - **Test selection from coverage:** `axiom impact` and the impact endpoint add tests from
   `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`
   (needs the `coverage` extra).
+- **Code search:** `GET /api/v1/search/{project_id}?q=&k=`, `axiom search "<words>" [--path .] [-k 10]` (no server
+  needed), a search box on the dashboard Graph page and `AXIOM: Search Code` in VS Code. Without an embedding model the
+  ranking is by shared words and the answer says so (`semantic: false`). With a remote embedding provider your query
+  text is sent to it; project source still is not.
+- **Upgrade note (embeddings):** vector collections are now named by provider, model and document prefix, so vectors of
+  two models are never compared, and nomic-embed-text, qwen3-embedding and embeddinggemma now get their documented
+  query/document prefixes. Vectors stored by earlier versions are not read: **re-run the workspace analysis once per
+  project** after upgrading or after changing `AXIOM_OLLAMA_MODEL`. It embeds every function the current space lacks,
+  including unchanged files (this also refills the in-memory store after a restart). Old collections stay on disk until
+  the project is deleted.
 - **Security:** API reads of tenant project files (analysis, patch generate, insights) are confined to the project
   root, so a symlink swapped in after the path check is refused. Patch generate returns 413 for files over 1.5 MB.
   Hardlinks are not covered: keep `fs.protected_hardlinks=1` on multi-user hosts.

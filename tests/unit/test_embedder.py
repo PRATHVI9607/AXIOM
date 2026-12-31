@@ -7,7 +7,13 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from axiom.services.embed_service import Embedder, hash_embedding, is_loopback_url
+from axiom.services.embed_service import (
+    Embedder,
+    hash_embedding,
+    is_loopback_url,
+    model_prefixes,
+    vector_tag,
+)
 from axiom.services.vector_store import VectorStore
 
 
@@ -145,7 +151,7 @@ async def test_ollama_batches_through_api_embed():
     e = Embedder(_settings())
     e._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     out = await e.embed_batch_with_source(["a", "b", "c"])
-    assert out == [([1.0, 2.0], "ollama")] * 3
+    assert out == [([1.0, 2.0], e.tag)] * 3
     assert seen == [("/api/embed", ["a", "b", "c"])]  # one request for the whole batch
     assert await e.embed_batch([]) == []
     await e.aclose()
@@ -154,9 +160,7 @@ async def test_ollama_batches_through_api_embed():
 # ── vector store (memory fallback) ───────────────────
 @pytest.fixture
 def store():
-    s = VectorStore(_settings(chroma_url="http://127.0.0.1:1"))
-    s._chroma_ok = False  # force in-memory backend
-    return s
+    return VectorStore(_settings(chroma_url="http://127.0.0.1:1"), memory_only=True)
 
 
 def test_store_query_namespacing_and_delete(store):
@@ -219,7 +223,7 @@ async def test_ollama_404_falls_back_to_legacy_endpoint():
     e = Embedder(_settings())
     e._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     out = await e.embed_batch_with_source(["a", "b"])
-    assert out == [([3.0, 4.0], "ollama")] * 2
+    assert out == [([3.0, 4.0], e.tag)] * 2
     await e.embed_batch_with_source(["c"])
     assert paths == ["/api/embed", "/api/embeddings", "/api/embeddings", "/api/embeddings"]
     await e.aclose()
@@ -238,3 +242,92 @@ async def test_cold_timeout_only_for_first_request():
     await e.embed_batch_with_source(["b"])
     assert timeouts == [120.0, 20.0]
     await e.aclose()
+
+
+# ── prefixes, query routing and vector-space identity ────────────────
+def _recorder(embedder):
+    sent: list[list[str]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        sent.append(body["input"])
+        data = [{"index": i, "embedding": [1.0, 0.0]} for i in range(len(body["input"]))]
+        return httpx.Response(200, json={"embeddings": [[1.0, 0.0]] * len(data), "data": data})
+
+    embedder._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return sent
+
+
+@pytest.mark.parametrize("model", ["nomic-embed-text", "qwen3-embedding:0.6b", "embeddinggemma"])
+async def test_query_and_document_prefixes(model):
+    e = Embedder(_settings(ollama_model=model))
+    sent = _recorder(e)
+    query, document = model_prefixes(model)
+    await e.embed_batch_with_source(["doc"])
+    vec, tag = await e.embed_query("find it")
+    assert sent == [[document + "doc"], [query + "find it"]]
+    assert query and tag == e.tag and vec == [1.0, 0.0]
+    await e.aclose()
+
+
+async def test_unknown_model_and_openai_get_no_prefix():
+    for kw in ({"ollama_model": "other"}, {"embed_provider": "openai", "openai_api_key": "k"}):
+        e = Embedder(_settings(**kw))
+        sent = _recorder(e)
+        await e.embed_query("q")
+        assert sent == [["q"]]
+        await e.aclose()
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"embed_provider": "openai", "openai_api_key": "k"},
+        {"ollama_url": "http://gpu.example.com:11434", "ollama_model": "nomic-embed-text"},
+    ],
+)
+async def test_remote_provider_never_receives_source(kw):
+    e = Embedder(_settings(**kw))
+    sent = _recorder(e)
+    await e.embed_with_source(e.build_input(_fn()))
+    await e.embed_query("where do we charge users")
+    wire = json.dumps(sent)
+    assert "SECRET_TOKEN" not in wire and "return pay(user)" not in wire
+    assert "where do we charge users" in wire
+    await e.aclose()
+
+
+async def test_air_gapped_query_stays_local():
+    e = Embedder(_settings(air_gapped=True))
+    sent = _recorder(e)
+    _, tag = await e.embed_query("q")
+    assert tag == "fallback" and sent == []
+    await e.aclose()
+
+
+def test_vector_tag_separates_models_sharing_a_dimension():
+    tags = {
+        vector_tag(_settings(ollama_model=m))
+        for m in ("nomic-embed-text", "embeddinggemma", "a:b", "a-b")
+    }
+    assert len(tags) == 4
+    assert vector_tag(_settings(ollama_model="m:latest")) == vector_tag(_settings())
+    assert vector_tag(_settings(air_gapped=True)) == "fallback"
+
+
+def test_model_switch_never_queries_the_old_collection():
+    """Regression: collections were named by provider and size only, so two 768-d models mixed."""
+    old = _settings(ollama_model="nomic-embed-text", chroma_url="http://127.0.0.1:1")
+    new = _settings(ollama_model="embeddinggemma", chroma_url="http://127.0.0.1:1")
+    store = VectorStore(old, memory_only=True)
+    store.upsert("p", "f", [1.0, 0.0], {}, vector_tag(old))
+    store.upsert("p", "g", [1.0, 0.0], {}, "ollama")  # pre-upgrade collection name
+    assert [h["function_id"] for h in store.similar("p", "f")] == ["f"]
+    store.settings = new
+    assert store.similar("p", "f") == [] and store.similar("p", "g") == []
+    assert store.get_many("p", ["f", "g"]) == {}
+    assert store.search("p", [1.0, 0.0], 5, vector_tag(new)) == []
+    assert store.indexed_ids("p", vector_tag(new)) == set()
+    store.delete_project("p")  # cleanup still reaches every collection
+    store.settings = old
+    assert store.similar("p", "f") == []

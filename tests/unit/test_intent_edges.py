@@ -131,10 +131,10 @@ def test_vector_store_similar_uses_stored_embedding():
 
     from axiom.services.vector_store import VectorStore
 
-    vs = VectorStore(SimpleNamespace(chroma_url="http://127.0.0.1:1"))
-    vs._chroma_ok = False
-    vs.upsert("p", "a", [1.0, 0.0], {}, "local")
-    vs.upsert("p", "b", [0.9, 0.1], {}, "local")
-    vs.upsert("q", "c", [1.0, 0.0], {}, "local")
+    settings = SimpleNamespace(embed_provider="local", air_gapped=False, chroma_url="")
+    vs = VectorStore(settings, memory_only=True)
+    vs.upsert("p", "a", [1.0, 0.0], {}, "fallback")
+    vs.upsert("p", "b", [0.9, 0.1], {}, "fallback")
+    vs.upsert("q", "c", [1.0, 0.0], {}, "fallback")
     assert [h["function_id"] for h in vs.similar("p", "a", 5)] == ["a", "b"]
     assert vs.similar("p", "zzz") == []

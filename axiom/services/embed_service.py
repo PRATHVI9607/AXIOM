@@ -40,6 +40,17 @@ PROMPT_TEMPLATE = (
     "Function source:\n{source}\n\nFile: {file_path} ({language})\nCalled by: {callers}"
 )
 
+# model family -> (query prefix, document prefix), from each model's card
+PREFIXES: dict[str, tuple[str, str]] = {
+    "nomic-embed-text": ("search_query: ", "search_document: "),
+    "qwen3-embedding": (
+        "Instruct: Given a natural language description, retrieve the code function that"
+        " implements it\nQuery:",
+        "",
+    ),
+    "embeddinggemma": ("task: code retrieval | query: ", "title: none | text: "),
+}
+
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
 _CAMEL_RE = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
 _PARAMS_RE = re.compile(r"\(([^)]*)\)")
@@ -78,6 +89,30 @@ def hash_embedding(text: str, dim: int = FALLBACK_DIM) -> list[float]:
     return [v / norm for v in vec]
 
 
+def model_prefixes(model: str) -> tuple[str, str]:
+    """(query prefix, document prefix) for an Ollama model name; empty for unknown models."""
+    family = model.rsplit("/", 1)[-1].split(":", 1)[0]
+    return PREFIXES.get(family, ("", ""))
+
+
+def vector_tag(settings: Settings) -> str:
+    """Identity of the configured vector space; names the collection its vectors live in.
+
+    Changes with the provider, the model or the document prefix, so vectors from different
+    spaces are never compared (two models may well share a dimension).
+    """
+    if settings.embed_provider == "local" or settings.air_gapped:
+        return FALLBACK_TAG
+    if settings.embed_provider == "openai":
+        model, prefix = OPENAI_MODEL, ""
+    else:
+        model = settings.ollama_model.removesuffix(":latest")
+        prefix = model_prefixes(model)[1]
+    slug = re.sub(r"[^A-Za-z0-9.-]", "-", model)[-24:]
+    digest = hashlib.blake2b(f"{model}\0{prefix}".encode(), digest_size=4).hexdigest()
+    return f"{settings.embed_provider}-{slug}-{digest}"
+
+
 class Embedder:
     """Generates semantic embeddings for functions with safe fallbacks."""
 
@@ -99,6 +134,16 @@ class Embedder:
             and not self.settings.air_gapped
             and is_loopback_url(self.settings.ollama_url)
         )
+
+    @property
+    def tag(self) -> str:
+        """Collection tag of the configured vector space (see :func:`vector_tag`)."""
+        return vector_tag(self.settings)
+
+    @property
+    def degraded(self) -> bool:
+        """True while the circuit breaker routes everything to the hashing fallback."""
+        return time.monotonic() < self._degraded_until
 
     def _client_(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -163,21 +208,30 @@ class Embedder:
         res = await self.embed_batch_with_source([text])
         return res[0]
 
+    async def embed_query(self, text: str) -> tuple[list[float], str]:
+        """Embed a search query with the model's query prefix; returns (vector, tag used).
+
+        Routed like documents. With a remote provider the query text does leave the machine:
+        it is what the user typed, never project source.
+        """
+        res = await self.embed_batch_with_source([text], query=True)
+        return res[0]
+
     async def embed_batch(self, texts: Sequence[str], batch_size: int = 32) -> list[list[float]]:
         """Embed many strings, preserving order."""
         return [v for v, _ in await self.embed_batch_with_source(texts, batch_size)]
 
     async def embed_batch_with_source(
-        self, texts: Sequence[str], batch_size: int = 32
+        self, texts: Sequence[str], batch_size: int = 32, *, query: bool = False
     ) -> list[tuple[list[float], str]]:
-        """Embed many strings; each result carries the provider tag that produced it."""
+        """Embed many strings; each result carries the vector-space tag that produced it.
+
+        Texts are documents unless ``query``; the model prefix goes to the provider only,
+        never into the hashing fallback.
+        """
         if not texts:
             return []
-        if (
-            self.provider == "local"
-            or self.settings.air_gapped
-            or time.monotonic() < self._degraded_until
-        ):
+        if self.provider == "local" or self.settings.air_gapped or self.degraded:
             return [(hash_embedding(t), FALLBACK_TAG) for t in texts]
         out: list[tuple[list[float], str]] = []
         for i in range(0, len(texts), max(1, batch_size)):
@@ -186,8 +240,9 @@ class Embedder:
                 if self.provider == "openai":
                     vecs = await self._embed_openai(chunk)
                 else:
-                    vecs = await self._embed_ollama(chunk)
-                out.extend((v, self.provider) for v in vecs)
+                    prefix = model_prefixes(self.settings.ollama_model)[0 if query else 1]
+                    vecs = await self._embed_ollama([prefix + t for t in chunk])
+                out.extend((v, self.tag) for v in vecs)
             except (httpx.HTTPError, RuntimeError, KeyError, ValueError, IndexError) as exc:
                 self._degraded_until = time.monotonic() + BREAKER_COOLDOWN_S
                 logger.warning(

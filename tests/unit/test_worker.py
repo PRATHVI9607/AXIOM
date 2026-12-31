@@ -372,8 +372,12 @@ async def test_semantic_edges_skip_fallback_and_reload_from_store(worker, tmp_pa
         body = "def {n}(x):\n    return x + 1\n\n"
         p = write(tmp_path / "s.py", body.format(n="alpha") + body.format(n="alpha2"))
 
+        ollama = worker.embedder.settings.model_copy(update={"embed_provider": "ollama"})
+        monkeypatch.setattr(worker.embedder, "settings", ollama)
+        monkeypatch.setattr(worker.store, "settings", ollama)
+
         async def real_vec(text):
-            return [1.0, 0.0, 0.5], "ollama"
+            return [1.0, 0.0, 0.5], worker.embedder.tag
 
         monkeypatch.setattr(worker.embedder, "embed_with_source", real_vec)
         g, fns = await worker.analyze_paths("sem2", [p])
@@ -408,3 +412,45 @@ async def test_a_server_analysis_never_disables_gc(worker, tmp_path, monkeypatch
     path = write(tmp_path / "a.py", "def f():\n    pass\n")
     await worker.analyze_paths("gc", [path], root=str(tmp_path), full=True)
     assert gc.isenabled() and not paused
+
+
+async def test_reanalysis_reindexes_unchanged_files_after_a_model_switch(
+    worker, tmp_path, monkeypatch
+):
+    """Regression: only edited files were embedded, so a new collection stayed empty."""
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    base = worker.embedder.settings.model_copy(update={"embed_provider": "ollama"})
+
+    async def vec(_text):
+        return [1.0, 0.0], worker.embedder.tag
+
+    monkeypatch.setattr(worker.embedder, "embed_with_source", vec)
+    await insert_project("switch")
+    for model in ("nomic-embed-text", "embeddinggemma"):
+        settings = base.model_copy(update={"ollama_model": model})
+        monkeypatch.setattr(worker.embedder, "settings", settings)
+        monkeypatch.setattr(worker.store, "settings", settings)
+        g, _ = await worker.analyze_paths("switch", [a], full=True)
+        assert worker.store.indexed_ids("switch", worker.embedder.tag) == set(g.nodes)
+
+
+async def test_hash_vectors_from_an_outage_are_replaced_once_the_provider_is_back(
+    worker, tmp_path, monkeypatch
+):
+    a = write(tmp_path / "a.py", "def one():\n    return 1\n")
+    ollama = worker.embedder.settings.model_copy(update={"embed_provider": "ollama"})
+    monkeypatch.setattr(worker.embedder, "settings", ollama)
+    monkeypatch.setattr(worker.store, "settings", ollama)
+    up = False
+
+    async def vec(_text):
+        return [1.0, 0.0], worker.embedder.tag if up else "fallback"
+
+    monkeypatch.setattr(worker.embedder, "embed_with_source", vec)
+    await insert_project("outage")
+    g, _ = await worker.analyze_paths("outage", [a])
+    assert worker.store.indexed_ids("outage", worker.embedder.tag) == set()
+    up = True
+    await worker.analyze_paths("outage", [a])
+    assert worker.store.indexed_ids("outage", worker.embedder.tag) == set(g.nodes)
+    assert worker.store.indexed_ids("outage", "fallback") == set(g.nodes)

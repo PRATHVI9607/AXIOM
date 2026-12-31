@@ -205,3 +205,18 @@ test("files that failed to parse are called out after an analysis", async ({ pag
   ws.send(JSON.stringify({ type: "health_update", job_id: "j", score: 0.7, functions: 6, edges: 5, elapsed_ms: 10, version: 3, failed_files: ["a.py", "b.py"] }));
   await expect(page.getByRole("alert").filter({ hasText: "2 files failed to parse" })).toBeVisible();
 });
+
+test("code search: a result opens in the function panel, failures are shown", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/graph");
+  const search = page.getByRole("region", { name: "Search code by description" });
+  const input = search.getByLabel("Describe what you are looking for");
+  await input.fill("where do we charge a card");
+  await search.getByRole("button", { name: "Search code" }).click();
+  await expect(search).toContainText("words only");
+  await search.getByTestId("search-result").click();
+  await expect(page.getByRole("complementary", { name: "Function details" }).getByRole("heading", { name: "charge_card" })).toBeVisible();
+  await input.fill("boom");
+  await input.press("Enter");
+  await expect(search.getByRole("alert")).toContainText("Search failed");
+});

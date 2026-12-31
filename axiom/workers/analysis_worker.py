@@ -300,7 +300,7 @@ class AnalysisWorker:
             nonlocal done
             try:
                 cached = self._vec_cache.get(fn.content_hash)
-                if cached is None:
+                if cached is None or cached[1] != self.embedder.tag:
                     async with sem:
                         raw, tag = await self.embedder.embed_with_source(
                             self.embedder.build_input(fn)
@@ -308,7 +308,9 @@ class AnalysisWorker:
                     if len(self._vec_cache) >= VEC_CACHE_MAX:
                         self._vec_cache.pop(next(iter(self._vec_cache)))
                     cached = (np.asarray(raw, dtype=np.float32), tag)
-                    self._vec_cache[fn.content_hash] = cached
+                    # an outage's hash vector must not stick once the provider is back
+                    if tag == self.embedder.tag or tag != FALLBACK_TAG:
+                        self._vec_cache[fn.content_hash] = cached
                 if st.dropped:
                     return
                 vec, provider = cached
@@ -333,6 +335,15 @@ class AnalysisWorker:
                     )
 
         await asyncio.gather(*(one(f) for f in fns))
+
+    def _unindexed(
+        self, project_id: str, files: dict[str, list[ParsedFunction]], skip: set[str]
+    ) -> list[ParsedFunction]:
+        """Unchanged functions with no vector in the configured space (model switch, lost store)."""
+        have = self.store.indexed_ids(project_id, self.embedder.tag)
+        if self.embedder.degraded:  # hash vectors will do until the provider is back
+            have |= self.store.indexed_ids(project_id, FALLBACK_TAG)
+        return [f for fns in files.values() for f in fns if f.id not in have and f.id not in skip]
 
     async def analyze_paths(
         self,
@@ -480,9 +491,21 @@ class AnalysisWorker:
             f.id for fns in new_files.values() for f in fns
         }
 
-        # 2) Embed only what changed (best-effort).
-        if changed:
-            await self._embed_functions(project_id, changed, job_id, st)
+        # 2) Embed what changed, plus what the current vector space lacks (best-effort).
+        if changed and not st.dropped:  # no stale vector may outlive an edit
+            await loop.run_in_executor(
+                None, self.store.delete_functions, project_id, [f.id for f in changed]
+            )
+        missing = await loop.run_in_executor(
+            None, self._unindexed, project_id, new_files, {f.id for f in changed}
+        )
+        if changed or missing:
+            await self._embed_functions(project_id, changed + missing, job_id, st)
+        if missing and not dirty:  # re-indexed after a model switch: rebuild similarity edges
+            now = await loop.run_in_executor(
+                None, self.store.indexed_ids, project_id, self.embedder.tag
+            )
+            dirty = self.embedder.tag != FALLBACK_TAG and any(f.id in now for f in missing)
         if gone_ids and not st.dropped:
             await loop.run_in_executor(
                 None, self.store.delete_functions, project_id, list(gone_ids)

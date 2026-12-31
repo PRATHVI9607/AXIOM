@@ -187,6 +187,15 @@ export async function mockBackend(page: Page): Promise<Mock> {
         truncated: false,
       });
     }
+    if (p === `/api/v1/search/${PID}`) {
+      if (url.searchParams.get("q") === "boom") return json(route, { detail: "boom" }, 500);
+      return json(route, {
+        semantic: false,
+        indexed: 6,
+        total: 6,
+        results: [{ function_id: "f2", label: "charge_card", file_path: "/src/pay.py", start_line: 50, score: 0.8, risk_score: 0.72 }],
+      });
+    }
     const sm = p.match(new RegExp(`^/api/v1/graph/${PID}/function/(f\\d)/similar$`));
     if (sm) {
       if (mock.state.similar === "error") return json(route, { detail: "boom" }, 500);

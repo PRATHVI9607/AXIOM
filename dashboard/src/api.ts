@@ -101,6 +101,13 @@ export interface SimilarFn {
   similarity: number;
   risk_score: number;
 }
+export interface SearchResponse {
+  /** false: ranked by shared words only (no embedding model) */
+  semantic: boolean;
+  indexed: number;
+  total: number;
+  results: { function_id: string; label: string; file_path: string; start_line: number; score: number; risk_score: number }[];
+}
 export interface RuntimeFunction {
   function_id: string;
   label: string;
@@ -596,6 +603,7 @@ export const api = {
     const raw = await request<Omit<Overview, "insights"> & { insights: Rec | null }>(`/graph/${enc(pid)}/overview`, {}, SLOW_MS);
     return { ...raw, insights: raw.insights ? normalizeSummary(raw.insights) : null };
   },
+  search: (pid: string, q: string) => request<SearchResponse>(`/search/${enc(pid)}?${new URLSearchParams({ q, k: "10" })}`),
   functionDetail: async (pid: string, fid: string) =>
     normalizeDetail(await request<Record<string, unknown>>(`/graph/${enc(pid)}/function/${enc(fid)}?refs_limit=200`, {}, SLOW_MS)),
   similarFunctions: async (pid: string, fid: string) =>

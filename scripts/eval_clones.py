@@ -397,7 +397,9 @@ def parse_sheet(text: str) -> dict[str, str | None]:
 def committed_labels(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The owner's verdicts once every sheet row is filled, else the unreviewed ones."""
     got = parse_sheet(SHEET.read_text()) if SHEET.exists() else {}
-    if got and set(got) != {r["id"] for r in rows}:
+    ids = {r["id"] for r in rows}
+    got = {i: v for i, v in got.items() if i in ids}  # eval_semantic_clones.py appends its own
+    if got and set(got) != ids:
         raise ValueError(f"{SHEET} does not match the drawn pairs; redraw it")
     if got and all(got.values()):
         pairs = [r | {"verdict": got[r["id"]]} for r in rows]

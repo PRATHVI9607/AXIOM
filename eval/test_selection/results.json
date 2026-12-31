@@ -15,7 +15,7 @@
       },
       "fast": {
         "recall": 1.0,
-        "selected": 0.8578,
+        "selected": 0.8583,
         "commits_missing_tests": 0,
         "narrowed": {
           "commits": 7,
@@ -24,23 +24,23 @@
         }
       },
       "fast_listed": {
-        "recall": 0.9692,
+        "recall": 0.9686,
         "selected": 0.6216,
         "commits_missing_tests": 14,
         "narrowed": {
           "commits": 40,
-          "recall": 0.9692,
-          "worst": 0.7861
+          "recall": 0.9686,
+          "worst": 0.7649
         }
       },
       "coverage": {
-        "recall": 0.9578,
-        "selected": 0.6152,
+        "recall": 0.9573,
+        "selected": 0.6155,
         "commits_missing_tests": 16,
         "narrowed": {
           "commits": 40,
-          "recall": 0.9578,
-          "worst": 0.7249
+          "recall": 0.9573,
+          "worst": 0.7273
         }
       },
       "union": {
@@ -84,7 +84,7 @@
       {
         "commit": "b084f75c41",
         "subject": "Remove the unused private stream helpers",
-        "tests": 631,
+        "tests": 619,
         "affected": 40,
         "faults": 0,
         "run_all": {
@@ -100,7 +100,7 @@
         },
         "coverage": {
           "recall": 0.775,
-          "selected": 0.6403,
+          "selected": 0.6527,
           "missed": [
             "tests/test_testing.py::test_capture_invalid_mode",
             "tests/test_testing.py::test_catch_exceptions",
@@ -121,7 +121,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.6545,
+          "selected": 0.6672,
           "missed": []
         },
         "static_listed": {
@@ -138,8 +138,8 @@
       {
         "commit": "40a26e8fc4",
         "subject": "Update the changelog, docs and docstrings for 9.0",
-        "tests": 635,
-        "affected": 505,
+        "tests": 621,
+        "affected": 491,
         "faults": 9,
         "run_all": {
           "static": true,
@@ -153,14 +153,14 @@
           "missed": []
         },
         "coverage": {
-          "recall": 0.9802,
-          "selected": 0.8252,
+          "recall": 0.9878,
+          "selected": 0.8277,
           "missed": [
             "tests/test_arguments.py::test_multiple_not_allowed",
             "tests/test_basic.py::test_repr",
-            "tests/test_deprecations.py::test_attr_deprecated",
-            "tests/test_deprecations.py::test_parameter_subclass_without_override_is_silent",
-            "tests/test_deprecations.py::test_unknown_attribute_raises"
+            "tests/test_info_dict.py::test_context",
+            "tests/test_info_dict.py::test_parameter",
+            "tests/test_info_dict.py::test_paramtype_no_name"
           ]
         },
         "union": {
@@ -174,14 +174,14 @@
           "missed": []
         },
         "fast_listed": {
-          "recall": 0.9802,
-          "selected": 0.8252,
+          "recall": 0.9878,
+          "selected": 0.8277,
           "missed": [
             "tests/test_arguments.py::test_multiple_not_allowed",
             "tests/test_basic.py::test_repr",
-            "tests/test_deprecations.py::test_attr_deprecated",
-            "tests/test_deprecations.py::test_parameter_subclass_without_override_is_silent",
-            "tests/test_deprecations.py::test_unknown_attribute_raises"
+            "tests/test_info_dict.py::test_context",
+            "tests/test_info_dict.py::test_parameter",
+            "tests/test_info_dict.py::test_paramtype_no_name"
           ]
         },
         "static_listed": {
@@ -198,8 +198,8 @@
       {
         "commit": "ff253079f9",
         "subject": "Restore `Parameter.human_readable_name`, refs #3877",
-        "tests": 633,
-        "affected": 633,
+        "tests": 621,
+        "affected": 621,
         "faults": 3,
         "run_all": {
           "static": true,
@@ -213,14 +213,14 @@
           "missed": []
         },
         "coverage": {
-          "recall": 0.7962,
-          "selected": 0.7962,
+          "recall": 0.7649,
+          "selected": 0.7649,
           "missed": [
+            "tests/test_arguments.py::test_multiple_not_allowed",
+            "tests/test_basic.py::test_repr",
+            "tests/test_command_decorators.py::test_generate_name",
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
-            "tests/test_compat.py::test_is_jupyter_kernel_output",
-            "tests/test_compat.py::test_should_strip_ansi",
-            "tests/test_compat.py::test_strip_ansi_is_idempotent",
-            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
+            "tests/test_compat.py::test_is_jupyter_kernel_output"
           ]
         },
         "union": {
@@ -234,14 +234,14 @@
           "missed": []
         },
         "fast_listed": {
-          "recall": 0.7962,
-          "selected": 0.7962,
+          "recall": 0.7649,
+          "selected": 0.7649,
           "missed": [
+            "tests/test_arguments.py::test_multiple_not_allowed",
+            "tests/test_basic.py::test_repr",
+            "tests/test_command_decorators.py::test_generate_name",
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
-            "tests/test_compat.py::test_is_jupyter_kernel_output",
-            "tests/test_compat.py::test_should_strip_ansi",
-            "tests/test_compat.py::test_strip_ansi_is_idempotent",
-            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
+            "tests/test_compat.py::test_is_jupyter_kernel_output"
           ]
         },
         "static_listed": {
@@ -258,8 +258,8 @@
       {
         "commit": "74f0191909",
         "subject": "Reject a partial value for an argument after a variadic one",
-        "tests": 632,
-        "affected": 384,
+        "tests": 620,
+        "affected": 382,
         "faults": 2,
         "run_all": {
           "static": true,
@@ -274,7 +274,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.7326,
+          "selected": 0.7435,
           "missed": []
         },
         "union": {
@@ -289,7 +289,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.7326,
+          "selected": 0.7435,
           "missed": []
         },
         "static_listed": {
@@ -306,8 +306,8 @@
       {
         "commit": "b15f28270a",
         "subject": "Accept a non-string value after an optional-value option",
-        "tests": 631,
-        "affected": 395,
+        "tests": 619,
+        "affected": 393,
         "faults": 1,
         "run_all": {
           "static": true,
@@ -322,7 +322,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.6418,
+          "selected": 0.6511,
           "missed": []
         },
         "union": {
@@ -337,7 +337,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.6418,
+          "selected": 0.6511,
           "missed": []
         },
         "static_listed": {
@@ -354,8 +354,8 @@
       {
         "commit": "b55b5e23b1",
         "subject": "Remove more deprecated functionality",
-        "tests": 636,
-        "affected": 636,
+        "tests": 621,
+        "affected": 621,
         "faults": 3,
         "run_all": {
           "static": true,
@@ -369,8 +369,8 @@
           "missed": []
         },
         "coverage": {
-          "recall": 0.8758,
-          "selected": 0.8758,
+          "recall": 0.8728,
+          "selected": 0.8728,
           "missed": [
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
             "tests/test_compat.py::test_is_jupyter_kernel_output",
@@ -390,8 +390,8 @@
           "missed": []
         },
         "fast_listed": {
-          "recall": 0.8758,
-          "selected": 0.8758,
+          "recall": 0.8728,
+          "selected": 0.8728,
           "missed": [
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
             "tests/test_compat.py::test_is_jupyter_kernel_output",
@@ -414,8 +414,8 @@
       {
         "commit": "4b302e62fd",
         "subject": "Remove BaseCommand, MultiCommand, get_binary_stream, get_text_stream.",
-        "tests": 636,
-        "affected": 636,
+        "tests": 621,
+        "affected": 621,
         "faults": 4,
         "run_all": {
           "static": true,
@@ -429,8 +429,8 @@
           "missed": []
         },
         "coverage": {
-          "recall": 0.8506,
-          "selected": 0.8506,
+          "recall": 0.8486,
+          "selected": 0.8486,
           "missed": [
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
             "tests/test_compat.py::test_is_jupyter_kernel_output",
@@ -450,8 +450,8 @@
           "missed": []
         },
         "fast_listed": {
-          "recall": 0.8522,
-          "selected": 0.8522,
+          "recall": 0.8486,
+          "selected": 0.8486,
           "missed": [
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
             "tests/test_compat.py::test_is_jupyter_kernel_output",
@@ -474,8 +474,8 @@
       {
         "commit": "7a81527cb4",
         "subject": "Apply patches, add tests, fix typos to get branch to mergeable state",
-        "tests": 624,
-        "affected": 624,
+        "tests": 611,
+        "affected": 611,
         "faults": 15,
         "run_all": {
           "static": true,
@@ -489,8 +489,8 @@
           "missed": []
         },
         "coverage": {
-          "recall": 0.7949,
-          "selected": 0.7949,
+          "recall": 0.7921,
+          "selected": 0.7921,
           "missed": [
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
             "tests/test_compat.py::test_is_jupyter_kernel_output",
@@ -510,14 +510,14 @@
           "missed": []
         },
         "fast_listed": {
-          "recall": 0.8253,
-          "selected": 0.8253,
+          "recall": 0.8232,
+          "selected": 0.8232,
           "missed": [
             "tests/test_context.py::test_make_pass_meta_decorator_doc",
-            "tests/test_deprecations.py::test_isolated_filesystem_deprecated",
             "tests/test_exceptions/test_FileError.py::test_file_error_surrogates",
             "tests/test_formatting.py::test_help_formatter_keeps_words_whole",
-            "tests/test_formatting.py::test_help_formatter_write_text"
+            "tests/test_formatting.py::test_help_formatter_write_text",
+            "tests/test_formatting.py::test_help_formatter_write_usage"
           ]
         },
         "static_listed": {
@@ -534,7 +534,7 @@
       {
         "commit": "1ef22c0d2d",
         "subject": "Move methods to invocation order.",
-        "tests": 624,
+        "tests": 611,
         "affected": 388,
         "faults": 1,
         "run_all": {
@@ -550,7 +550,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.641,
+          "selected": 0.6547,
           "missed": []
         },
         "union": {
@@ -565,7 +565,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.641,
+          "selected": 0.6547,
           "missed": []
         },
         "static_listed": {
@@ -582,7 +582,7 @@
       {
         "commit": "0ba0f95896",
         "subject": "Factor into _scan_tokens.",
-        "tests": 624,
+        "tests": 611,
         "affected": 387,
         "faults": 1,
         "run_all": {
@@ -598,7 +598,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.7917,
+          "selected": 0.7889,
           "missed": []
         },
         "union": {
@@ -613,7 +613,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.7917,
+          "selected": 0.7889,
           "missed": []
         },
         "static_listed": {
@@ -630,7 +630,7 @@
       {
         "commit": "4e32cda76e",
         "subject": "Use dataclass for tables.",
-        "tests": 624,
+        "tests": 611,
         "affected": 393,
         "faults": 4,
         "run_all": {
@@ -646,7 +646,7 @@
         },
         "coverage": {
           "recall": 0.9975,
-          "selected": 0.7917,
+          "selected": 0.7889,
           "missed": [
             "tests/test_imports.py::test_light_imports"
           ]
@@ -663,7 +663,7 @@
         },
         "fast_listed": {
           "recall": 0.9975,
-          "selected": 0.7917,
+          "selected": 0.7889,
           "missed": [
             "tests/test_imports.py::test_light_imports"
           ]
@@ -682,7 +682,7 @@
       {
         "commit": "0fde8db332",
         "subject": "Factor out assign_args.",
-        "tests": 623,
+        "tests": 610,
         "affected": 391,
         "faults": 2,
         "run_all": {
@@ -698,7 +698,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.7913,
+          "selected": 0.7361,
           "missed": []
         },
         "union": {
@@ -713,7 +713,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.7913,
+          "selected": 0.7361,
           "missed": []
         },
         "static_listed": {
@@ -730,7 +730,7 @@
       {
         "commit": "c12397bcc0",
         "subject": "Convert _build_opt_tables to static method.",
-        "tests": 623,
+        "tests": 610,
         "affected": 387,
         "faults": 1,
         "run_all": {
@@ -746,7 +746,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.7913,
+          "selected": 0.7885,
           "missed": []
         },
         "union": {
@@ -761,7 +761,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.7913,
+          "selected": 0.7885,
           "missed": []
         },
         "static_listed": {
@@ -778,7 +778,7 @@
       {
         "commit": "e08755d078",
         "subject": "Factor build opt tables into method.",
-        "tests": 623,
+        "tests": 610,
         "affected": 391,
         "faults": 2,
         "run_all": {
@@ -794,7 +794,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.7223,
+          "selected": 0.7361,
           "missed": []
         },
         "union": {
@@ -809,7 +809,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.7223,
+          "selected": 0.7361,
           "missed": []
         },
         "static_listed": {
@@ -826,7 +826,7 @@
       {
         "commit": "733b6f7c94",
         "subject": "Make parse args private.",
-        "tests": 623,
+        "tests": 610,
         "affected": 391,
         "faults": 1,
         "run_all": {
@@ -842,7 +842,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.7913,
+          "selected": 0.7885,
           "missed": []
         },
         "union": {
@@ -857,7 +857,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.7913,
+          "selected": 0.7885,
           "missed": []
         },
         "static_listed": {
@@ -874,7 +874,7 @@
       {
         "commit": "5fa30a1722",
         "subject": "Unwind factor into own function due to circular imports.",
-        "tests": 623,
+        "tests": 610,
         "affected": 125,
         "faults": 1,
         "run_all": {
@@ -890,7 +890,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.7913,
+          "selected": 0.7885,
           "missed": []
         },
         "union": {
@@ -905,7 +905,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.862,
+          "selected": 0.859,
           "missed": []
         },
         "static_listed": {
@@ -922,8 +922,8 @@
       {
         "commit": "9016a2b676",
         "subject": "Factor command parser into function. Unwind circular imports a bit.",
-        "tests": 623,
-        "affected": 468,
+        "tests": 610,
+        "affected": 455,
         "faults": 3,
         "run_all": {
           "static": true,
@@ -937,10 +937,9 @@
           "missed": []
         },
         "coverage": {
-          "recall": 0.9957,
-          "selected": 0.8074,
+          "recall": 0.9978,
+          "selected": 0.8049,
           "missed": [
-            "tests/test_deprecations.py::test_isolated_filesystem_deprecated",
             "tests/test_info_dict.py::test_paramtype_no_name"
           ]
         },
@@ -955,10 +954,9 @@
           "missed": []
         },
         "fast_listed": {
-          "recall": 0.9957,
-          "selected": 0.8074,
+          "recall": 0.9978,
+          "selected": 0.8049,
           "missed": [
-            "tests/test_deprecations.py::test_isolated_filesystem_deprecated",
             "tests/test_info_dict.py::test_paramtype_no_name"
           ]
         },
@@ -976,8 +974,8 @@
       {
         "commit": "23c6b93077",
         "subject": "Remove parser deprecations. Make split_arg_string public.",
-        "tests": 618,
-        "affected": 467,
+        "tests": 605,
+        "affected": 454,
         "faults": 2,
         "run_all": {
           "static": true,
@@ -991,8 +989,8 @@
           "missed": []
         },
         "coverage": {
-          "recall": 0.9507,
-          "selected": 0.7314,
+          "recall": 0.9604,
+          "selected": 0.7339,
           "missed": [
             "tests/test_arguments.py::test_argument_get_help_record_never_none",
             "tests/test_arguments.py::test_argument_name_check_applies_when_not_exposed",
@@ -1012,8 +1010,8 @@
           "missed": []
         },
         "fast_listed": {
-          "recall": 0.9507,
-          "selected": 0.7314,
+          "recall": 0.9604,
+          "selected": 0.7339,
           "missed": [
             "tests/test_arguments.py::test_argument_get_help_record_never_none",
             "tests/test_arguments.py::test_argument_name_check_applies_when_not_exposed",
@@ -1036,7 +1034,7 @@
       {
         "commit": "7e2545f4d9",
         "subject": "Fix name clash after normalization such that name becomes unreachable",
-        "tests": 614,
+        "tests": 601,
         "affected": 387,
         "faults": 1,
         "run_all": {
@@ -1052,7 +1050,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.645,
+          "selected": 0.6589,
           "missed": []
         },
         "union": {
@@ -1062,12 +1060,12 @@
         },
         "fast": {
           "recall": 1.0,
-          "selected": 0.645,
+          "selected": 0.6589,
           "missed": []
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.645,
+          "selected": 0.6589,
           "missed": []
         },
         "static_listed": {
@@ -1084,8 +1082,8 @@
       {
         "commit": "50b6889be9",
         "subject": "Rip out old parser.",
-        "tests": 607,
-        "affected": 607,
+        "tests": 594,
+        "affected": 594,
         "faults": 3,
         "run_all": {
           "static": true,
@@ -1099,8 +1097,8 @@
           "missed": []
         },
         "coverage": {
-          "recall": 0.7249,
-          "selected": 0.7249,
+          "recall": 0.7273,
+          "selected": 0.7273,
           "missed": [
             "tests/test_arguments.py::test_argument_get_help_record_never_none",
             "tests/test_arguments.py::test_argument_name_check_applies_when_not_exposed",
@@ -1120,8 +1118,8 @@
           "missed": []
         },
         "fast_listed": {
-          "recall": 0.8386,
-          "selected": 0.8386,
+          "recall": 0.835,
+          "selected": 0.835,
           "missed": [
             "tests/test_command_decorators.py::test_generate_name",
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
@@ -1144,7 +1142,7 @@
       {
         "commit": "8847720881",
         "subject": "Use `t.Self` and `catch_warnings()` filter arguments",
-        "tests": 609,
+        "tests": 596,
         "affected": 25,
         "faults": 5,
         "run_all": {
@@ -1160,7 +1158,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.0443,
+          "selected": 0.0453,
           "missed": []
         },
         "union": {
@@ -1170,12 +1168,12 @@
         },
         "fast": {
           "recall": 1.0,
-          "selected": 0.0443,
+          "selected": 0.0453,
           "missed": []
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.0443,
+          "selected": 0.0453,
           "missed": []
         },
         "static_listed": {
@@ -1192,7 +1190,7 @@
       {
         "commit": "a2b9b2f295",
         "subject": "Drop support for Python 3.10",
-        "tests": 605,
+        "tests": 592,
         "affected": 380,
         "faults": 7,
         "run_all": {
@@ -1208,7 +1206,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.8826,
+          "selected": 0.8818,
           "missed": []
         },
         "union": {
@@ -1223,7 +1221,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.8826,
+          "selected": 0.8818,
           "missed": []
         },
         "static_listed": {
@@ -1240,7 +1238,7 @@
       {
         "commit": "7996a89c5a",
         "subject": "Help pages no longer break a line within a hyphenated word",
-        "tests": 605,
+        "tests": 592,
         "affected": 127,
         "faults": 2,
         "run_all": {
@@ -1256,7 +1254,7 @@
         },
         "coverage": {
           "recall": 0.9134,
-          "selected": 0.195,
+          "selected": 0.1993,
           "missed": [
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
             "tests/test_compat.py::test_is_jupyter_kernel_output",
@@ -1277,7 +1275,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.2132,
+          "selected": 0.2179,
           "missed": []
         },
         "static_listed": {
@@ -1294,8 +1292,8 @@
       {
         "commit": "af64958a28",
         "subject": "Rebase changes for parser on main.",
-        "tests": 605,
-        "affected": 416,
+        "tests": 592,
+        "affected": 415,
         "faults": 11,
         "run_all": {
           "static": true,
@@ -1310,7 +1308,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.7917,
+          "selected": 0.7889,
           "missed": []
         },
         "union": {
@@ -1325,7 +1323,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.7967,
+          "selected": 0.7922,
           "missed": []
         },
         "static_listed": {
@@ -1342,7 +1340,7 @@
       {
         "commit": "90a2973f85",
         "subject": "Add `context_settings` parameter to `CliRunner.invoke`",
-        "tests": 598,
+        "tests": 585,
         "affected": 347,
         "faults": 1,
         "run_all": {
@@ -1358,7 +1356,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.5803,
+          "selected": 0.5932,
           "missed": []
         },
         "union": {
@@ -1373,7 +1371,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.5803,
+          "selected": 0.5932,
           "missed": []
         },
         "static_listed": {
@@ -1390,8 +1388,8 @@
       {
         "commit": "df7fe0b972",
         "subject": "Remove issue and PR references outside the changelog",
-        "tests": 556,
-        "affected": 425,
+        "tests": 552,
+        "affected": 423,
         "faults": 15,
         "run_all": {
           "static": true,
@@ -1406,7 +1404,7 @@
         },
         "coverage": {
           "recall": 0.9929,
-          "selected": 0.8309,
+          "selected": 0.8333,
           "missed": [
             "tests/test_basic.py::test_repr",
             "tests/test_info_dict.py::test_parameter",
@@ -1425,7 +1423,7 @@
         },
         "fast_listed": {
           "recall": 0.9929,
-          "selected": 0.8309,
+          "selected": 0.8333,
           "missed": [
             "tests/test_basic.py::test_repr",
             "tests/test_info_dict.py::test_parameter",
@@ -1446,7 +1444,7 @@
       {
         "commit": "c4dd0cd968",
         "subject": "Stop passing a deprecated command's help text through `gettext`",
-        "tests": 554,
+        "tests": 550,
         "affected": 81,
         "faults": 2,
         "run_all": {
@@ -1462,7 +1460,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.148,
+          "selected": 0.1491,
           "missed": []
         },
         "union": {
@@ -1472,12 +1470,12 @@
         },
         "fast": {
           "recall": 1.0,
-          "selected": 0.148,
+          "selected": 0.1491,
           "missed": []
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.148,
+          "selected": 0.1491,
           "missed": []
         },
         "static_listed": {
@@ -1494,7 +1492,7 @@
       {
         "commit": "c53d3732b9",
         "subject": "Fix `show_envvar` output for a sequence or an empty `envvar`",
-        "tests": 552,
+        "tests": 548,
         "affected": 106,
         "faults": 2,
         "run_all": {
@@ -1510,7 +1508,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.1938,
+          "selected": 0.1953,
           "missed": []
         },
         "union": {
@@ -1520,12 +1518,12 @@
         },
         "fast": {
           "recall": 1.0,
-          "selected": 0.1938,
+          "selected": 0.1953,
           "missed": []
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.1938,
+          "selected": 0.1953,
           "missed": []
         },
         "static_listed": {
@@ -1542,7 +1540,7 @@
       {
         "commit": "f8c5a8efc1",
         "subject": "Print `\\x04` and `\\x1a` input bytes as `^D` and `^Z` in `CliRunner`",
-        "tests": 596,
+        "tests": 583,
         "affected": 4,
         "faults": 3,
         "run_all": {
@@ -1558,7 +1556,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.6628,
+          "selected": 0.6758,
           "missed": []
         },
         "union": {
@@ -1573,7 +1571,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.6628,
+          "selected": 0.6758,
           "missed": []
         },
         "static_listed": {
@@ -1590,8 +1588,8 @@
       {
         "commit": "9f0bcdf0d8",
         "subject": "Add `Parameter.spec` and deprecate `human_readable_name`",
-        "tests": 589,
-        "affected": 589,
+        "tests": 579,
+        "affected": 579,
         "faults": 12,
         "run_all": {
           "static": true,
@@ -1605,8 +1603,8 @@
           "missed": []
         },
         "coverage": {
-          "recall": 0.7861,
-          "selected": 0.7861,
+          "recall": 0.7841,
+          "selected": 0.7841,
           "missed": [
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
             "tests/test_compat.py::test_is_jupyter_kernel_output",
@@ -1626,8 +1624,8 @@
           "missed": []
         },
         "fast_listed": {
-          "recall": 0.7861,
-          "selected": 0.7861,
+          "recall": 0.7841,
+          "selected": 0.7841,
           "missed": [
             "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
             "tests/test_compat.py::test_is_jupyter_kernel_output",
@@ -1650,7 +1648,7 @@
       {
         "commit": "b90faad178",
         "subject": "Deprecate a parameter name that Click 9.0 will refuse or lower case",
-        "tests": 552,
+        "tests": 548,
         "affected": 400,
         "faults": 5,
         "run_all": {
@@ -1666,7 +1664,7 @@
         },
         "coverage": {
           "recall": 0.9975,
-          "selected": 0.7717,
+          "selected": 0.7719,
           "missed": [
             "tests/test_info_dict.py::test_paramtype_no_name"
           ]
@@ -1683,7 +1681,7 @@
         },
         "fast_listed": {
           "recall": 0.9975,
-          "selected": 0.7717,
+          "selected": 0.7719,
           "missed": [
             "tests/test_info_dict.py::test_paramtype_no_name"
           ]
@@ -1702,7 +1700,7 @@
       {
         "commit": "f67c2bb6c2",
         "subject": "Fix short help abbreviation",
-        "tests": 547,
+        "tests": 543,
         "affected": 7,
         "faults": 1,
         "run_all": {
@@ -1718,7 +1716,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.0146,
+          "selected": 0.0147,
           "missed": []
         },
         "union": {
@@ -1728,12 +1726,12 @@
         },
         "fast": {
           "recall": 1.0,
-          "selected": 0.0146,
+          "selected": 0.0147,
           "missed": []
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.0146,
+          "selected": 0.0147,
           "missed": []
         },
         "static_listed": {
@@ -1750,7 +1748,7 @@
       {
         "commit": "05f6fd0df4",
         "subject": "Always return a help record for an `Argument`",
-        "tests": 550,
+        "tests": 546,
         "affected": 75,
         "faults": 2,
         "run_all": {
@@ -1766,7 +1764,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.1382,
+          "selected": 0.1392,
           "missed": []
         },
         "union": {
@@ -1776,12 +1774,12 @@
         },
         "fast": {
           "recall": 1.0,
-          "selected": 0.1382,
+          "selected": 0.1392,
           "missed": []
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.1382,
+          "selected": 0.1392,
           "missed": []
         },
         "static_listed": {
@@ -1798,7 +1796,7 @@
       {
         "commit": "405a5481e4",
         "subject": "Move common `help` argument from `Option` and `Argument` to `Parameter`",
-        "tests": 546,
+        "tests": 542,
         "affected": 395,
         "faults": 5,
         "run_all": {
@@ -1814,7 +1812,7 @@
         },
         "coverage": {
           "recall": 0.9975,
-          "selected": 0.7692,
+          "selected": 0.7694,
           "missed": [
             "tests/test_info_dict.py::test_paramtype_no_name"
           ]
@@ -1831,7 +1829,7 @@
         },
         "fast_listed": {
           "recall": 0.9975,
-          "selected": 0.7692,
+          "selected": 0.7694,
           "missed": [
             "tests/test_info_dict.py::test_paramtype_no_name"
           ]
@@ -1850,7 +1848,7 @@
       {
         "commit": "f25f697a43",
         "subject": "List every argument in the `Positional arguments` help section",
-        "tests": 546,
+        "tests": 542,
         "affected": 70,
         "faults": 1,
         "run_all": {
@@ -1866,7 +1864,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.13,
+          "selected": 0.131,
           "missed": []
         },
         "union": {
@@ -1876,12 +1874,12 @@
         },
         "fast": {
           "recall": 1.0,
-          "selected": 0.13,
+          "selected": 0.131,
           "missed": []
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.13,
+          "selected": 0.131,
           "missed": []
         },
         "static_listed": {
@@ -1898,7 +1896,7 @@
       {
         "commit": "22177f857a",
         "subject": "`path_type` narrows the converted value's type for `convert` and `prompt`",
-        "tests": 545,
+        "tests": 541,
         "affected": 86,
         "faults": 3,
         "run_all": {
@@ -1914,7 +1912,7 @@
         },
         "coverage": {
           "recall": 0.8837,
-          "selected": 0.7725,
+          "selected": 0.7782,
           "missed": [
             "tests/test_shell_completion.py::test_add_completion_class",
             "tests/test_shell_completion.py::test_add_completion_class_decorator",
@@ -1935,7 +1933,7 @@
         },
         "fast_listed": {
           "recall": 0.8837,
-          "selected": 0.7725,
+          "selected": 0.7782,
           "missed": [
             "tests/test_shell_completion.py::test_add_completion_class",
             "tests/test_shell_completion.py::test_add_completion_class_decorator",
@@ -1958,7 +1956,7 @@
       {
         "commit": "271effb3d9",
         "subject": "Add `Option.get_help_spec` to return the option's help left part",
-        "tests": 542,
+        "tests": 538,
         "affected": 83,
         "faults": 2,
         "run_all": {
@@ -1974,7 +1972,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.7731,
+          "selected": 0.7732,
           "missed": []
         },
         "union": {
@@ -1989,7 +1987,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.7731,
+          "selected": 0.7732,
           "missed": []
         },
         "static_listed": {
@@ -2006,7 +2004,7 @@
       {
         "commit": "fc518e4121",
         "subject": "Fix race condition on `KeyboardInterrupt` arriving in `Command.main()`",
-        "tests": 530,
+        "tests": 526,
         "affected": 310,
         "faults": 2,
         "run_all": {
@@ -2022,7 +2020,7 @@
         },
         "coverage": {
           "recall": 1.0,
-          "selected": 0.7774,
+          "selected": 0.7776,
           "missed": []
         },
         "union": {
@@ -2037,7 +2035,7 @@
         },
         "fast_listed": {
           "recall": 1.0,
-          "selected": 0.7774,
+          "selected": 0.7776,
           "missed": []
         },
         "static_listed": {
@@ -2054,7 +2052,7 @@
       {
         "commit": "ce57b87ac4",
         "subject": "Add FAQ entry about `edit()` returning immediately",
-        "tests": 528,
+        "tests": 524,
         "affected": 3,
         "faults": 1,
         "run_all": {
@@ -2164,33 +2162,33 @@
         }
       },
       "fast": {
-        "recall": 1.0,
+        "recall": 0.9993,
         "selected": 0.8944,
-        "commits_missing_tests": 0,
+        "commits_missing_tests": 1,
         "narrowed": {
           "commits": 2,
-          "recall": 1.0,
-          "worst": 1.0
+          "recall": 0.9974,
+          "worst": 0.9948
         }
       },
       "fast_listed": {
-        "recall": 1.0,
+        "recall": 0.9993,
         "selected": 0.5646,
-        "commits_missing_tests": 0,
+        "commits_missing_tests": 1,
         "narrowed": {
           "commits": 8,
-          "recall": 1.0,
-          "worst": 1.0
+          "recall": 0.9993,
+          "worst": 0.9948
         }
       },
       "coverage": {
-        "recall": 1.0,
+        "recall": 0.9993,
         "selected": 0.5599,
-        "commits_missing_tests": 0,
+        "commits_missing_tests": 1,
         "narrowed": {
           "commits": 8,
-          "recall": 1.0,
-          "worst": 1.0
+          "recall": 0.9993,
+          "worst": 0.9948
         }
       },
       "union": {
@@ -2571,7 +2569,7 @@
         "commit": "81798b406f",
         "subject": "fix typos",
         "tests": 364,
-        "affected": 191,
+        "affected": 192,
         "faults": 1,
         "run_all": {
           "static": true,
@@ -2585,9 +2583,11 @@
           "missed": []
         },
         "coverage": {
-          "recall": 1.0,
+          "recall": 0.9948,
           "selected": 0.5247,
-          "missed": []
+          "missed": [
+            "tests/test_basic.py::test_run_from_config"
+          ]
         },
         "union": {
           "recall": 1.0,
@@ -2595,14 +2595,18 @@
           "missed": []
         },
         "fast": {
-          "recall": 1.0,
+          "recall": 0.9948,
           "selected": 0.5247,
-          "missed": []
+          "missed": [
+            "tests/test_basic.py::test_run_from_config"
+          ]
         },
         "fast_listed": {
-          "recall": 1.0,
+          "recall": 0.9948,
           "selected": 0.5247,
-          "missed": []
+          "missed": [
+            "tests/test_basic.py::test_run_from_config"
+          ]
         },
         "static_listed": {
           "recall": 1.0,

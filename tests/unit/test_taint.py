@@ -577,6 +577,24 @@ _APPEND_DATA = """function timeChanged(cue) {
         ),
         (_APPEND_DATA.replace("+= c;", "+= '<hr>';"), False),
         (_CLEAR_LIST, False),
+        # "clear, then append": jQuery and DOMParser parse the string as HTML
+        *(
+            (_CLEAR_LIST.replace("= '';", f"= '';\n    {write}"), True)
+            for write in (
+                "$(labList).append(listData.html);",
+                "$list.prepend(listData.html);",
+                "$list.after(listData.html);",
+                "$list.before(listData.html);",
+                "$list.replaceWith(listData.html);",
+                "$list.wrapAll(listData.html);",
+                "$(listData.html).appendTo(labList);",
+                "jQuery(listData.html).appendTo(labList);",
+                "new DOMParser().parseFromString(listData.html, 'text/html');",
+                "Document.parseHTMLUnsafe(listData.html);",
+                "document['write'](listData.html);",
+            )
+        ),
+        (_CLEAR_LIST.replace("= '';", "= '';\n    $('#list').append('<li></li>');"), False),
         (_ONE_LINE_DATA, True),
         (_MULTI_LINE_DATA, True),
         (_CLEAR_LIST.replace("= '';", "= '<b>' +\n      listData.message;"), True),
@@ -630,9 +648,21 @@ def start_lab(request, lab_image_name):
                 "for _sanitize_username in HOOKS:\n    pass",
                 "with hooks() as _sanitize_username:\n    pass",
                 "if DEBUG:\n    _sanitize_username = str",
+                # dynamic rebinds never spell the name as a binding
+                "globals()['_sanitize_username'] = lambda s: s",
+                "vars()['_sanitize_username'] = str",
+                "exec('_sanitize_username = str')",
+                "eval(CONFIG)",
+                "setattr(sys.modules[__name__], '_sanitize_username', str)",
+                "sys.modules[__name__]._sanitize_username = str",
+                "this = importlib.import_module(__name__)\nsetattr(this, HOOK, str)",
+                "from sys import modules",
+                "import builtins",
+                "this.__dict__[HOOK] = str",
             )
         ),
         (_LOCK_VIEWS + "\nother = _sanitize_username\n", False),  # a read is not a binding
+        (_LOCK_VIEWS + "\nclass A:\n    def f(self):\n        setattr(self, K, 1)\n", False),
         # the name is redefined, or only a nested function is the filter
         (_LOCK_VIEWS + "\ndef _sanitize_username(username):\n    return username\n", True),
         (

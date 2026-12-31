@@ -524,12 +524,33 @@ def _is_char_filter(f: ast.FunctionDef) -> bool:
     return False
 
 
+def _rebinds_dynamically(node: ast.AST) -> bool:
+    """Can ``node`` rebind a module name without spelling it as a binding?"""
+    match node:
+        case ast.Name(id="globals" | "vars" | "exec" | "eval" | "builtins" | "__builtins__"):
+            return True
+        case ast.Attribute(attr="__dict__") | ast.Attribute(
+            value=ast.Name(id="sys"), attr="modules"
+        ):
+            return True
+        case ast.alias(name="builtins") | ast.ImportFrom(module="builtins"):
+            return True
+        case ast.ImportFrom(module="sys", names=names):
+            return any(a.name == "modules" for a in names)
+        case ast.Call(func=ast.Name(id="setattr" | "delattr"), args=[target, *_]):
+            # an object's own attributes are not module names; anything else might be a module
+            return not (isinstance(target, ast.Name) and target.id in ("self", "cls"))
+    return False
+
+
 def _bound_names(node: ast.AST) -> list[str]:
     """Names ``node`` itself binds (or declares it will rebind)."""
     match node:
         case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
             return [name]
         case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name):
+            return [name]
+        case ast.Attribute(attr=name, ctx=ast.Store() | ast.Del()):
             return [name]
         case ast.arg(arg=name):
             return [name]
@@ -548,8 +569,10 @@ def char_filters(source: str) -> frozenset[str]:
     """Names of the module ``source`` that can only ever mean a character-filter sanitizer.
 
     The top-level `def` must be the file's only binding of its name: any assignment, import,
-    `global`, loop or `with` target, parameter or second `def` of it, or a `*` import, and the
-    name is not trusted.
+    `global`, loop or `with` target, attribute store, parameter or second `def` of it, or a `*`
+    import, and the name is not trusted. A module that can rebind names it never spells
+    (`globals()`, `exec`, `setattr`, `sys.modules`, `__dict__`) has no trusted filter.
+    Known limit: a rebind made from another module (`views.clean = ...`) is not seen.
     """
     try:
         tree = ast.parse(source)
@@ -559,7 +582,9 @@ def char_filters(source: str) -> frozenset[str]:
     if not found:
         return frozenset()
     bound = Counter(name for node in ast.walk(tree) for name in _bound_names(node))
-    return frozenset() if "*" in bound else frozenset(n for n in found if bound[n] == 1)
+    if "*" in bound or any(map(_rebinds_dynamically, ast.walk(tree))):
+        return frozenset()
+    return frozenset(n for n in found if bound[n] == 1)
 
 
 def _keeps_safe_chars(test: ast.expr, char: str) -> bool:
@@ -901,7 +926,10 @@ _CONST_ARGS = re.compile(rf"\s*{_JS_CONCAT}(?:\s*,\s*{_JS_CONCAT})*\s*,?\s*\)")
 # literal write (`||=`, `['innerHTML']`, `Object.assign`, `$(el).html(x)`) keeps the finding.
 _HTML_NAMES = re.compile(
     rf"\b(?:{_HTML_PROPS}|{_HTML_CALLS}|{_HTML_JSX}|srcdoc|setHTMLUnsafe|createContextualFragment)\b"
-    r"|\.\s*html\b(?=\s*\()"
+    # jQuery parses HTML in all of these, and `$(x)` itself does: literal arguments stay proven
+    r"|\.\s*(?:html|append|prepend|after|before|replaceWith|wrap\w*)\b(?=\s*\()"
+    r"|(?<![\w$])(?:\$|jQuery)(?=\s*\()"
+    r"|\b(?:parseFromString|parseHTMLUnsafe)\b|\bdocument\s*(?=\[)"
 )
 _ASSIGN_OP = re.compile(r"\s*(?:\+|\|\||&&|\?\?)?=(?!=)")
 _CALL_OPEN = re.compile(r"\s*\(")

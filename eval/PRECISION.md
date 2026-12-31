@@ -32,12 +32,12 @@ finding of its class overlaps a line the fix changed.
 | | Before | After |
 |---|---|---|
 | CVE recall | 68/282 (0.241) | 68/282 (0.241) |
-| Findings in the CVE files | 424 | 406 |
+| Findings in the CVE files | 424 | 407 |
 | Findings overlapping a fixed hunk | 186 | 180 |
 | Findings on click / requests / flask | 0 / 0 / 3 | 0 / 0 / 3 |
 
-The 18 findings that went away are all `js_inner_html` on literal-only writes. The CVEs found are
-the same set before and after. Six of the 18 overlapped a fixed hunk, all in `zenitram/malla`:
+The 17 findings that went away are all `js_inner_html` on literal-only writes. The CVEs found are
+the same set before and after. Six of the 17 overlapped a fixed hunk, all in `zenitram/malla`:
 `chat.js` `resetChat`:636, `node-picker.js` `showLoading`:345 and :742, `showNoResults`:355 and :752,
 `relay_node_analysis.js` `showNoDataMessage`:139. In each, the changed line writes a literal with no
 interpolation, so no data can reach it: the fix commit swept these lines up, they were not the hole. Recall on real CVEs is low, far below the corpus figure:

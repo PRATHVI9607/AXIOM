@@ -1,17 +1,15 @@
-"""Code-insights API: dead code, cycles, hotspots, modules, clones, test impact (LRU-cached)."""
+"""Code-insights API: dead code, cycles, hotspots, modules, clones, test impact."""
 
 from __future__ import annotations
 
 import asyncio
 import errno
 import logging
-import os
-from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import nullcontext
 from operator import itemgetter
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
@@ -19,7 +17,6 @@ from axiom.api.deps import (
     confine_repository,
     get_owned_project,
     list_query,
-    resolve_in_project,
 )
 from axiom.cli import (
     GitRepo,
@@ -33,31 +30,20 @@ from axiom.cli import (
 )
 from axiom.core import sandbox
 from axiom.core.config import Settings, get_settings
-from axiom.core.safe_open import ProjectDir, read_beneath
+from axiom.core.safe_open import ProjectDir
 from axiom.models.api_models import ImpactRequest
 from axiom.models.db_models import Project
-from axiom.services import coverage_select, insights
-from axiom.services.ast_service import EXT_TO_LANG, MAX_FILE_BYTES, ParsedFunction
+from axiom.services import coverage_select, insight_cache, insights
+from axiom.services.ast_service import EXT_TO_LANG, ParsedFunction
 from axiom.services.gnn_service import IntentGraph
-from axiom.services.insights_view import (
-    changed_ids,
-    present_clones,
-    present_cycles,
-    present_dead,
-    present_impact,
-    present_paths,
-    stripper,
-)
+from axiom.services.insights_view import changed_ids, present_impact, stripper
 from axiom.services.paging import ListQuery, paginate
 from axiom.workers.analysis_worker import get_worker
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/insights", tags=["insights"])
 
-MAX_IMPORT_FILES = 2000
-CACHE_SIZE = 64
 _RANK = {"low": 0, "medium": 1, "high": 2}
-T = TypeVar("T")
 NO_SANDBOX_REASON = (
     "`base` is disabled: a server with authentication has several users and must sandbox git, "
     "which needs AXIOM_ALLOWED_ROOTS and Linux with Landlock (kernel 5.13 or newer, not "
@@ -67,12 +53,10 @@ NO_BASE_REASON = (
     "No `base` git ref given, so deleted functions and module-level changes cannot be seen. "
     'Send `base` (for example "HEAD" or "origin/main") for a precise selection.'
 )
-_CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
-_PENDING: dict[tuple[Any, ...], asyncio.Future[Any]] = {}
 TOTAL_HEADER = "X-Total-Count"
 
 
-# ── loading + cache ─────────────────────────────────────────────────────────
+# ── loading ─────────────────────────────────────────────────────────────────
 async def _load(project: Project) -> tuple[IntentGraph, list[ParsedFunction]]:
     """Graph and parsed functions of a project; 409 when it has not been analyzed yet."""
     worker = get_worker()
@@ -82,34 +66,12 @@ async def _load(project: Project) -> tuple[IntentGraph, list[ParsedFunction]]:
     return snap
 
 
-async def _cached(
-    project: Project,
-    endpoint: str,
-    params: tuple[Any, ...],
-    compute: Callable[[IntentGraph, list[ParsedFunction]], T],
-) -> T:
-    """LRU(64) keyed by (project, graph.version, endpoint, params); computed in an executor."""
+async def _insights(project: Project) -> insight_cache.GraphInsights:
+    """Shared results for the project's current graph, warming the rest in the background."""
     graph, functions = await _load(project)
-    key = (project.id, graph.version, endpoint, params)
-    if key in _CACHE:
-        _CACHE.move_to_end(key)
-        return cast(T, _CACHE[key])
-    pending = _PENDING.get(key)
-    if pending is None:  # one computation however many requests (or retries) want it
-        pending = asyncio.get_running_loop().run_in_executor(None, compute, graph, functions)
-        _PENDING[key] = pending
-        pending.add_done_callback(lambda done: _store(key, done))
-    # shielded: a client that gives up must not cancel the work others are waiting for
-    return cast(T, await asyncio.shield(pending))
-
-
-def _store(key: tuple[Any, ...], done: asyncio.Future[Any]) -> None:
-    _PENDING.pop(key, None)
-    if done.cancelled() or done.exception() is not None:
-        return
-    _CACHE[key] = done.result()
-    while len(_CACHE) > CACHE_SIZE:
-        _CACHE.popitem(last=False)
+    cache = insight_cache.of(graph, functions, project.root_path)
+    cache.warm()
+    return cache
 
 
 async def _page(
@@ -128,22 +90,6 @@ async def _page(
     return page
 
 
-def _unused_imports(project: Project, functions: list[ParsedFunction]) -> list[dict[str, Any]]:
-    """Unused imports of up to 2,000 Python files, read only through resolve_in_project."""
-    root = Path(project.root_path).resolve()
-    out: list[dict[str, Any]] = []
-    for fp in sorted({f.file_path for f in functions if f.language == "python"})[:MAX_IMPORT_FILES]:
-        try:
-            path = resolve_in_project(project, fp)
-            rel = os.path.relpath(path, project.root_path)
-            raw = read_beneath(project.root_path, rel, MAX_FILE_BYTES)
-        except (HTTPException, OSError):
-            continue  # moved/unreadable/outside the root: simply not analysed
-        rel = path.relative_to(root).as_posix() if Path(fp).is_absolute() else fp
-        out.extend(insights.unused_imports(raw.decode("utf-8", errors="replace"), "python", rel))
-    return out
-
-
 # ── routes ──────────────────────────────────────────────────────────────────
 @router.get("/{project_id}")
 async def get_summary(
@@ -151,13 +97,8 @@ async def get_summary(
     project: Project = Depends(get_owned_project),
 ) -> dict[str, Any]:
     """Headline counts of every insight."""
-    root = project.root_path
-    return await _cached(
-        project,
-        "summary",
-        (include_guessed,),
-        lambda g, f: insights.summary(g, f, root=root, include_guessed=include_guessed),
-    )
+    cache = await _insights(project)
+    return cast(dict[str, Any], await cache.get("summary", include_guessed))
 
 
 _DEAD_SECTIONS = ("functions", "unused_imports", "dead_files")
@@ -195,17 +136,8 @@ async def get_deadcode(
 
     `limit`/`offset`, `q` and `sort` apply to each list; `total` counts its matches.
     """
-    root = project.root_path
-
-    def compute(g: IntentGraph, fns: list[ParsedFunction]) -> dict[str, Any]:
-        dead = insights.dead_code(g, fns, root=root)
-        return {
-            "functions": present_dead(dead, fns),
-            "unused_imports": _unused_imports(project, fns),
-            "dead_files": insights.dead_files(g, fns, dead, root=root),
-        }
-
-    full = await _cached(project, "deadcode", (), compute)
+    cache = await _insights(project)
+    full = await cache.get("deadcode")
     query = listing.model_copy(update={"sort": sort})
     return await asyncio.get_running_loop().run_in_executor(
         None, _dead_page, full, _RANK[min_confidence], section, query
@@ -222,15 +154,8 @@ async def get_cycles(
     project: Project = Depends(get_owned_project),
 ) -> list[dict[str, Any]]:
     """Import/call cycles with the shortest example path and where to cut."""
-    root = project.root_path
-    rows = await _cached(
-        project,
-        "cycles",
-        (level, include_guessed),
-        lambda g, f: present_cycles(
-            insights.cycles(g, level=level, include_guessed=include_guessed), level, root
-        ),
-    )
+    cache = await _insights(project)
+    rows = await cache.get("cycles", level, include_guessed)
     return await _page(
         response,
         rows,
@@ -250,15 +175,8 @@ async def get_hotspots(
     project: Project = Depends(get_owned_project),
 ) -> list[dict[str, Any]]:
     """Most central, most risky functions."""
-    root = project.root_path
-    rows = await _cached(
-        project,
-        "hotspots",
-        (top, include_guessed),
-        lambda g, f: present_paths(
-            insights.hotspots(g, top=top, include_guessed=include_guessed), root, "file_path"
-        ),
-    )
+    cache = await _insights(project)
+    rows = (await cache.get("hotspots", include_guessed))[:top]
     numeric = ("score", "pagerank", "betweenness", "risk_score", "fan_in", "fan_out")
     return await _page(
         response,
@@ -276,17 +194,8 @@ async def get_articulation(
     project: Project = Depends(get_owned_project),
 ) -> list[dict[str, Any]]:
     """Functions whose removal splits the graph."""
-    root = project.root_path
-    return await _cached(
-        project,
-        "articulation",
-        (top, include_guessed),
-        lambda g, f: present_paths(
-            insights.articulation_points(g, top=top, include_guessed=include_guessed),
-            root,
-            "file_path",
-        ),
-    )
+    cache = await _insights(project)
+    return cast(list[dict[str, Any]], await cache.get("articulation", top, include_guessed))
 
 
 def _module_page(full: dict[str, Any], query: ListQuery) -> dict[str, Any]:
@@ -318,10 +227,8 @@ async def get_modules(
 
     With `limit`, only that page of files, the edges among them and no package rollup.
     """
-    root = project.root_path
-    full = await _cached(
-        project, "modules", (), lambda g, f: insights.modules(g, root=root, functions=f)
-    )
+    cache = await _insights(project)
+    full = await cache.get("modules")
     query = listing.model_copy(update={"sort": sort})
     return await asyncio.get_running_loop().run_in_executor(None, _module_page, full, query)
 
@@ -336,13 +243,8 @@ async def get_clones(
     project: Project = Depends(get_owned_project),
 ) -> list[dict[str, Any]]:
     """Duplicate / near-duplicate function groups, members carrying their source."""
-    root = project.root_path
-    rows = await _cached(
-        project,
-        "clones",
-        (min_tokens,),
-        lambda g, f: present_clones(insights.clones(f, min_tokens=min_tokens), f, root),
-    )
+    cache = await _insights(project)
+    rows = await cache.get("clones", min_tokens)
     page = await _page(
         response,
         rows,

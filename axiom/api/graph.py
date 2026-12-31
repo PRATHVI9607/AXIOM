@@ -25,13 +25,15 @@ from axiom.models.api_models import (
     GraphResponse,
     HealthPoint,
     HealthScoreResponse,
+    OverviewFunction,
+    OverviewResponse,
     RuntimeFunction,
     RuntimeResponse,
     SimilarFunction,
     TracerStatus,
 )
 from axiom.models.db_models import HealthHistory, Project
-from axiom.services import graph_store
+from axiom.services import graph_store, insight_cache
 from axiom.services.ebpf_service import get_tracer
 from axiom.services.gnn_service import GraphNode as Function
 from axiom.services.gnn_service import IntentGraph, prod_nodes
@@ -296,6 +298,44 @@ async def graph_health(
             for r in downsample(rows)
         ],
     )
+
+
+@router.get("/{project_id}/overview", response_model=OverviewResponse)
+async def overview(
+    project: Project = Depends(get_owned_project), db: AsyncSession = Depends(get_db)
+) -> OverviewResponse:
+    """Everything the dashboard's first screen needs, in one request.
+
+    `insights` is null until the background computation has finished.
+    """
+    health = await graph_health(project, db)
+    snapshot = await get_worker().ensure_snapshot(project.id)
+    if snapshot is None:  # dropped between the two reads
+        raise HTTPException(status.HTTP_409_CONFLICT, "Project has not been analyzed yet")
+    graph, functions = snapshot
+    cache = insight_cache.of(graph, functions, project.root_path)
+    cache.warm()
+
+    def compute() -> tuple[list[OverviewFunction], int]:
+        rows = sorted(matching(graph), key=risk_order)
+        top = [
+            OverviewFunction(
+                **_node(n).model_dump(),
+                loc=_count(n.features.get("loc")),
+                branches=_count(n.features.get("branches")),
+            )
+            for n in rows[:5]
+        ]
+        return top, len(rows)
+
+    top, total = await _offload(compute)
+    return OverviewResponse(
+        health=health, top=top, total=total, insights=cache.peek("summary", False)
+    )
+
+
+def _count(value: Any) -> int | None:
+    return int(value) if isinstance(value, (int, float)) else None
 
 
 @router.get("/{project_id}/runtime", response_model=RuntimeResponse)

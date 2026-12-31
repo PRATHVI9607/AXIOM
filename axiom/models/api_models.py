@@ -274,6 +274,20 @@ class HealthScoreResponse(BaseModel):
 
 
 # ── Patches ──────────────────────────────────────────────
+
+
+class OverviewFunction(GraphNode):
+    loc: int | None = None
+    branches: int | None = None
+
+
+class OverviewResponse(BaseModel):
+    health: HealthScoreResponse
+    top: list[OverviewFunction]
+    total: int  # functions outside test files
+    insights: dict[str, Any] | None
+
+
 class PatchOut(BaseModel):
     patch_id: str
     function_id: str | None

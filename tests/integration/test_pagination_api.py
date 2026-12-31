@@ -10,7 +10,10 @@ from typing import Any
 
 import pytest
 
+from axiom.api import graph as graph_api
 from axiom.api import insights as api
+from axiom.services import insight_cache
+from axiom.services import insights as engine
 from axiom.services.ast_service import collect_source_files, get_parser
 from axiom.services.gnn_service import get_gnn
 
@@ -45,7 +48,7 @@ PATHS = [
 @pytest.fixture(autouse=True)
 def _fake_worker(worker, monkeypatch):
     monkeypatch.setattr(api, "get_worker", lambda: worker)
-    api._CACHE.clear()
+    monkeypatch.setattr(graph_api, "get_worker", lambda: worker)
 
 
 @pytest.fixture
@@ -156,21 +159,38 @@ def test_function_detail_caps_refs(project, worker) -> None:
     assert get("/api/v1/graph/{}/function/" + called, refs_limit=0).status_code == 422
 
 
-def test_concurrent_requests_share_one_computation(project, monkeypatch) -> None:
+def test_concurrent_requests_share_one_computation(project, worker, monkeypatch) -> None:
     pid, _ = project
     calls: list[int] = []
+    real = engine.clones
 
-    def compute(graph: Any, functions: Any) -> int:
+    def slow(*args: Any, **kwargs: Any) -> Any:
         calls.append(1)
         time.sleep(0.2)
-        return 7
+        return real(*args, **kwargs)
 
-    async def run() -> list[int]:
-        class P:
-            id = pid
+    monkeypatch.setattr(engine, "clones", slow)
+    cache = insight_cache.of(worker.graphs[pid], worker.functions[pid], str(Path.cwd()))
 
-        return await asyncio.gather(*(api._cached(P(), "x", (), compute) for _ in range(5)))  # type: ignore[arg-type]
+    async def run() -> list[Any]:
+        cache.warm()  # the background job and five requests want the same result
+        first = asyncio.ensure_future(cache.get("clones", 40))
+        rest = [cache.get("clones", 40) for _ in range(5)]
+        await asyncio.sleep(0.05)
+        first.cancel()  # a client that gives up must not cancel it for the others
+        return await asyncio.gather(*rest)
 
     with ThreadPoolExecutor(1) as pool:
-        assert pool.submit(asyncio.run, run()).result() == [7] * 5
-    assert len(calls) == 1
+        results = pool.submit(asyncio.run, run()).result()
+    assert all(r is results[0] for r in results) and len(calls) == 1
+
+
+def test_overview_is_one_request(client, project, worker, make_user) -> None:
+    pid, get = project
+    path = "/api/v1/graph/{}/overview"
+    body = get(path).json()
+    assert body["total"] == 15 and len(body["top"]) == 5 and body["health"]["history"] == []
+    assert get("/api/v1/insights/{}").status_code == 200
+    assert get(path).json()["insights"]["cycles"] == 3
+    assert client.get(path.format(pid)).status_code == 401
+    assert client.get(path.format(pid), headers=make_user()[1]).status_code == 404

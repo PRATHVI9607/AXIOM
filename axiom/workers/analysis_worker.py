@@ -35,7 +35,7 @@ from axiom.core import database
 from axiom.core.config import get_settings
 from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.core.websocket import manager
-from axiom.services import graph_store
+from axiom.services import graph_store, insight_cache
 from axiom.services.ast_service import (
     MAX_FILE_BYTES,
     ParsedFunction,
@@ -551,6 +551,10 @@ class AnalysisWorker:
             )
         graph = st.graph
         assert graph is not None
+        if root and not st.dropped:  # ready before anyone asks; runs on its own thread
+            insight_cache.of(graph, functions, root).warm(
+                lambda: self._states.get(project_id) is st and st.graph is graph
+            )
         await manager.broadcast(
             project_id,
             {

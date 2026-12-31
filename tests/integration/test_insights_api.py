@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from axiom.api import insights as api
+from axiom.services import insight_cache
 from axiom.services import insights as engine
 from axiom.services.ast_service import collect_source_files, get_parser
 from axiom.services.gnn_service import get_gnn
@@ -34,7 +35,6 @@ class _Pid(str):
 @pytest.fixture(autouse=True)
 def _fake_worker(worker, monkeypatch):
     monkeypatch.setattr(api, "get_worker", lambda: worker)
-    api._CACHE.clear()
 
 
 @pytest.fixture
@@ -49,7 +49,6 @@ def pid(client, make_user, make_project, worker, tmp_path: Path):
     p.headers = headers
     worker.graphs[p] = get_gnn().build_graph(fns)
     worker.functions[p] = fns
-    api._CACHE.clear()
     return p
 
 
@@ -143,26 +142,33 @@ def test_bad_params_422(client, pid, path, params):
     assert _get(client, pid, path, **params).status_code == 422
 
 
-def test_cache_reused_per_version(client, pid, worker, monkeypatch):
+def test_computed_once_per_graph_version(client, pid, worker, monkeypatch):
     calls = []
-    real = engine.hotspots
-    monkeypatch.setattr(engine, "hotspots", lambda *a, **k: calls.append(1) or real(*a, **k))
-    _get(client, pid, "/hotspots")
-    _get(client, pid, "/hotspots")
-    assert len(calls) == 1
-    key = next(k for k in api._CACHE if k[2] == "hotspots")
-    first = api._CACHE[key]
-    _get(client, pid, "/hotspots", top=5)  # different params -> separate entry
-    assert len(calls) == 2
+    for name in ("dead_code", "clones", "cycles", "hotspots", "modules"):
+        real = getattr(engine, name)
+        monkeypatch.setattr(
+            engine, name, lambda *a, _n=name, _r=real, **k: calls.append(_n) or _r(*a, **k)
+        )
+    for path in ("", "/deadcode", "/clones", "/cycles", "/hotspots", "/modules", ""):
+        assert _get(client, pid, path).status_code == 200
+    _get(client, pid, "/hotspots", top=5)  # a prefix of the same ranking
+    worker.graphs[pid].insights.warm()
+    assert sorted(calls) == ["clones", "cycles", "dead_code", "hotspots", "modules"]
     worker.graphs[pid].version += 1  # new graph version -> recompute
     _get(client, pid, "/hotspots")
-    assert len(calls) == 3 and api._CACHE[key] is first
+    assert calls.count("hotspots") == 2
 
 
-def test_cache_is_bounded(client, pid):
-    for i in range(1, 80):
-        _get(client, pid, "/hotspots", top=i)
-    assert len(api._CACHE) == api.CACHE_SIZE
+def test_shared_results_equal_direct_computation(client, pid, worker):
+    graph, functions = worker.graphs[pid], worker.functions[pid]
+    root = client.get(f"/api/v1/projects/{pid}", headers=pid.headers).json()["root_path"]
+    assert _get(client, pid).json() == engine.summary(graph, functions, root=root)
+
+
+def test_cache_is_bounded(client, pid, worker):
+    for i in range(1, 40):
+        _get(client, pid, "/clones", min_tokens=10 + i)
+    assert len(worker.graphs[pid].insights._slots) == insight_cache.MAX_ENTRIES
 
 
 def test_graph_and_functions_come_from_one_snapshot(client, pid, worker, monkeypatch):

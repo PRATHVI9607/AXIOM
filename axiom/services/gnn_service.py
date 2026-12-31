@@ -727,6 +727,9 @@ class IntentGraph:
         default=(-1, -1, -1), init=False, repr=False, compare=False
     )
 
+    # results computed from this graph (`insight_cache.GraphInsights`); freed with it
+    insights: Any = field(default=None, init=False, repr=False, compare=False)
+
     def touch(self) -> None:
         """Invalidate cached indexes/predictions after in-place mutation."""
         self._rev += 1

@@ -18,6 +18,7 @@ from typing import Any
 
 import numpy as np
 
+from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.services.ast_service import ParsedFunction, collect_source_files
 from axiom.services.gnn_service import IntentGraph
 
@@ -36,6 +37,7 @@ class _Files:
         self.root = root
         self._text: dict[str, str | None] = {}
         self._rel: dict[str, str] = {}
+        self._project: ProjectDir | None = None
 
     def resolve(self, path: str) -> str:
         if self.root and path and not os.path.isabs(path):
@@ -46,13 +48,21 @@ class _Files:
         if path not in self._text:
             val: str | None = None
             try:
-                p = self.resolve(path)
-                if path and os.path.isfile(p) and os.path.getsize(p) <= _MAX_FILE_BYTES:
-                    val = Path(p).read_text(encoding="utf-8", errors="replace")
+                if path:
+                    val = self._read(self.resolve(path)).decode("utf-8", errors="replace")
             except OSError:
                 val = None
             self._text[path] = val
         return self._text[path]
+
+    def _read(self, path: str) -> bytes:
+        """Confined to the project root (the file's own directory when there is none)."""
+        if self.root is None:
+            folder, name = os.path.split(os.path.abspath(path))
+            return read_beneath(folder, name, _MAX_FILE_BYTES)
+        if self._project is None:
+            self._project = ProjectDir(self.root)
+        return self._project.read(os.path.relpath(path, self._project.root), _MAX_FILE_BYTES)
 
     def bare_sources(self, known: set[str]) -> dict[str, str]:
         """Text of every project source file with no parsed function (urls.py, settings, ...)."""
@@ -60,7 +70,7 @@ class _Files:
             return {}
         seen = {os.path.abspath(self.resolve(p)) for p in known}
         out: dict[str, str] = {}
-        for p in collect_source_files(self.root):
+        for p in collect_source_files(self.root, canonical_root=True):
             if os.path.abspath(p) not in seen and (t := self.text(p)) is not None:
                 out[p] = t
         return out

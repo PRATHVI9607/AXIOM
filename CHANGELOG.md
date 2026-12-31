@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Security:** API reads of tenant project files (analysis, patch generate, insights) are confined to the project
+  root, so a symlink swapped in after the path check is refused. Patch generate returns 413 for files over 1.5 MB.
+  Hardlinks are not covered: keep `fs.protected_hardlinks=1` on multi-user hosts.
 - **File discovery:** .gitignore and .git/info/exclude are respected (the global `core.excludesFile` is not, so results
   match across machines); stray nested repositories inside a work tree are skipped, registered submodules are walked
   with their own rules, and the skipped counts are logged. Discovery has one 60 s git budget.

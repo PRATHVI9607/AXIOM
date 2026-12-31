@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
@@ -13,10 +14,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from axiom.api.deps import get_owned_project, resolve_in_project
 from axiom.cli import is_test_path
+from axiom.core.safe_open import read_beneath
 from axiom.models.api_models import ImpactRequest
 from axiom.models.db_models import Project
 from axiom.services import insights
-from axiom.services.ast_service import ParsedFunction
+from axiom.services.ast_service import MAX_FILE_BYTES, ParsedFunction
 from axiom.services.gnn_service import IntentGraph
 from axiom.services.insights_view import (
     changed_ids,
@@ -74,11 +76,13 @@ def _unused_imports(project: Project, functions: list[ParsedFunction]) -> list[d
     out: list[dict[str, Any]] = []
     for fp in sorted({f.file_path for f in functions if f.language == "python"})[:MAX_IMPORT_FILES]:
         try:
-            text = resolve_in_project(project, fp).read_text(encoding="utf-8", errors="replace")
+            path = resolve_in_project(project, fp)
+            rel = os.path.relpath(path, project.root_path)
+            raw = read_beneath(project.root_path, rel, MAX_FILE_BYTES)
         except (HTTPException, OSError):
             continue  # moved/unreadable/outside the root: simply not analysed
-        rel = Path(fp).resolve().relative_to(root).as_posix() if Path(fp).is_absolute() else fp
-        out.extend(insights.unused_imports(text, "python", rel))
+        rel = path.relative_to(root).as_posix() if Path(fp).is_absolute() else fp
+        out.extend(insights.unused_imports(raw.decode("utf-8", errors="replace"), "python", rel))
     return out
 
 

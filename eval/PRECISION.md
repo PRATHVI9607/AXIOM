@@ -4,8 +4,8 @@
 
 | | Before | After |
 |---|---|---|
-| Findings on the 5 vulnerable apps | 53 | 46 |
-| Precision | 0.85 | 0.98 |
+| Findings on the 5 vulnerable apps | 53 | 47 |
+| Precision | 0.85 | 0.957 |
 | Recall | 1.00 | 1.00 |
 | Findings on click, requests, express | 0 | 0 |
 
@@ -14,10 +14,18 @@
 | Signal | Before | After | Cause of the false positives | Fix |
 |---|---|---|---|---|
 | `js_inner_html` | 0/6 | none reported | `el.innerHTML = ''` and other fixed markup | dropped when every HTML write in the function (`=`, `+=`, `document.write`, `insertAdjacentHTML`) is a literal |
-| `file_inclusion` | 2/3 | 2/2 | a helper opening a file named from a character-filtered username | a same-file `"".join(c for c in s if c.isalnum() or c in "-_")` helper cuts taint |
+| `file_inclusion` | 2/3 | 2/3 | a helper opening a file named from a character-filtered username | not fixed, see below |
 | `js_child_process` | 1/2 | 1/2 | not fixed, see below | none |
 
-The remaining one is NodeGoat `Gruntfile.js`: `exec(cmd + "node artifacts/db-reset.js")`, where `cmd`
+Two false positives remain.
+
+PyGoat `challenge/views.py:349` `start_lab`: a lock file named from a username cut to
+`[A-Za-z0-9_-]`. A rule that trusted such filter helpers was written and then removed. It cut 0
+findings on the held-out set (282 CVE files, click, requests, flask), so its only effect was this one
+finding, and it was unsound against dynamic Python: a module can rebind the filter in ways static
+checks cannot list, and each review found another.
+
+NodeGoat `Gruntfile.js:14`: `exec(cmd + "node artifacts/db-reset.js")`, where `cmd`
 holds `process.env.NODE_ENV || arg` and `arg` comes from the grunt command line. The data flow is
 real, the attacker is the developer running the task. The corpus does not label it.
 

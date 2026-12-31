@@ -635,7 +635,7 @@ def start_lab(request, lab_image_name):
 @pytest.mark.parametrize(
     ("src", "hit"),
     [
-        (_LOCK_VIEWS, False),
+        (_LOCK_VIEWS, True),  # a sound filter too: by choice, see eval/PRECISION.md
         (_LOCK_VIEWS.replace('ch in "-_"', 'ch in "-_./"'), True),  # lets `../` through
         (_LOCK_VIEWS.replace("if ch.isalnum() or ch in", "if ch.isprintable() or ch in"), True),
         (_LOCK_VIEWS.replace("{_sanitize_username(username)}", "{username}"), True),
@@ -680,8 +680,6 @@ def start_lab(request, lab_image_name):
                 "sys._getframe().f_globals[HOOK] = str",
             )
         ),
-        (_LOCK_VIEWS + "\nx = _sanitize_username('a')\n", False),  # a direct call is allowed
-        (_LOCK_VIEWS + "\nclass A:\n    def f(self):\n        setattr(self, K, 1)\n", False),
         # the name is redefined, or only a nested function is the filter
         (_LOCK_VIEWS + "\ndef _sanitize_username(username):\n    return username\n", True),
         (
@@ -694,7 +692,7 @@ def start_lab(request, lab_image_name):
         ),
     ],
 )
-def test_char_allowlist_helper_cuts_taint(src: str, hit: bool) -> None:
+def test_rebound_or_weak_filters_never_hide_a_finding(src: str, hit: bool) -> None:
     graph, fns = build(
         {"challenge/views.py": src.replace("request.user.username", "request.GET['u']")}
     )
@@ -702,7 +700,7 @@ def test_char_allowlist_helper_cuts_taint(src: str, hit: bool) -> None:
     assert ("file_inclusion" in graph.nodes[start.id].features["signals"]) is hit
 
 
-# PyGoat's lock helper again: a filtered value only stays filtered if it reaches `open` as it is
+# PyGoat's lock helper again, with the filtered value changed on its way to `open`
 _USE = "{_sanitize_username(username)}"
 _PATH = f'os.path.join(tempfile.gettempdir(), f"pygoat-lab-{_USE}.lock")'
 
@@ -710,8 +708,6 @@ _PATH = f'os.path.join(tempfile.gettempdir(), f"pygoat-lab-{_USE}.lock")'
 @pytest.mark.parametrize(
     ("path", "hit"),
     [
-        (_PATH, False),
-        ("'/tmp/' + _sanitize_username(username)", False),
         ("_sanitize_username(username).replace('-', '/')", True),
         ("os.path.join('/tmp', _sanitize_username(username).replace('-', '/'))", True),
         (f"{_PATH}.replace('-', '/')", True),
@@ -720,9 +716,14 @@ _PATH = f'os.path.join(tempfile.gettempdir(), f"pygoat-lab-{_USE}.lock")'
         ("_sanitize_username(username)[::-1]", True),
     ],
 )
-def test_char_filter_only_cuts_taint_when_value_is_unchanged(path: str, hit: bool) -> None:
+def test_transformed_filtered_values_never_hide_a_finding(path: str, hit: bool) -> None:
     assert _PATH in _LOCK_VIEWS
     src = _LOCK_VIEWS.replace(_PATH, path).replace("request.user.username", "request.GET['u']")
     graph, fns = build({"challenge/views.py": src})
     start = next(f for f in fns if f.function_name == "start_lab")
     assert ("file_inclusion" in graph.nodes[start.id].features["signals"]) is hit
+
+
+def test_old_snapshot_with_char_filter_key_loads() -> None:
+    old = {"id": "i", "file_path": "a.py", "language": "python", "function_name": "f"}
+    assert ParsedFunction.from_dict({**old, "char_filter": True}).function_name == "f"

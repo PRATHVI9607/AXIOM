@@ -1589,11 +1589,10 @@ class GNNEngine:
         helper_id: dict[tuple[str, str], str] = {}
         for path, idxs in by_file.items():
             helpers: dict[str, Helper] = {}
-            clean = frozenset(functions[i].function_name for i in idxs if functions[i].char_filter)
             for i in idxs:
                 fn = functions[i]
                 if dropped[i] and fn.source_text and fn.qualified_name == fn.function_name:
-                    helpers |= wrapper_sinks(fn.source_text, dropped[i], fn.function_name, clean)
+                    helpers |= wrapper_sinks(fn.source_text, dropped[i], fn.function_name)
                     helper_id[(path, fn.function_name)] = fn.id
             if helpers:
                 file_helpers[path] = helpers

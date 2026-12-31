@@ -3,8 +3,7 @@
 ## Unreleased
 
 - **Fewer false positives:** `innerHTML`/`document.write` with only literal text is no longer
-  reported, and a same-file helper that filters to `[A-Za-z0-9_-]` cuts taint. Corpus precision
-  0.85 -> 0.98, recall 1.00 (`eval/PRECISION.md`).
+  reported. Corpus precision 0.85 -> 0.96, recall 1.00 (`eval/PRECISION.md`).
 - **Test selection from coverage:** `axiom impact` and the impact endpoint add tests from
   `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`
   (needs the `coverage` extra).

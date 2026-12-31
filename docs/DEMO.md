@@ -75,13 +75,13 @@ from AXIOM's output.
 | DSVW | vulnerable (Python) | 1 finding covering 15 vulns | 1.00 | 1.00 |
 | dvna | vulnerable (Node) | 8 | 1.00 | 1.00 |
 | Vulnerable-Flask-App | vulnerable (Flask) | 8 | 1.00 | 1.00 |
-| PyGoat | vulnerable (Django/Flask labs) | 16 | 1.00 | 1.00 |
+| PyGoat | vulnerable (Django/Flask labs) | 17 | 0.94 | 1.00 |
 | NodeGoat | vulnerable (Express) | 13 | 0.92 | 1.00 |
-| **All 5 vulnerable apps** | | 46 | **0.98** | **1.00** |
+| **All 5 vulnerable apps** | | 47 | **0.96** | **1.00** |
 | click, requests, express | clean, popular | 0 at the gate | | 0 false alarms |
 
 - **Recall 1.00:** AXIOM finds every vulnerability the apps' own docs list.
-- **Precision 0.98:** one reported finding is not labelled (a NodeGoat Grunt task).
+- **Precision 0.96:** two reported findings are not labelled (a PyGoat lock file and a NodeGoat Grunt task).
   Measured 2026-12-31; details and the much lower real-CVE recall are in `eval/PRECISION.md`.
 - **Before this release cycle:** recall was 0.40 and precision 0.33 on the first three apps.
 

@@ -416,11 +416,14 @@ def select_repos(
 ) -> list[tuple[str, str, list[tuple[str, list[str], list[str]]]]]:
     """A reproducible random sample of advisory repos (name-hash order), ``per_eco`` each."""
     taken: set[str] = set()
+    exclude = {name.lower() for name in exclude}
     jobs = []
     for eco in ("PyPI", "npm"):
         repos = collect_advisories(load_records(eco, out))
         names = [
-            r for r in repos if r not in taken and r.split("/")[1] not in exclude and ".." not in r
+            r
+            for r in repos
+            if r not in taken and r.split("/")[1].lower() not in exclude and ".." not in r
         ]
         for repo in sorted(names, key=_rank)[:per_eco]:
             taken.add(repo)

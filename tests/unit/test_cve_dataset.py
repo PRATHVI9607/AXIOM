@@ -256,6 +256,17 @@ def test_default_output_is_in_the_system_temp_directory() -> None:
     assert Path(tempfile.gettempdir()) / "axiom-cve" == build.DEFAULT_OUT
 
 
+@pytest.mark.parametrize("listed", ["PyGoat", "pygoat"])
+def test_corpus_repos_are_excluded_whatever_their_case(
+    listed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repos = {f"owasp/{name}": {SHA: {"ids": {"A"}, "cwe": set()}} for name in ("PyGoat", "other")}
+    monkeypatch.setattr(build, "load_records", lambda *_: [])
+    monkeypatch.setattr(build, "collect_advisories", lambda _: repos)
+    jobs = build.select_repos(tmp_path, 5, 5, {listed})
+    assert [repo for repo, _, _ in jobs] == ["owasp/other"]
+
+
 def test_resume_refuses_other_parameters(tmp_path: Path) -> None:
     build.check_params(tmp_path, {"commits": 2})
     build.check_params(tmp_path, {"commits": 2})

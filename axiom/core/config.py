@@ -103,7 +103,7 @@ class Settings(BaseSettings):
         default="ollama", alias="AXIOM_EMBED_PROVIDER"
     )
     ollama_url: str = Field(default="http://localhost:11434", alias="AXIOM_OLLAMA_URL")
-    ollama_model: str = Field(default="nomic-embed-text", alias="AXIOM_OLLAMA_MODEL")
+    ollama_model: str = Field(default="qwen3-embedding:0.6b", alias="AXIOM_OLLAMA_MODEL")
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
 
     # ── Auth ─────────────────────────────────────────────

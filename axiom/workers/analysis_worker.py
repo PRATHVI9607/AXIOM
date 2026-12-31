@@ -336,14 +336,23 @@ class AnalysisWorker:
 
         await asyncio.gather(*(one(f) for f in fns))
 
-    def _unindexed(
+    async def _unindexed(
         self, project_id: str, files: dict[str, list[ParsedFunction]], skip: set[str]
     ) -> list[ParsedFunction]:
-        """Unchanged functions with no vector in the configured space (model switch, lost store)."""
-        have = self.store.indexed_ids(project_id, self.embedder.tag)
-        if self.embedder.degraded:  # hash vectors will do until the provider is back
-            have |= self.store.indexed_ids(project_id, FALLBACK_TAG)
-        return [f for fns in files.values() for f in fns if f.id not in have and f.id not in skip]
+        """Unchanged functions to embed: no vector at all, or only a hashing one and the provider
+        answers again (model switch, lost store, outage)."""
+        loop = asyncio.get_running_loop()
+        tag = self.embedder.tag
+        have = await loop.run_in_executor(None, self.store.indexed_ids, project_id, tag)
+        todo = [f for fns in files.values() for f in fns if f.id not in have and f.id not in skip]
+        if not todo or tag == FALLBACK_TAG:
+            return todo
+        hashed = await loop.run_in_executor(None, self.store.indexed_ids, project_id, FALLBACK_TAG)
+        if any(f.id in hashed for f in todo):
+            _, used = await self.embedder.embed_with_source("probe")
+            if used != tag:
+                return [f for f in todo if f.id not in hashed]
+        return todo
 
     async def analyze_paths(
         self,
@@ -496,9 +505,7 @@ class AnalysisWorker:
             await loop.run_in_executor(
                 None, self.store.delete_functions, project_id, [f.id for f in changed]
             )
-        missing = await loop.run_in_executor(
-            None, self._unindexed, project_id, new_files, {f.id for f in changed}
-        )
+        missing = await self._unindexed(project_id, new_files, {f.id for f in changed})
         if changed or missing:
             await self._embed_functions(project_id, changed + missing, job_id, st)
         if missing and not dirty:  # re-indexed after a model switch: rebuild similarity edges

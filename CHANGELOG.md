@@ -26,6 +26,11 @@
   needed), a search box on the dashboard Graph page and `AXIOM: Search Code` in VS Code. Without an embedding model the
   ranking is by shared words and the answer says so (`semantic: false`). With a remote embedding provider your query
   text is sent to it; project source still is not.
+- **Embedding model:** the default is now `qwen3-embedding:0.6b` (was `nomic-embed-text`). Run
+  `ollama pull qwen3-embedding:0.6b` (640 MB), or set `AXIOM_OLLAMA_MODEL=nomic-embed-text` to keep the old one.
+  Docstring-to-function MRR@10 rose from 0.48 to 0.68 at about 1.5x the embedding time (`eval/embed/README.md`).
+  `SEMANTICALLY_SIMILAR` edges (opt-in) become far fewer and stricter under the same 0.9 threshold.
+- **Fix:** a model that is not pulled no longer makes the client treat Ollama as pre-0.3.4 for the rest of the process.
 - **Upgrade note (embeddings):** vector collections are now named by provider, model and document prefix, so vectors of
   two models are never compared, and nomic-embed-text, qwen3-embedding and embeddinggemma now get their documented
   query/document prefixes. Vectors stored by earlier versions are not read: **re-run the workspace analysis once per

@@ -331,3 +331,24 @@ def test_model_switch_never_queries_the_old_collection():
     store.delete_project("p")  # cleanup still reaches every collection
     store.settings = old
     assert store.similar("p", "f") == []
+
+
+async def test_missing_model_is_not_mistaken_for_an_old_ollama(caplog):
+    """Regression: any 404 switched to the legacy endpoint for good, even a model not yet pulled."""
+    paths: list[str] = []
+    pulled = False
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        paths.append(req.url.path)
+        if pulled:
+            return httpx.Response(200, json={"embeddings": [[1.0]]})
+        return httpx.Response(404, json={"error": "model 'm' not found"})
+
+    e = Embedder(_settings())
+    e._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    _, tag = await e.embed_with_source("a")
+    assert tag == "fallback" and "ollama pull m" in caplog.text
+    pulled, e._degraded_until = True, 0.0
+    _, tag = await e.embed_with_source("a")
+    assert tag == e.tag and paths == ["/api/embed", "/api/embed"]
+    await e.aclose()

@@ -258,7 +258,7 @@ flowchart TB
 **ML idea: representation learning and semantic similarity.** An embedding model maps text to a point in ℝᵈ. Functions with similar meaning land close together, even when their names and syntax differ. Distance is cosine distance: `1 − (a·b)/(‖a‖‖b‖)`.
 
 - Each function is wrapped in a prompt that asks for its purpose, external systems, preconditions and postconditions. The model embeds that prompt.
-- Providers, tried in order: **Ollama** (`nomic-embed-text`, local) → **OpenAI** (`text-embedding-3-small`) → **hash fallback**.
+- Providers, tried in order: **Ollama** (`qwen3-embedding:0.6b`, local; see `eval/embed/README.md`) → **OpenAI** (`text-embedding-3-small`) → **hash fallback**.
 - **Circuit breaker:** after the first provider failure, the run switches to the fallback. One missing Ollama does not cost N × timeout.
 - The hash fallback is a deterministic SHA-256 vector of 768 dimensions. It is stable but has **no semantic meaning**. It only keeps the pipeline running.
 - Vectors go into ChromaDB ([vector_store.py](axiom/services/vector_store.py)), a cosine HNSW index. HNSW (Hierarchical Navigable Small World) is an approximate nearest-neighbour graph. It finds the top-K similar vectors in roughly log time.

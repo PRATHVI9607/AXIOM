@@ -443,13 +443,19 @@ async def test_hash_vectors_from_an_outage_are_replaced_once_the_provider_is_bac
     monkeypatch.setattr(worker.store, "settings", ollama)
     up = False
 
-    async def vec(_text):
+    sent = []
+
+    async def vec(text):
+        sent.append(text)
         return [1.0, 0.0], worker.embedder.tag if up else "fallback"
 
     monkeypatch.setattr(worker.embedder, "embed_with_source", vec)
     await insert_project("outage")
     g, _ = await worker.analyze_paths("outage", [a])
     assert worker.store.indexed_ids("outage", worker.embedder.tag) == set()
+    sent.clear()
+    await worker.analyze_paths("outage", [a])
+    assert sent == ["probe"]  # still down: hashed functions are not redone on every save
     up = True
     await worker.analyze_paths("outage", [a])
     assert worker.store.indexed_ids("outage", worker.embedder.tag) == set(g.nodes)

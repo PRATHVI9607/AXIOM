@@ -113,6 +113,14 @@ def vector_tag(settings: Settings) -> str:
     return f"{settings.embed_provider}-{slug}-{digest}"
 
 
+def _ollama_error(resp: httpx.Response) -> str | None:
+    """Ollama's JSON error message; None for a plain-text body (an unknown route)."""
+    try:
+        return str(resp.json()["error"])
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 class Embedder:
     """Generates semantic embeddings for functions with safe fallbacks."""
 
@@ -264,6 +272,9 @@ class Embedder:
             resp = await client.post(
                 f"{base}/api/embed", json={"model": model, "input": texts}, timeout=timeout
             )
+            missing = _ollama_error(resp) if resp.status_code == 404 else None
+            if missing:  # the model is not pulled: the endpoint exists
+                raise RuntimeError(f"Ollama: {missing}; run `ollama pull {model}`")
             if resp.status_code != 404:
                 resp.raise_for_status()
                 vecs = [list(v) for v in resp.json()["embeddings"]]

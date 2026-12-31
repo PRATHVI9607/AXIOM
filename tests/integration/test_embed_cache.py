@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 
 import httpx
 import pytest
 
 from axiom import cli
 from axiom.core.config import get_settings
-from axiom.services import embed_cache, embed_service, search
+from axiom.services import embed_cache, embed_service
 from axiom.services.ast_service import ASTParser
 from axiom.services.embed_service import Embedder
 from axiom.services.gnn_service import get_gnn
@@ -413,18 +414,6 @@ def test_shutdown_cancels_background_indexing(repo, ollama, monkeypatch):
     asyncio.run(scenario())
 
 
-def test_lexical_index_is_written_in_one_batch(repo, monkeypatch):
-    store = VectorStore(memory_only=True)
-    batches: list[int] = []
-    real = store.upsert_many
-    monkeypatch.setattr(
-        store, "upsert_many", lambda p, rows, tag: batches.append(len(rows)) or real(p, rows, tag)
-    )
-    functions = ASTParser().parse_file(str(repo / "app.py"))
-    search.index_lexical(Embedder(), store, "p", functions)
-    assert batches == [2]
-
-
 def test_a_hashless_vector_of_a_removed_function_does_not_hide_a_missing_one(repo, ollama):
     worker = _worker()
     args = ("orphan", [str(repo / "app.py")])
@@ -449,3 +438,54 @@ def test_deleted_projects_are_not_remembered_forever(repo, ollama):
 
     asyncio.run(scenario())
     assert worker._deleted == set() and not worker._writers
+
+
+def test_a_hashless_vector_never_counts_as_present():
+    store = VectorStore(memory_only=True)
+    for function_id in ("current", "removed"):
+        store.upsert("p", function_id, [1.0, 0.0], {}, "tag")
+    assert store.indexed_ids("p", "tag", 2, {"current": "h"}) == set()
+
+
+def test_the_fast_path_compares_ids_not_counts(repo, ollama, monkeypatch):
+    worker = _worker()
+    args = ("ids", [str(repo / "app.py")])
+
+    async def scenario():
+        _, functions = await _analyze(worker, *args, root=str(repo))
+        others = {f.id for f in functions[1:]} | {"someone-else"}  # same count, one id wrong
+        monkeypatch.setattr(worker.store, "indexed_ids", lambda *_: others)
+        missing = await worker._unindexed("ids", worker._states["ids"].files)
+        assert [f.id for f in missing] == [functions[0].id]
+
+    asyncio.run(scenario())
+
+
+def test_a_project_deleted_during_a_write_is_forgotten_once_the_write_lands(repo, ollama):
+    worker = _worker()
+    arrived, proceed = threading.Event(), threading.Event()
+    write = worker._write_vector
+
+    def slow(*a):
+        arrived.set()
+        assert proceed.wait(10)
+        write(*a)
+
+    async def scenario():
+        _, functions = await _analyze(worker, "late", [str(repo / "app.py")], root=str(repo))
+        worker.store.delete_project("late")
+        worker._write_vector = slow
+        job = asyncio.create_task(
+            worker._embed_functions(
+                "late", functions[:1], "", worker._states["late"], progress=False
+            )
+        )
+        assert await asyncio.to_thread(arrived.wait, 10)
+        await worker.drop_project("late")
+        assert worker._deleted == {"late"}  # the write is still on its way
+        proceed.set()
+        await job
+        assert worker._deleted == set() and not worker._writers
+        assert worker.store.indexed_ids("late", worker.embedder.tag) == set()
+
+    asyncio.run(scenario())

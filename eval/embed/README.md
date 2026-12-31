@@ -42,6 +42,38 @@ PYTHONPATH=$PWD python scripts/eval_embed.py   # writes eval/embed/results.json
 
 The last four columns are MRR@10 per repository.
 
+## Hybrid ranking and rerankers
+
+What search does now (`axiom/services/search.py`), source mode, same 3,070 pairs:
+
+| ranking | MRR@10 [95% CI] | R@1 | R@10 [95% CI] |
+|---|---|---|---|
+| qwen3 alone (before) | 0.676 [0.662, 0.689] | 0.563 | 0.887 [0.876, 0.897] |
+| **qwen3 + BM25, fused below the best hit** | 0.678 [0.663, 0.692] | 0.563 | 0.891 [0.879, 0.902] |
+| **BM25, no model** (before: hash vectors, 0.143 / 0.264) | 0.386 [0.371, 0.401] | 0.289 | 0.604 [0.588, 0.621] |
+
+The gain over qwen3 alone is small. **R@10 does not reach 0.90 at the lower bound.** Held out
+(`scripts/eval_fusion.py` picks `k`, the BM25 weight and the best-hit rule by MRR on the other three
+repositories), every fold picks the shipped constants: MRR +0.0020 [0.0005, 0.0034], R@1 +0.0000,
+R@10 +0.0039 [0.0000, 0.0081]. The best-hit rule was thought of after plain rank fusion lost 0.009 R@1
+on these pairs, so the grid itself is not independent of them.
+
+Without a model, BM25 costs 0.08 s (p95 0.14 s) per search over 9,645 django functions on one CPU
+core, plus 0.9 s to tokenise on the first search.
+
+**No reranker is shipped.** Budget: p50 1 s, p95 2 s per search on CPU. Each was run on a fixed random
+subsample of the pairs, over the top candidates of the hybrid ranking; changes are paired, against
+hybrid on the same queries. Latency was measured on a loaded 12-thread machine.
+
+| reranker | candidates, queries | p50 / p95 | MRR change | R@10 change |
+|---|---|---|---|---|
+| ms-marco-MiniLM-L-6 (int8) | 10, 400 | 0.42 / 0.58 s | -0.105 [-0.137, -0.072] | +0.000 |
+| ms-marco-MiniLM-L-6 (int8) | 30, 156 | 1.90 / 2.14 s | -0.165 [-0.222, -0.109] | -0.077 [-0.135, -0.026] |
+| bge-reranker-base (int8) | 10, 196 | 2.45 / 3.03 s | -0.125 [-0.174, -0.074] | +0.000 |
+| Qwen3-Reranker-0.6B (Ollama, GPU) | 30 | about 10 s | not measured in full | not measured in full |
+
+Fusing a cross-encoder's order with the hybrid order still lost MRR (about -0.02 to -0.04).
+
 ## Cost
 
 Seconds per 1000 django functions, one request per function as the analysis worker sends them, source text,

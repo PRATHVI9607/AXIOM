@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
-
 import pytest
 
 from axiom import cli
 from axiom.core.config import get_settings
-from axiom.services import search
 from axiom.services.ast_service import ASTParser
-from axiom.services.embed_service import FALLBACK_TAG, Embedder, hash_embedding
+from axiom.services.embed_service import Embedder
 from axiom.services.gnn_service import get_gnn
-from axiom.services.search import index_lexical, search_functions
+from axiom.services.search import bm25, fuse, search_functions
 from axiom.services.vector_store import VectorStore
 
 SOURCE = """def send_invoice_email(customer):
@@ -62,8 +59,9 @@ def test_search_semantic_uses_indexed_vectors(
     _ollama(monkeypatch, set_env)
     pid, headers = _project(client, make_user, make_project, worker)
     url = f"/api/v1/search/{pid}?q=who sends email"
-    empty = client.get(url, headers=headers).json()
-    assert empty == {"semantic": True, "hint": None, "indexed": 0, "total": 2, "results": []}
+    early = client.get(url, headers=headers).json()  # backfill not there yet: match words
+    assert early["semantic"] is False and early["indexed"] == 0 and early["hint"]
+    assert [r["label"] for r in early["results"]] == ["send_invoice_email"]
     first = worker.functions[pid][0]
     meta = {"content_hash": first.content_hash}
     worker.store.upsert(pid, first.id, [1.0, 0.0], meta, worker.embedder.tag)
@@ -127,22 +125,29 @@ def test_cli_search_bad_input(args, capsys):
     assert "error:" in capsys.readouterr().err
 
 
-async def test_an_edited_function_gets_a_new_hashing_vector_and_outdated_hits_are_left_out():
-    set_up = ASTParser().parse_file("/p/app.py", SOURCE)
-    edited = ASTParser().parse_file("/p/app.py", SOURCE.replace("smtp.send", "mail.post"))
+async def test_outdated_vectors_are_left_out_of_the_hits():
+    old = ASTParser().parse_file("/p/app.py", SOURCE)
+    new = ASTParser().parse_file("/p/app.py", SOURCE.replace("smtp.send", "mail.post"))
     embedder, store = Embedder(), VectorStore(memory_only=True)
-    old, new = set_up[0], edited[0]
-    size = len(hash_embedding("x"))
-    index_lexical(embedder, store, "p", set_up)
-    before = store.get("p", old.id, size, FALLBACK_TAG)
-    index_lexical(embedder, store, "p", edited)
-    assert store.get("p", new.id, size, FALLBACK_TAG) != before
 
-    stale = {"content_hash": old.content_hash}
-    query = hash_embedding("send invoice email")
-    store.upsert("p", new.id, query, stale, FALLBACK_TAG)  # a late write of the old code
-    with patch.object(search, "index_lexical"):  # nothing repairs it before the query
-        found = await search_functions(
-            embedder, store, "p", edited, "send invoice email", 1, lexical=True
-        )
-    assert [f.id for f, _ in found.hits] == [edited[1].id] and found.indexed == 1
+    async def embed_query(_):
+        return [1.0, 0.0], "model"
+
+    embedder.embed_query = embed_query  # type: ignore[method-assign]
+    for before, now, vector in zip(old, new, ([1.0, 0.0], [0.0, 1.0]), strict=True):
+        store.upsert("p", now.id, vector, {"content_hash": before.content_hash}, "model")
+    found = await search_functions(embedder, store, "p", new, "zzz", 2)
+    assert [f.id for f, _ in found.hits] == [new[1].id] and found.indexed == 1
+
+
+def test_bm25_ranks_by_the_words_a_function_is_written_with():
+    functions = ASTParser().parse_file("/p/app.py", SOURCE)
+    assert [i for i, _ in bm25(functions, "parse the config file")] == [functions[1].id]
+    assert bm25(functions, "zzz") == []
+
+
+def test_fusion_keeps_the_best_embedding_hit_first_and_lets_words_reorder_the_rest():
+    ranked = fuse(["a", "b", "c"], ["c", "d"])
+    assert [i for i, _ in ranked] == ["a", "c", "b", "d"]
+    assert ranked[0][1] == 1.0 and all(0 < score < 1 for _, score in ranked[1:])
+    assert fuse([], ["x"])[0][0] == "x"

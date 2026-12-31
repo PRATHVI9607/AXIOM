@@ -182,7 +182,8 @@ def test_status_change_of_a_concurrently_deleted_patch_is_404(
 
     def delete_first(_conn, _cursor, statement, *_args):
         if statement.startswith("UPDATE patches"):  # a concurrent generate drops the row
-            with sqlite3.connect(DB_PATH) as other:
+            # `with connect()` only commits; closing() also closes (3.13 warns on a leak)
+            with contextlib.closing(sqlite3.connect(DB_PATH)) as other, other:
                 other.execute("DELETE FROM patches WHERE id = ?", (patch_id,))
 
     event.listen(database.engine.sync_engine, "before_cursor_execute", delete_first)

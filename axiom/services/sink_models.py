@@ -69,8 +69,11 @@ class Guarded:
         self.forbid = re.compile(forbid) if forbid else None
 
     def _open(self, text: str) -> bool:
-        return (self.need is None or bool(self.need.search(text))) and (
-            self.forbid is None or not self.forbid.search(text)
+        # the sink first: it is rarer than its context, and most functions have neither
+        return (
+            bool(self.sink.search(text))
+            and (self.need is None or bool(self.need.search(text)))
+            and (self.forbid is None or not self.forbid.search(text))
         )
 
     def search(self, text: str) -> re.Match[str] | None:
@@ -88,8 +91,9 @@ Matcher = re.Pattern[str] | Guarded
 ExtraRule = tuple[str, float, tuple[str, ...], Matcher, bool, _Req]
 
 
-def _need(*lits: str) -> _Req:
-    return ((False, lits),)
+def _need(*lits: str, also: tuple[str, ...] = ()) -> _Req:
+    """One of ``lits`` (and one of ``also``) must be in the text before the regex runs."""
+    return ((False, lits), (False, also)) if also else ((False, lits),)
 
 
 # String-prefix containment (`/srv/a-evil` starts with `/srv/a`): no separator appended.
@@ -127,10 +131,28 @@ _JS_SLIP = Guarded(
 )
 
 EXTRA_RULES: tuple[ExtraRule, ...] = (
-    ("path_prefix_check", 0.70, ("python",), _PY_PREFIX, True, _need("startswith", "commonprefix")),
+    (  # `session.get(url)` only where the function builds an HTTP client
+        "ssrf",
+        0.75,
+        ("python",),
+        Guarded(
+            rf"\b(?:{'|'.join(sorted(PY_CLIENT_NAMES))})\."
+            rf"(?:{'|'.join(sorted(PY_CLIENT_METHODS))})\s*\("
+        ),
+        False,
+        _need(*PY_CLIENT_CLASSES),
+    ),
+    (
+        "path_prefix_check",
+        0.70,
+        ("python",),
+        _PY_PREFIX,
+        True,
+        _need("startswith", "commonprefix", also=("str(", "os.path")),
+    ),
     ("path_prefix_check", 0.70, _JS, _JS_PREFIX_DIR, True, _need("startsWith")),
     ("path_prefix_check", 0.70, _JS, _JS_PREFIX_PATH, True, _need("startsWith")),
-    ("archive_slip", 0.75, ("python",), _PY_SLIP, False, _need("os.path.join")),
+    ("archive_slip", 0.75, ("python",), _PY_SLIP, False, _need("os.path.join", also=("name",))),
     (
         "archive_slip",
         0.75,

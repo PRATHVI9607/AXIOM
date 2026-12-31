@@ -358,18 +358,18 @@ def _request_verdict(
             for c in calls
         )
     if kind == "ssrf":
-        dump = ast.dump(tree)
-        client = any(n.rsplit(".", 1)[-1] in dump for n in PY_CLIENT_CLASSES)
+
+        def client_call(c: ast.Call) -> bool:
+            """`session.get(url)` where the function builds an HTTP client."""
+            owner = _dotted(c.func).split(".")[-2:-1]
+            if last(c) not in PY_CLIENT_METHODS or not owner or owner[0] not in PY_CLIENT_NAMES:
+                return False
+            return any(_dotted(n).endswith(PY_CLIENT_CLASSES) for n in nodes)
+
         return any(
             ((_dotted(c.func).startswith(_REQ_CALLS) or last(c) == "urlopen") and arg(c, 0, "url"))
             or (last(c) in PY_CONNECTIONS and arg(c, 0, "host"))
-            or (
-                client
-                and last(c) in PY_CLIENT_METHODS
-                and _dotted(c.func).split(".")[-2:-1] != []
-                and _dotted(c.func).split(".")[-2] in PY_CLIENT_NAMES
-                and arg(c, 0, "url")
-            )
+            or (arg(c, 0, "url") and client_call(c))
             for c in calls
         )
     if kind == "open_redirect":
@@ -430,7 +430,7 @@ def _request_verdict(
             for d in n.decorator_list
         ):
             trusted += sinks
-        if not trusted:
+        if not any(_is_html(x) for e in trusted for x in ast.walk(e)):
             return False
         seeded = _tainted_names(nodes, frozenset(_params(nodes)))
         return any(_html_built(x, seeded) for e in trusted for x in ast.walk(e))

@@ -218,3 +218,13 @@ def test_python_request_data_reaches_a_method_sink() -> None:
     found = _signals("a.py", code)
     assert "open_redirect" in found["get"]
     assert "open_redirect" not in found["post"]
+
+
+def test_client_session_get_is_a_request_only_where_a_client_is_built() -> None:
+    built = (
+        "@app.route('/p')\nasync def proxy():\n    async with aiohttp.ClientSession() as session:\n"
+        "        return await session.get(request.args['u'])\n"
+    )
+    cookie = "@app.route('/p')\ndef view():\n    return session.get(request.args['key'])\n"
+    assert "ssrf" in _signals("a.py", built)["proxy"]
+    assert "ssrf" not in _signals("a.py", cookie)["view"]

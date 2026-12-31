@@ -67,6 +67,9 @@ _SQL = (
 # name -> (severity, languages, regex). Matched on comment/string-masked code, except the
 # _STRING_SIGNALS which inherently involve literals (run on comment-stripped text, code-anchored).
 # Severities are calibrated per-signal probabilities; combined as 1 - prod(1 - sev).
+# sinks followed through `self.method(x)`: a parameter is an address or a path there, while
+# `.format` or markup on a parameter (ssti, xss) says nothing about who supplied it
+_METHOD_SINKS = frozenset({"ssrf", "open_redirect", "file_inclusion"})
 _STRING_SIGNALS = frozenset(
     {"sql_format", "sql_concat", "hardcoded_secret", "path_traversal", "weak_hash_js", "xss",
      "shell_c"}
@@ -165,8 +168,7 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "ssrf",
         0.75,
         ("python",),
-        r"\b(?:requests|httpx)\.(?:get|post|put|delete|patch|head|options|request)\s*\(|(?<![\w.])urlopen\s*\(|\burllib\.request\.urlopen\s*\("
-        r"|\bHTTPS?Connection\s*\(|\b(?:session|client|http_client)\.(?:get|post|put|patch|delete|head|request|fetch)\s*\(",
+        r"\b(?:requests|httpx)\.(?:get|post|put|delete|patch|head|options|request)\s*\(|(?<![\w.])urlopen\s*\(|\burllib\.request\.urlopen\s*\(|\bHTTPS?Connection\s*\(",
     ),
     (
         "ssrf",
@@ -278,7 +280,7 @@ _REQ: dict[tuple[str, str], tuple[tuple[bool, tuple[str, ...]], ...]] = {
         (False, ("readFile", "createReadStream", "readdir", "sendFile", "sendfile", "download")),
     ),
     ("ssrf", "python"): (
-        (False, ("requests.", "httpx.", "urlopen", "Connection", "session.", "client.")),
+        (False, ("requests.", "httpx.", "urlopen", "HTTPConnection", "HTTPSConnection")),
     ),
     ("ssrf", "javascript"): (
         (False, ("fetch", "axios", "needle", "got", "request", "superagent", "http")),
@@ -1618,6 +1620,14 @@ class GNNEngine:
         file_helpers: dict[str, dict[str, Helper]] = {}
         methods: dict[tuple[str, str], dict[str, Helper]] = defaultdict(dict)
         helper_id: dict[tuple[str, str], str] = {}
+        # a method is only worth analysing as a helper when something calls it by that name
+        called: set[tuple[str, str, str]] = {
+            (path, functions[i].class_name, callee)
+            for path, idxs in by_file.items()
+            for i in idxs
+            for callee, receiver in functions[i].call_refs
+            if receiver in ("self", "cls")
+        }
         for path, idxs in by_file.items():
             helpers: dict[str, Helper] = {}
             for i in idxs:
@@ -1627,8 +1637,11 @@ class GNNEngine:
                 if fn.qualified_name == fn.function_name:
                     helpers |= wrapper_sinks(fn.source_text, dropped[i], fn.function_name)
                     helper_id[(path, fn.function_name)] = fn.id
-                elif fn.class_name:  # a method, called as `self.name(..)` by its class
-                    found = wrapper_sinks(fn.source_text, dropped[i], fn.function_name)
+                elif (path, fn.class_name, fn.function_name) in called:  # `self.name(..)`
+                    kinds_in = [k for k in dropped[i] if k in _METHOD_SINKS]
+                    if not kinds_in:
+                        continue
+                    found = wrapper_sinks(fn.source_text, kinds_in, fn.function_name)
                     for name, helper in found.items():
                         methods[(path, fn.class_name)][f"self.{name}"] = helper
             if helpers:
@@ -1706,7 +1719,7 @@ class GNNEngine:
                 own_methods = methods.get((fn.file_path, fn.class_name))
                 if (
                     own_methods
-                    and fn.source_text
+                    and any(f"self.{c}" in own_methods for c in fn.calls)
                     and (kinds := wrapper_calls(fn.source_text, fn.decorators, own_methods))
                 ):
                     apply(i, kinds)

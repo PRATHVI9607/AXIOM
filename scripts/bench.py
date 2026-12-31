@@ -9,8 +9,9 @@ Speed gate against main (django, one CPU, user+sys): jobs8-warm and warm+touch a
 a cold run may cost up to +26% (owner's decision, for call-graph recall). The call resolver's
 links are cached per function (`axiom/services/resolve_cache.py`), with the names each one looked
 up, so an edit resolves again only what it can change. Last measured on django, in user-space
-instructions against main: warm -12%, body edit -2%, added definition -3%, cold without cache +26%.
-Known miss: a cold run that fills the cache costs +38%.
+instructions against main: warm -13%, body edit -4%, added definition -6%.
+Known misses: a cold run costs +27% without the cache and +38% when it fills it (dependency
+tracking for the resolver cache).
 """
 
 from __future__ import annotations

@@ -9,6 +9,7 @@ import pytest
 
 from axiom.cli import load_project
 from axiom.services.ast_service import ParsedFunction
+from axiom.services.gnn_service import _is_stub
 
 
 def _edges(root: Path, files: dict[str, str]) -> dict[tuple[str, str], tuple[str, str]]:
@@ -206,6 +207,53 @@ def aliased(store: Disk):
 """
 
 
+CONSTRUCTED = """
+class Base:
+    def save(self):
+        raise NotImplementedError
+
+
+class Disk(Base):
+    def save(self):
+        return 1
+
+
+class Conn:
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+class Pooled(Conn):
+    def close(self):
+        return 1
+
+
+def local():
+    b = Base()
+    b.save()
+
+
+def direct():
+    Base().save()
+
+
+def shutdown(c: Conn):
+    c.close()
+"""
+
+
+def test_a_constructed_receiver_or_a_working_body_reaches_no_override(tmp_path: Path) -> None:
+    edges = _edges(tmp_path, {"m.py": CONSTRUCTED})
+    assert ("local", "Base.save") in edges and ("direct", "Base.save") in edges
+    assert ("local", "Disk.save") not in edges
+    assert ("direct", "Disk.save") not in edges
+    assert ("shutdown", "Conn.close") in edges
+    assert ("shutdown", "Pooled.close") not in edges  # `except: pass` is not an abstract body
+
+
 def test_abstract_calls_reach_overrides_and_context_managers_are_called(tmp_path: Path) -> None:
     edges = _edges(tmp_path, {"m.py": HOOKS})
     for pair in [
@@ -311,3 +359,47 @@ def test_edges_that_cannot_happen_are_not_linked(tmp_path: Path) -> None:
     assert ("constructed", "Sub.check") not in edges  # `Base()` is exactly a Base
     assert ("chained", "Agent.to_header") not in edges
     assert edges[("chained", "Range.to_header")][0] == "CALLS"
+
+
+def test_an_object_reached_through_a_module_is_not_bound_by_name(tmp_path: Path) -> None:
+    (tmp_path / "app").mkdir()
+    files = {
+        "app/__init__.py": "class Cache:\n    def clear(self):\n        pass\n",
+        "app/svc.py": "registry = {}\n\n\ndef start():\n    pass\n\n\ndef clear():\n    pass\n",
+        "use.py": "from app import svc\nfrom app.svc import registry\n\n\n"
+        "def through_module():\n    svc.registry.clear()\n\n\n"
+        "def imported_object():\n    registry.clear()\n",
+    }
+    edges = _edges(tmp_path, files)
+    assert not [pair for pair in edges if pair[0] in ("through_module", "imported_object")]
+
+
+@pytest.mark.parametrize(
+    ("source", "stub"),
+    [
+        ("def f(self):\n    pass", True),
+        ("def f(self) -> dict[str, int]: ...", True),
+        (
+            'async def f(\n    self, a: int = g(1, h(2))\n) -> None:\n    """Doc: x."""\n    ...',
+            True,
+        ),
+        ("@dec\ndef f(self):\n    # why\n    raise NotImplementedError('x')", True),
+        ("def f(self):\n    try:\n        g()\n    except OSError:\n        pass", False),
+        ("def f(self):\n    if x:\n        return 1\n    raise NotImplementedError", False),
+        ('def f(self):\n    """Only a docstring."""', False),
+        ("def f(self):\n    passed = 1", False),
+    ],
+)
+def test_only_the_first_body_statement_makes_a_method_abstract(source: str, stub: bool) -> None:
+    f = ParsedFunction(
+        id="x",
+        file_path="m.py",
+        function_name="f",
+        qualified_name="C.f",
+        class_name="C",
+        language="python",
+        source_text=source,
+        start_line=1,
+        end_line=source.count("\n") + 1,
+    )
+    assert _is_stub(f) is stub

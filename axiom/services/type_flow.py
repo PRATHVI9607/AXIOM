@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import re
 import warnings
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
 from axiom.services.ast_service import ParsedFunction
@@ -163,12 +163,16 @@ class TypeFlow:
         self.trees: dict[int, _Def | None] = {}
         self.frames: dict[int, Frame | None] = {}
         self.walked: dict[int, list[ast.AST]] = {}
-        self.returns: dict[tuple[int, Value | None], Value | None] = {}
         self.attrs: dict[tuple[str, str], dict[str, list[tuple[int, str, Any]]]] = {}
-        self.active: set[Any] = set()
-        self.known: dict[tuple[Any, ...], Value | None] = {}
         self.modules: dict[tuple[str, str], list[str]] = {}
-        self.names: dict[tuple[str, str], Value | None] = {}
+        # memos: see `once`
+        self.final: dict[Any, tuple[Value | None, int]] = {}  # + how deep computing it went
+        self.partial: dict[Any, Value | None] = {}  # cut answers, for the outermost query only
+        self.rooted: dict[Any, Value | None] = {}  # cut answers of outermost queries
+        self.seeds: dict[Any, Value | None] = {}  # what a self-reference reads meanwhile
+        self.active: dict[Any, None] = {}  # the queries being computed, outermost first
+        self.cuts = 0
+        self.high = 0
         self.method_names: set[str] = set()
         self.properties: set[str] = set()
         self.members_of: dict[tuple[str, str], list[int]] = {}
@@ -200,7 +204,49 @@ class TypeFlow:
     # ── dependencies ────────────────────────────────────
     def touch(self, i: int) -> None:
         """Note that the current node depends on the body of function `i`."""
-        self.r.note(self.functions[i].id)
+        self.r.seen.add(self.functions[i].id)
+
+    # ── memo ────────────────────────────────────────────
+    def once(self, frame: Any, key: Any, compute: Callable[[], Value | None]) -> Value | None:
+        """`compute()`, run as `frame` and kept as `key`. A cycle or depth cut makes an answer
+        depend on where the walk started, so such an answer is never reused inside another
+        outermost query: only within the one that computed it, or as that query's own."""
+        depth = len(self.active)
+        if (hit := self.final.get(key)) and depth + hit[1] <= _MAX_DEPTH * 4:
+            self.high = max(self.high, depth + hit[1])
+            return hit[0]
+        if not depth and key in self.rooted:
+            return self.rooted[key]
+        if key in self.partial:
+            self.cuts += 1
+            return self.partial[key]
+        if frame in self.active:
+            # reading itself directly is the same from anywhere; any longer cycle is not
+            if next(reversed(self.active)) != frame:
+                self.cuts += 1
+            return self.seeds.get(frame)
+        if depth > _MAX_DEPTH * 4:
+            self.cuts += 1
+            return None
+        cuts, high = self.cuts, self.high
+        self.active[frame] = None
+        self.high = depth + 1
+        try:
+            value = compute()
+        finally:
+            del self.active[frame]
+            self.seeds.pop(frame, None)
+            height = self.high - depth
+            self.high = max(high, self.high)
+        if self.cuts == cuts:
+            self.final[key] = (value, height)
+        else:
+            self.partial[key] = value
+        if not depth:
+            if self.cuts != cuts:
+                self.rooted[key] = value
+            self.partial.clear()
+        return value
 
     # ── parsing ─────────────────────────────────────────
     def tree(self, i: int) -> _Def | None:
@@ -245,18 +291,15 @@ class TypeFlow:
             self.modules[(path, name)] = sorted(self.r.modules.files(name, "python", path))
         return self.modules[(path, name)]
 
-    def lookup(self, path: str, name: str, depth: int = 0) -> Value | None:
+    def lookup(self, path: str, name: str) -> Value | None:
         """What the module-level `name` of file `path` is."""
-        if depth > _MAX_DEPTH:
-            return None
         previous = self.r.reading(f"n{path}\0{name}")
-        if (path, name) not in self.names:
-            self.names[(path, name)] = None  # cuts import cycles
-            self.names[(path, name)] = self.find(path, name, depth)
+        key = ("module", path, name)
+        found = self.once(key, key, lambda: self.find(path, name))
         self.r.seen = previous
-        return self.names[(path, name)]
+        return found
 
-    def find(self, path: str, name: str, depth: int) -> Value | None:
+    def find(self, path: str, name: str) -> Value | None:
         if (path, name) in self.r.classes:
             return Value("class", path, name)
         top = [
@@ -267,23 +310,23 @@ class TypeFlow:
         if top:
             return self.decorated_top(path, top[-1]) or Value("func", path, top[-1])
         if typed := self.r.module_vars.get(path, {}).get(name):
-            return self.variable(path, name, typed, depth + 1)
+            return self.variable(path, name, typed)
         imports = self.r.imports.get(path, {})
         if (target := imports.get(name)) is not None:
-            return self.imported(path, target, depth + 1)
+            return self.imported(path, target)
         for key, mod in imports.items():
             if key[:1] == "*":
                 for where in self.module(path, mod):
-                    if found := self.lookup(where, name, depth + 1):
+                    if found := self.lookup(where, name):
                         return found
         return None
 
-    def variable(self, path: str, name: str, typed: str, depth: int) -> Value | None:
+    def variable(self, path: str, name: str, typed: str) -> Value | None:
         """A module variable typed by `f()` (a class or an annotated function) or by `T`."""
         if not typed.endswith("()"):
             return self.annotation(path, ast.Constant(typed), None)
         head, *rest = typed[:-2].split(".")
-        made = self.lookup(path, head, depth) if head != name else None
+        made = self.lookup(path, head) if head != name else None
         for part in rest:
             made = self.attribute(made, part)
         if made and made.kind == "class":
@@ -315,13 +358,13 @@ class TypeFlow:
             return Value("class", classes[0], name)
         return Value("func", self.functions[funcs[0]].file_path, funcs[0])
 
-    def imported(self, path: str, target: str, depth: int = 0) -> Value | None:
+    def imported(self, path: str, target: str) -> Value | None:
         """What an import of the dotted `target`, written in `path`, binds."""
         mod, name = split_target(target)
         if mod:
             files = self.r.closest(path, set(self.module(path, mod)))[0]
             for where in files:
-                if found := self.lookup(where, name, depth):
+                if found := self.lookup(where, name):
                     return found
         if self.module(path, target):
             return Value("module", path, target)
@@ -350,34 +393,28 @@ class TypeFlow:
         """What the bindings of `name` in frame `at` agree on."""
         self.touch(at.fn)
         key = ("name", at.fn, name)
-        if key in self.known:
-            return self.known[key]
-        if key in self.active or len(self.active) > _MAX_DEPTH * 4:
-            return None
-        self.active.add(key)
-        try:
-            plain: list[tuple[str, Any]] = []
-            again: list[tuple[str, Any]] = []  # `url = url.copy_with()`: typed by the others
-            several = len(at.bindings[name]) > 1
-            for how, what in at.bindings[name]:
-                if how == "expr" and isinstance(what, ast.Constant) and what.value is None:
-                    continue
-                reads = (
-                    several
-                    and how == "expr"
-                    and any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(what))
-                )
-                (again if reads else plain).append((how, what))
-            kinds = {self.binding(at, name, how, what) for how, what in plain}
-            value = kinds.pop() if len(kinds) == 1 else None
-            if value and again:
-                self.known[key] = value  # what the self-referring bindings read
-                if {self.binding(at, name, how, what) for how, what in again} - {value, None}:
-                    value = None
-            self.known[key] = value
-            return value
-        finally:
-            self.active.discard(key)
+        return self.once(key, key, lambda: self.merged(at, name, key))
+
+    def merged(self, at: Frame, name: str, key: Any) -> Value | None:
+        plain: list[tuple[str, Any]] = []
+        again: list[tuple[str, Any]] = []  # `url = url.copy_with()`: typed by the others
+        several = len(at.bindings[name]) > 1
+        for how, what in at.bindings[name]:
+            if how == "expr" and isinstance(what, ast.Constant) and what.value is None:
+                continue
+            reads = (
+                several
+                and how == "expr"
+                and any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(what))
+            )
+            (again if reads else plain).append((how, what))
+        kinds = {self.binding(at, name, how, what) for how, what in plain}
+        value = kinds.pop() if len(kinds) == 1 else None
+        if value and again:
+            self.seeds[key] = value  # what the self-referring bindings read
+            if {self.binding(at, name, how, what) for how, what in again} - {value, None}:
+                value = None
+        return value
 
     def is_receiver(self, frame: Frame | None, name: str) -> bool:
         """`name` is the method's own first parameter, not a local or another argument."""
@@ -559,24 +596,18 @@ class TypeFlow:
 
     def agree(self, sites: list[tuple[int, str, Any]]) -> Value | None:
         key = ("attr", id(sites))
-        if key in self.known:
-            return self.known[key]
-        if key in self.active or len(self.active) > _MAX_DEPTH * 4:
-            return None
-        self.active.add(key)
-        try:
-            found: set[Value | None] = set()
-            declared = [s for s in sites if s[1] == "ann"]
-            for j, how, what in declared or sites:
-                if how == "expr" and isinstance(what, ast.Constant) and what.value is None:
-                    continue
-                frame = self.frame(j)
-                if frame is not None:
-                    found.add(self.binding(frame, "", how, what))
-            self.known[key] = value = found.pop() if len(found) == 1 else None
-            return value
-        finally:
-            self.active.discard(key)
+        return self.once(key, key, lambda: self.merge_sites(sites))
+
+    def merge_sites(self, sites: list[tuple[int, str, Any]]) -> Value | None:
+        found: set[Value | None] = set()
+        declared = [s for s in sites if s[1] == "ann"]
+        for j, how, what in declared or sites:
+            if how == "expr" and isinstance(what, ast.Constant) and what.value is None:
+                continue
+            frame = self.frame(j)
+            if frame is not None:
+                found.add(self.binding(frame, "", how, what))
+        return found.pop() if len(found) == 1 else None
 
     # ── types of functions ──────────────────────────────
     def annotation(self, path: str, node: Any, owner: Value | None) -> Value | None:
@@ -629,18 +660,9 @@ class TypeFlow:
     def returned(self, j: int, owner: Value | None, unwrap: bool) -> Value | None:
         """What calling function `j` returns: its annotation, else what every `return` agrees
         on. `unwrap` takes the item of a generator (fixtures, context managers)."""
-        key = (j, owner)
-        if key in self.returns:
-            return self.returns[key]
-        if ("result", j) in self.active or len(self.active) > _MAX_DEPTH * 4:
-            return None
-        self.active.add(("result", j))
-        try:
-            found = self.infer_result(j, owner, unwrap)
-        finally:
-            self.active.discard(("result", j))
-        self.returns[key] = found
-        return found
+        return self.once(
+            ("result", j), (j, owner, unwrap), lambda: self.infer_result(j, owner, unwrap)
+        )
 
     def infer_result(self, j: int, owner: Value | None, unwrap: bool) -> Value | None:
         node = self.tree(j)

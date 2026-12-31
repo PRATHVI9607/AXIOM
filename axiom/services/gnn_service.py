@@ -905,16 +905,26 @@ _Cands = tuple[list[int], str]  # candidate callee indexes and how they were fou
 _Ancestor = tuple[str, str, str]  # (file, class, confidence)
 
 
-# A Python method whose whole body (after the signature and docstring) does nothing.
+# A `def` whose first statement, after comments and a docstring, does nothing. Anchored at the
+# signature: `except: pass` further down is not an abstract body. (A regex: parsing each
+# candidate with `ast` cost 2% of a whole run.)
 _STUB_RE = re.compile(
-    r":[ \t]*(?:#[^\n]*)?\n?(?:\s*(?:\"\"\"(?:[^\"]|\"(?!\"\"))*\"\"\"|#[^\n]*))*"
-    r"\s*(?:pass|\.\.\.|raise NotImplementedError\b[^\n]*(?:\n[ \t]*\))?)\s*\Z"
+    r"^[ \t]*(?:async[ \t]+)?def\s+\w+\s*(?:\[[^\]]*+\])?"
+    r"\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\)(?:\s*->[^:]*+)?:"
+    r"(?:\s|#[^\n]*+)*+"
+    r"(?:[rRuU]?(?:\"\"\"(?:[^\"]|\"(?!\"\"))*+\"\"\"|'''(?:[^']|'(?!''))*+'''|\"[^\"\n]*+\"|'[^'\n]*+')"
+    r"(?:\s|;|#[^\n]*+)*+)?+"
+    r"(?:pass\b|\.\.\.|raise\s+NotImplementedError\b)",
+    re.M,
 )
 
 
 def _is_stub(f: ParsedFunction) -> bool:
-    """`f` is abstract: a body of `pass`, `...` or `raise NotImplementedError`."""
-    return any("abstractmethod" in d for d in f.decorators) or bool(_STUB_RE.search(f.source_text))
+    """`f` is abstract: decorated so, or its first statement after the docstring is `pass`,
+    `...` or `raise NotImplementedError`."""
+    if any("abstractmethod" in d for d in f.decorators):
+        return True
+    return bool(_STUB_RE.search(f.source_text))
 
 
 class _Resolver:
@@ -1251,6 +1261,19 @@ class _Resolver:
             at_fn = self.parent.get(at_fn)  # closure variable
         return "" if at_fn is None else self.scope(at_fn).type_of(recv)
 
+    def exactly(self, i: int, recv: str) -> bool:
+        """`recv` is `Foo()` or only ever bound to one: exactly a Foo, never a subclass."""
+        if _CONSTRUCTED_RE.fullmatch(recv):
+            return True
+        if not recv.isidentifier() or self.functions[i].language != "python":
+            return False
+        at: int | None = i
+        while at is not None:
+            if _after_word(self.functions[at].source_text, recv, _TYPED_RE):
+                return self.scope(at).constructed(recv)
+            at = self.parent.get(at)
+        return False
+
     # ── resolution ──────────────────────────────────────
     def on_self(self, i: int, name: str, recv: str) -> _Cands:
         """`self.name` / `super().name`: same class, else a base. Never an unrelated class."""
@@ -1501,7 +1524,7 @@ class _Resolver:
             elif recv:
                 cands, conf, weight = self.on_receiver(i, name, recv)
                 self.link(i, cands, conf, weight=weight)
-                if conf != GUESS:
+                if conf != GUESS and not self.exactly(i, recv):
                     self.dispatch(i, cands)
             else:
                 self.link(i, *self.plain(i, name))

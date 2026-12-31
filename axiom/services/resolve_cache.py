@@ -6,7 +6,6 @@ import hashlib
 import json
 import logging
 import os
-import zlib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -90,14 +89,15 @@ class ResolveCache:
         self.path = cache_dir / key[:2] / key
         stored: dict[str, Any] = {}
         try:
-            stored = json.loads(zlib.decompress(self.path.read_bytes()))
+            stored = json.loads(self.path.read_bytes())
             os.utime(self.path)
-        except (OSError, zlib.error, ValueError):
+        except (OSError, ValueError):
             pass  # missing or corrupt: resolve everything
         self.links: dict[str, list[Links]] = stored.get("links", {})
         keys: list[str] = stored.get("keys", [])
+        key_of = {str(n): k for n, k in enumerate(keys)}.__getitem__
         self.graph = {
-            keys[int(n)]: [keys[k] for k in ks] for n, ks in stored.get("graph", {}).items()
+            key_of(n): list(map(key_of, ks.split())) for n, ks in stored.get("graph", {}).items()
         }
         old_hashes = stored.get("hashes", {})
         changed = {i for i, h in self.hashes.items() if old_hashes.get(i) != h}
@@ -171,13 +171,22 @@ class ResolveCache:
         """Store what was resolved again, with the dependency graph the resolver recorded."""
         if not self.resave:
             return
+        kept = bool(self.graph)  # part of it is from the last run
         for node, children in reads.items():
             if node in self.graph:
                 children = children.union(self.graph[node])
             self.graph[node] = list(children)
+        if kept:  # drop what no function's links hang from any more: deleted and renamed ones
+            todo = [n for i in self.hashes if (n := f"L{i}") in self.graph]
+            live = set(todo)
+            while todo:
+                new = [n for n in self.graph.get(todo.pop(), ()) if n not in live]
+                live.update(new)
+                todo += new
+            self.graph = {n: ks for n, ks in self.graph.items() if n in live}
         table = _Numbers()
         number = table.__getitem__
-        graph = {number(n): list(map(number, ks)) for n, ks in self.graph.items()}
+        graph = {number(n): " ".join(map(number, ks)) for n, ks in self.graph.items()}
         blob = {
             "hashes": self.hashes,
             "symbols": self.symbols,
@@ -189,16 +198,18 @@ class ResolveCache:
         tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_bytes(zlib.compress(json.dumps(blob).encode(), 1))
+            tmp.write_bytes(json.dumps(blob, separators=(",", ":")).encode())
             os.replace(tmp, self.path)
         except OSError as exc:
             logger.warning("cache write failed: %s", exc)
             tmp.unlink(missing_ok=True)
 
 
-class _Numbers(dict[str, int]):
-    def __missing__(self, key: str) -> int:
-        out = self[key] = len(self)
+class _Numbers(dict[str, str]):
+    """Each dependency key -> its position in the stored key table, as text ready to join."""
+
+    def __missing__(self, key: str) -> str:
+        out = self[key] = str(len(self))
         return out
 
 

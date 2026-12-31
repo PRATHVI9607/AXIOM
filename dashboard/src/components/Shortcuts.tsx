@@ -13,12 +13,12 @@ export default function Shortcuts({ open, setOpen, onClose }: { open: boolean; s
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || document.querySelector("[aria-modal=true]")) return; // a modal owns the keys
+      if (e.defaultPrevented || dialog.current?.open || document.querySelector("[aria-modal=true]")) return; // a dialog owns the keys
       const next = readKey(pending.current, e, typingIn(e.target));
       pending.current = next.pending;
       if (next.action?.type === "go") navigate(next.action.to);
       else if (next.action?.type === "help") setOpen(true);
-      else if (next.action?.type === "close" && !dialog.current?.open) onClose();
+      else if (next.action?.type === "close") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

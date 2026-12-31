@@ -54,6 +54,11 @@ test("keyboard shortcuts navigate, show help, and Esc closes", async ({ page }) 
   await page.keyboard.press("?");
   const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(help).toBeVisible();
+  const url = page.url();
+  await page.keyboard.press("g");
+  await page.keyboard.press("i");
+  await expect(help).toBeVisible();
+  expect(page.url()).toBe(url); // the open dialog owns the keys
   await page.keyboard.press("Escape");
   await expect(help).toBeHidden();
   await page.keyboard.press("g");

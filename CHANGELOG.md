@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Fixed:** `axiom serve` dropped every INFO log line and ignored `AXIOM_LOG_LEVEL` (a lowercase value crashed
+  `--reload`). `/impact` no longer keeps a parser and a compiled query per request thread.
 - **Fixed:** server analysis of larger projects dropped files at random ("the parser is already in use"); each parse
   thread now has its own tree-sitter parser. Re-run a workspace analysis after upgrading.
 - **API:** `limit`/`offset`/`q`/`sort`/`order` on the insight lists (`X-Total-Count` header, `total` for dead code),

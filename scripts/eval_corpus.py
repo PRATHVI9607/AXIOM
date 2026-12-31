@@ -36,6 +36,8 @@ CLASS_OF = {
     "xss": "xss", "js_inner_html": "xss", "dom_xss": "xss", "xxe": "xxe", "header_injection": "header_injection",
     "hardcoded_secret": "hardcoded_secret", "hardcoded_credentials": "hardcoded_secret",
     "tls_verify_off": "verify_disabled",
+    "path_prefix_check": "path_traversal", "archive_slip": "path_traversal",
+    "expr_eval": "code_injection",
 }  # fmt: skip
 
 

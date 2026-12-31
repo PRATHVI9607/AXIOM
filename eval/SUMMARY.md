@@ -141,7 +141,7 @@ the precision of what is flagged; report ROC-AUC without gating on it.
   a class of fix that changes behaviour on purpose. It needs a request-context harness.
 - Each finding's outcome and rejecting gate is in `eval/llm_patch/results.json` (`cases`).
   Rejected: two replies that were not one function with the same signature
-  (`Vulnerable-Flask-App app/app.py:setup_users`, PyGoat `software_integrity_lab`), and
+  (`Vulnerable-Flask-App app/app.py:setup_users`, PyGoat `lab1`), and
   DSVW `ReqHandler.do_GET`, which did not answer within 600 s on this machine. Ask for a smaller
   edit than a whole long handler.
 - Never sent: module-level secrets (no function to rewrite) and the other findings inside a

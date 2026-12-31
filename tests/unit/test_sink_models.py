@@ -54,33 +54,18 @@ CASES = [
         "def save(f, root):\n    f.save(os.path.join(root, secure_filename(f.filename)))\n",
     ),
     (
-        "tar",
-        "a.py",
-        "def unpack(src, dest):\n    with tarfile.open(src) as t:\n        t.extractall(dest)\n",
-        "tar_extractall",
-        "def unpack(src, dest):\n    with tarfile.open(src) as t:\n"
-        '        t.extractall(dest, filter="data")\n',
-    ),
-    (  # modelscope/ms-swift
-        "torch-load",
-        "a.py",
-        "def load(weights_file):\n    return torch.load(weights_file, map_location='cpu')\n",
-        "unsafe_model_load",
-        "def load(weights_file):\n    return torch.load(weights_file, weights_only=True)\n",
-    ),
-    (
         "sympify",
         "a.py",
         "def solve(expr):\n    return sympify(expr).evalf()\n",
         "expr_eval",
-        'def solve():\n    return sympify("x + 1")\n',
+        "def solve(expr):\n    return ast.literal_eval(expr)\n",
     ),
     (
         "lxml-parser",
         "a.py",
         "def load_svg_file(path):\n    parser = etree.XMLParser(remove_comments=True)\n"
         "    return etree.parse(path, parser)\n",
-        "xml_entities",
+        "xxe",
         "def load_svg_file(path):\n    parser = etree.XMLParser(resolve_entities=False)\n"
         "    return etree.parse(path, parser)\n",
     ),
@@ -228,3 +213,113 @@ def test_client_session_get_is_a_request_only_where_a_client_is_built() -> None:
     cookie = "@app.route('/p')\ndef view():\n    return session.get(request.args['key'])\n"
     assert "ssrf" in _signals("a.py", built)["proxy"]
     assert "ssrf" not in _signals("a.py", cookie)["view"]
+
+
+def _fires(code: str, signal: str, path: str = "a.py") -> bool:
+    return any(signal in s for s in _signals(path, code).values())
+
+
+@pytest.mark.parametrize(
+    "path,code,signal",
+    [
+        (  # literal prefix
+            "a.py",
+            "def f(file):\n    if str(file).startswith('http:'):\n        raise ValueError\n",
+            "path_prefix_check",
+        ),
+        (  # subject is not a path
+            "a.py",
+            "def f(name, prefix):\n    if str(name).startswith(prefix):\n        raise ValueError\n",
+            "path_prefix_check",
+        ),
+        (
+            "a.py",
+            "def f(path, base):\n    root = base + os.sep\n"
+            "    if not path.startswith(root):\n        raise ValueError\n",
+            "path_prefix_check",
+        ),
+        (
+            "a.js",
+            "function f(filePath, dir) {\n  const root = dir + path.sep\n"
+            "  return filePath.startsWith(root)\n}\n",
+            "path_prefix_check",
+        ),
+        (
+            "a.py",
+            "def f(member, dest):\n    out = os.path.realpath(os.path.join(dest, member.name))\n"
+            "    if os.path.commonpath([out, dest]) != dest:\n        raise ValueError\n",
+            "archive_slip",
+        ),
+        (
+            "a.js",
+            "function f(file, dir) {\n  return path.join(dir, uuid() + path.extname(file.originalname))\n}\n",
+            "archive_slip",
+        ),
+        ("a.py", "def f(s):\n    return my.sympify(s)\n", "expr_eval"),
+        (
+            "a.py",
+            "import xml.etree.ElementTree as etree\ndef f(s):\n"
+            "    return etree.fromstring(s, etree.XMLParser())\n",
+            "xxe",
+        ),
+        (
+            "a.py",
+            "from lxml import etree\ndef f():\n    return etree.parse('c.xml', etree.XMLParser())\n",
+            "xxe",
+        ),
+        (
+            "a.py",
+            "from lxml import etree\ndef f(s):\n    return etree.fromstring(\n"
+            "        s, etree.XMLParser(\n            resolve_entities=False,\n        )\n    )\n",
+            "xxe",
+        ),
+    ],
+)
+def test_parsed_arguments_decide_not_the_line(path: str, code: str, signal: str) -> None:
+    assert not _fires(code, signal, path)
+
+
+def test_aliased_sympy_import_and_constant_expression() -> None:
+    code = "from sympy import sympify\nEXPR = 'x+1'\ndef f():\n    return sympify(EXPR)\n"
+    functions = get_parser().parse_file("a.py", code)
+    graph = get_gnn().build_graph(functions)
+    assert graph.nodes[functions[0].id].risk_score < 0.5
+
+
+def test_lxml_default_parser_is_reported_one_band_down() -> None:
+    head = "from lxml import etree\ndef f(path):\n    p = etree.XMLParser(%s)\n"
+    scores = []
+    for kwargs in ("recover=True", "resolve_entities=True"):
+        code = head % kwargs + "    return etree.parse(path, p)\n"
+        functions = get_parser().parse_file("a.py", code)
+        graph = get_gnn().build_graph(functions)
+        node = graph.nodes[functions[0].id]
+        scores.append(node.features["risk_breakdown"].get("xxe", 0.0))
+    assert 0.5 <= scores[0] < 0.7
+
+
+@pytest.mark.parametrize(
+    "code,signal",
+    [
+        (  # django static finders: a URL prefix, not a directory
+            "def f(path, prefix):\n    if not path.startswith(prefix):\n        return None\n",
+            "path_prefix_check",
+        ),
+        (  # pip: a console-script entry point, not an archive member
+            "def f(entry, d):\n    return os.path.join(d, entry.name)\n",
+            "archive_slip",
+        ),
+        (  # pip: resolving a link inside the archive
+            "def f(tarinfo):\n"
+            "    return os.path.join(os.path.dirname(tarinfo.name), tarinfo.linkname)\n",
+            "archive_slip",
+        ),
+        (  # pip: containment through a helper
+            "def f(member, d):\n    path = os.path.join(d, member.name)\n"
+            "    if not is_within_directory(d, path):\n        raise ValueError\n",
+            "archive_slip",
+        ),
+    ],
+)
+def test_shapes_from_clean_repositories_stay_quiet(code: str, signal: str) -> None:
+    assert not _fires(code, signal)

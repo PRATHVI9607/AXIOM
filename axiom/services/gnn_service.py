@@ -36,11 +36,12 @@ from axiom.services.taint import (
     DOM_XSS_RX,
     INNER_HTML_RX,
     SINKS,
+    UNPINNED_FACTOR,
     Helper,
+    JsCaller,
     JsHelper,
     analyze,
     constant_html_writes,
-    js_wrapper_calls,
     js_wrapper_sinks,
     wrapper_calls,
     wrapper_helper,
@@ -72,7 +73,7 @@ _SQL = (
 _METHOD_SINKS = frozenset({"ssrf", "open_redirect", "file_inclusion"})
 _STRING_SIGNALS = frozenset(
     {"sql_format", "sql_concat", "hardcoded_secret", "path_traversal", "weak_hash_js", "xss",
-     "shell_c"}
+     "shell_c", "open_redirect_js"}
 )  # fmt: skip
 _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
     # Severity bands (CWE-style): critical 0.85, high 0.75-0.80, medium 0.5-0.6, low 0.3-0.4.
@@ -183,7 +184,7 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         r"\b(?:redirect|HttpResponseRedirect|RedirectResponse|HTTP(?:Found|MovedPermanently|SeeOther|TemporaryRedirect))\s*\(|\.send_header\s*\(",
     ),
     (  # server redirects, a hand-written Location header, and browser navigation
-        "open_redirect",
+        "open_redirect_js",  # reads the string prefix of the target
         0.60,
         _JS,
         r"\b(?:res|ctx|reply|response)\.redirect\s*\(|\bwriteHead\s*\(\s*30\d\s*,"
@@ -288,7 +289,7 @@ _REQ: dict[tuple[str, str], tuple[tuple[bool, tuple[str, ...]], ...]] = {
     ("open_redirect", "python"): (
         (False, ("redirect", "Redirect", "HTTPFound", "HTTPMoved", "HTTPSeeOther", ".send_header")),
     ),
-    ("open_redirect", "javascript"): (
+    ("open_redirect_js", "javascript"): (
         (False, (".redirect", "writeHead", "location", "window.open")),
     ),
     ("ssti", "python"): (
@@ -1583,7 +1584,9 @@ class GNNEngine:
             del seen["js_inner_html"]  # fixed markup: no data reaches the DOM
         sinks = [n for n in seen if n in SINKS]
         taint = (
-            analyze(fn.language, text, sinks, hits, fn.decorators, fn.sql_consts) if sinks else {}
+            analyze(fn.language, text, sinks, hits, fn.decorators, fn.sql_consts, fn.imports)
+            if sinks
+            else {}
         )  # lazy: sinks only
         dropped = [n for n, v in taint.items() if v == "safe"]
         for n in dropped:
@@ -1591,6 +1594,8 @@ class GNNEngine:
         for n, verdict in taint.items():
             if verdict == "constant":
                 seen[n] *= CONSTANT_FACTOR
+            elif verdict == "unpinned":
+                seen[n] *= UNPINNED_FACTOR
         if "dom_xss" in seen:  # same sink, now proven to carry browser input
             seen.pop("js_inner_html", None)
         return list(seen), list(seen.values()), taint, dropped
@@ -1619,6 +1624,7 @@ class GNNEngine:
                 by_file.setdefault(fn.file_path, []).append(i)
         file_helpers: dict[str, dict[str, Helper]] = {}
         methods: dict[tuple[str, str], dict[str, Helper]] = defaultdict(dict)
+        method_id: dict[tuple[str, str, str], str] = {}
         helper_id: dict[tuple[str, str], str] = {}
         # a method is only worth analysing as a helper when something calls it by that name
         called: set[tuple[str, str, str]] = {
@@ -1644,6 +1650,7 @@ class GNNEngine:
                     found = wrapper_sinks(fn.source_text, kinds_in, fn.function_name)
                     for name, helper in found.items():
                         methods[(path, fn.class_name)][f"self.{name}"] = helper
+                        method_id[(path, fn.class_name, f"self.{name}")] = fn.id
             if helpers:
                 file_helpers[path] = helpers
 
@@ -1723,6 +1730,11 @@ class GNNEngine:
                     and (kinds := wrapper_calls(fn.source_text, fn.decorators, own_methods))
                 ):
                     apply(i, kinds)
+                    flows += [
+                        GraphEdge(fn.id, method_id[(fn.file_path, fn.class_name, n)], DATA_FLOWS_TO)
+                        for n, h in own_methods.items()
+                        if wrapper_calls(fn.source_text, fn.decorators, {n: h})
+                    ]
                 vis = visible(fn) if fn.source_text else {}
                 if not vis:
                     continue
@@ -1768,26 +1780,32 @@ class GNNEngine:
                     hits[name] = (view, m)
             if reach := js_wrapper_sinks(fn.source_text, hits):
                 helpers[t] = reach
+        callers_of: dict[int, list[int]] = defaultdict(list)
+        for s, t in calls:
+            callers_of[t].append(s)
+        analysed: dict[int, JsCaller] = {}
+        changed = sorted(helpers)
         for _ in range(3):  # shortcut: helper chains up to 4 calls deep, as for Python
-            grew = False
-            for s, t in calls:
-                if t not in helpers:
-                    continue
-                fed, reach = js_wrapper_calls(
-                    functions[s].source_text, functions[t].function_name, helpers[t]
-                )
-                for kind in sorted(fed - set(signal_names[s])):
-                    signal_names[s].append(kind)
-                    sev_lists[s].append(_SEV[kind])
-                    taints[s][kind] = "tainted"
-                    graph.nodes[functions[s].id].features["taint"] = taints[s]
-                own = helpers.get(s, {})
-                merged = {k: own.get(k, set()) | reach.get(k, set()) for k in {*own, *reach}}
-                if merged != own:
-                    helpers[s] = merged
-                    grew = True
-            if not grew:
+            grown: set[int] = set()
+            for t in changed:
+                for s in callers_of[t]:
+                    caller = analysed.get(s)
+                    if caller is None:
+                        caller = analysed[s] = JsCaller(functions[s].source_text)
+                    fed, reach = caller.feed(functions[t].function_name, helpers[t])
+                    for kind in sorted(fed - set(signal_names[s])):
+                        signal_names[s].append(kind)
+                        sev_lists[s].append(_SEV[kind])
+                        taints[s][kind] = "tainted"
+                        graph.nodes[functions[s].id].features["taint"] = taints[s]
+                    own = helpers.get(s, {})
+                    merged = {k: own.get(k, set()) | reach.get(k, set()) for k in {*own, *reach}}
+                    if merged != own:
+                        helpers[s] = merged
+                        grown.add(s)
+            if not grown:
                 break
+            changed = sorted(grown)
 
     # ── scoring ─────────────────────────────────────────
     @staticmethod

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -34,28 +35,34 @@ GATE = 0.5 - 1e-9
 
 def fetch(rows: list[dict[str, Any]], data: Path) -> None:
     """Write every row's pre-fix files under ``data/<i>/``."""
+    with ThreadPoolExecutor(6) as ex:
+        list(ex.map(lambda r: fetch_one(r, data), rows))
+
+
+def fetch_one(r: dict[str, Any], data: Path) -> None:
+    """One row, atomically: the folder appears only when every file is in it."""
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
-    for r in rows:
-        out = data / str(r["i"])
-        if out.exists():
-            continue
-        with tempfile.TemporaryDirectory() as tmp:
+    done = data / str(r["i"])
+    out = data / f"{r['i']}.part"  # renamed when complete: a killed fetch is redone
+    if done.exists():
+        return
+    with tempfile.TemporaryDirectory() as tmp:
 
-            def git(*a: str) -> bytes:
-                cmd = ["git", "--git-dir", tmp, "-c", "protocol.allow=never"]
-                cmd += ["-c", "protocol.https.allow=always", *a]
-                return subprocess.run(
-                    cmd, capture_output=True, check=True, timeout=180, env=env
-                ).stdout
+        def git(*a: str) -> bytes:
+            cmd = ["git", "--git-dir", tmp, "-c", "protocol.allow=never"]
+            cmd += ["-c", "protocol.https.allow=always", *a]
+            return subprocess.run(cmd, capture_output=True, check=True, timeout=180, env=env).stdout
 
-            git("init", "--bare", "-q")
-            url = f"https://github.com/{r['repo']}.git"
-            git("fetch", "-q", "--depth", "2", "--no-tags", url, r["commit"])
-            for p in r["hunks"]:
-                if ".." in p.split("/") or p.startswith("/"):
-                    raise ValueError(f"unsafe path in split.json: {p}")
-                (out / p).parent.mkdir(parents=True, exist_ok=True)
-                (out / p).write_bytes(git("cat-file", "blob", f"{r['commit']}^:{p}"))
+        git("init", "--bare", "-q")
+        git("remote", "add", "origin", f"https://github.com/{r['repo']}.git")
+        git("fetch", "-q", "--depth", "2", "--no-tags", "--filter=blob:limit=1500001",
+            "origin", r["commit"])  # fmt: skip
+        for p in r["hunks"]:
+            if ".." in p.split("/") or p.startswith("/"):
+                raise ValueError(f"unsafe path in split.json: {p}")
+            (out / p).parent.mkdir(parents=True, exist_ok=True)
+            (out / p).write_bytes(git("cat-file", "blob", f"{r['commit']}^:{p}"))
+    out.rename(done)
 
 
 def overlaps(lo: int, hi: int, hunks: list[list[int]]) -> bool:
@@ -65,6 +72,8 @@ def overlaps(lo: int, hi: int, hunks: list[list[int]]) -> bool:
 
 def score_one(row: dict[str, Any], root: Path) -> dict[str, Any]:
     """strict / one-hop verdict for one fix commit."""
+    if not root.is_dir():
+        raise FileNotFoundError(f"{root}: run with --fetch")  # never score it as a miss
     parsed: dict[str, Any] = {}
     findings, _, base = run_check(root.resolve(), None, 0, parsed=parsed)
     graph = parsed["graph"]
@@ -151,13 +160,14 @@ def main() -> None:
     warnings.simplefilter("ignore", SyntaxWarning)  # raised while parsing the fetched files
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data", type=Path, help="directory holding one folder per split row")
-    ap.add_argument("--split", choices=["dev", "test", "all"], default="dev")
+    ap.add_argument("--split", choices=["dev", "test", "fresh", "all"], default="dev")
     ap.add_argument("--fetch", action="store_true")
     ap.add_argument("--out", type=Path, help="write per-commit results as JSON")
     ap.add_argument("--clean", type=Path, nargs="*", default=[])
     args = ap.parse_args()
     if args.data:
-        rows = json.loads((HERE / "split.json").read_text())
+        name = "fresh.json" if args.split == "fresh" else "split.json"
+        rows = json.loads((HERE / name).read_text())
         rows = [r for r in rows if args.split in ("all", r["split"])]
         if args.fetch:
             fetch(rows, args.data)

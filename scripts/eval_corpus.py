@@ -37,8 +37,7 @@ CLASS_OF = {
     "hardcoded_secret": "hardcoded_secret", "hardcoded_credentials": "hardcoded_secret",
     "tls_verify_off": "verify_disabled",
     "path_prefix_check": "path_traversal", "archive_slip": "path_traversal",
-    "tar_extractall": "path_traversal", "unsafe_model_load": "deserialization",
-    "expr_eval": "code_injection", "xml_entities": "xxe",
+    "expr_eval": "code_injection",
 }  # fmt: skip
 
 

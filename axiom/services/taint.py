@@ -32,7 +32,8 @@ SINKS = REQUEST_SINKS | {
     "eval_call", "exec_call", "os_system", "shell_true", "sql_format", "sql_concat",
     "pickle_load", "yaml_unsafe_load", "path_traversal", "js_dynamic_code",
     "js_child_process", "c_system", "java_exec", "go_exec_command", "rust_command",
-    "js_deserialize", "shell_c", "template_write",
+    "js_deserialize", "shell_c", "template_write", "path_prefix_check", "archive_slip",
+    "expr_eval",
 }  # fmt: skip
 # The one definition of the DOM HTML sinks: the signal regexes and `constant_html_writes`
 # are both built from these names, so the literal-only proof never knows fewer sinks.
@@ -43,10 +44,13 @@ _HTML_PROP_WRITE = rf"\.(?:{_HTML_PROPS})\s*=(?!=)"
 INNER_HTML_RX = rf"{_HTML_PROP_WRITE}|\bdocument\.write\s*\(|\b{_HTML_JSX}\b"
 DOM_XSS_RX = rf"{_HTML_PROP_WRITE}|\b(?:{_HTML_CALLS})\s*\("
 # Sinks whose regex is only a pre-filter: no qualifying call in the AST means no finding.
-_AST_CONFIRMED = frozenset({"shell_c", "template_write"})
+_AST_CONFIRMED = frozenset(
+    {"shell_c", "template_write", "path_prefix_check", "archive_slip", "expr_eval"}
+)
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 _JINJA_RX = re.compile(r"\{%-?\s*(?:extends|block|include|if|for|set|macro|import)\b")
 CONSTANT_FACTOR = 0.35  # constant-only sinks become a below-gate "hygiene" finding
+UNPINNED_FACTOR = 0.7  # unsafe only on some library versions: one band down, still reported
 
 _PATH_FNS = frozenset({"open", "join", "Path", "File", "readFile"})
 
@@ -229,6 +233,25 @@ def _taints(e: ast.AST, tainted: set[str], html: bool = False) -> bool:
     return any(_taints(c, tainted, html) for c in ast.iter_child_nodes(e))
 
 
+def _injected(args: ast.arguments) -> set[str]:
+    """Parameters the framework fills itself (`db = Depends(..)`, `Annotated[X, Depends(..)]`)."""
+    positional = (*args.posonlyargs, *args.args)
+    pairs = list(
+        zip(positional[len(positional) - len(args.defaults) :], args.defaults, strict=True)
+    )
+    pairs += [(a, d) for a, d in zip(args.kwonlyargs, args.kw_defaults, strict=True) if d]
+    pairs += [(a, a.annotation) for a in (*positional, *args.kwonlyargs) if a.annotation]
+    return {
+        a.arg
+        for a, value in pairs
+        if any(
+            isinstance(x, ast.Call)
+            and _dotted(x.func).rsplit(".", 1)[-1] in ("Depends", "Security")
+            for x in ast.walk(value)
+        )
+    }
+
+
 def _tainted_names(nodes: list[ast.AST], seed: frozenset[str] = frozenset()) -> set[str]:
     """Names (transitively) assigned from request data; route-handler parameters count too."""
     tainted: set[str] = set(seed)
@@ -247,7 +270,7 @@ def _tainted_names(nodes: list[ast.AST], seed: frozenset[str] = frozenset()) -> 
                 for m in _TYPED_PARAM.findall(a.value)
             }
             params = (*f.args.posonlyargs, *f.args.args, *f.args.kwonlyargs)
-            tainted |= {a.arg for a in params} - typed
+            tainted |= {a.arg for a in params} - typed - _injected(f.args)
     pairs: list[tuple[ast.AST, ast.AST]] = []
     for n in nodes:
         if isinstance(n, ast.Assign):
@@ -279,15 +302,44 @@ def _app_root(args: list[ast.expr]) -> bool:
     return _dotted(a.func if isinstance(a, ast.Call) else a).endswith(("getcwd", "root_path"))
 
 
-def _internal_url(c: ast.Call) -> bool:
-    """`redirect(url_for("view", ...))` / `reverse("view")`: the target is a fixed app route."""
-    a = c.args[0] if c.args else None
-    return (
+def _internal_url(c: ast.Call, nodes: list[ast.AST], tainted: set[str]) -> bool:
+    """`redirect(url_for("view"))`, or a target whose scheme and host the code itself writes."""
+    a = c.args[0] if c.args else next((k.value for k in c.keywords if k.arg == "url"), None)
+    if isinstance(a, ast.Name):  # one local assignment: `url = f"{settings.front}/#{token}"`
+        bound = [
+            n.value
+            for n in nodes
+            if isinstance(n, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == a.id for t in n.targets)
+        ]
+        a = bound[0] if len(bound) == 1 else a
+    if (
         isinstance(a, ast.Call)
         and isinstance(a.func, ast.Name)
         and a.func.id in ("url_for", "reverse")
         and bool(a.args)
         and isinstance(a.args[0], ast.Constant)
+    ):
+        return True
+    if isinstance(a, ast.JoinedStr):
+        parts: list[ast.expr] = list(a.values)
+    elif isinstance(a, ast.BinOp) and isinstance(a.op, ast.Add):
+        parts = [a.right]
+        while isinstance(a.left, ast.BinOp) and isinstance(a.left.op, ast.Add):
+            a = a.left
+            parts.insert(0, a.right)
+        parts.insert(0, a.left)
+    else:
+        return False
+    head = parts[0]
+    if isinstance(head, ast.Constant):
+        return bool(_FIXED_URL.match(f'"{head.value}'))
+    base = head.value if isinstance(head, ast.FormattedValue) else head
+    rest = parts[1] if len(parts) > 1 else None  # must not extend the host (`{base}{path}`)
+    return not _taints(base, tainted) and (
+        rest is None
+        or isinstance(rest, ast.Constant)
+        and str(rest.value).startswith(("/", "?", "#"))
     )
 
 
@@ -374,7 +426,7 @@ def _request_verdict(
         )
     if kind == "open_redirect":
         return any(
-            (last(c) in PY_REDIRECTS and arg(c, 0, "url") and not _internal_url(c))
+            (last(c) in PY_REDIRECTS and arg(c, 0, "url") and not _internal_url(c, nodes, t))
             or (last(c) == "send_header" and _is_header(c, "location") and arg(c, 1))
             for c in calls
         )
@@ -704,9 +756,180 @@ def _template_writes(nodes: list[ast.AST], calls: list[ast.Call]) -> list[list[a
     return out
 
 
+def _resolved(e: ast.AST, imports: dict[str, str]) -> str:
+    """``e`` as a dotted name with its first part read through the file's imports."""
+    head, dot, rest = _dotted(e).partition(".")
+    return imports.get(head, head) + dot + rest
+
+
+def _bindings(nodes: list[ast.AST]) -> dict[str, list[ast.expr]]:
+    out: dict[str, list[ast.expr]] = {}
+    for n in nodes:
+        if isinstance(n, ast.Assign):
+            for t in n.targets:
+                if isinstance(t, ast.Name):
+                    out.setdefault(t.id, []).append(n.value)
+    return out
+
+
+_PATH_NAMED = re.compile(r"(?i)file|path|dir|dest|dst|target|full|real|abs|root")
+_URL_NAMED = re.compile(r"(?i)url|uri|route|href|path_info")
+_DIR_NAMED = re.compile(r"(?i)dir|root|base|folder|cwd")
+_PATH_BUILDERS = ("realpath", "abspath", "normpath", "resolve", "joinpath")
+
+
+def _path_like(e: ast.AST, bound: dict[str, list[ast.expr]], seen: frozenset[str]) -> bool:
+    """Is ``e`` a file system path: built by path code, or named like one?"""
+    if isinstance(e, ast.Call):
+        last = _dotted(e.func).rsplit(".", 1)[-1] or getattr(e.func, "attr", "")
+        if last in _PATH_BUILDERS:
+            return True
+        return last in ("str", "fspath") and bool(e.args) and _path_like(e.args[0], bound, seen)
+    if isinstance(e, ast.BinOp):
+        return isinstance(e.op, ast.Div)
+    name = _dotted(e).rsplit(".", 1)[-1]
+    if not name or _URL_NAMED.search(name):
+        return False
+    if _PATH_NAMED.search(name):
+        return True
+    return name not in seen and any(
+        _path_like(v, bound, seen | {name}) for v in bound.get(name, ())
+    )
+
+
+def _sep_ended(e: ast.AST, bound: dict[str, list[ast.expr]], seen: frozenset[str]) -> bool:
+    """Does the string ``e`` end with a path separator, so a sibling can't share the prefix?"""
+    if isinstance(e, ast.Constant):
+        return isinstance(e.value, str) and e.value.endswith(("/", "\\"))
+    if isinstance(e, ast.JoinedStr):
+        return bool(e.values) and _sep_ended(e.values[-1], bound, seen)
+    if isinstance(e, ast.FormattedValue):
+        return _sep_ended(e.value, bound, seen)
+    if isinstance(e, ast.BinOp):
+        return isinstance(e.op, ast.Add) and _sep_ended(e.right, bound, seen)
+    if _dotted(e).rsplit(".", 1)[-1] == "sep":
+        return True
+    if isinstance(e, ast.Call):  # os.path.join(root, "")
+        last = e.args[-1] if e.args else None
+        return isinstance(last, ast.Constant) and last.value == ""
+    if isinstance(e, ast.Name) and e.id not in seen:
+        values = bound.get(e.id, [])
+        return bool(values) and all(_sep_ended(v, bound, seen | {e.id}) for v in values)
+    return False
+
+
+def _prefix_checks(
+    nodes: list[ast.AST], calls: list[ast.Call], const: set[str], imports: dict[str, str]
+) -> list[list[ast.expr]]:
+    """`path.startswith(base)` / `os.path.commonprefix(..)` containment on a bare prefix."""
+    bound = _bindings(nodes)
+    out: list[list[ast.expr]] = []
+    for c in calls:
+        if _resolved(c.func, imports) == "os.path.commonprefix":
+            if c.args and not _is_const(c.args[0], const):
+                out.append([c.args[0]])
+        elif isinstance(c.func, ast.Attribute) and c.func.attr == "startswith" and len(c.args) == 1:
+            prefix = c.args[0]
+            named = prefix.args[0] if isinstance(prefix, ast.Call) and prefix.args else prefix
+            if (
+                _DIR_NAMED.search(_dotted(named).rsplit(".", 1)[-1])
+                and not _is_const(prefix, const)
+                and not _sep_ended(prefix, bound, frozenset())
+                and _path_like(c.func.value, bound, frozenset())
+            ):
+                out.append([prefix])
+    return out
+
+
+_ARCHIVE_OWNERS = frozenset({"member", "info", "zipinfo", "tarinfo"})
+_CHECK_NAMED = re.compile(r"(?i)within|contain|inside|is_safe|safe_path|check_path")
+_UPLOAD_OWNERS = frozenset({"file", "upload", "f"})
+_NAME_ONLY = frozenset({"basename", "secure_filename", "extname"})
+_CONTAINMENT = frozenset(
+    {"is_relative_to", "relative_to", "commonpath", "commonprefix", "startswith"}
+)
+
+
+def _entry_name(e: ast.AST) -> bool:
+    """Does ``e`` carry an archive or upload entry name that was not cut to a bare file name?"""
+    if isinstance(e, ast.Call) and _dotted(e.func).rsplit(".", 1)[-1] in _NAME_ONLY:
+        return False
+    if isinstance(e, ast.Attribute):
+        owner = _dotted(e.value).rsplit(".", 1)[-1]
+        if (
+            e.attr == "linkname"
+            or e.attr in ("name", "filename")
+            and owner in _ARCHIVE_OWNERS
+            or e.attr == "filename"
+            and owner in _UPLOAD_OWNERS | {"zipinfo"}
+        ):
+            return True
+    return any(_entry_name(c) for c in ast.iter_child_nodes(e))
+
+
+def _archive_joins(
+    nodes: list[ast.AST], calls: list[ast.Call], imports: dict[str, str]
+) -> list[list[ast.expr]]:
+    """`os.path.join(dest, member.name)` whose result is never checked to stay inside."""
+    out: list[list[ast.expr]] = []
+    for c in calls:
+        if _resolved(c.func, imports) != "os.path.join" or not any(map(_entry_name, c.args[1:])):
+            continue
+        if _entry_name(c.args[0]):  # a path inside the archive, not a destination on disk
+            continue
+        holders: set[str] = set()
+        for n in sorted((n for n in nodes if isinstance(n, ast.Assign)), key=lambda n: n.lineno):
+            if any(
+                x is c or isinstance(x, ast.Name) and x.id in holders for x in ast.walk(n.value)
+            ):
+                holders |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+        contained = any(
+            _CHECK_NAMED.search(_dotted(k.func).rsplit(".", 1)[-1])
+            or getattr(k.func, "attr", "") in _CONTAINMENT
+            for k in calls
+            if any(x is c or isinstance(x, ast.Name) and x.id in holders for x in ast.walk(k))
+        )
+        if not contained:
+            out.append(list(c.args[1:]))
+    return out
+
+
+def _expr_evals(calls: list[ast.Call], imports: dict[str, str]) -> list[list[ast.expr]]:
+    """`sympify(x)` / `parse_expr(x)`: sympy evaluates the string as Python."""
+    out: list[list[ast.expr]] = []
+    for c in calls:
+        name = _resolved(c.func, imports)
+        if name.rsplit(".", 1)[-1] in ("sympify", "parse_expr") and (
+            "." not in name or name.startswith("sympy.")
+        ):
+            out.append(c.args[:1])
+    return out
+
+
+def _unpinned_lxml(calls: list[ast.Call], const: set[str], imports: dict[str, str]) -> bool:
+    """An lxml parser that leaves `resolve_entities` to the library: lxml < 5 then reads
+    external entities. A parse of fixed input only is not reported."""
+    built = any(
+        _resolved(c.func, imports) in ("lxml.etree.XMLParser", "etree.XMLParser")
+        and not any(k.arg == "resolve_entities" for k in c.keywords)
+        for c in calls
+    )
+    inputs = [
+        c.args[0]
+        for c in calls
+        if c.args and _dotted(c.func).rsplit(".", 1)[-1] in ("parse", "fromstring", "XML")
+    ]
+    return built and not (inputs and all(_is_const(a, const) for a in inputs))
+
+
 def _python_taint(
-    text: str, kinds: list[str], decorators: list[str], sql_names: frozenset[str] = frozenset()
+    text: str,
+    kinds: list[str],
+    decorators: list[str],
+    sql_names: frozenset[str] = frozenset(),
+    imports: dict[str, str] | None = None,
 ) -> dict[str, str]:
+    imports = imports or {}
     try:
         tree = ast.parse(textwrap.dedent("\n".join([*decorators, text])))
     except (SyntaxError, ValueError, RecursionError):
@@ -720,8 +943,16 @@ def _python_taint(
         if kind in REQUEST_SINKS:
             verdict = _request_verdict(kind, tree, const, nodes, calls, tainted)
             out[kind] = "tainted" if verdict else "safe"
+            if kind == "xxe" and not verdict and _unpinned_lxml(calls, const, imports):
+                out[kind] = "unpinned"
             continue
-        if kind == "sql_concat":
+        if kind == "path_prefix_check":
+            hits = _prefix_checks(nodes, calls, const, imports)
+        elif kind == "archive_slip":
+            hits = _archive_joins(nodes, calls, imports)
+        elif kind == "expr_eval":
+            hits = _expr_evals(calls, imports)
+        elif kind == "sql_concat":
             hits = _sql_builds(nodes, sql_names)
         elif kind == "template_write":
             hits = _template_writes(nodes, calls)
@@ -789,26 +1020,25 @@ _ASSIGN_RX = re.compile(
 _IDENT_RX = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*")
 
 
+@functools.lru_cache(maxsize=4096)  # helper analysis asks about the same arguments repeatedly
+def _js_code(raw: str) -> tuple[str, frozenset[str]]:
+    """``raw`` with string literals dropped (interpolations kept), and the names it reads."""
+    code = _STR_RX.sub('""', raw) + " " + " ".join(_INTERP_RX.findall(raw))
+    return code, frozenset(_IDENT_RX.findall(code))
+
+
 def _js_sees(raw: str, tainted: set[str] | frozenset[str], src: re.Pattern[str] = _JS_SRC) -> bool:
     """Does ``raw`` (string literals ignored) read a source (``src``) or a derived name?"""
-    code = _STR_RX.sub('""', raw) + " " + " ".join(_INTERP_RX.findall(raw))
-    return bool(src.search(code)) or any(i in tainted for i in _IDENT_RX.findall(code))
+    code, names = _js_code(raw)
+    return not names.isdisjoint(tainted) or bool(src.search(code))
 
 
 _NEVER = re.compile(r"(?!)")  # no source: only the seeded names count
 
-
-@functools.lru_cache(maxsize=32)
-def _js_derived(text: str, seed: frozenset[str]) -> frozenset[str]:
-    """Names assigned (transitively) from the names in ``seed``."""
-    tainted = set(seed)
-    _propagate(text, tainted, _NEVER)
-    return frozenset(tainted)
-
-
 _OPEN, _CLOSE = "([{", ")]}"
 
 
+@functools.lru_cache(maxsize=16)  # read-only: a caller is asked for its bindings twice
 def _assignments(text: str) -> list[tuple[list[str], str]]:
     """(bound names, right-hand side) pairs; an unclosed bracket runs on to its close."""
     out = []
@@ -823,35 +1053,74 @@ def _assignments(text: str) -> list[tuple[list[str], str]]:
     return out
 
 
-def _propagate(text: str, tainted: set[str], src: re.Pattern[str]) -> None:
-    assigns = _assignments(text)
+def _propagate(
+    assigns: list[tuple[list[str], str]], tainted: set[str], src: re.Pattern[str]
+) -> None:
     for _ in range(4):  # shortcut: bounded propagation depth, enough for handler-sized code
         for names, rhs in assigns:
             if _js_sees(rhs, tainted, src):
                 tainted.update(names)
 
 
+def _derived(assigns: list[tuple[list[str], str]], names: list[str]) -> frozenset[str]:
+    """``names`` and everything assigned (transitively) from them."""
+    tainted = set(names)
+    reads = [(bound, _js_code(rhs)[1]) for bound, rhs in assigns]
+    for _ in range(4):  # same depth as `_propagate`
+        for bound, used in reads:
+            if not used.isdisjoint(tainted):
+                tainted.update(bound)
+    return frozenset(tainted)
+
+
 @functools.lru_cache(maxsize=8)
 def _js_tainted(text: str, src: re.Pattern[str] = _JS_SRC) -> frozenset[str]:
     """Names assigned (transitively) from ``src`` data; computed once per function text."""
     tainted: set[str] = set(JS_PARAM_SOURCE.findall(text)) if src is _JS_SRC else set()
-    _propagate(text, tainted, src)
+    _propagate(_assignments(text), tainted, src)
     return frozenset(tainted)
 
 
-def _js_request_verdict(kind: str, text: str, region: str) -> bool:
-    """JS/TS request-flow sink: tainted when the call arguments derive from `req.*`."""
+_STATUS_ARG = re.compile(r"^\s*(?:30\d\s*,\s*)?(?:\{\s*[\"']?[Ll]ocation[\"']?\s*:\s*)?")
+# `/path..` (never `//host` or `/\\host`), a complete `https://host/`, or the page's own origin
+_FIXED_URL = re.compile(
+    r"(?:[\"'`]/[^/\\\"'`$]|[\"'`]https?://[\w.-]+(?::\d+)?[/?#]|[\"'`][?#]"
+    r"|(?:window\.)?location\.origin\s*\+)"
+)
+
+
+def _js_internal_url(text: str, region: str) -> bool:
+    """Does the redirect target start with a fixed path or origin written in the code?"""
+    target = region[_STATUS_ARG.match(region).end() :].lstrip()  # type: ignore[union-attr]
+    if name := re.match(r"([A-Za-z_$][\w$]*)\s*(?:[)};,\n]|$)", target):
+        bound = [rhs for names, rhs in _assignments(text) if names == [name[1]]]
+        if len(bound) == 1:
+            target = bound[0].lstrip()
+    return bool(_FIXED_URL.match(target))
+
+
+def _js_request_verdict(
+    kind: str, text: str, region: str, seeded: frozenset[str] | None = None
+) -> bool:
+    """JS/TS request-flow sink: tainted when the call arguments derive from `req.*`, or, with
+    ``seeded``, from those names (a helper's parameter and what is assigned from it)."""
+
+    def sees(raw: str, src: re.Pattern[str] = _JS_SRC) -> bool:
+        if seeded is not None:
+            return _js_sees(raw, seeded, _NEVER)
+        return _js_sees(raw, _js_tainted(text, src), src)
+
     if kind == "dom_xss":
         # `cond ? a : b`: a source only in the condition picks a branch, it isn't written
         region = re.split(r"\?(?![.?])", _JS_HTML_SANITIZER.sub("0", region), maxsplit=1)[-1]
-        return _js_sees(region, _js_tainted(text, _DOM_SRC), _DOM_SRC)
-    tainted = _js_tainted(text)
-    if kind == "open_redirect" and _js_sees(
-        region, _js_tainted(text, JS_DOM_REDIRECT_SOURCE), JS_DOM_REDIRECT_SOURCE
-    ):
-        return True
+        return sees(region, _DOM_SRC)
+    if kind == "open_redirect":
+        if _js_internal_url(text, region):
+            return False
+        if sees(region, JS_DOM_REDIRECT_SOURCE):
+            return True
     if kind == "xxe":
-        return bool(re.search(r"\bnoent\s*:\s*true", region))
+        return bool(re.search(r"\bnoent\s*:\s*true", region)) and (seeded is None or sees(region))
     if kind == "xss":
         if not _HTML_RX.search(region):
             return False
@@ -860,7 +1129,7 @@ def _js_request_verdict(kind: str, text: str, region: str) -> bool:
         return True  # Mongo runs $where as JavaScript: any interpolation is code injection
     if kind == "nosql_injection" and (re.search(r"(?<!\$)\bwhere\s*:|=>|\bfunction\b", region)):
         return False  # Sequelize `{where: ...}` is parameterized SQL; Array.find takes a callback
-    return _js_sees(region, tainted)
+    return sees(region)
 
 
 def _split_args(text: str, start: int) -> list[str]:
@@ -920,37 +1189,51 @@ def js_wrapper_sinks(text: str, hits: dict[str, tuple[str, re.Match[str]]]) -> J
     """Which parameters of the JS/TS function ``text`` flow into its request sinks ``hits``."""
     out: JsHelper = {}
     params = _js_params(text)
+    derived: dict[str, list[frozenset[str]]] = {}
     for kind, (view, m) in hits.items():
+        if view not in derived:
+            assigns = _assignments(view)
+            derived[view] = [_derived(assigns, names) for names in params]
         regions = [_region(view, mm, kind) for mm in m.re.finditer(view)]
-        for pos, names in enumerate(params):
-            seed = frozenset(names)
-            tainted = seed | _js_derived(view, seed)
-            if names and any(_js_sees(r, tainted, _NEVER) for r in regions):
+        for pos, seen in enumerate(derived[view]):
+            if seen and any(_js_request_verdict(kind, view, r, seen) for r in regions):
                 out.setdefault(kind, set()).add(pos)
     return out
 
 
-def js_wrapper_calls(text: str, name: str, helper: JsHelper) -> tuple[set[str], JsHelper]:
-    """``text`` calling ``name``: (kinds fed with request data, kinds fed by its own params)."""
-    fed: set[str] = set()
-    reach: JsHelper = {}
-    params = _js_params(text)
-    request = _js_tainted(text)
-    for m in re.finditer(rf"(?<![\w$]){re.escape(name)}\s*(?:<[^<>()]*>)?\(", text):
-        if re.search(r"\bfunction\s+$", text[: m.start()]):
-            continue
-        args = _split_args(text, m.end())
-        for kind, positions in helper.items():
-            for i in positions:
-                if i >= len(args):
-                    continue
-                if _js_sees(args[i], request):
-                    fed.add(kind)
-                for pos, names in enumerate(params):
-                    seed = frozenset(names)
-                    if names and _js_sees(args[i], seed | _js_derived(text, seed), _NEVER):
-                        reach.setdefault(kind, set()).add(pos)
-    return fed, reach
+_CALL_RX = re.compile(r"(?<![\w$])([A-Za-z_$][\w$]*)\s*(?:<[^<>()]*>)?\(")
+
+
+class JsCaller:
+    """One JS/TS function as a caller: analysed once, then asked about each helper it calls."""
+
+    def __init__(self, text: str) -> None:
+        assigns = _assignments(text)
+        self.request = _js_tainted(text)
+        self.params = [_derived(assigns, names) for names in _js_params(text)]
+        self.calls: dict[str, list[list[str]]] = {}
+        for m in _CALL_RX.finditer(text):
+            if not re.search(r"\bfunction\s+$", text[max(0, m.start() - 16) : m.start()]):
+                self.calls.setdefault(m[1], []).append(_split_args(text, m.end()))
+
+    def feed(self, name: str, helper: JsHelper) -> tuple[set[str], JsHelper]:
+        """Calls of ``name``: (kinds fed with request data, kinds fed by own parameters)."""
+        fed: set[str] = set()
+        reach: JsHelper = {}
+        for args in self.calls.get(name, ()):
+            for kind, positions in helper.items():
+                for i in positions:
+                    if i >= len(args):
+                        continue
+                    arg = args[i]
+                    if kind in ("xss", "dom_xss"):
+                        arg = _JS_HTML_SANITIZER.sub("0", arg)
+                    if _js_sees(arg, self.request):
+                        fed.add(kind)
+                    for pos, seen in enumerate(self.params):
+                        if seen and _js_sees(arg, seen, _NEVER):
+                            reach.setdefault(kind, set()).add(pos)
+        return fed, reach
 
 
 def _has_data(raw: str) -> bool:
@@ -1029,10 +1312,11 @@ def analyze(
     matches: dict[str, tuple[str, re.Match[str]]],
     decorators: list[str] | None = None,
     sql_consts: list[str] | None = None,
+    imports: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Map each matched sink signal to "tainted" or "constant"."""
     if language == "python":
-        return _python_taint(text, kinds, decorators or [], frozenset(sql_consts or ()))
+        return _python_taint(text, kinds, decorators or [], frozenset(sql_consts or ()), imports)
     return _token_taint({k: matches[k] for k in kinds if k in matches}) | {
         k: "tainted" for k in kinds if k not in matches
     }

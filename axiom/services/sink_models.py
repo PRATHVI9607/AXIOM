@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 _JS = ("javascript", "typescript")
 
@@ -55,87 +55,108 @@ PY_CLIENT_NAMES = frozenset({"session", "client", "http_client"})
 PY_CLIENT_METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "request", "fetch"})
 
 # `import requests as r` / `import subprocess as sp`: modules whose sink rules name them
-PY_ALIASED_MODULES = frozenset(
-    {"requests", "httpx", "subprocess", "os", "pickle", "yaml", "torch", "joblib", "ssl"}
-)
+PY_ALIASED_MODULES = frozenset({"requests", "httpx", "subprocess", "os", "pickle", "yaml", "ssl"})
 
 
-class Guarded:
-    """Regex sink that also needs evidence elsewhere in the function, or lacks a guard."""
+class Checked:
+    """Regex sink whose matches must also pass ``ok(text, match)``."""
 
-    def __init__(self, sink: str, need: str = "", forbid: str = "") -> None:
+    def __init__(self, sink: str, ok: Callable[[str, re.Match[str]], bool]) -> None:
         self.sink = re.compile(sink)
-        self.need = re.compile(need) if need else None
-        self.forbid = re.compile(forbid) if forbid else None
-
-    def _open(self, text: str) -> bool:
-        # the sink first: it is rarer than its context, and most functions have neither
-        return (
-            bool(self.sink.search(text))
-            and (self.need is None or bool(self.need.search(text)))
-            and (self.forbid is None or not self.forbid.search(text))
-        )
+        self.ok = ok
 
     def search(self, text: str) -> re.Match[str] | None:
-        """First sink occurrence, or None when the function's context rules it out."""
-        return self.sink.search(text) if self._open(text) else None
+        """First qualifying occurrence."""
+        return next(self.finditer(text), None)
 
     def finditer(self, text: str) -> Iterator[re.Match[str]]:
-        """Every sink occurrence, under the same context rule."""
-        return self.sink.finditer(text) if self._open(text) else iter(())
+        """Every qualifying occurrence."""
+        return (m for m in self.sink.finditer(text) if self.ok(text, m))
 
 
 _Req = tuple[tuple[bool, tuple[str, ...]], ...]
-Matcher = re.Pattern[str] | Guarded
+Matcher = re.Pattern[str] | Checked
 # (signal, severity, languages, matcher, needs string literals, prefilter)
 ExtraRule = tuple[str, float, tuple[str, ...], Matcher, bool, _Req]
 
 
-def _need(*lits: str, also: tuple[str, ...] = ()) -> _Req:
-    """One of ``lits`` (and one of ``also``) must be in the text before the regex runs."""
-    return ((False, lits), (False, also)) if also else ((False, lits),)
+def _need(*lits: str) -> _Req:
+    """One of ``lits`` must be in the text before the regex runs."""
+    return ((False, lits),)
 
 
-# String-prefix containment (`/srv/a-evil` starts with `/srv/a`): no separator appended.
-_PY_PREFIX = Guarded(
-    r"\b(?:str|os\.path\.(?:realpath|abspath|normpath))\s*\((?:[^()\n]|\([^()\n]*\))*\)"
-    r"\s*\.startswith\s*\((?![^\n]*(?:\bsep\b|\+|[\"']/))"
-    r"|\bos\.path\.commonprefix\s*\(",
-    # a containment check guards an access or rejects: a lookup loop does neither
-    need=r"\braise\b|\babort\s*\(|\bopen\s*\(|\bsend_file\b|\bFileResponse\b|\.exists\s*\("
-    r"|\bunlink\b|\brmtree\b|\bmakedirs\b|\breturn\s+(?:None|False)\b",
+# String-prefix containment (`/srv/a-evil` starts with `/srv/a`). A containment check guards an
+# access or rejects: a lookup loop does neither. The verdict itself is AST-based (taint.py).
+_PY_GUARDS = re.compile(
+    r"\braise\b|\babort\s*\(|\bopen\s*\(|\bsend_file\b|\bFileResponse\b|\.exists\s*\("
+    r"|\bunlink\b|\brmtree\b|\bmakedirs\b|\breturn\s+(?:None|False)\b"
 )
-_NO_SEP = r"(?![^;\n]*(?:\bsep\b|\+|[\"']/))"  # no separator appended to the prefix
-# anything against a `..dir` / `..root`
-_JS_PREFIX_DIR = Guarded(
-    r"(?<![\w$.])(?![\w$]*(?i:url|pathname|route))[\w$]+\s*\.startsWith\s*\("
-    r"(?=\s*[\w$]*(?:[Dd]ir|[Rr]oot|cwd)[\w$]*\s*\))" + _NO_SEP
+_JS_PATHISH = re.compile(r"(?i)file|path|dir|dest|dst|target|full|real|abs|root")
+_JS_DIRISH = re.compile(r"(?i)dir|root|cwd|base|folder|path|dest|target")
+_JS_URLISH = re.compile(r"(?i)url|pathname|route|href")
+_JS_PATH_BUILT = re.compile(r"\.path\b|\b(?:join|resolve|normalize|realpath\w*)\s*\(")
+_JS_SEP_END = re.compile(r"(?:\bsep|[\\/][\"'`])\s*$")
+_JS_FS = re.compile(
+    r"\bfs\b|\bfsp\b|\b(?:readFile|writeFile|createReadStream|createWriteStream|mkdirp?|unlink|"
+    r"sendFile)\w*\s*\(|\b(?:path\.)?(?:join|resolve)\s*\("
 )
-# a path-named subject against a directory, in a function that touches the file system
-_JS_PREFIX_PATH = Guarded(
-    r"(?<![\w$.])(?![\w$]*(?i:url|pathname|route))[\w$]*(?i:file|path|dir|dest|dst|target)[\w$]*"
-    r"\s*\.startsWith\s*\((?=[^;\n]*(?i:dir|root|base|path|folder|cwd))" + _NO_SEP,
-    need=r"\bfs\b|\bfsp\b|\b(?:readFile|writeFile|createReadStream|createWriteStream|mkdirp?|"
-    r"unlink|sendFile)\w*\s*\(|\b(?:path\.)?(?:join|resolve)\s*\(",
+_JS_ARGS = r"((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)"  # to the matching `)`, two levels deep
+
+
+def _js_bound(text: str, name: str) -> str:
+    """Right-hand side of the only `name = ..` in ``text`` ("" when none or several)."""
+    found = re.findall(rf"(?<![\w$.]){re.escape(name)}\s*=(?![=>])\s*([^;\n]*)", text)
+    return found[0] if len(found) == 1 else ""
+
+
+def _js_prefix_check(text: str, m: re.Match[str]) -> bool:
+    """`subject.startsWith(dir)`: a path-named subject, a directory without a separator."""
+    args = re.compile(_JS_ARGS).match(text, m.end())
+    arg = args[1].strip() if args else ""
+    if not arg or arg[0] in "\"'`" and "${" not in arg or "," in arg.split("(")[0]:
+        return False  # literal prefix, or a position argument
+    bound = _js_bound(text, arg) if re.fullmatch(r"[\w$]+", arg) else ""
+    if "sep" in arg or "+" in arg or _JS_SEP_END.search(arg) or _JS_SEP_END.search(bound):
+        return False
+    subject = m[1].rsplit(".", 1)[-1]
+    if _JS_URLISH.search(subject) or not _JS_DIRISH.search(arg):
+        return False
+    if not (_JS_PATHISH.search(subject) or _JS_PATH_BUILT.search(_js_bound(text, subject))):
+        return False
+    return bool(re.search(r"(?i)dir|root|cwd", arg) or _JS_FS.search(text))
+
+
+_JS_ENTRY = re.compile(
+    r"\b[\w$]+\.(?:linkname|entryName|originalname)\b|\bheader\.name\b|\bentryName\b"
 )
-# Entry names out of archives and uploads, joined into a destination path.
-_PY_SLIP = Guarded(
-    r"\bos\.path\.join\s*\([^()\n]*\b(?:member\.name|member\.filename|\w+\.linkname|"
-    r"(?:zip)?info\.filename|(?:file|upload|f)\.filename)\b",
-    forbid=r"secure_filename|basename|is_relative_to|commonpath",
-)
-_JS_SLIP = Guarded(
-    r"\b(?:path|pth)\.(?:join|resolve)\s*\([^\n]*?\b(?:[\w$]+\.(?:linkname|entryName|originalname)"
-    r"|header\.name|entryName)\b",
-    forbid=r"\.relative\s*\(|path\.basename|path\.sep",
-)
+_JS_NAME_ONLY = re.compile(r"(?:\b[\w$]+\.)?\b(?:basename|extname)\s*\((?:[^()]|\([^()]*\))*\)")
+
+
+def _js_slip(text: str, m: re.Match[str]) -> bool:
+    """An archive or upload entry name joined into a path, and the result never contained."""
+    args = re.compile(_JS_ARGS).match(text, m.end())
+    if not args or not _JS_ENTRY.search(_JS_NAME_ONLY.sub("0", args[1])):
+        return False
+    target = re.search(r"([\w$]+)\s*=\s*$", text[max(0, m.start() - 60) : m.start()])
+    if not target:
+        return True
+    name = re.escape(target[1])
+    return not re.search(
+        rf"\.relative\s*\([^;\n]*\b{name}\b|\b{name}\b\s*\.startsWith\s*\([^;\n]*(?:sep|\+)",
+        text,
+    )
+
+
+def _js_vm(text: str, m: re.Match[str]) -> bool:
+    return bool(re.search(r"\bvm\.|static-?[Ee]val|_evaluate", text))
+
 
 EXTRA_RULES: tuple[ExtraRule, ...] = (
     (  # `session.get(url)` only where the function builds an HTTP client
         "ssrf",
         0.75,
         ("python",),
-        Guarded(
+        re.compile(
             rf"\b(?:{'|'.join(sorted(PY_CLIENT_NAMES))})\."
             rf"(?:{'|'.join(sorted(PY_CLIENT_METHODS))})\s*\("
         ),
@@ -146,69 +167,49 @@ EXTRA_RULES: tuple[ExtraRule, ...] = (
         "path_prefix_check",
         0.70,
         ("python",),
-        _PY_PREFIX,
-        True,
-        _need("startswith", "commonprefix", also=("str(", "os.path")),
+        Checked(r"\.startswith\s*\(|\bcommonprefix\s*\(", lambda t, m: bool(_PY_GUARDS.search(t))),
+        False,
+        _need("startswith", "commonprefix"),
     ),
-    ("path_prefix_check", 0.70, _JS, _JS_PREFIX_DIR, True, _need("startsWith")),
-    ("path_prefix_check", 0.70, _JS, _JS_PREFIX_PATH, True, _need("startsWith")),
-    ("archive_slip", 0.75, ("python",), _PY_SLIP, False, _need("os.path.join", also=("name",))),
+    (
+        "path_prefix_check",
+        0.70,
+        _JS,
+        Checked(r"(?<![\w$.])([\w$.]+)\s*\.startsWith\s*\(", _js_prefix_check),
+        True,
+        _need("startsWith"),
+    ),
+    (
+        "archive_slip",
+        0.75,
+        ("python",),
+        re.compile(r"\bjoin\s*\("),
+        False,
+        _need("linkname", "filename", "member.name", "info.name", "entry.name"),
+    ),
     (
         "archive_slip",
         0.75,
         _JS,
-        _JS_SLIP,
-        False,
+        Checked(r"\b(?:path|pth)\.(?:join|resolve)\s*\(", _js_slip),
+        True,
         _need("linkname", "entryName", "originalname", "header.name"),
-    ),
-    (
-        "tar_extractall",
-        0.75,
-        ("python",),
-        Guarded(
-            r"\.extractall\s*\((?![^)\n]*(?:filter|members)\s*=)",
-            need=r"\btarfile\b|\btar\w*\.extractall",
-        ),
-        False,
-        _need(".extractall"),
-    ),
-    (
-        "unsafe_model_load",
-        0.70,
-        ("python",),
-        re.compile(
-            r"\btorch\.load\s*\((?![^\n]*weights_only\s*=\s*True)|\bjoblib\.load\s*\("
-            r"|\bread_pickle\s*\(|\ballow_pickle\s*=\s*True\b"
-        ),
-        False,
-        _need("torch.load", "joblib.load", "read_pickle", "allow_pickle"),
     ),
     (
         "expr_eval",
         0.75,
         ("python",),
-        re.compile(r"(?<![\w.])(?:sympy\.)?(?:sympify|parse_expr)\s*\(\s*(?![\"'\d)])"),
-        True,
+        re.compile(r"\b(?:sympify|parse_expr)\s*\("),
+        False,
         _need("sympify", "parse_expr"),
     ),
     (
         "expr_eval",
         0.75,
         _JS,
-        Guarded(
-            r"\bvm\.runIn\w*Context\s*\(|\bstaticEval\s*\(|\b_?evaluate\.apply\s*\(",
-            need=r"\bvm\.|static-?[Ee]val|_evaluate",
-        ),
+        Checked(r"\bvm\.runIn\w*Context\s*\(|\bstaticEval\s*\(|\b_?evaluate\.apply\s*\(", _js_vm),
         False,
         _need("vm.runIn", "staticEval", "evaluate.apply"),
-    ),
-    (  # lxml resolves entities unless told not to
-        "xml_entities",
-        0.60,
-        ("python",),
-        re.compile(r"\betree\.XMLParser\s*\((?![^)]*resolve_entities\s*=\s*False)"),
-        False,
-        _need("XMLParser"),
     ),
     (
         "tls_verify_off",

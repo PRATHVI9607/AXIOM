@@ -95,14 +95,16 @@ def test_import_time_code_still_runs_all(repo, capsys):
     """`_op_start` also runs at import: any test may depend on what it returns."""
     edit(repo, "return 1", "return 2")
     res = against_main(repo, capsys)
-    assert AGAIN in chosen(res) and res["run_all"] is True
+    assert set(chosen(res)) == {DIRECT, DISPATCH, AGAIN}
 
 
 def test_a_value_cached_by_an_earlier_test_still_runs_all(tmp_path, capsys):
     """Only test_a executes `load`, yet test_b fails too: coverage may never lift `run_all`."""
     files = {
-        "m.py": "_cache = {}\n\n\ndef load():\n    value = 1\n    return value\n\n\n"
-        'def get():\n    if "v" not in _cache:\n        _cache["v"] = globals()["load"]()\n'
+        "loader.txt": "load",
+        "m.py": "import sys\nfrom pathlib import Path\n\n_cache = {}\n"
+        "NAME = (Path(__file__).parent / 'loader.txt').read_text()\n\n\ndef load():\n    value = 1\n    return value\n\n\n"
+        'def get():\n    if "v" not in _cache:\n        _cache["v"] = getattr(sys.modules[__name__], NAME)()\n'
         '    return _cache["v"]\n',
         "test_m.py": "from m import get\n\n\ndef test_a():\n    assert get() == 1\n\n\n"
         "def test_b():\n    assert get() == 1\n",

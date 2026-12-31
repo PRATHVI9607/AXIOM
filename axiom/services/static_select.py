@@ -35,8 +35,9 @@ _WORD = re.compile(r"[^\W\d]\w*")
 _SUPER = re.compile(r"\bsuper(?:\s*\([^()]*\))?\s*\??\.")
 _ASSIGNED = re.compile(r"[ \t]*=(?![=>])")
 _HEADER = re.compile(r"\b(?:def|class|function|func|fn)\s+\w+")
-# `getattr(obj, name)` is bounded when `name` is a literal, has a literal prefix, or is a variable
-# holding a whole name: whoever wrote that name as a string already counts as mentioning it
+# `getattr(obj, name)` is bounded when `name` is a literal, has a literal prefix, or is a local
+# holding a whole name (whoever wrote that string already counts as mentioning it). A parameter may
+# be composed by any caller, except in attribute forwarding.
 _ARG = r"(?:[^(),]|\((?:[^()]|\([^()]*\))*\))+"
 _GETATTR = re.compile(rf"""\bgetattr\s*\({_ARG},\s*(?P<name>{_ARG})""")
 _PREFIX = re.compile(r"""^(?:f["']([A-Za-z_]\w*)\{|["']([A-Za-z_]\w*)(?:%[sd]["']$|["']\s*\+))""")
@@ -53,6 +54,8 @@ _RUNS_PYTHON = re.compile(r"""sys\.executable|\bpython|\.py\b|["']-m["']""")
 _JS_UNBOUNDED = re.compile(r"""[\w$\])]\s*\[\s*[^\]\d"'\s][^\]]*\]\s*\(""")
 _JS = {"javascript", "typescript", "tsx", "jsx"}
 _IMPLICIT_THIS = {"java", "cpp", "rust"}
+_ALL = -1  # file mask: visible everywhere
+_FORWARDERS = {"__getattr__", "__getattribute__", "__setattr__", "__delattr__"}
 _SELF = {"self", "cls", "this", "__super__"}
 _TRANSPARENT_BASES = {"object", "ABC", "Generic", "Protocol"}
 _INIT = {"__init__", "__new__", "__post_init__", "__init_subclass__", "__set_name__"}
@@ -68,6 +71,51 @@ def _composed(name: str, code: str) -> bool:
 
 def _link_lang(language: str) -> str:
     return "javascript" if language in _JS else "cpp" if language == "c" else language
+
+
+def tarjan(n: int, adj: list[list[int]]) -> list[list[int]]:
+    """Iterative Tarjan SCC; every component (singletons too), successors before predecessors."""
+    index = [-1] * n
+    low = [0] * n
+    on = [False] * n
+    stack: list[int] = []
+    out: list[list[int]] = []
+    counter = 0
+    for root in range(n):
+        if index[root] != -1:
+            continue
+        work = [(root, 0)]
+        index[root] = low[root] = counter
+        counter += 1
+        stack.append(root)
+        on[root] = True
+        while work:
+            v, i = work.pop()
+            if i < len(adj[v]):
+                work.append((v, i + 1))
+                w = adj[v][i]
+                if index[w] == -1:
+                    index[w] = low[w] = counter
+                    counter += 1
+                    stack.append(w)
+                    on[w] = True
+                    work.append((w, 0))
+                elif on[w]:
+                    low[v] = min(low[v], index[w])
+            else:
+                if work:
+                    p = work[-1][0]
+                    low[p] = min(low[p], low[v])
+                if low[v] == index[v]:
+                    comp = []
+                    while True:
+                        w = stack.pop()
+                        on[w] = False
+                        comp.append(w)
+                        if w == v:
+                            break
+                    out.append(comp)
+    return out
 
 
 @dataclass
@@ -124,8 +172,9 @@ class MayReach:
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
         }
         for i, f in enumerate(functions):
-            self._unit(i, f)
+            self._unit(i, f, sources.get(f.file_path, ""))
         self.importers = self._import_graph(sources, trees)
+        self._visibility(sorted({f.file_path for f in functions} | set(sources)))
         self.enclosing = _enclosing(functions)
         self.by_file_name = {(f.file_path, f.function_name): i for i, f in enumerate(functions)}
         for path, text in sources.items():
@@ -179,17 +228,34 @@ class MayReach:
                     out[target].add(path)
         return out
 
-    def imported_by(self, path: str) -> set[str] | None:
-        """`path` and every file whose import runs it; None when not Python."""
-        if not path.endswith((".py", ".pyi")):
-            return None
-        seen, todo = {path}, [path]
-        while todo:
-            for p in self.importers.get(todo.pop(), ()):
-                if p not in seen:
-                    seen.add(p)
-                    todo.append(p)
-        return seen
+    def _visibility(self, paths: list[str]) -> None:
+        """For each file, a bit mask of itself and every file whose import runs it."""
+        at = {p: k for k, p in enumerate(paths)}
+        adj = [[at[q] for q in self.importers.get(p, ()) if q in at] for p in paths]
+        masks = [0] * len(paths)
+        for comp in tarjan(len(paths), adj):  # importers are finished first
+            mask = 0
+            for v in comp:
+                mask |= 1 << v
+                for w in adj[v]:
+                    mask |= masks[w]
+            for v in comp:
+                masks[v] = mask
+        self.files = paths
+        self.bit = {p: 1 << k for p, k in at.items()}
+        self.masks = dict(zip(paths, masks, strict=True))
+        self.test_mask = 0
+        for p in paths:
+            if p.endswith(_CONFIG) or self.is_test(p):
+                self.test_mask |= self.bit[p]
+
+    def visible(self, path: str) -> int:
+        """Mask of the files that can see `path`'s module level; -1 (all) when not Python."""
+        return self.masks.get(path, 0) if path.endswith((".py", ".pyi")) else _ALL
+
+    def files_in(self, mask: int) -> list[str]:
+        """The files of a mask."""
+        return [self.files[k] for k, c in enumerate(reversed(bin(mask))) if c == "1"]
 
     # ── classes ─────────────────────────────────────────
     def _hierarchy(self, trees: dict[str, ast.Module]) -> None:
@@ -281,7 +347,7 @@ class MayReach:
                     own = not m["dot"] and k == 0 and parts[0] in _SELF
                     yield parts[0] if own else ".", name
 
-    def _unit(self, i: int, f: ParsedFunction) -> None:
+    def _unit(self, i: int, f: ParsedFunction, file_text: str) -> None:
         lang = _link_lang(f.language)
         code = "\n".join([*f.decorators, f.source_text or ""])
         cls = f.class_name
@@ -312,7 +378,11 @@ class MayReach:
                 name = match["name"].strip()
                 if found := _PREFIX.match(name):
                     self.prefixes[(lang, found[1] or found[2])].add(i)
-                elif not _WHOLE.match(name) or _composed(name, code):
+                elif (
+                    not _WHOLE.match(name)
+                    or (name in params and f.function_name not in _FORWARDERS)
+                    or _composed(name, file_text or code)
+                ):
                     computed = True
         spawns = _SPAWNS.search(code) and (self.is_test(f.file_path) or _RUNS_PYTHON.search(code))
         if (
@@ -446,26 +516,20 @@ class MayReach:
 
     # ── reverse walk ────────────────────────────────────
     @functools.cache  # noqa: B019 - an instance lives for one selection
-    def _spellings(self, lang: str, name: str) -> dict[str, frozenset[str] | None]:
-        """`name` and every module-level name bound to it, each with the files that can see it
-        (None = any): a binding is only visible where its module is imported."""
-        seen: dict[str, frozenset[str] | None] = {name: None}
+    def _spellings(self, lang: str, name: str) -> dict[str, int]:
+        """`name` and every module-level name bound to it, each with the mask of the files that
+        can see it: a binding is only visible where its module is imported."""
+        seen = {name: _ALL}
         todo = [name]
         while todo:
             word = todo.pop()
             for bound, path in self.alias.get((lang, word), ()):
-                files = self._visible_from(path) if path else None
-                old = seen.get(bound, frozenset())
-                if old is None or (files is not None and files <= old):
-                    continue
-                seen[bound] = None if files is None else old | files
-                todo.append(bound)
+                old = seen.get(bound, 0)
+                new = old | (self.visible(path) if path else _ALL)
+                if new != old:
+                    seen[bound] = new
+                    todo.append(bound)
         return seen
-
-    @functools.cache  # noqa: B019
-    def _visible_from(self, path: str) -> frozenset[str] | None:
-        found = self.imported_by(path)
-        return None if found is None else frozenset(found)
 
     def _orphan(self, path: str) -> bool:
         """A Python non-test module that no file imports or names. Computed imports of it are
@@ -477,10 +541,16 @@ class MayReach:
             and not self.importers.get(path, set()) - {path}
         )
 
-    def runs_in_tests(self, i: int) -> bool:
-        """False only for Python code that no test, conftest or test config can import."""
-        files = self._visible_from(self.path_of(i))
-        return files is None or any(p.endswith(_CONFIG) or self.is_test(p) for p in files)
+    def computed(self, starts: Iterable[int]) -> list[int]:
+        """Units computing names at run time that could run one of the functions `starts`: the
+        same language, and (for Python) code that a test, conftest or test config can import."""
+        langs = {_link_lang(self.functions[i].language) for i in starts}
+        return [
+            i
+            for i in self.unbounded
+            if _link_lang(self.functions[i].language) in langs
+            and self.visible(self.path_of(i)) & self.test_mask
+        ]
 
     def path_of(self, i: int) -> str:
         """File of unit `i` (a function or a module's top-level code)."""
@@ -489,23 +559,21 @@ class MayReach:
         return self.modules[i - len(self.functions)].path
 
     def _users(
-        self,
-        index: dict[tuple[str, str], set[int]],
-        lang: str,
-        word: str,
-        files: frozenset[str] | None,
+        self, index: dict[tuple[str, str], set[int]], lang: str, word: str, files: int
     ) -> Iterable[int]:
         users = index.get((lang, word), ())
-        return users if files is None else [u for u in users if self.path_of(u) in files]
+        if files == _ALL:
+            return users
+        return [u for u in users if files & self.bit.get(self.path_of(u), 0)]
 
-    def referrers(self, i: int, done: set[tuple[str, ...]]) -> Iterator[Iterable[int]]:
+    def referrers(self, i: int, done: set[tuple[object, ...]]) -> Iterator[Iterable[int]]:
         """Groups of units that may run function `i`, skipping name lookups already in `done`."""
         f = self.functions[i]
         lang, name, cls = _link_lang(f.language), f.function_name, f.class_name
         fixture = any("fixture" in d for d in f.decorators)
         free = not cls or fixture or lang in _IMPLICIT_THIS
 
-        def once(*key: str) -> bool:
+        def once(*key: object) -> bool:
             if key in done:
                 return False
             done.add(key)
@@ -522,13 +590,13 @@ class MayReach:
             yield [u for u in here if self.path_of(u) == f.file_path]
             return
         for word, files in self._spellings(lang, name).items():
-            seen_by = str(hash(files))
+            seen_by = files
             if once("attr", lang, word, seen_by):
                 yield self._users(self.attr, lang, word, files)
             if word == name and lang == "python" and not fixture:
                 # a bare name is in scope only where the defining module was imported
-                files = self._visible_from(f.file_path)
-                seen_by = str(hash(files))
+                files = self.visible(f.file_path)
+                seen_by = files
             if (free or word != name) and once("bare", lang, word, seen_by):
                 yield self._users(self.bare, lang, word, files)
         if cls and once("self", lang, self.component[cls], name):
@@ -550,14 +618,14 @@ class MayReach:
                 for word, files in self._spellings(lang, sub).items():
                     for index in (self.bare, self.attr):
                         found = self._users(index, lang, word, files)
-                        if found and once(kind, lang, "word", word, str(hash((files, id(index))))):
+                        if found and once(kind, lang, "word", word, files, id(index)):
                             yield [u for u in found if u < first_module] if code_only else found
 
     def walk(self, starts: Iterable[int], stop: Callable[[int], bool] | None = None) -> set[int]:
         """Every unit that may reach `starts`; returns early once `stop` accepts one."""
         seen = set(starts)
         todo = deque(seen)
-        done: set[tuple[str, ...]] = set()
+        done: set[tuple[object, ...]] = set()
         while todo:
             i = todo.popleft()
             if stop is not None and stop(i):

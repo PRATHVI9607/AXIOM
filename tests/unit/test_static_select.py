@@ -209,6 +209,29 @@ def test_a_string_cannot_name_code_in_a_module_nothing_loads(tmp_path):
     assert selected(tmp_path, files, "lonely")[0] == {"test_unrelated"}
 
 
+def test_computed_calls_in_another_language_do_not_select_everything(tmp_path):
+    files = {
+        "tests/test_core.py": TESTS,
+        "static/a.js": "function run(o, k) { return o[k]() }\nrun({}, 'x')\n",
+    }
+    got, res = selected(tmp_path, files, "Option.step")
+    assert got == {"test_direct"} and not res["run_all"]
+
+
+@pytest.mark.parametrize(
+    "lib",
+    [
+        "NAME = 'st' + 'ep'\n\n\ndef call(o):\n    return getattr(o, NAME)(1)\n",
+        "def pick(o, name):\n    return getattr(o, name)(1)\n\n\n"
+        "def call(o):\n    return pick(o, 'st' + 'ep')\n",
+    ],
+)
+def test_a_name_composed_elsewhere_still_selects(tmp_path, lib):
+    body = "\n\ndef test_composed():\n    from pkg.lib import call\n    assert call(object())\n"
+    files = {"tests/test_core.py": TESTS + body, "pkg/lib.py": lib}
+    assert "test_composed" in selected(tmp_path, files, "Option.step")[0]
+
+
 def test_javascript_module_code_runs_all(tmp_path):
     files = {
         "src/a.js": "export function lonely(x) { return x }\n",

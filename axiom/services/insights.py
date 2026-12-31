@@ -11,7 +11,7 @@ import sys
 import textwrap
 import zlib
 from collections import Counter, defaultdict, deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from graphlib import TopologicalSorter
 from itertools import groupby
 from pathlib import Path, PurePosixPath
@@ -24,6 +24,7 @@ from axiom.services.ast_service import ParsedFunction, collect_source_files
 from axiom.services.gc_pause import gc_paused
 from axiom.services.gnn_service import IntentGraph
 from axiom.services.static_select import MayReach
+from axiom.services.static_select import tarjan as _tarjan
 
 _CONF_ORDER = {"high": 0, "medium": 1, "low": 2}
 _JS = {"javascript", "typescript", "tsx", "jsx"}
@@ -122,51 +123,6 @@ def _csr(n: int, src: np.ndarray, dst: np.ndarray) -> tuple[np.ndarray, np.ndarr
     ptr = np.zeros(n + 1, np.int64)
     np.cumsum(np.bincount(src, minlength=n), out=ptr[1:])
     return ptr, dst[order]
-
-
-def _tarjan(n: int, adj: list[list[int]]) -> list[list[int]]:
-    """Iterative Tarjan SCC; returns every component (including singletons)."""
-    index = [-1] * n
-    low = [0] * n
-    on = [False] * n
-    stack: list[int] = []
-    out: list[list[int]] = []
-    counter = 0
-    for root in range(n):
-        if index[root] != -1:
-            continue
-        work = [(root, 0)]
-        index[root] = low[root] = counter
-        counter += 1
-        stack.append(root)
-        on[root] = True
-        while work:
-            v, i = work.pop()
-            if i < len(adj[v]):
-                work.append((v, i + 1))
-                w = adj[v][i]
-                if index[w] == -1:
-                    index[w] = low[w] = counter
-                    counter += 1
-                    stack.append(w)
-                    on[w] = True
-                    work.append((w, 0))
-                elif on[w]:
-                    low[v] = min(low[v], index[w])
-            else:
-                if work:
-                    p = work[-1][0]
-                    low[p] = min(low[p], low[v])
-                if low[v] == index[v]:
-                    comp = []
-                    while True:
-                        w = stack.pop()
-                        on[w] = False
-                        comp.append(w)
-                        if w == v:
-                            break
-                    out.append(comp)
-    return out
 
 
 # ───────────────────────── dead code ─────────────────────────
@@ -1311,7 +1267,8 @@ def test_impact(
     changed function, or non-Python module code does. `--fail-safe` turns `run_all` into "ALL".
 
     Not covered: methods called only by code outside the project on a class with no external base;
-    names that come whole from data files, the environment or input; modules loaded by name from
+    names that come from data files, the environment or input, or that reach `getattr` through a
+    data structure filled elsewhere; reflection other than the above (`inspect`, `gc`); modules loaded by name from
     unscanned files (env vars, packaging metadata); non-test files collected by pytest itself
     (doctest-modules); source that is not scanned. A helper or fixture in a file that has tests of
     its own selects those tests when nothing refers to it.
@@ -1332,25 +1289,33 @@ def test_impact(
     tests_at = {index[f.id] for fns in own_tests.values() for f in fns}
 
     @functools.cache
-    def under(scope: str) -> list[int]:
+    def under(scope: str) -> tuple[int, ...]:
         if scope.endswith("/"):
             scope = "" if scope == "./" else scope
-            return [i for i in tests_at if functions[i].file_path.startswith(scope)]
-        return [i for i in tests_at if not scope or functions[i].file_path == scope]
+            return tuple(i for i in tests_at if functions[i].file_path.startswith(scope))
+        return tuple(i for i in tests_at if not scope or functions[i].file_path == scope)
 
-    def runs_tests(i: int) -> list[int] | None:
+    @functools.cache
+    def importing(mask: int) -> tuple[int, ...]:
+        """Tests that run when one of the files of `mask` is imported."""
+        found: set[int] = set()
+        for p in reach.files_in(mask):
+            found.update(under(reach.test_scope(p)))
+        return tuple(found)
+
+    def runs_tests(i: int) -> Sequence[int] | None:
         """Tests unit `i` stands for; None when it stands for the whole suite."""
         if i in tests_at:
-            return [i]
+            return (i,)
         scope = reach.scope_of(i)
         if i < len(functions):
-            return [] if scope is None else under(scope)
+            return () if scope is None else under(scope)
         path = reach.modules[i - len(functions)].path
-        if (files_run := reach.imported_by(path)) is not None:  # tests that can import it
-            return [t for p in files_run for t in under(reach.test_scope(p))]
+        if (mask := reach.visible(path)) != -1:  # the tests that can import it
+            return importing(mask)
         if scope is not None and (found := under(scope)):
             return found
-        return [] if is_test(path) else None
+        return () if is_test(path) else None
 
     hit: set[int] = set()
     unmapped: list[str] = []
@@ -1362,8 +1327,8 @@ def test_impact(
             unmapped.append(cid)
             continue
         starts.append(i)
-        seen = reach.walk([i], stop=lambda u: runs_tests(u) != [])
-        if all(runs_tests(u) == [] for u in seen):
+        seen = reach.walk([i], stop=lambda u: runs_tests(u) != ())
+        if all(runs_tests(u) == () for u in seen):
             path = functions[i].file_path
             if path in own_tests:
                 hit.update(index[f.id] for f in own_tests[path])
@@ -1371,12 +1336,14 @@ def test_impact(
                 unmapped.append(cid)
     if starts:
         # code that computes names may run any change
-        for u in reach.walk([*starts, *filter(reach.runs_in_tests, reach.unbounded)]):
+        added: dict[int, Sequence[int]] = {}  # many modules share one list; kept alive for id()
+        for u in reach.walk([*starts, *reach.computed(starts)]):
             found = runs_tests(u)
             if found is None:
                 path = files.rel(reach.modules[u - len(functions)].path)
                 reason = f"changed code runs when {path} is imported"
-            else:
+            elif id(found) not in added:
+                added[id(found)] = found
                 hit.update(found)
     selected = {functions[i].id: functions[i] for i in hit}
     tests = [

@@ -10,6 +10,13 @@ from tests.conftest import write_files
 from tests.unit.test_cli_insights import _git
 
 SOURCE = """\
+import json
+import sys
+from pathlib import Path
+
+TABLE = json.loads((Path(__file__).parent / "ops.json").read_text())
+
+
 def helper(x):
     return x + 1
 
@@ -20,7 +27,8 @@ def _op_double(x):
 
 
 def dispatch(name, x):
-    return globals()["_op_" + name](x)
+    target = TABLE[name]  # from a data file: the static selector cannot know it
+    return getattr(sys.modules[__name__], target)(x)
 
 
 def _op_start(x):
@@ -48,7 +56,8 @@ class TestStartup:
     def test_again(self):
         assert dispatch("start", 0)
 """
-FILES = {"m.py": SOURCE, "test_m.py": TESTS, ".gitignore": "__pycache__/\n"}
+OPS = '{"double": "_op_double", "start": "_op_start"}\n'
+FILES = {"m.py": SOURCE, "ops.json": OPS, "test_m.py": TESTS, ".gitignore": "__pycache__/\n"}
 
 
 def recording_command(*extra: str) -> list[str]:

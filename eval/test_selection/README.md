@@ -43,8 +43,8 @@ and no truly affected test chosen by static is dropped by the union.
 
 - Coverage mainly adds safety, not speed. Fail-safe, the union selects more than static on
   click (0.917 against 0.771) because static misses tests there.
-- `run_all` still fires on most commits (click 11/15 for both), mostly because module-level or
-  import-time code changed. Coverage lifted it on one flask commit only.
+- `run_all` still fires on most commits (click 11/15 for both). Module-level and import-time
+  changes keep it on by design. Coverage lifted it on one flask commit only.
 - "listed" alone is not safe: without `--fail-safe` even the union misses tests.
 - Misses of "listed" include tests of code that runs at import or in a subprocess.
 - Coverage maps changes to whole functions, not single lines.

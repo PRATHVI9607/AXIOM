@@ -2,7 +2,7 @@
 # CVE-fix dataset and the removed GNN
 
 **The experimental GNN was removed: on held-out repos it scored ROC-AUC 0.673 against 0.706 for the
-calibrated rule score, and did not beat logistic regression on the same features (0.717).** The
+calibrated rule score, and was not shown to beat logistic regression on the same features (0.717).** The
 difference from the rules has a 95% interval that includes 0 (it is not shown to be worse, and
 nothing shows it is better); against logistic regression with neighbour means it is worse. It also
 needed torch and a training pipeline. The code is in git history.
@@ -70,3 +70,40 @@ Cap heavy runs, for example
 
 [`manifest.json`](manifest.json) here is the record of the run above: every sample, the recipe and
 all results.
+
+## Calibrated fusion (not shipped)
+
+`scripts/train_fusion.py` fits numpy logistic regression with isotonic calibration on the evidence
+AXIOM already computes (83 features: rule score and its parts, signals, taint verdicts, patch
+detectors, size, call degree, neighbours). `scripts/cve_labels.py` provides the clean labels.
+
+**It does not meet the ship rule, so no model is in the product.** On the held-out repos its ROC-AUC
+is not shown to beat the rule score (noisy -0.039 to +0.063, clean -0.012 to +0.074), and against
+the logistic baseline on clean labels the lower bound is zero. It does beat both in PR-AUC, by about
+0.004 to 0.006 at a level around 0.012, which is far too low to act on.
+
+| test labels (positives) | rules ROC / PR | logistic baseline | fusion |
+|---|---|---|---|
+| noisy, any touched function (833) | 0.700 / 0.0082 | 0.708 / 0.0104 | 0.715 / 0.0123 |
+| clean, really changed (532) | 0.726 / 0.0067 | 0.756 / 0.0098 | 0.760 / 0.0123 |
+| clean, single-function fixes (43) | 0.770 / 0.0048 | 0.839 / 0.0123 | 0.839 / 0.0176 |
+
+- **Pre/post-fix pairs (485):** the vulnerable version outscores the fixed one in only 0.415 (rules),
+  0.357 (baseline) and 0.347 (fusion) of pairs, ties counting half. All are below chance: fixes add
+  code, and these scores grow with size. None of them can tell a fixed function from a vulnerable one.
+- **Calibration** is sound but uninformative: the highest probability it can output is 0.5, and the
+  base rate is 0.0019.
+- **Size:** inside size quintiles the rule score falls to 0.50-0.57 on noisy labels.
+- The 15% test groups (82) exclude 27 groups with a repo the detection rules were written against.
+  The split still reuses repos that earlier experiments here reported on.
+- No eval-corpus repo is in the run (checked against its 800 repo names).
+- Not included: the boundary tier and LLM evidence, which do not exist on main yet.
+
+The run's repositories, per split, intervals, size buckets and coefficients are in [`fusion.json`](fusion.json). To reproduce
+(about 1 hour to collect, 30 minutes to train):
+
+```bash
+python -I scripts/train_fusion.py collect --work DIR --jobs 5
+OMP_NUM_THREADS=6 systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=1G \
+  python -I scripts/train_fusion.py train --work DIR
+```

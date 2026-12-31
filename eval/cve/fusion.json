@@ -1,0 +1,1092 @@
+{
+ "repos": {
+  "train": [
+   "0xballpoint/trapster-community",
+   "101arrowz/fflate",
+   "aarondoran/servify-express",
+   "abetlen/llama-cpp-python",
+   "absolunet/kafe",
+   "acstll/deep-get-set",
+   "adaltas/node-csv",
+   "adaltas/node-mixme",
+   "adyen/adyen-python-api-library",
+   "afarkas/lazysizes",
+   "ag-grid/ag-grid",
+   "agamnentzar/ag-psd",
+   "agenticmail/agenticmail",
+   "agronholm/anyio",
+   "ahdinosaur/set-in",
+   "aheckmann/mpath",
+   "ahujasid/blender-mcp",
+   "ai/nanoid",
+   "aio-libs/aiohttp",
+   "aio-libs/aiomysql",
+   "ajv-validator/ajv",
+   "akshay-joshi/pgadmin4",
+   "alerta/alerta",
+   "alfonsograziano/node-code-sandbox-mcp",
+   "amannn/next-intl",
+   "amauric/tarteaucitron.js",
+   "andialbrecht/sqlparse",
+   "anephenix/hub",
+   "angular/angular-cli",
+   "angus-c/just",
+   "ankitects/anki",
+   "anomalyco/opencode",
+   "ansible/ansible",
+   "ansible/ansible-runner",
+   "anthropics/anthropic-sdk-python",
+   "anthropics/anthropic-sdk-typescript",
+   "apache/doris-mcp-server",
+   "apache/libcloud",
+   "apireno/domshell",
+   "apostrophecms/apostrophe",
+   "apostrophecms/sanitize-html",
+   "arangodb/python-arango-async",
+   "arcadeai/arcade-mcp",
+   "argos-ci/argos-javascript",
+   "ariabuckles/simple-markdown",
+   "arize-ai/phoenix",
+   "artf/grapesjs",
+   "arthurfiorette/axios-cache-interceptor",
+   "astropy/astropy",
+   "auth0/angular-jwt",
+   "authlib/authlib",
+   "autovance/ftp-srv",
+   "avaiga/taipy",
+   "aws/agentcore-cli",
+   "aws/amazon-redshift-python-driver",
+   "aws/sagemaker-python-sdk",
+   "b-step62/mlflow",
+   "backendstack21/middleware-if-unless",
+   "badopcode/nodash",
+   "balderdashy/sails-hook-sockets",
+   "beancount/fava",
+   "bentoml/bentoml",
+   "berrym/btrfs-backup-ng",
+   "binarymuse/toml-node",
+   "bitcoinjs/bitcoinjs-lib",
+   "bitcoinjs/tiny-secp256k1",
+   "bittersecurity/decepticon",
+   "blakeblackshear/frigate",
+   "blakeembrey/js-template",
+   "blue-yonder/postgraas_server",
+   "bluelabsio/records-mover",
+   "bokeh/bokeh",
+   "bootstrap-vue/bootstrap-vue",
+   "borgbackup/borg",
+   "bottlepy/bottle",
+   "bouke/django-two-factor-auth",
+   "bpmn-io/diagram-js",
+   "braintrustdata/braintrust-sdk-javascript",
+   "brightio/penelope",
+   "browser-use/browser-use",
+   "browserify/browserify-sign",
+   "browserless/chrome",
+   "browserslist/browserslist",
+   "bruno-robert/window-control",
+   "bustle/mobiledoc-kit",
+   "buttercup/buttercup-core",
+   "c2fo/fast-csv",
+   "c3js/c3",
+   "canonical/operator",
+   "canvg/canvg",
+   "caronc/apprise",
+   "chainlit/chainlit",
+   "chainsafe/lodestar",
+   "chakra-ui/zag",
+   "cherrypy/cherrypy",
+   "ckeditor/ckeditor5-link",
+   "clearml/clearml",
+   "clevertap/clevertap-web-sdk",
+   "cline/cline",
+   "cloudhead/node-static",
+   "codecov/codecov-python",
+   "cole/aiosmtplib",
+   "collective/collective.dms.basecontent",
+   "collective/icalendar",
+   "commenthol/serialize-to-js",
+   "contentful/contentful-mcp-server",
+   "convex/convex-auth",
+   "creharmony/node-etsy-client",
+   "cstigler/node-xhtml-purifier",
+   "cthackers/adm-zip",
+   "cypress-io/request",
+   "danielgatis/rembg",
+   "dask/distributed",
+   "datadog/dd-trace-js",
+   "datadog/dd-trace-py",
+   "datamodel-code-generator/datamodel-code-generator",
+   "datatables/datatablessrc",
+   "davewasmer/devcert",
+   "davidjurgens/potato",
+   "dchester/jsonpath",
+   "decentraland/single-sign-on-client",
+   "dedsecinside/torbot",
+   "deeplook/svglib",
+   "deepseek-ai/deepseek-harness",
+   "devsnd/cherrymusic",
+   "dicebear/dicebear",
+   "diegohaz/querymen",
+   "diracgrid/dirac",
+   "divio/django-cms",
+   "django-cms/djangocms-attributes-field",
+   "django-haystack/django-haystack",
+   "django-ses/django-ses",
+   "django-wiki/django-wiki",
+   "djblets/djblets",
+   "djunekz/termux-sync",
+   "djust-org/djust",
+   "dollarshaveclub/shave",
+   "doobidoo/mcp-memory-service",
+   "earendil-works/pi",
+   "easybuilders/easybuild-framework",
+   "eclipse-theia/theia",
+   "eflexsystems/node-samba-client",
+   "eggjs/egg-scripts",
+   "electron/electron",
+   "element-plus/element-plus",
+   "elysiajs/elysia",
+   "elysiajs/elysia-cors",
+   "encode/httpx",
+   "encode/uvicorn",
+   "erdogant/pypickle",
+   "ericsson/codechecker",
+   "ethereum/web3.py",
+   "ethyca/fides",
+   "expressjs/compression",
+   "fabricjs/fabric.js",
+   "facelessuser/pymdown-extensions",
+   "facelessuser/soupsieve",
+   "fagbokforlaget/pdfinfojs",
+   "farm-fe/farm",
+   "fastify/csrf-protection",
+   "fastify/fastify",
+   "fastify/fastify-bearer-auth",
+   "fastify/fastify-http-proxy",
+   "fastify/fastify-multipart",
+   "fastify/fastify-secure-session",
+   "fastify/fastify-static",
+   "fb55/css-what",
+   "feast-dev/feast",
+   "fedora-infra/bodhi",
+   "felixschwarz/mjml-python",
+   "finos/git-proxy",
+   "fireblinkltd/object-collider",
+   "flask-admin/flask-admin",
+   "flyfish-dev/file-viewer",
+   "follow-redirects/follow-redirects",
+   "freeopcua/opcua-asyncio",
+   "fritzy/sleekxmpp",
+   "frouriojs/frourio",
+   "furlongm/openvpn-monitor",
+   "geddy/geddy",
+   "geonode/geonode",
+   "geopython/owslib",
+   "getsentry/sentry-javascript",
+   "getzep/graphiti",
+   "giggio/node-chromedriver",
+   "gitroomhq/postiz-app",
+   "glips/figma-context-mcp",
+   "graphite-project/graphite-web",
+   "graphql/graphiql",
+   "gruntjs/grunt",
+   "guake/guake",
+   "guardrails-ai/guardrails",
+   "guillaumepotier/gettext.js",
+   "gunthercox/chatterbot",
+   "guymograbi/kill-by-port",
+   "hail-is/hail",
+   "hapijs/boom",
+   "hapijs/inert",
+   "harrisiirak/cron-parser",
+   "hashicorp/next-mdx-remote",
+   "haxtheweb/open-apis",
+   "helmetjs/csp",
+   "hitoshyamamoto/soapbar",
+   "hkuds/lightrag",
+   "hokaccha/node-jwt-simple",
+   "hughsk/flat",
+   "humansignal/label-studio",
+   "hydra-ecosystem/hydra",
+   "hyperledger/aries-cloudagent-python",
+   "hyperledger/indy-node",
+   "i18next/i18next-http-middleware",
+   "idopesok/zsa",
+   "illagrenan/django-make-app",
+   "imrrd/powershell-mcp",
+   "in-toto/in-toto",
+   "inikulin/parse5",
+   "intake/intake",
+   "intlify/vue-i18n",
+   "inveniosoftware/invenio-communities",
+   "inveniosoftware/invenio-drafts-resources",
+   "invoke-ai/invokeai",
+   "iobroker/iobroker.admin",
+   "ionicabizau/node-gry",
+   "ionicabizau/set-or-get.js",
+   "isaacs/chownr",
+   "isomorphic-git/cors-proxy",
+   "isso-comments/isso",
+   "iterasdev/peppol-py",
+   "jahlives/openssl_encrypt",
+   "jaraco/jaraco.context",
+   "jazzband/tablib",
+   "jcubic/jquery.terminal",
+   "jgraph/mxgraph",
+   "jhipster/generator-jhipster",
+   "jhpyle/docassemble",
+   "jo-duchan/tapflow",
+   "joblib/joblib",
+   "joeferner/redis-commander",
+   "john-broadway/pacioli",
+   "jonschlinkert/assign-deep",
+   "jonschlinkert/kind-of",
+   "jonschlinkert/set-value",
+   "jpadilla/pyjwt",
+   "jpeer264/node-git-commit-info",
+   "jquery/jquery-mobile",
+   "jrspruitt/ubi_reader",
+   "js-data/js-data",
+   "jshttp/cookie",
+   "jupyter-server/jupyter_server",
+   "jupyter/nbdime",
+   "jupyter/nbgrader",
+   "jupyterhub/firstuseauthenticator",
+   "jupyterhub/jupyter-server-proxy",
+   "jupyterhub/nbgitpuller",
+   "jupyterlab/jupyterlab-git",
+   "kedro-org/kedro",
+   "kedro-org/kedro-plugins",
+   "kellyselden/git-diff-apply",
+   "keras-team/keras",
+   "keylime/keylime",
+   "keystonejs/keystone",
+   "kludex/python-multipart",
+   "knex/knex",
+   "koajs/router",
+   "kozea/cairosvg",
+   "kunchenguid/chrome-devtools-axi",
+   "kysely-org/kysely",
+   "kyubisation/angular-server-side-configuration",
+   "lektor/lektor",
+   "libp2p/py-libp2p",
+   "lifion/lifion-verify-deps",
+   "linkedin/dustjs",
+   "linotp/linotp",
+   "linuxfabrik/lib",
+   "litestar-org/litestar",
+   "ljharb/npm-lockfile",
+   "llamastack/llama-stack",
+   "lmcache/lmcache",
+   "locustio/locust",
+   "lodash/lodash",
+   "loopbackio/loopback-connector-postgresql",
+   "lukeed/nestie",
+   "lxsmnsyc/seroval",
+   "lyft/confidant",
+   "mafintosh/tar-fs",
+   "maheshkumar-kakade/otp-generator",
+   "mannyvergel/oils-js",
+   "mansuf/mangadex-downloader",
+   "marimo-team/marimo",
+   "mariocasciaro/object-path",
+   "marshmallow-code/marshmallow",
+   "marshmallow-code/webargs",
+   "masci/banks",
+   "matrix-nio/matrix-nio",
+   "matrix-org/matrix-appservice-irc",
+   "matthewwithanm/python-markdownify",
+   "mattiasw/exifreader",
+   "mde/ejs",
+   "mechanicalsoup/mechanicalsoup",
+   "medialize/uri.js",
+   "melnaron/mel-spintax",
+   "mem0ai/mem0",
+   "memtomem/memtomem-stm",
+   "mervinpraison/praisonai",
+   "microsoft/winml-cli",
+   "miguelgrinberg/microdot",
+   "miguelgrinberg/python-socketio",
+   "mindsdb/mindsdb",
+   "mirahezebots/sopel-channelmgnt",
+   "mirumee/saleor",
+   "misskey-dev/misskey",
+   "mithunsatheesh/node-rules",
+   "mitmproxy/mitmproxy",
+   "mixxorz/slippers",
+   "mkalioby/django-mfa2",
+   "mljar/plotai",
+   "mnfst/manifest",
+   "mobsf/mobile-security-framework-mobsf",
+   "modelcontextprotocol/python-sdk",
+   "modelscope/agentscope",
+   "modelscope/modelscope",
+   "modelscope/ms-swift",
+   "modoboa/modoboa",
+   "mongodb-js/compass",
+   "mongodb/libmongocrypt",
+   "morgan-phoenix/enrocrypt",
+   "mostafa-samir/zip-local",
+   "moxystudio/node-cross-spawn",
+   "mozilla/hawk",
+   "mozilla/pdf.js",
+   "mozilla/pollbot",
+   "mpetroff/pannellum",
+   "mportuga/eslint-detailed-reporter",
+   "mrabarnett/mrab-regex",
+   "mrodrig/json-2-csv",
+   "mvantellingen/python-zeep",
+   "myshenin/aws-lambda-multipart-parser",
+   "naptha/tesseract.js",
+   "nautobot/nautobot",
+   "nhn/tui.editor",
+   "nhn/tui.grid",
+   "nitely/spirit",
+   "nodejs/undici",
+   "nodemailer/mailparser",
+   "npm/ssri",
+   "nunnly/m-server",
+   "nuxt-content/mdc",
+   "nuxt-modules/mdc",
+   "nvidia/nvflare",
+   "octokit/request.js",
+   "octoprint/octoprint",
+   "oisf/suricata-update",
+   "omnigent-ai/omnigent",
+   "onnx/onnx",
+   "open-telemetry/opentelemetry-js",
+   "openedx/xblock-drag-and-drop-v2",
+   "openlistteam/openlist-frontend",
+   "openstack/barbican",
+   "openstack/cinder",
+   "openstack/ironic-inspector",
+   "openstack/manila",
+   "openstack/manila-ui",
+   "openstack/murano",
+   "openstack/python-swiftclient",
+   "openstack/swift",
+   "openwallet-foundation/sd-jwt-js",
+   "optimalbits/redbird",
+   "orval-labs/orval",
+   "oscal-compass/compliance-trestle",
+   "osuosl/twisted_vncauthproxy",
+   "outray-tunnel/outray",
+   "pab1it0/adx-mcp-server",
+   "pallets/jinja",
+   "panva/jose",
+   "papra-hq/papra",
+   "parisneo/lollms",
+   "parse-community/parse-dashboard",
+   "parse-community/parse-server-push-adapter",
+   "pdfme/pdfme",
+   "pedroetb/tts-api",
+   "petl-developers/petl",
+   "phialsbasement/nmap-mcp-server",
+   "piccolo-orm/piccolo",
+   "piccolo-orm/piccolo_admin",
+   "pipecat-ai/pipecat",
+   "piscinajs/piscina",
+   "pksunkara/inflect",
+   "planttheidea/fast-copy",
+   "plone/plone.app.contenttypes",
+   "plone/plone.app.dexterity",
+   "plone/plone.app.portlets",
+   "plone/products.cmfplone",
+   "plotly/dash",
+   "polaris-rbx/polaris-react",
+   "polimediaupv/paella-player",
+   "poljar/matrix-nio",
+   "pollen-robotics/reachy_mini",
+   "portkey-ai/gateway",
+   "posit-dev/py-shiny",
+   "postcss/postcss",
+   "prefecthq/fastmcp",
+   "priyankark/a11y-mcp",
+   "progval/limnoria",
+   "projen/projen",
+   "psf/black",
+   "psychobunny/nodebb-plugin-blog-comments",
+   "pyca/pynacl",
+   "pydantic/httpx2",
+   "pydantic/pydantic",
+   "pydata/numexpr",
+   "pyinstaller/pyinstaller",
+   "pyload/pyload",
+   "pylons/waitress",
+   "pypa/setuptools",
+   "pypa/virtualenv",
+   "python-hyper/h11",
+   "python-morgan/morgan",
+   "python-poetry/poetry-core",
+   "python-rope/rope",
+   "python/cpython",
+   "python/typed_ast",
+   "pytorchlightning/pytorch-lightning",
+   "q00/ouroboros",
+   "qiskit/qiskit-ibm-runtime",
+   "qix-/color-string",
+   "qlustered/deepdiff",
+   "quantizor/markdown-to-jsx",
+   "questdb/ui",
+   "quiet-terminal-interactive/qtineon",
+   "qwed-ai/qwed-verification",
+   "rdflib/pyrdfa3",
+   "react-native-community/cli",
+   "reactive-firewall/multicast",
+   "reflex-dev/reflex",
+   "rejetto/hfs",
+   "relekang/django-nopassword",
+   "remram44/taguette",
+   "remult/remult",
+   "replit/crosis",
+   "rkesters/gnuplot",
+   "robinvdvleuten/shvl",
+   "robinweser/fast-loops",
+   "rohe/pysaml2",
+   "ronf/asyncssh",
+   "rrainn/portprocesses",
+   "rthalley/dnspython",
+   "run-llama/llama_index",
+   "ryansolid/dom-expressions",
+   "sa7mon/s3scanner",
+   "saeedseyfi/exec-local-bin",
+   "saghul/pycares",
+   "saleor/saleor",
+   "saltcorn/saltcorn",
+   "saml-toolkits/python-saml",
+   "sammcj/mcp-package-docs",
+   "samschurter/materialize",
+   "sap/less-openui5",
+   "sass/node-sass",
+   "scrapy/protego",
+   "sdju/js-ini",
+   "semantic-release/semantic-release",
+   "senaite/senaite.core",
+   "seperman/deepdiff",
+   "sequelize/sequelize",
+   "sgl-project/sglang",
+   "sh0ji/git-tags-remote",
+   "shakacode/shakapacker",
+   "sharpred/deephas",
+   "shuup/shuup",
+   "silentmatt/expr-eval",
+   "simonw/datasette",
+   "simonw/datasette-indieauth",
+   "simpleledger/slp-validate",
+   "sindresorhus/dot-prop",
+   "snapcore/snapcraft",
+   "snyk/snyk-php-plugin",
+   "snyk/snyk-sbt-plugin",
+   "socketio/socket.io",
+   "soketi/soketi",
+   "solana-labs/solana-web3.js",
+   "solidjs/solid",
+   "sosreport/sos",
+   "spesmilo/electrum",
+   "spiral-project/ihatemoney",
+   "spumko/crumb",
+   "sqlalchemy/mako",
+   "stablelib/stablelib",
+   "stalniy/casl",
+   "stampit-org/supermixer",
+   "stanfordnlp/stanza",
+   "starlite-api/starlite",
+   "stevenlooman/async_upnp_client",
+   "steveukx/git-js",
+   "strawberry-graphql/strawberry",
+   "stryker-mutator/stryker-js",
+   "style-dictionary/style-dictionary",
+   "sunscrapers/djoser",
+   "supabase/auth-js",
+   "sveltejs/svelte",
+   "swingmx/swingmusic",
+   "switcherapi/switcher-client-master",
+   "sylphxai/anymd",
+   "tabatkins/bikeshed",
+   "tailot/taylored",
+   "takluyver/pyxdg",
+   "tankywoo/simiki",
+   "tenable/integration-jira-cloud",
+   "termux/proot-distro",
+   "thedotmack/claude-mem",
+   "theecryptochad/merge-guard",
+   "theskumar/python-dotenv",
+   "theupdateframework/python-tuf",
+   "thgh/rollup-plugin-serve",
+   "thomaspoignant/scim-patch",
+   "tiangolo/fastapi",
+   "tm-kn/django-basic-auth-ip-whitelist",
+   "tngan/samlify",
+   "todoist/todoist-mcp",
+   "tomasvotava/fastapi-sso",
+   "tomerfiliba-org/rpyc",
+   "tomoh1r/ansible-vault",
+   "toon-format/toon",
+   "tootallnate/plist.js",
+   "tornadoweb/tornado",
+   "toumorokoshi/transmute-core",
+   "tox-dev/filelock",
+   "transloadit/uppy",
+   "triggerdotdev/trigger.dev",
+   "tumf/mcp-shell-server",
+   "twangboy/salt",
+   "twbs/bootstrap-rubygem",
+   "twipped/ircdkit",
+   "twisted/twisted",
+   "udecode/plate",
+   "ueberdosis/tiptap",
+   "unjs/defu",
+   "unjs/ufo",
+   "unstructured-io/unstructured",
+   "urigo/graphql-mesh",
+   "urllib3/urllib3",
+   "valexandersaulys/tiny-csrf",
+   "vanessa219/vditor",
+   "vantage6/vantage6",
+   "vega/vega",
+   "vercel/ai",
+   "vercel/serve",
+   "videojs/video.js",
+   "vitest-dev/vitest",
+   "vltpkg/vltpkg",
+   "voila-dashboards/voila",
+   "vvo/node-whereis",
+   "wallvon/mofh",
+   "wardcunningham/wiki-plugin-datalog",
+   "web-infra-dev/rspack",
+   "web2py/web2py",
+   "webpack/webpack",
+   "webpack/webpack-dev-middleware",
+   "webpack/webpack-dev-server",
+   "whiskeysockets/baileys",
+   "wichert/pyrad",
+   "withstudiocms/studiocms",
+   "wojtekmaj/react-pdf",
+   "workos/authkit-nextjs",
+   "workos/authkit-session",
+   "wycats/handlebars.js",
+   "xml-security/signxml",
+   "xsuchy/templated-dictionary",
+   "youngerheart/nodeserver",
+   "yt-dlp/yt-dlp",
+   "zarr-developers/numcodecs",
+   "zcaceres/markdownify-mcp",
+   "zenitram/malla",
+   "zenml-io/zenml",
+   "zmievsa/cadwyn",
+   "zopefoundation/products.pluggableauthservice",
+   "zopefoundation/zodb"
+  ],
+  "test": [
+   "abhinavsingh/proxy.py",
+   "actualbudget/actual",
+   "akshudev/pheonixappapi",
+   "algorythm-dylan/httpserv",
+   "alvarotrigo/fullpage.js",
+   "amiable-dev/llm-council",
+   "anthraxx/diffoscope",
+   "anthropics/claude-agent-sdk-python",
+   "antonk52/lilconfig",
+   "apache/echarts",
+   "apache/fory",
+   "archivebox/archivebox",
+   "arjunsharda/passeo",
+   "armurox/loggingredactor",
+   "avwo/whistle",
+   "basecamp/trix",
+   "bbangert/beaker",
+   "benhmoore/knwl",
+   "chofstede/ansible_jailexec",
+   "codingjoe/django-s3file",
+   "copier-org/copier",
+   "dahlia/fedify",
+   "damianvtran/local-operator",
+   "deepstreamio/deepstream.io",
+   "designcomputer/mysql_mcp_server",
+   "diegohaz/bodymen",
+   "dmunozv04/isponsorblocktv",
+   "element-hq/synapse",
+   "elyin/gemini-bridge",
+   "fb55/domutils",
+   "flitto/express-param",
+   "honojs/middleware",
+   "icip-cas/pptagent",
+   "jamesturk/django-markupfield",
+   "jarofghosts/glance",
+   "jonschlinkert/mixin-deep",
+   "jupyterhub/oauthenticator",
+   "kobezzza/collection",
+   "kotti/kotti",
+   "kylefarris/clamscan",
+   "latchset/jwcrypto",
+   "legrandin/pycryptodome",
+   "locize/locize",
+   "mafintosh/dns-packet",
+   "marcbachmann/node-html-pdf",
+   "mauriciopoppe/math-codegen",
+   "mondeja/mkdocs-include-markdown-plugin",
+   "nextauthjs/next-auth",
+   "nfrasser/linkifyjs",
+   "nicolas-van/modern-async",
+   "node-fetch/node-fetch",
+   "nodeca/probe-image-size",
+   "octokit/plugin-paginate-rest.js",
+   "openstack/glance",
+   "plone/plone.app.event",
+   "pyca/pyopenssl",
+   "pypa/pip",
+   "python-imaging/pillow",
+   "python-pillow/pillow",
+   "pytorch/pytorch",
+   "robinbuschmann/sequelize-typescript",
+   "roundup-tracker/roundup",
+   "sasstools/scss-tokenizer",
+   "scandipwa/create-magento-app",
+   "sebhildebrandt/systeminformation",
+   "secureauthcorp/impacket",
+   "simonrob/email-oauth2-proxy",
+   "supertokens/supertokens-python",
+   "tensorchord/envd",
+   "the-40-thieves/obsidian-tc",
+   "thlorenz/parse-link-header",
+   "tinytag/tinytag",
+   "tmatens/compose-lint",
+   "tony/django-docutils",
+   "topoteretes/cognee",
+   "unclechu/node-deep-extend",
+   "vatesfr/xen-orchestra",
+   "vendure-ecommerce/vendure",
+   "vercel/ms",
+   "vercel/satori",
+   "vercel/workflow",
+   "volcengine/openviking",
+   "yarnpkg/yarn",
+   "yuda-lyu/w-zip"
+  ]
+ },
+ "functions": 2278659,
+ "features": 83,
+ "tuned_groups_kept_out_of_test": 27,
+ "groups": {
+  "train": 570,
+  "test": 82
+ },
+ "noisy": {
+  "rows": 276107,
+  "positives": 833,
+  "scores": {
+   "rules": {
+    "roc_auc": 0.700417135837966,
+    "pr_auc": 0.008189127443173842
+   },
+   "logreg": {
+    "roc_auc": 0.7080663560788207,
+    "pr_auc": 0.010405468175451973
+   },
+   "fusion": {
+    "roc_auc": 0.7145770293993489,
+    "pr_auc": 0.012331398425196706
+   }
+  },
+  "ci95": {
+   "rules": {
+    "roc_auc": [
+     0.6617250620844101,
+     0.7454736934350777
+    ],
+    "pr_auc": [
+     0.005061844705711178,
+     0.015638955159664434
+    ]
+   },
+   "logreg": {
+    "roc_auc": [
+     0.6444809598446373,
+     0.7844072304225803
+    ],
+    "pr_auc": [
+     0.006636126563930451,
+     0.01907187189183336
+    ]
+   },
+   "fusion": {
+    "roc_auc": [
+     0.651991726816432,
+     0.7910369662636938
+    ],
+    "pr_auc": [
+     0.007566649743541573,
+     0.023657883568357796
+    ]
+   },
+   "fusion - rules": {
+    "roc_auc": [
+     -0.03930441322127761,
+     0.06279544846294077
+    ],
+    "pr_auc": [
+     0.00044838509478854803,
+     0.011336153795008075
+    ]
+   },
+   "fusion - logreg": {
+    "roc_auc": [
+     0.0019863238323917206,
+     0.010108324163216923
+    ],
+    "pr_auc": [
+     0.0005004540465795554,
+     0.005857146256397336
+    ]
+   }
+  },
+  "by_size": [
+   {
+    "max_loc": 2,
+    "rows": 40936,
+    "positives": 33,
+    "roc_auc": {
+     "rules": 0.6556542863048498,
+     "logreg": 0.3994565116732195,
+     "fusion": 0.37571001312047203
+    }
+   },
+   {
+    "max_loc": 6,
+    "rows": 68251,
+    "positives": 115,
+    "roc_auc": {
+     "rules": 0.574530095818593,
+     "logreg": 0.5267415297282673,
+     "fusion": 0.5427035953668111
+    }
+   },
+   {
+    "max_loc": 12,
+    "rows": 54907,
+    "positives": 97,
+    "roc_auc": {
+     "rules": 0.550689166135309,
+     "logreg": 0.6004726731708602,
+     "fusion": 0.6045028091419844
+    }
+   },
+   {
+    "max_loc": 26,
+    "rows": 56648,
+    "positives": 167,
+    "roc_auc": {
+     "rules": 0.5033981010200346,
+     "logreg": 0.5747797971804837,
+     "fusion": 0.583048965541589
+    }
+   },
+   {
+    "max_loc": 2379,
+    "rows": 55365,
+    "positives": 421,
+    "roc_auc": {
+     "rules": 0.5712186158534814,
+     "logreg": 0.6066722913383975,
+     "fusion": 0.6265251763142641
+    }
+   }
+  ]
+ },
+ "clean": {
+  "rows": 275806,
+  "positives": 532,
+  "scores": {
+   "rules": {
+    "roc_auc": 0.7256056863316118,
+    "pr_auc": 0.00672829308340465
+   },
+   "logreg": {
+    "roc_auc": 0.7556610580921669,
+    "pr_auc": 0.009759326748567922
+   },
+   "fusion": {
+    "roc_auc": 0.7599761196240236,
+    "pr_auc": 0.012346696930882741
+   }
+  },
+  "ci95": {
+   "rules": {
+    "roc_auc": [
+     0.6688466102884726,
+     0.7846149230235355
+    ],
+    "pr_auc": [
+     0.004219136220173088,
+     0.012564714704550006
+    ]
+   },
+   "logreg": {
+    "roc_auc": [
+     0.6834936942538671,
+     0.8247754938293248
+    ],
+    "pr_auc": [
+     0.0059218993189258315,
+     0.019815520781372307
+    ]
+   },
+   "fusion": {
+    "roc_auc": [
+     0.6843335921728052,
+     0.8275980743022588
+    ],
+    "pr_auc": [
+     0.0071699967660851975,
+     0.02504586267517371
+    ]
+   },
+   "fusion - rules": {
+    "roc_auc": [
+     -0.011557984070350961,
+     0.07439921720736746
+    ],
+    "pr_auc": [
+     0.00208288193466035,
+     0.014411562111921029
+    ]
+   },
+   "fusion - logreg": {
+    "roc_auc": [
+     -1.9360708233226193e-05,
+     0.008427030611048783
+    ],
+    "pr_auc": [
+     0.0005747349760436343,
+     0.00786332843718317
+    ]
+   }
+  },
+  "by_size": [
+   {
+    "max_loc": 2,
+    "rows": 40922,
+    "positives": 19,
+    "roc_auc": {
+     "rules": 0.7074793124169247,
+     "logreg": 0.2953206366281202,
+     "fusion": 0.216813333727934
+    }
+   },
+   {
+    "max_loc": 6,
+    "rows": 68199,
+    "positives": 63,
+    "roc_auc": {
+     "rules": 0.5539395066076996,
+     "logreg": 0.613416141573063,
+     "fusion": 0.6260380732465973
+    }
+   },
+   {
+    "max_loc": 12,
+    "rows": 54878,
+    "positives": 68,
+    "roc_auc": {
+     "rules": 0.5959937806540241,
+     "logreg": 0.6835973469847709,
+     "fusion": 0.6833680790323793
+    }
+   },
+   {
+    "max_loc": 26,
+    "rows": 56593,
+    "positives": 112,
+    "roc_auc": {
+     "rules": 0.558323342615848,
+     "logreg": 0.6657138336027033,
+     "fusion": 0.6715197525337219
+    }
+   },
+   {
+    "max_loc": 2379,
+    "rows": 55214,
+    "positives": 270,
+    "roc_auc": {
+     "rules": 0.6094726415043465,
+     "logreg": 0.6750105494618089,
+     "fusion": 0.6925820768351345
+    }
+   }
+  ]
+ },
+ "clean_single_function": {
+  "rows": 56116,
+  "positives": 43,
+  "scores": {
+   "rules": {
+    "roc_auc": 0.7699354952161613,
+    "pr_auc": 0.004846038631623918
+   },
+   "logreg": {
+    "roc_auc": 0.8388153897390404,
+    "pr_auc": 0.012280857582268902
+   },
+   "fusion": {
+    "roc_auc": 0.8386907598442064,
+    "pr_auc": 0.01762031200264476
+   }
+  },
+  "ci95": {
+   "rules": {
+    "roc_auc": [
+     0.6858150924995828,
+     0.8392113183609482
+    ],
+    "pr_auc": [
+     0.002181424872214288,
+     0.028500041866306666
+    ]
+   },
+   "logreg": {
+    "roc_auc": [
+     0.7616734037967314,
+     0.9019468654348461
+    ],
+    "pr_auc": [
+     0.0037248103794957667,
+     0.07254977568989661
+    ]
+   },
+   "fusion": {
+    "roc_auc": [
+     0.7600761352746704,
+     0.9015575998178866
+    ],
+    "pr_auc": [
+     0.003985986167501189,
+     0.08077057241784616
+    ]
+   },
+   "fusion - rules": {
+    "roc_auc": [
+     -0.0021063475361026303,
+     0.12830278561747543
+    ],
+    "pr_auc": [
+     0.0014201639689181687,
+     0.05556989042182342
+    ]
+   },
+   "fusion - logreg": {
+    "roc_auc": [
+     -0.005423429944632752,
+     0.003919660436497271
+    ],
+    "pr_auc": [
+     -0.0016461919659622188,
+     0.01971938918586836
+    ]
+   }
+  },
+  "by_size": [
+   {
+    "max_loc": 2,
+    "rows": 8353,
+    "positives": 0,
+    "roc_auc": {
+     "rules": 0.5,
+     "logreg": 0.5,
+     "fusion": 0.5
+    }
+   },
+   {
+    "max_loc": 5,
+    "rows": 12394,
+    "positives": 5,
+    "roc_auc": {
+     "rules": 0.5284123012349665,
+     "logreg": 0.7832593429655339,
+     "fusion": 0.7846557429978206
+    }
+   },
+   {
+    "max_loc": 10,
+    "rows": 11439,
+    "positives": 4,
+    "roc_auc": {
+     "rules": 0.5829033668561434,
+     "logreg": 0.8782247485789244,
+     "fusion": 0.8851770878880629
+    }
+   },
+   {
+    "max_loc": 23,
+    "rows": 12629,
+    "positives": 11,
+    "roc_auc": {
+     "rules": 0.6614684649634721,
+     "logreg": 0.6116586694332772,
+     "fusion": 0.6095224715053531
+    }
+   },
+   {
+    "max_loc": 2379,
+    "rows": 11301,
+    "positives": 23,
+    "roc_auc": {
+     "rules": 0.6906038690177876,
+     "logreg": 0.8001707826703779,
+     "fusion": 0.7981256312790581
+    }
+   }
+  ]
+ },
+ "pairwise": {
+  "pairs": 485,
+  "accuracy": {
+   "rules": 0.4154639175257732,
+   "logreg": 0.35670103092783506,
+   "fusion": 0.3474226804123711
+  },
+  "tied_share": {
+   "rules": 0.5422680412371134,
+   "logreg": 0.32577319587628867,
+   "fusion": 0.2907216494845361
+  },
+  "ci95": {
+   "rules": [
+    0.3684269583226942,
+    0.4551064311594203
+   ],
+   "logreg": [
+    0.28885760073260075,
+    0.4120721934168008
+   ],
+   "fusion": [
+    0.28147379130860056,
+    0.40316529283116975
+   ]
+  }
+ },
+ "calibration": {
+  "brier": 0.0019173541566345114,
+  "mean_predicted": 0.0018205887865341036,
+  "base_rate": 0.0019288920473086156,
+  "max_probability": 0.5
+ },
+ "ship": false,
+ "top_coefficients": {
+  "size:branches": 0.3119,
+  "lang:javascript": 0.2596,
+  "size:loc": 0.2319,
+  "lang:python": -0.1574,
+  "part:js_inner_html": 0.1178,
+  "size:fan_out": 0.0909,
+  "part:complexity": -0.0746,
+  "part:eval_call": 0.0739,
+  "rule": 0.0733,
+  "signal:js_inner_html": -0.0725,
+  "part:file_inclusion": 0.0673,
+  "patch:sql_injection": -0.0629,
+  "part:weak_hash": 0.0601,
+  "signal:weak_hash": -0.0568,
+  "part:open_redirect": 0.0559
+ }
+}

@@ -1,0 +1,256 @@
+# Static test selection must not drop a test that can reach the change by any path.
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from axiom.cli import is_test_path, load_project
+from axiom.services.insights import test_impact as select
+
+CORE = """
+class Base:
+    def run(self, x):
+        return self.step(x)
+
+    def step(self, x):
+        return x
+
+
+class Option(Base):
+    def step(self, x):
+        return x + 2
+
+
+class Command:
+    def invoke(self, x):
+        return self.parse(x)
+
+    def parse(self, x):
+        return x + 2
+
+    def __call__(self, x):
+        return self.parse(x)
+
+
+class Runner:
+    def invoke(self, cmd, x):
+        return cmd.invoke(x)
+
+
+def command(fn):
+    return Command()
+
+
+def apply(fn, x):
+    return fn(x)
+
+
+def lonely(x):
+    return x
+"""
+
+TESTS = """
+from pkg.core import Command, Option, apply, command, lonely
+
+
+def test_direct():
+    assert Option().step(1) == 3
+    assert Command().parse(1) == 3
+
+
+def test_unrelated():
+    assert lonely(1) == 1
+"""
+
+
+def selected(tmp_path: Path, files: dict[str, str], name: str) -> tuple[set[str], dict]:
+    """Names of the tests selected when function `name` (maybe `Class.name`) changes."""
+    for rel, text in {"pkg/__init__.py": "", "pkg/core.py": CORE, **files}.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    functions, graph = load_project(tmp_path)
+    ids = {
+        f.id for f in functions if ".".join(p for p in (f.class_name, f.function_name) if p) == name
+    }
+    assert ids, name
+    res = select(
+        graph,
+        functions,
+        ids,
+        is_test=lambda p: is_test_path(Path(p).relative_to(tmp_path).as_posix()),
+        root=str(tmp_path),
+    )
+    return {t["name"] for t in res["tests"]}, res
+
+
+def one(tmp_path: Path, body: str, name: str, **extra: str) -> set[str]:
+    files = {"tests/test_core.py": TESTS + body, **{f"tests/{k}.py": v for k, v in extra.items()}}
+    return selected(tmp_path, files, name)[0]
+
+
+def test_fixture_injected_object(tmp_path):
+    conftest = (
+        "import pytest\nfrom pkg.core import Runner\n\n\n"
+        "@pytest.fixture\ndef engine():\n    return Runner()\n\n\n"
+        "@pytest.fixture\ndef runner(engine):\n    return engine\n"
+    )
+    body = "\n\ndef test_fixture(runner):\n    assert runner.invoke(object(), 1)\n"
+    assert "test_fixture" in one(tmp_path, body, "Runner.invoke", conftest=conftest)
+
+
+def test_autouse_fixture_reaches_every_test_below_its_conftest(tmp_path):
+    conftest = (
+        "import pytest\nfrom pkg.core import lonely\n\n\n"
+        "@pytest.fixture(autouse=True)\ndef env():\n    lonely(0)\n"
+    )
+    assert one(tmp_path, "", "lonely", conftest=conftest) == {"test_direct", "test_unrelated"}
+
+
+@pytest.mark.parametrize("changed", ["Command.parse", "Command.__call__", "command"])
+def test_decorator_that_returns_an_object(tmp_path, changed):
+    body = "\n\n@command\ndef cli():\n    pass\n\n\ndef test_decorated():\n    assert cli(1)\n"
+    assert "test_decorated" in one(tmp_path, body, changed)
+
+
+@pytest.mark.parametrize("changed", ["Option.step", "Base.run"])
+def test_override_fans_out_over_the_hierarchy(tmp_path, changed):
+    body = "\n\ndef test_override():\n    assert Option().run(1) == 3\n"
+    assert "test_override" in one(tmp_path, body, changed)
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        "getattr(Option(), 'step')(1)",
+        "getattr(Option(), name)(1)",
+        "getattr(Option(), f'st{name}')(1)",
+        "globals()[name](1)",
+        "getattr(Option(), 'st' + 'ep')(1)",
+    ],
+)
+def test_string_lookups(tmp_path, lookup):
+    body = f"\n\ndef test_lookup(name='step'):\n    assert {lookup}\n"
+    assert "test_lookup" in one(tmp_path, body, "Option.step")
+
+
+def test_callbacks_and_registries(tmp_path):
+    body = (
+        "\n\nTABLE = {'k': lonely}\n\n\n"
+        "def test_callback():\n    assert apply(Option().step, 1) == 3\n\n\n"
+        "def test_registry():\n    assert TABLE['k'](1)\n"
+    )
+    assert "test_callback" in one(tmp_path, body, "Option.step")
+    assert "test_registry" in one(tmp_path, body, "lonely")
+
+
+def test_unrelated_tests_are_still_dropped(tmp_path):
+    got, res = selected(tmp_path, {"tests/test_core.py": TESTS}, "Option.step")
+    assert got == {"test_direct"} and not res["run_all"]
+
+
+def test_forwarding_getattr_and_external_processes_do_not_select_everything(tmp_path):
+    wrapper = (
+        "import subprocess\n\n\nclass Wrapper:\n"
+        "    def __getattr__(self, name):\n        return getattr(self.inner, name)\n\n\n"
+        "def pager():\n    subprocess.run(['less'])\n"
+    )
+    body = "\n\ndef test_wrapper():\n    from pkg.wrap import Wrapper, pager\n    pager()\n"
+    files = {"tests/test_core.py": TESTS + body, "pkg/wrap.py": wrapper}
+    assert selected(tmp_path, files, "Option.step")[0] == {"test_direct"}
+
+
+def test_module_level_binding_is_visible_only_to_importers(tmp_path):
+    files = {
+        "tests/test_core.py": TESTS + "\n\ndef test_name():\n    handle = 1\n    assert handle\n",
+        "pkg/bound.py": "from pkg.core import lonely\nhandle = lonely\n",
+        "tests/test_bound.py": "from pkg.bound import handle\n\n\ndef test_bound():\n    handle(1)\n",
+    }
+    assert selected(tmp_path, files, "lonely")[0] == {"test_unrelated", "test_bound"}
+
+
+def test_an_external_decorator_does_not_bind_the_function_to_its_module(tmp_path):
+    lib = "import typing as t\n\n\n@t.no_type_check\ndef lonely2():\n    pass\n\n\nV = t.TypeVar('V')\n"
+    files = {
+        "tests/test_core.py": TESTS
+        + "\n\ndef test_typing():\n    from pkg.lib import V\n    assert V\n",
+        "pkg/lib.py": lib,
+        "tests/typing/sample.py": "",
+    }
+    assert selected(tmp_path, files, "lonely2")[0] == set()
+
+
+def test_computed_names_in_code_no_test_imports_do_not_select_everything(tmp_path):
+    script = "def load(name):\n    return __import__(name).run_it()\n\n\ndef run_it():\n    pass\n"
+    files = {"tests/test_core.py": TESTS, "examples/load.py": script}
+    assert selected(tmp_path, files, "Option.step")[0] == {"test_direct"}
+
+
+def test_names_alone_do_not_link_super_nested_defs_or_parameters(tmp_path):
+    other = (
+        "from pkg.core import lonely\n\n\nclass Other:\n    def __init__(self):\n        lonely(1)\n\n\n"
+        "class Base:\n    def __init__(self):\n        pass\n\n\n"
+        "class Err(Base):\n    def __init__(self):\n        super().__init__()\n\n\n"
+        "def takes(lonely):\n    kept = lonely\n    return dict(lonely=kept)\n"
+    )
+    body = (
+        "from pkg.other import Err, takes\n\n\ndef test_err():\n    Err()\n    takes(1)\n\n\n"
+        "def test_nested():\n    def helper():\n        from pkg.core import lonely\n\n"
+        "        lonely(1)\n\n    helper()\n\n\ndef test_local():\n    helper = 1\n    assert helper\n"
+    )
+    files = {"pkg/other.py": other, "tests/test_other.py": body}
+    assert selected(tmp_path, files, "lonely")[0] == {"test_nested"}
+
+
+def test_a_string_cannot_name_code_in_a_module_nothing_loads(tmp_path):
+    script = "from pkg.core import lonely\n\n\ndef cli():\n    lonely(1)\n"
+    body = "\n\ndef test_prog():\n    assert 'cli'\n"
+    files = {"tests/test_core.py": TESTS + body, "examples/demo.py": script}
+    assert selected(tmp_path, files, "lonely")[0] == {"test_unrelated"}
+
+
+def test_javascript_module_code_runs_all(tmp_path):
+    files = {
+        "src/a.js": "export function lonely(x) { return x }\n",
+        "src/eager.js": "import { lonely } from './a'\nexport const X = lonely(1)\n",
+        "src/a.test.js": "import { lonely } from './a'\ntest('t', () => { lonely(1) })\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    res = selected(tmp_path, {}, "lonely")[1]
+    assert res["run_all"] and "src/eager.js" in res["reason"]
+
+
+def test_import_time_change_reaches_only_the_tests_that_can_import_it(tmp_path):
+    files = {
+        "tests/test_core.py": TESTS,
+        "tests/test_eager.py": "import pkg.eager\n\n\ndef test_eager():\n    assert pkg.eager\n",
+        "pkg/eager.py": "from pkg.core import lonely\nX = lonely(1)\n",
+        "examples/demo.py": "from pkg.core import lonely\nlonely(1)\n",
+    }
+    got, res = selected(tmp_path, files, "lonely")
+    assert got == {"test_unrelated", "test_eager"} and not res["run_all"]
+
+
+@pytest.mark.parametrize(
+    "how",
+    [
+        {"pytest.ini": "[pytest]\naddopts = -p pkg.plugin\n"},
+        {"tests/conftest.py": 'pytest_plugins = ["pkg.plugin"]\n'},
+    ],
+)
+def test_module_loaded_by_name_runs_for_the_tests_that_load_it(tmp_path, how):
+    plugin = "from pkg.core import lonely\nX = lonely(1)\n"
+    files = {"tests/test_core.py": TESTS, "pkg/plugin.py": plugin, **how}
+    assert selected(tmp_path, files, "lonely")[0] == {"test_direct", "test_unrelated"}
+
+
+def test_inherited_test_is_selected_under_the_subclass(tmp_path):
+    files = {
+        "tests/test_core.py": "from pkg.core import lonely\n\n\nclass TestA:\n"
+        "    def test_it(self):\n        assert lonely(1)\n",
+        "tests/test_more.py": "from test_core import TestA\n\n\nclass TestB(TestA):\n    pass\n",
+    }
+    res = selected(tmp_path, files, "lonely")[1]
+    assert any(t["node_id"].endswith("test_more.py::TestB::test_it") for t in res["tests"])

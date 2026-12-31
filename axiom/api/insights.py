@@ -360,7 +360,9 @@ async def post_impact(
             is_test=is_test,
             base=before,
         )
-        res = present_impact(insights.test_impact(graph, functions, ids, is_test=is_test), root)
+        res = present_impact(
+            insights.test_impact(graph, functions, ids, is_test=is_test, root=root), root
+        )
         recorded: coverage_select.Recorded | str | None = None
         wanted = body.coverage and body.base is not None
         if body.coverage and not wanted:
@@ -372,7 +374,6 @@ async def post_impact(
                 res, recorded, commit, functions, ids, before or {}, root=root, is_test=is_test
             )
             recorded = None  # the loaded data must be gone before the place is given up
-        res["reason"] = None
         if body.base is None and any(
             Path(f).suffix.lower() in EXT_TO_LANG for f in body.changed_files
         ):

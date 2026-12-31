@@ -2160,7 +2160,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
         return is_test_path(rel(path))
 
     changed = changed_ids(functions, files, set(), r, is_test=is_test, base=before)
-    res = present_impact(ins.test_impact(graph, functions, changed, is_test=is_test), r)
+    res = present_impact(ins.test_impact(graph, functions, changed, is_test=is_test, root=r), r)
     recorded = _read_coverage(root, args.coverage)
     res = coverage_select.apply(
         res, recorded, commit, functions, changed, before, root=r, is_test=is_test
@@ -2197,7 +2197,8 @@ def cmd_impact(args: argparse.Namespace) -> int:
             print("\n".join(_failed_lines(broken)))
             print("Run the full suite: the selection above is incomplete.")
         elif res["run_all"]:
-            print("Some changed code has no tests at all: run the full suite to be safe.")
+            why = res["reason"] or "Some changed code has no tests at all"
+            print(f"{why}: run the full suite to be safe.")
     return EXIT_ERROR if broken else EXIT_OK
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import hashlib
 import heapq
 import os
@@ -20,7 +21,9 @@ import numpy as np
 
 from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.services.ast_service import ParsedFunction, collect_source_files
+from axiom.services.gc_pause import gc_paused
 from axiom.services.gnn_service import IntentGraph
+from axiom.services.static_select import MayReach
 
 _CONF_ORDER = {"high": 0, "medium": 1, "low": 2}
 _JS = {"javascript", "typescript", "tsx", "jsx"}
@@ -1296,51 +1299,117 @@ def test_impact(
     changed_ids: set[str],
     *,
     is_test: Callable[[str], bool],
+    root: str | None = None,
 ) -> dict[str, Any]:
-    """Tests that (transitively) call any changed function.
+    """Tests that could (transitively) run any changed function.
 
-    A changed function no test reaches is `unmapped` and forces `run_all`: the call graph misses
-    indirect calls (callbacks, dynamic dispatch), so some test may still exercise it. A helper or
-    fixture in a file that has tests of its own selects those tests instead.
+    Static guarantee (what `--fail-safe` rests on). A test is left out only if nothing it can run
+    calls or names the changed function, its class (for implicitly called methods), or a
+    module-level name bound to it. Module-level code reaches the tests that can import it; tests
+    that reach a computed name (`getattr` with a composed string, `globals()[..]`, `eval`,
+    `import_module`, a spawned Python) are always selected. `run_all` is set when no test reaches a
+    changed function, or non-Python module code does. `--fail-safe` turns `run_all` into "ALL".
+
+    Not covered: methods called only by code outside the project on a class with no external base;
+    names that come whole from data files, the environment or input; modules loaded by name from
+    unscanned files (env vars, packaging metadata); non-test files collected by pytest itself
+    (doctest-modules); source that is not scanned. A helper or fixture in a file that has tests of
+    its own selects those tests when nothing refers to it.
     """
-    by_id = {f.id: f for f in functions}
-    callers: dict[str, list[str]] = defaultdict(list)
-    for e in graph.call_edges():
-        callers[e.target].append(e.source)
+    index = {f.id: i for i, f in enumerate(functions)}
+    files = _Files(root)
+    paths = {f.file_path for f in functions}
+    sources = {p: t for p in paths if (t := files.text(p)) is not None}
+    sources.update(files.bare_sources(paths))
+    for name in ("pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml") if root else ():
+        if (text := files.text(os.path.join(root or "", name))) is not None:
+            sources[os.path.join(root or "", name)] = text
+    with gc_paused():  # millions of short-lived syntax nodes and sets
+        reach = MayReach(
+            functions, ((e.source, e.target) for e in graph.call_edges()), sources, is_test
+        )
     own_tests = files_with_tests(functions, is_test)
-    hit: dict[str, ParsedFunction] = {}
+    tests_at = {index[f.id] for fns in own_tests.values() for f in fns}
+
+    @functools.cache
+    def under(scope: str) -> list[int]:
+        if scope.endswith("/"):
+            scope = "" if scope == "./" else scope
+            return [i for i in tests_at if functions[i].file_path.startswith(scope)]
+        return [i for i in tests_at if not scope or functions[i].file_path == scope]
+
+    def runs_tests(i: int) -> list[int] | None:
+        """Tests unit `i` stands for; None when it stands for the whole suite."""
+        if i in tests_at:
+            return [i]
+        scope = reach.scope_of(i)
+        if i < len(functions):
+            return [] if scope is None else under(scope)
+        path = reach.modules[i - len(functions)].path
+        if (files_run := reach.imported_by(path)) is not None:  # tests that can import it
+            return [t for p in files_run for t in under(reach.test_scope(p))]
+        if scope is not None and (found := under(scope)):
+            return found
+        return [] if is_test(path) else None
+
+    hit: set[int] = set()
     unmapped: list[str] = []
+    reason: str | None = None
+    starts: list[int] = []
     for cid in sorted(changed_ids):
-        seen = {cid}
-        dq = deque([cid])
-        found = False
-        while dq:
-            cur = dq.popleft()
-            fn = by_id.get(cur)
-            if fn is not None and is_test_fn(fn, is_test):
-                hit[cur] = fn
-                found = True
-            for c in callers.get(cur, ()):
-                if c not in seen:
-                    seen.add(c)
-                    dq.append(c)
-        changed = by_id.get(cid)
-        if found:
-            continue
-        if changed is not None and changed.file_path in own_tests:
-            hit.update({f.id: f for f in own_tests[changed.file_path]})
-        else:
+        i = index.get(cid)
+        if i is None:
             unmapped.append(cid)
+            continue
+        starts.append(i)
+        seen = reach.walk([i], stop=lambda u: runs_tests(u) != [])
+        if all(runs_tests(u) == [] for u in seen):
+            path = functions[i].file_path
+            if path in own_tests:
+                hit.update(index[f.id] for f in own_tests[path])
+            else:
+                unmapped.append(cid)
+    if starts:
+        # code that computes names may run any change
+        for u in reach.walk([*starts, *filter(reach.runs_in_tests, reach.unbounded)]):
+            found = runs_tests(u)
+            if found is None:
+                path = files.rel(reach.modules[u - len(functions)].path)
+                reason = f"changed code runs when {path} is imported"
+            else:
+                hit.update(found)
+    selected = {functions[i].id: functions[i] for i in hit}
     tests = [
         {
-            "function_id": i,
+            "function_id": fid,
             "name": f.function_name,
             "file_path": f.file_path,
             "node_id": _node_id(f),
         }
-        for i, f in sorted(hit.items(), key=lambda kv: (_node_id(kv[1]), kv[0]))
+        for fid, f in selected.items()
     ]
-    return {"tests": tests, "unmapped": unmapped, "run_all": bool(unmapped)}
+    for fid, f in selected.items():  # inherited tests also run under each subclass
+        if f.language != "python" or not f.class_name:
+            continue
+        for cls in reach.descendants(f.class_name) - {f.class_name}:
+            for path in {p for subs in reach.test_classes.values() for p, c in subs if c == cls}:
+                if is_test(path):
+                    node = f"{path}::{cls}::{f.function_name}"
+                    tests.append(
+                        {
+                            "function_id": fid,
+                            "name": f.function_name,
+                            "file_path": path,
+                            "node_id": node,
+                        }
+                    )
+    tests.sort(key=lambda t: (t["node_id"], t["function_id"]))
+    return {
+        "tests": tests,
+        "unmapped": unmapped,
+        "run_all": bool(unmapped or reason),
+        "reason": reason,
+    }
 
 
 # ───────────────────────── summary ─────────────────────────

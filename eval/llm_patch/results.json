@@ -1,0 +1,239 @@
+{
+ "date": "2026-12-31",
+ "axiom_commit": "2e60d35",
+ "model": "qwen2.5-coder:7b",
+ "findings": 21,
+ "within_product_timeout": {
+  "value": 0.8888888888888888,
+  "lo": 0.6666666666666666,
+  "hi": 1.0,
+  "k": 8,
+  "n": 9
+ },
+ "verified": {
+  "value": 0.0,
+  "lo": 0.0,
+  "hi": 0.2991527535509594,
+  "k": 0,
+  "n": 9
+ },
+ "gated": {
+  "value": 0.7777777777777778,
+  "lo": 0.4444444444444444,
+  "hi": 1.0,
+  "k": 7,
+  "n": 9
+ },
+ "cases": [
+  {
+   "repo": "DSVW",
+   "file": "dsvw.py",
+   "line": 22,
+   "asked": false,
+   "pattern": "sql_injection",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "DSVW",
+   "file": "dsvw.py",
+   "line": 27,
+   "asked": false,
+   "pattern": "deserialization",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "DSVW",
+   "file": "dsvw.py",
+   "line": 31,
+   "asked": false,
+   "pattern": "command_injection",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "DSVW",
+   "file": "dsvw.py",
+   "line": 42,
+   "asked": false,
+   "pattern": "sql_injection",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "DSVW",
+   "file": "dsvw.py",
+   "line": 49,
+   "asked": false,
+   "pattern": "unsafe_eval",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "DSVW",
+   "file": "dsvw.py",
+   "line": 61,
+   "asked": false,
+   "pattern": "sql_injection",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "Vulnerable-Flask-App",
+   "file": "app/app.py",
+   "line": 26,
+   "asked": false,
+   "pattern": "hardcoded_credentials",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "Vulnerable-Flask-App",
+   "file": "app/app.py",
+   "line": 27,
+   "asked": false,
+   "pattern": "hardcoded_credentials",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "Vulnerable-Flask-App",
+   "file": "app/app.py",
+   "line": 28,
+   "asked": false,
+   "pattern": "hardcoded_credentials",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "Vulnerable-Flask-App",
+   "file": "app/app.py",
+   "line": 63,
+   "asked": true,
+   "pattern": "hardcoded_credentials",
+   "outcome": "rejected",
+   "seconds": 137.8,
+   "property_check": null
+  },
+  {
+   "repo": "Vulnerable-Flask-App",
+   "file": "app/app.py",
+   "line": 261,
+   "asked": true,
+   "pattern": "sql_injection",
+   "outcome": "unverified",
+   "seconds": 87.3,
+   "property_check": "skipped"
+  },
+  {
+   "repo": "Vulnerable-Flask-App",
+   "file": "app/app.py",
+   "line": 329,
+   "asked": true,
+   "pattern": "deserialization",
+   "outcome": "unverified",
+   "seconds": 50.3,
+   "property_check": "skipped"
+  },
+  {
+   "repo": "PyGoat",
+   "file": "dockerized_labs/a9_uckv_lab/app.py",
+   "line": 62,
+   "asked": true,
+   "pattern": "deserialization",
+   "outcome": "unverified",
+   "seconds": 60.9,
+   "property_check": "skipped"
+  },
+  {
+   "repo": "PyGoat",
+   "file": "dockerized_labs/auth_failure_lab/app.py",
+   "line": 44,
+   "asked": false,
+   "pattern": "hardcoded_credentials",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "PyGoat",
+   "file": "dockerized_labs/command_injection_lab/app.py",
+   "line": 29,
+   "asked": true,
+   "pattern": "command_injection",
+   "outcome": "unverified",
+   "seconds": 75.0,
+   "property_check": "skipped"
+  },
+  {
+   "repo": "PyGoat",
+   "file": "dockerized_labs/command_injection_lab/app.py",
+   "line": 49,
+   "asked": true,
+   "pattern": "unsafe_eval",
+   "outcome": "unverified",
+   "seconds": 71.3,
+   "property_check": "skipped"
+  },
+  {
+   "repo": "PyGoat",
+   "file": "dockerized_labs/insec_des_lab/main.py",
+   "line": 40,
+   "asked": true,
+   "pattern": "deserialization",
+   "outcome": "unverified",
+   "seconds": 67.4,
+   "property_check": "skipped"
+  },
+  {
+   "repo": "PyGoat",
+   "file": "dockerized_labs/sde/app.py",
+   "line": 11,
+   "asked": false,
+   "pattern": "hardcoded_credentials",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  },
+  {
+   "repo": "PyGoat",
+   "file": "dockerized_labs/software_integrity_lab/app.py",
+   "line": 44,
+   "asked": true,
+   "pattern": "deserialization",
+   "outcome": "rejected",
+   "seconds": 80.9,
+   "property_check": null
+  },
+  {
+   "repo": "PyGoat",
+   "file": "dockerized_labs/sql_injection_lab/app.py",
+   "line": 51,
+   "asked": true,
+   "pattern": "sql_injection",
+   "outcome": "unverified",
+   "seconds": 68.4,
+   "property_check": "skipped"
+  },
+  {
+   "repo": "PyGoat",
+   "file": "pygoat/settings.py",
+   "line": 23,
+   "asked": false,
+   "pattern": "hardcoded_credentials",
+   "outcome": "rejected",
+   "seconds": 0.0,
+   "property_check": null
+  }
+ ]
+}

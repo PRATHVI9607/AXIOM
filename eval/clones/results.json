@@ -1,0 +1,464 @@
+{
+ "date": "2026-12-31",
+ "axiom_commit": "2e60d35",
+ "repos": {
+  "click": {
+   "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+   "functions": 943
+  },
+  "requests": {
+   "commit": "3c7baaa05ab4aa49cc819ce3a819d260de19c157",
+   "functions": 380
+  },
+  "flask": {
+   "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+   "functions": 592
+  }
+ },
+ "jscpd": "jscpd@4",
+ "precision": {
+  "value": 0.9846153846153847,
+  "lo": 0.9615384615384616,
+  "hi": 1.0,
+  "k": 128,
+  "n": 130
+ },
+ "strata": {
+  "exact": {
+   "reported": 76,
+   "precision": {
+    "value": 0.9736842105263158,
+    "lo": 0.9342105263157895,
+    "hi": 1.0,
+    "k": 74,
+    "n": 76
+   }
+  },
+  "near 0.85-0.90": {
+   "reported": 28,
+   "precision": {
+    "value": 1.0,
+    "lo": 0.8793527963418923,
+    "hi": 1.0,
+    "k": 28,
+    "n": 28
+   }
+  },
+  "near 0.90-0.95": {
+   "reported": 14,
+   "precision": {
+    "value": 1.0,
+    "lo": 0.7846829880728186,
+    "hi": 1.0,
+    "k": 14,
+    "n": 14
+   }
+  },
+  "near 0.95-1.00": {
+   "reported": 12,
+   "precision": {
+    "value": 1.0,
+    "lo": 0.7574992425007574,
+    "hi": 1.0,
+    "k": 12,
+    "n": 12
+   }
+  }
+ },
+ "recall": {
+  "value": 0.7784431137724551,
+  "lo": 0.7125748502994012,
+  "hi": 0.8383233532934131,
+  "k": 130,
+  "n": 167
+ },
+ "recall_type12": {
+  "value": 0.8850574712643678,
+  "lo": 0.8160919540229885,
+  "hi": 0.9425287356321839,
+  "k": 77,
+  "n": 87
+ },
+ "recall_type3": {
+  "value": 0.6625,
+  "lo": 0.5625,
+  "hi": 0.7625,
+  "k": 53,
+  "n": 80
+ },
+ "recall_jscpd": {
+  "value": 0.625,
+  "lo": 0.375,
+  "hi": 0.875,
+  "k": 10,
+  "n": 16
+ },
+ "false_positives": [
+  {
+   "repo": "click",
+   "stratum": "exact",
+   "a": "tests/test_basic.py:220",
+   "b": "tests/test_basic.py:271",
+   "identical": false,
+   "jaccard": 0.84,
+   "true": false
+  },
+  {
+   "repo": "click",
+   "stratum": "exact",
+   "a": "tests/test_basic.py:197",
+   "b": "tests/test_basic.py:220",
+   "identical": false,
+   "jaccard": 0.84,
+   "true": false
+  }
+ ],
+ "misses": [
+  {
+   "repo": "click",
+   "a": "src/click/_compat.py:116",
+   "b": "src/click/_compat.py:128",
+   "identical": false,
+   "jaccard": 0.866,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "src/click/_compat.py:287",
+   "b": "src/click/_compat.py:303",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "src/click/types.py:613",
+   "b": "src/click/types.py:925",
+   "identical": false,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_arguments.py:405",
+   "b": "tests/test_options.py:911",
+   "identical": false,
+   "jaccard": 0.877,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_arguments.py:678",
+   "b": "tests/test_arguments.py:784",
+   "identical": false,
+   "jaccard": 0.928,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_arguments.py:691",
+   "b": "tests/test_arguments.py:727",
+   "identical": false,
+   "jaccard": 0.865,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_arguments.py:691",
+   "b": "tests/test_arguments.py:747",
+   "identical": false,
+   "jaccard": 0.891,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_arguments.py:998",
+   "b": "tests/test_options.py:1929",
+   "identical": false,
+   "jaccard": 0.87,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_basic.py:819",
+   "b": "tests/test_formatting.py:386",
+   "identical": false,
+   "jaccard": 0.864,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_context.py:334",
+   "b": "tests/test_context.py:355",
+   "identical": false,
+   "jaccard": 0.863,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:799",
+   "b": "tests/test_options.py:1724",
+   "identical": false,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:1136",
+   "b": "tests/test_options.py:1160",
+   "identical": false,
+   "jaccard": 0.875,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:1672",
+   "b": "tests/test_termui.py:1447",
+   "identical": false,
+   "jaccard": 0.864,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:2687",
+   "b": "tests/test_options.py:2744",
+   "identical": false,
+   "jaccard": 0.86,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:3215",
+   "b": "tests/test_options.py:3613",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:3215",
+   "b": "tests/test_options.py:3812",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:3279",
+   "b": "tests/test_options.py:3749",
+   "identical": false,
+   "jaccard": 0.898,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_shell_completion.py:599",
+   "b": "tests/test_shell_completion.py:607",
+   "identical": false,
+   "jaccard": 0.875,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_stream_lifecycle.py:66",
+   "b": "tests/test_stream_lifecycle.py:77",
+   "identical": false,
+   "jaccard": 0.875,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_stream_lifecycle.py:77",
+   "b": "tests/test_stream_lifecycle.py:89",
+   "identical": false,
+   "jaccard": 0.86,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_stream_lifecycle.py:246",
+   "b": "tests/test_stream_lifecycle.py:267",
+   "identical": false,
+   "jaccard": 0.916,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_stream_lifecycle.py:413",
+   "b": "tests/test_testing.py:402",
+   "identical": false,
+   "jaccard": 0.922,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_termui.py:90",
+   "b": "tests/test_termui.py:101",
+   "identical": false,
+   "jaccard": 0.925,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_testing.py:293",
+   "b": "tests/test_testing.py:451",
+   "identical": false,
+   "jaccard": 0.877,
+   "found": false
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/api.py:74",
+   "b": "src/requests/api.py:137",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/api.py:74",
+   "b": "src/requests/api.py:154",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/api.py:137",
+   "b": "src/requests/api.py:154",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/auth.py:100",
+   "b": "src/requests/auth.py:345",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/sessions.py:714",
+   "b": "src/requests/sessions.py:728",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "requests",
+   "a": "tests/test_utils.py:165",
+   "b": "tests/test_utils.py:173",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "flask",
+   "a": "src/flask/app.py:363",
+   "b": "src/flask/blueprints.py:55",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_blueprints.py:459",
+   "b": "tests/test_blueprints.py:476",
+   "identical": false,
+   "jaccard": 0.88,
+   "found": false
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_blueprints.py:476",
+   "b": "tests/test_blueprints.py:493",
+   "identical": false,
+   "jaccard": 0.869,
+   "found": false
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_blueprints.py:586",
+   "b": "tests/test_blueprints.py:636",
+   "identical": false,
+   "jaccard": 0.947,
+   "found": false
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_blueprints.py:1022",
+   "b": "tests/test_blueprints.py:1041",
+   "identical": false,
+   "jaccard": 0.901,
+   "found": false
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_templating.py:200",
+   "b": "tests/test_templating.py:227",
+   "identical": false,
+   "jaccard": 0.867,
+   "found": false
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_templating.py:318",
+   "b": "tests/test_templating.py:345",
+   "identical": false,
+   "jaccard": 0.861,
+   "found": false
+  }
+ ],
+ "jscpd_misses": [
+  {
+   "repo": "click",
+   "a": "tests/test_context.py:334",
+   "b": "tests/test_context.py:360",
+   "identical": false,
+   "jaccard": 0.5,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_formatting.py:150",
+   "b": "tests/test_formatting.py:237",
+   "identical": false,
+   "jaccard": 0.81,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_testing.py:16",
+   "b": "tests/test_testing.py:138",
+   "identical": false,
+   "jaccard": 0.563,
+   "found": false
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_utils/test_KeepOpenFile.py:4",
+   "b": "tests/test_utils/test_LazyFile.py:4",
+   "identical": false,
+   "jaccard": 0.779,
+   "found": false
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/auth.py:100",
+   "b": "src/requests/auth.py:345",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_testing.py:304",
+   "b": "tests/test_testing.py:323",
+   "identical": false,
+   "jaccard": 0.681,
+   "found": false
+  }
+ ]
+}

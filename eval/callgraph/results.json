@@ -1,0 +1,126 @@
+{
+ "date": "2026-12-31",
+ "axiom_commit": "2e60d35",
+ "repos": {
+  "axiom": {
+   "exact": {
+    "edges": 1785,
+    "tp": 1782,
+    "precision": 0.9983193277310924,
+    "recall": 0.5632111251580278
+   },
+   "import": {
+    "edges": 1117,
+    "tp": 1098,
+    "precision": 0.9829901521933752,
+    "recall": 0.3470290771175727
+   },
+   "guess": {
+    "edges": 276,
+    "tp": 170,
+    "precision": 0.6159420289855072,
+    "recall": 0.053729456384323644
+   },
+   "default": {
+    "edges": 2902,
+    "tp": 2880,
+    "precision": 0.9924190213645762,
+    "recall": 0.9102402022756005
+   },
+   "all": {
+    "edges": 3178,
+    "tp": 3050,
+    "precision": 0.9597230962869729,
+    "recall": 0.9639696586599241
+   },
+   "ref": {
+    "edges": 277,
+    "tp": 276,
+    "precision": 0.9963898916967509,
+    "recall": 0.770949720670391
+   },
+   "jedi_sites": 21236,
+   "jedi_errors": 0
+  },
+  "click": {
+   "exact": {
+    "edges": 396,
+    "tp": 396,
+    "precision": 1.0,
+    "recall": 0.1664564943253468
+   },
+   "import": {
+    "edges": 1800,
+    "tp": 1789,
+    "precision": 0.9938888888888889,
+    "recall": 0.7519966372425388
+   },
+   "guess": {
+    "edges": 180,
+    "tp": 74,
+    "precision": 0.4111111111111111,
+    "recall": 0.031105506515342583
+   },
+   "default": {
+    "edges": 2196,
+    "tp": 2185,
+    "precision": 0.9949908925318761,
+    "recall": 0.9184531315678857
+   },
+   "all": {
+    "edges": 2376,
+    "tp": 2259,
+    "precision": 0.9507575757575758,
+    "recall": 0.9495586380832283
+   },
+   "ref": {
+    "edges": 472,
+    "tp": 470,
+    "precision": 0.9957627118644068,
+    "recall": 0.7448494453248812
+   },
+   "jedi_sites": 9051,
+   "jedi_errors": 0
+  },
+  "requests": {
+   "exact": {
+    "edges": 148,
+    "tp": 148,
+    "precision": 1.0,
+    "recall": 0.1689497716894977
+   },
+   "import": {
+    "edges": 636,
+    "tp": 634,
+    "precision": 0.9968553459119497,
+    "recall": 0.723744292237443
+   },
+   "guess": {
+    "edges": 34,
+    "tp": 28,
+    "precision": 0.8235294117647058,
+    "recall": 0.0319634703196347
+   },
+   "default": {
+    "edges": 784,
+    "tp": 782,
+    "precision": 0.9974489795918368,
+    "recall": 0.8926940639269406
+   },
+   "all": {
+    "edges": 818,
+    "tp": 810,
+    "precision": 0.9902200488997555,
+    "recall": 0.9246575342465754
+   },
+   "ref": {
+    "edges": 47,
+    "tp": 47,
+    "precision": 1.0,
+    "recall": 0.5662650602409639
+   },
+   "jedi_sites": 2916,
+   "jedi_errors": 0
+  }
+ }
+}

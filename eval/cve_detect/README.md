@@ -117,3 +117,44 @@ untrusted only because of how the application uses it, or a validation that exis
 wrong. Flagging every parameter that reaches a sink would raise recall and make the tool
 useless on real repositories. `verify_disabled` (CWE-295) advisories are mostly about
 signature and certificate logic, not a `verify=False` switch.
+
+## Neuro-symbolic layers: 0.90 not reached
+
+Prototypes of the planned layers, run with local models. None raised test or fresh recall, and
+each added findings on clean repositories, so none is in the product.
+
+**Ceiling.** Count a case as reached when any external call in a fixed function receives
+request data, as if the specs were perfect: dev 82/169, test 41/113, fresh 31/130. Counting
+public parameters of library functions as sources too: dev 146/169, test 96/113, fresh 100/130
+(0.77). That ignores the weakness class, so no spec source gets past it on this data.
+
+**Spec inference (IRIS), `qwen2.5-coder:7b`.** 658 of 4076 APIs labelled (23 sinks, 88
+sanitizers), about 17 s each under memory pressure. All 645 request-fed APIs are covered.
+
+| Sources | dev | test | fresh | New clean findings |
+| --- | --- | --- | --- | --- |
+| request data | 67/169 | 30/113 | 22/130 | 16 |
+| plus public parameters (partial: many APIs unlabelled) | 69/169 | 30/113 | 22/130 | 23 |
+| without specs | 66/169 | 30/113 | 22/130 | 0 |
+
+Arity checks and sanitizer specs were not applied.
+
+**LLM path verifier, `qwen2.5-coder:7b`, one prompt.** Candidates judged exploitable:
+
+| Layer | Fixed functions | Clean code |
+| --- | --- | --- |
+| missing-check consistency (10 and 120 candidates) | 7/10 | 24/30 |
+| spec sinks with public parameters (3 and 23) | 3/3 | 20/23 |
+
+It does not separate the two, so it cannot remove the clean findings. Asked whether a whole
+function is vulnerable, it flagged 33/40 fixed and 35/40 clean ones (`qwen3.5:4b`: 18 and 15).
+
+**Known-vulnerability clones (VUDDY).** 0 of 113 test cases and at most 1 of 130 fresh cases
+resemble a dev fix function from another repository (token 8-grams, Jaccard >= 0.5).
+
+**Fresh cases taint cannot reach (30).** By a keyword match on the lines the fix added: pattern
+or allow-list change 10, other logic 9, auth or permission check 4, new rejecting validation 3,
+escaping 3, none 1. No bounds checks. No bucket is large or uniform enough to be a detector.
+
+**Not tried.** `qwen2.5-coder:14b` (needs 11 GB available, the machine had 6-7 GB), larger or
+remote models, several prompts or majority voting.

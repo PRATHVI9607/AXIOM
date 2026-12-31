@@ -909,13 +909,13 @@ _Ancestor = tuple[str, str, str]  # (file, class, confidence)
 # signature: `except: pass` further down is not an abstract body. (A regex: parsing each
 # candidate with `ast` cost 2% of a whole run.)
 _STUB_RE = re.compile(
-    r"^[ \t]*(?:async[ \t]+)?def\s+\w+\s*(?:\[[^\]]*+\])?"
+    r"\A(?:[ \t]*(?:@(?:[^\n(]|\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\))*+|#[^\n]*+)?\n)*+"
+    r"[ \t]*(?:async[ \t]+)?def\s+\w+\s*(?:\[[^\]]*+\])?"
     r"\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\)(?:\s*->[^:]*+)?:"
     r"(?:\s|#[^\n]*+)*+"
     r"(?:[rRuU]?(?:\"\"\"(?:[^\"]|\"(?!\"\"))*+\"\"\"|'''(?:[^']|'(?!''))*+'''|\"[^\"\n]*+\"|'[^'\n]*+')"
     r"(?:\s|;|#[^\n]*+)*+)?+"
     r"(?:pass\b|\.\.\.|raise\s+NotImplementedError\b)",
-    re.M,
 )
 
 

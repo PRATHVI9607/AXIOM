@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Call graph:** Python receiver types are inferred, so far more calls are linked. Links are cached
+  per function and re-resolved only when something they looked up changes. Accepted cost on Django
+  (one CPU, user-space instructions): a cold run +27% without the cache and +38% when it fills it;
+  warm runs and runs after an edit stay within +3%.
 - **Removed: the experimental GNN.** On 110 held-out repos of real fix commits it scored ROC-AUC
   0.673 against 0.706 for the rule score and 0.717 for logistic regression on the same features, so
   it did not earn its code or its torch dependency. Gone: `axiom/ml`, `scripts/train_gnn.py`, the

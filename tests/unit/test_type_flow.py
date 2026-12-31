@@ -388,6 +388,9 @@ def test_an_object_reached_through_a_module_is_not_bound_by_name(tmp_path: Path)
         ("def f(self):\n    if x:\n        return 1\n    raise NotImplementedError", False),
         ('def f(self):\n    """Only a docstring."""', False),
         ("def f(self):\n    passed = 1", False),
+        ("def f(self):\n    def done():\n        pass\n    return done", False),
+        ('def f(self):\n    """Use:\n\ndef g():\n    pass\n    """\n    return 1', False),
+        ("@dec(\n    a=(1, 2),\n)\ndef f(self):\n    pass", True),
     ],
 )
 def test_only_the_first_body_statement_makes_a_method_abstract(source: str, stub: bool) -> None:

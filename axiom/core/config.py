@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
 import sys
 from functools import lru_cache
@@ -283,3 +284,10 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return a cached Settings singleton."""
     return Settings()
+
+
+def configure_logging(level: str, force: bool = False) -> None:
+    """Server logging. `force` replaces handlers already set up, e.g. by the CLI entry point."""
+    logging.basicConfig(
+        level=level.upper(), format="%(asctime)s [%(levelname)s] %(name)s: %(message)s", force=force
+    )

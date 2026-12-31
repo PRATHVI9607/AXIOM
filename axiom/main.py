@@ -16,7 +16,7 @@ from axiom import __version__
 from axiom.api import analysis, auth, fs, graph, health, insights, patches, projects
 from axiom.api.deps import get_owned_project
 from axiom.core import database
-from axiom.core.config import get_settings
+from axiom.core.config import configure_logging, get_settings
 from axiom.core.security import (
     BindGuardMiddleware,
     authenticate_token,
@@ -26,9 +26,7 @@ from axiom.core.security import (
 from axiom.core.websocket import manager
 
 _boot = get_settings()
-logging.basicConfig(
-    level=_boot.log_level, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
-)
+configure_logging(_boot.log_level)
 logger = logging.getLogger("axiom")
 
 WS_AUTH_TIMEOUT = 5.0

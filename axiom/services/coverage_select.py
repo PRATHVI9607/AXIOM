@@ -331,7 +331,8 @@ def select(
         else:  # module-level change, removed function: anything that ran the file
             ran = called = {at for held in covered.values() for at in held}
         hit |= _tests_in(recorded.contexts[at] for at in ran)
-        if any(_node_of(recorded.contexts[at]) is None for at in called):
+        # a brand-new function has no old span, so no old code of it can have run anywhere
+        if (near or fn is None) and any(_node_of(recorded.contexts[at]) is None for at in called):
             at_import = at_import or file
 
     if changed:

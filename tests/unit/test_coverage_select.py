@@ -478,3 +478,9 @@ def test_fast_mode_selects_test_files_that_no_longer_collect(tmp_path, capsys):
         "test_m.py::test_a",
         "test_m.py::test_b",
     }
+
+
+def test_fast_mode_does_not_run_all_for_a_new_function(repo, capsys):
+    edit(repo, "def dispatch", "def fresh():\n    return 3\n\n\ndef dispatch")
+    res = against_main(repo, capsys, "--mode", "fast")
+    assert res["mode"] == "fast" and res["run_all"] is False

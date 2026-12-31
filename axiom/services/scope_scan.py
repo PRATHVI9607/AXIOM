@@ -154,10 +154,11 @@ def _binding_type(node: Any, python: bool) -> str | None:
 
 
 @cache
-def _query(grammar: str, parser: Any) -> Any:
+def _query(grammar: str, language: Any) -> Any:
+    """Keyed on the shared language: parsers are per thread and would each pin a copy."""
     from tree_sitter import Query
 
-    return Query(parser.language, _QUERIES[grammar])
+    return Query(language, _QUERIES[grammar])
 
 
 def scan_scope(fn: ParsedFunction, children: Sequence[tuple[int, int]] = ()) -> Scope:
@@ -176,7 +177,7 @@ def scan_scope(fn: ParsedFunction, children: Sequence[tuple[int, int]] = ()) -> 
             root = wrapped
 
     outer: set[str] = set()  # `global x` / `nonlocal x`: assigned here, bound elsewhere
-    captures = QueryCursor(_query(grammar, parser)).captures(root)
+    captures = QueryCursor(_query(grammar, parser.language)).captures(root)
     for tag, nodes in captures.items():
         for node in nodes:
             if children:

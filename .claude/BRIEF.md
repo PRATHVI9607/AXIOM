@@ -21,6 +21,7 @@ files you already read, and do not Read files back after editing them.
   the end. Run eval_corpus / golden / Playwright only when your change can affect them.
 - Report: under 40 lines, numbers not prose, no restating the task.
 - Scratch files: only under `<session scratchpad>/<your-task-name>/`; never overwrite shared files.
+- Heavy or long jobs (training, benchmarks, big analyses, ollama serve, Playwright perf): run them as `systemd-run --user --scope -p MemoryMax=<N>G --unit=axiom-<task>-<name> <cmd>`. An out-of-memory kill inside the VS Code scope takes VS Code and every agent down with it.
 
 ## What it is
 Code-intelligence server: tree-sitter parse → call graph + risk scoring (calibrated security

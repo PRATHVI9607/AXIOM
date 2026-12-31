@@ -1,6 +1,8 @@
 # Tests for opt-in LLM patches and property checks (fake HTTP, no real Ollama).
 from __future__ import annotations
 
+import dataclasses
+
 import httpx
 import pytest
 
@@ -372,3 +374,53 @@ def test_property_check_multiple_counterexamples_fail():
     orig = "def f(x: int):\n    if x > 0:\n        return 1\n    return 0\n"
     patched = "def f(x: int):\n    if x > 0:\n        return 6\n    raise ValueError(x)\n"
     assert property_check.check(orig, patched, "f") == "failed"
+
+
+METHOD_CODE = '''def run(cur, x):
+    return 1
+
+
+class Repo:
+    def run(self, cur, x):
+        note = """
+kept at column zero
+"""
+        cur.execute(f"SELECT * FROM t WHERE id={x}")
+        return note
+
+    def other(self):
+        return 2
+'''
+METHOD_FIX = '''def run(self, cur, x):
+    note = """
+kept at column zero
+"""
+    cur.execute("SELECT * FROM t WHERE id=%s", (x,))
+    return note
+'''
+ASYNC_CODE = 'async def run(cur, x):\n    cur.execute(f"SELECT * FROM t WHERE id={x}")\n'
+ASYNC_FIX = 'async def run(cur, x):\n    cur.execute("SELECT * FROM t WHERE id=%s", (x,))\n'
+
+
+@pytest.mark.parametrize(
+    ("code", "reply", "qualname"),
+    [(METHOD_CODE, METHOD_FIX, "Repo.run"), (ASYNC_CODE, ASYNC_FIX, "run")],
+    ids=["method", "async"],
+)
+def test_llm_reaches_methods_and_async_functions(env, monkeypatch, code, reply, qualname):
+    """Regression: only top-level sync functions were sent to the model or property-checked."""
+    env(**LLM, AXIOM_PROPERTY_CHECKS="1")
+    calls = fake(monkeypatch, reply)
+    checked: list[str] = []
+    monkeypatch.setattr(
+        property_check, "check", lambda _o, _p, name: checked.append(name) or "skipped"
+    )
+    out = llm_cands(code)
+    assert calls and checked == [qualname]
+    assert out and not out[0].verified and out[0].test_results["compiles"] == 1
+    patched = PatchGenerator().apply_all(code, [dataclasses.replace(out[0], verified=True)])
+    assert "WHERE id=%s" in patched
+    assert compile(patched, "a.py", "exec")
+    if qualname == "Repo.run":  # siblings untouched, string content not re-indented
+        assert patched.startswith("def run(cur, x):\n    return 1\n")
+        assert '"""\nkept at column zero\n"""' in patched and "    def other(self):" in patched

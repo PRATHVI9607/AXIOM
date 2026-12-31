@@ -8,15 +8,12 @@ All passes are O(V+E) and vectorised with numpy.
 
 from __future__ import annotations
 
-import gc
 import io
 import itertools
 import logging
 import re
-import threading
 import tokenize
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,6 +22,7 @@ import numpy as np
 from axiom.core.config import get_settings
 from axiom.services.ast_service import ParsedFunction, c3_merge
 from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
+from axiom.services.gc_pause import gc_paused
 from axiom.services.module_paths import (
     ModuleIndex,
     file_segs,
@@ -862,13 +860,17 @@ def semantic_edges(
 
 
 def _written_bare(source: str, name: str) -> bool:
-    """`name` occurs as a whole word that is neither called nor an attribute."""
+    """`name` occurs as a whole word written where it could be bound: not called, and not the
+    object of an attribute or subscript (`name.x`, `name[0]`) outside an import statement."""
     at = source.find(name)
     while at >= 0:
         end = at + len(name)
         before, after = source[at - 1 : at], source[end : end + 1]
-        if not (before.isalnum() or before in "_.$" and before) and not (
-            after.isalnum() or after in "_($" and after
+        attribute = before == "." and source[at - 3 : at] != "..."  # `...rest` is a binding
+        if not (before.isalnum() or before in ("_", "$") or attribute) and not (
+            after.isalnum()
+            or after in ("_", "(", "$")
+            or (after in (".", "[") and "import" not in source[source.rfind("\n", 0, at) + 1 : at])
         ):
             return True
         at = source.find(name, end)
@@ -944,6 +946,7 @@ class _Resolver:
         self.imports = {f.file_path: f.imports for f in functions}
         self.mros: dict[tuple[str, str, str], list[_Ancestor]] = {}
         self.scopes: dict[int, Scope] = {}
+        self._shared: dict[tuple[str, str], int] = {}
         self.edges: dict[tuple[int, int], tuple[str, float, str]] = {}
 
     # ── lookups ─────────────────────────────────────────
@@ -963,11 +966,14 @@ class _Resolver:
 
     def shared(self, origin: str, path: str) -> int:
         """Leading directories `path` shares with the file `origin`."""
-        n = 0
-        for a, b in zip(self.segs[origin][1], self.segs[path][1], strict=False):
-            if a != b:
-                break
-            n += 1
+        key = (origin, path)
+        if (n := self._shared.get(key)) is None:
+            n = 0
+            for a, b in zip(self.segs[origin][1], self.segs[path][1], strict=False):
+                if a != b:
+                    break
+                n += 1
+            self._shared[key] = n
         return n
 
     def nearest(self, i: int, idxs: list[int]) -> list[int]:
@@ -1356,30 +1362,6 @@ class _Resolver:
         return self.edges
 
 
-_gc_lock = threading.Lock()
-_gc_pauses = 0
-_gc_resume = False
-
-
-@contextmanager
-def _gc_paused() -> Iterator[None]:
-    """No cyclic collection while any graph is being built: a build allocates a mass of objects
-    that stay alive, so collecting mid-way rescans them to free nothing."""
-    global _gc_pauses, _gc_resume
-    with _gc_lock:
-        if not _gc_pauses:
-            _gc_resume = gc.isenabled()
-            gc.disable()
-        _gc_pauses += 1
-    try:
-        yield
-    finally:
-        with _gc_lock:
-            _gc_pauses -= 1
-            if not _gc_pauses and _gc_resume:
-                gc.enable()
-
-
 class GNNEngine:
     """Constructs intent graphs and produces node risk scores."""
 
@@ -1387,7 +1369,7 @@ class GNNEngine:
         self._model_ready = True  # transparent rule-based scorer is always available
 
     # ── graph construction ──────────────────────────────
-    @_gc_paused()
+    @gc_paused()
     def build_graph(
         self,
         functions: list[ParsedFunction],

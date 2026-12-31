@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from axiom.cli import load_project, main
-from axiom.services import gnn_service, insights
+from axiom.services import gnn_service, insights, scan_cache
 from axiom.services.gnn_service import IntentGraph, get_gnn
 from axiom.services.module_paths import file_segs as _file_segs
 from axiom.services.predict_service import get_predictor
@@ -626,3 +626,34 @@ def test_the_pre_check_sees_every_spelling_of_a_type(tmp_path, typed):
         },
     )
     assert [Path(g.nodes[e.target].file_path).name for e in g.call_edges()] == ["pkg.py"]
+
+
+def test_a_rest_parameter_shadows_a_module_function(tmp_path):
+    src = "function handler() {}\nfunction f(...handler) { handler() }\n"
+    assert not build(tmp_path, {"a.js": src}).call_edges()
+
+
+@pytest.mark.parametrize(
+    ("use", "can_bind"),
+    [
+        ("Foo.objects()", False),
+        ("Foo[0]", False),
+        ("x = Foo\n", True),
+        ("import Foo.bar", True),
+        ("def f(*Foo):", True),
+        ("[...Foo]", True),
+    ],
+)
+def test_only_a_bindable_spelling_parses_a_scope(use, can_bind):
+    assert gnn_service._written_bare(use, "Foo") is can_bind
+
+
+def test_scans_and_builds_pause_gc(tmp_path, monkeypatch):
+    seen = []
+    real = scan_cache._compute
+    monkeypatch.setattr(
+        scan_cache, "_compute", lambda *a: (seen.append(gc.isenabled()), real(*a))[1]
+    )
+    was = gc.isenabled()
+    build(tmp_path, {"a.py": "def f():\n    pass\n"})
+    assert seen == [False] and gc.isenabled() is was

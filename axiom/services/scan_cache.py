@@ -19,6 +19,7 @@ from typing import Any
 from axiom import __version__
 from axiom.core.config import get_settings
 from axiom.services.ast_service import ParsedFunction
+from axiom.services.gc_pause import gc_paused
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +178,7 @@ def _compute(todo: list[Task], jobs: int) -> list[dict[str, Any]]:
     return [scan_one(t) for t in todo]
 
 
+@gc_paused()
 def scan_files(
     tasks: list[Task],
     jobs: int = 1,

@@ -100,6 +100,7 @@ READS = re.compile(r"\.(get|getlist|get_json|read|getvalue|recv)\(")
 ENVELOPES = ("args", "form", "values", "cookies", "headers", "files", "json", "GET", "POST")
 class Sink(BaseException):  # not an Exception: the analysed code's handlers do not swallow it
     pass
+errors = {}
 world = {"pool": [""], "trace": [], "reached": False}
 def pick(key):
     pool = world["pool"]
@@ -113,6 +114,8 @@ class Stub:
     def __getattr__(self, attr):
         if attr.startswith("__"):
             raise AttributeError(attr)
+        if attr.endswith(("Error", "Exception", "Warning")):  # must work in `except`
+            return errors.setdefault(self._p + "." + attr, type(attr, (Exception,), {}))
         child = Stub(self._n + "." + attr, self._p + "." + attr)
         return pick(child._p) if attr == "method" else child
     def __call__(self, *args, **kwargs):
@@ -215,16 +218,12 @@ def run(v, args, pool):
         out = ("ok", asyncio.run(r) if inspect.iscoroutine(r) else r)
     except Sink:
         out = ("sink",)
-    except NameError as e:  # a patch that forgot an import or a local
-        out = ("broken", type(e).__name__)
     except Exception as e:
         out = ("err", type(e).__name__)
     return world["reached"], out, repr((out, args, state(obj, cls), world["trace"])), world["trace"]
 def does_something(reached, out, trace):  # beyond reading its input
-    if out[0] == "broken":
-        return False
     return reached or out != ("ok", None) or any(not READS.search(t) for t in trace)
-seen = {"broken": 0, "returned": 0, "benign": 0, "sunk": 0, "alive": 0, "unstable": 0}
+seen = {"returned": 0, "benign": 0, "sunk": 0, "alive": 0, "unstable": 0}
 @settings(max_examples=job["n"], deadline=None, database=None, derandomize=True)
 @given(st.tuples(*[S[t] for t in job["types"]]), st.lists(WORDS, min_size=8, max_size=8))
 def check(args, pool):
@@ -233,7 +232,6 @@ def check(args, pool):
     if sunk:  # not a benign input: the patch is meant to change what happens here
         seen["sunk"] += 1
         seen["alive"] += does_something(reached, pout, trace)
-        seen["broken"] += pout[0] == "broken" and out[0] != "broken"
         return
     seen["benign"] += 1
     if re.search(r" at 0x[0-9a-fA-F]+>", a + b):
@@ -252,9 +250,7 @@ except (Exception, Sink) as e:
     sys.exit()
 try:
     check()
-    if seen["broken"]:
-        say("failed: patched code raises NameError where the original reached a sink")
-    elif seen["sunk"] and not seen["alive"]:
+    if seen["sunk"] and not seen["alive"]:
         say("failed: patched code does nothing where the original reached a sink")
     elif not seen["benign"]:
         say("skipped: every generated input reaches a sink")
@@ -430,6 +426,26 @@ class _Unit(NamedTuple):
     types: list[str]
     kind: str
     words: set[str]
+    unbound: set[str]
+
+
+def _unbound(tree: ast.Module, fn: _Function) -> set[str]:
+    """Names ``fn`` reads that neither it, the module nor the builtins ever bind. Checked
+    statically: at run time a broad ``except`` can swallow the NameError."""
+    known = set(dir(builtins))
+    for node in [*ast.walk(fn), *tree.body]:
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            known |= {a.asname or a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, _Function | ast.ClassDef):
+            known.add(node.name)
+    for node in [*ast.walk(fn), *(n for top in tree.body for n in ast.walk(top))]:
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            known.add(node.id)
+        elif isinstance(node, ast.arg):
+            known.add(node.arg)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            known.add(node.name)
+    return {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)} - known
 
 
 def module_source(tree: ast.Module, name: str) -> _Unit | str:
@@ -467,7 +483,7 @@ def module_source(tree: ast.Module, name: str) -> _Unit | str:
     if cls is None:  # a route decorator wraps the function; it is not part of its behaviour
         fn.decorator_list = []
     body = "\n".join(ast.unparse(n) for n in [*imports, *constants, unit])
-    return _Unit(body, stubbed, params, types, kind, words)
+    return _Unit(body, stubbed, params, types, kind, words, _unbound(tree, fn))
 
 
 def _limits() -> None:
@@ -545,6 +561,9 @@ def check(orig_code: str, patched_code: str, name: str) -> str:
         return f"skipped: patched code: {p}"
     if (o.types, o.kind) != (p.types, p.kind):
         return "skipped: the patch changes the signature"
+    if new := p.unbound - o.unbound:
+        logger.info("property check %s: patched code uses undefined %s", name, sorted(new))
+        return "failed"
     token = secrets.token_hex(16)  # a payload that escapes cannot forge this job's result line
     job = json.dumps(
         {

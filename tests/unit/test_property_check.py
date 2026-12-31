@@ -244,3 +244,13 @@ def test_format_string_cannot_walk_attributes():
 def test_broken_sink_path_fails(patched):
     assert patched not in (LAB, LAB_FIX)
     assert check(LAB, patched, "lab") == "failed"
+
+
+def test_stubbed_exception_class_can_be_caught():
+    """Regression: `except sqlite3.Error` on a stub turned every error into TypeError."""
+    orig = (
+        "import sqlite3\n\n\ndef f(x: int):\n    try:\n        raise ValueError(x)\n"
+        "    except sqlite3.Error:\n        return 1\n    except ValueError:\n        return 2\n"
+    )
+    assert check(orig, orig.replace("return 2", "return 3"), "f") == "failed"
+    assert check(orig, orig, "f") == "passed"

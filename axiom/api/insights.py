@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import os
 from collections import OrderedDict
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
@@ -19,15 +21,16 @@ from axiom.cli import (
     impact_inputs,
     is_test_path,
     load_project,
+    merge_base,
     pinned_repo,
     untrusted_repo,
 )
 from axiom.core import sandbox
 from axiom.core.config import Settings, get_settings
-from axiom.core.safe_open import read_beneath
+from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.models.api_models import ImpactRequest
 from axiom.models.db_models import Project
-from axiom.services import insights
+from axiom.services import coverage_select, insights
 from axiom.services.ast_service import EXT_TO_LANG, MAX_FILE_BYTES, ParsedFunction
 from axiom.services.gnn_service import IntentGraph
 from axiom.services.insights_view import (
@@ -244,6 +247,25 @@ def _unusable(base: str, exc: RuntimeError) -> HTTPException:
     )
 
 
+def _recorded_coverage(root: str) -> coverage_select.Recorded | str:
+    """The project's `.coverage`, or why it cannot be used. Never follows it out of the root."""
+    name = coverage_select.DATA_NAME
+    try:
+        with ProjectDir(root) as tree:
+            data = tree.read(name, coverage_select.MAX_DATA_BYTES)
+            sidecar = tree.read(
+                name + coverage_select.SIDECAR_SUFFIX, coverage_select.MAX_SIDECAR_BYTES
+            )
+        return coverage_select.load(data, sidecar)
+    except OSError as exc:
+        if exc.errno == errno.EFBIG:
+            return coverage_select.TOO_LARGE
+        logger.info("coverage of %s not readable: %s", root, exc)
+        return "no readable .coverage and sidecar in the project root"
+    except coverage_select.CoverageUnusable as exc:
+        return str(exc)
+
+
 @router.post("/{project_id}/impact")
 async def post_impact(
     body: ImpactRequest,
@@ -260,6 +282,9 @@ async def post_impact(
     limited to the project root, its git data and the ignore and attribute files above it; 501 if
     the server cannot provide one.
     With auth off there is a single local user and nobody to protect from.
+
+    `coverage` adds the tests whose recorded coverage touches the change; `coverage.reason` says
+    why it could not be used. Each test lists its `sources` (static, coverage).
     """
     no_sandbox = HTTPException(status.HTTP_501_NOT_IMPLEMENTED, NO_SANDBOX_REASON)
     # behind a reverse proxy a multi-user server listens on loopback: auth is what tells
@@ -272,11 +297,13 @@ async def post_impact(
     def compute(repo: GitRepo | None) -> dict[str, Any]:
         before: dict[str, str | None] | None = None
         failed: list[tuple[str, str]] = []
+        commit: str | None = None
         if snapshot is None:
             assert body.base is not None and repo is not None
             try:
                 with untrusted_repo(), pinned_repo(repo):
                     changes, before = impact_inputs(Path(root), body.base, body.changed_files)
+                    commit = merge_base(Path(root), body.base)
             except RuntimeError as exc:
                 raise _unusable(body.base, exc) from exc
             with untrusted_repo():  # not pinned: discovery visits submodules too
@@ -297,6 +324,17 @@ async def post_impact(
             base=before,
         )
         res = present_impact(insights.test_impact(graph, functions, ids, is_test=is_test), root)
+        recorded: coverage_select.Recorded | str | None = None
+        wanted = body.coverage and body.base is not None
+        if body.coverage and not wanted:
+            recorded = "coverage needs `base` to tell which commit changed"
+        with coverage_select.slot() if wanted else nullcontext(False) as free:
+            if wanted:  # parsed here: inside the sandbox whenever there is one
+                recorded = _recorded_coverage(root) if free else coverage_select.BUSY
+            res = coverage_select.apply(
+                res, recorded, commit, functions, ids, before or {}, root=root, is_test=is_test
+            )
+            recorded = None  # the loaded data must be gone before the place is given up
         res["reason"] = None
         if body.base is None and any(
             Path(f).suffix.lower() in EXT_TO_LANG for f in body.changed_files

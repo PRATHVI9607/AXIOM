@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Test selection from coverage:** `axiom impact` and the impact endpoint add tests from
+  `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`
+  (needs the `coverage` extra).
 - **Security:** API reads of tenant project files (analysis, patch generate, insights) are confined to the project
   root, so a symlink swapped in after the path check is refused. Patch generate returns 413 for files over 1.5 MB.
   Hardlinks are not covered: keep `fs.protected_hardlinks=1` on multi-user hosts.

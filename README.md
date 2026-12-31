@@ -79,6 +79,32 @@ Every section opens with what it is and what to do:
 
 `--format json|sarif` for tooling (SARIF results are level `note`). `axiom check --base REF` also prints report-only notes for dead code, cycles and duplicates in the changed files (gating covers changed lines only: functions or module statements); they never change the exit code. The same data is served at `/api/v1/insights/{project_id}` and shown on the dashboard's Insights page. Tests and example code are skipped unless you pass `--include-tests`.
 
+### Test selection with coverage (Python)
+
+`axiom impact` selects tests from the call graph. With per-test coverage it also adds every test
+that ran the changed code, including calls the graph cannot see.
+
+```bash
+pip install 'loki-axiom[coverage]' pytest-cov
+# on a clean checkout: AXIOM runs your tests and records which commit they ran on
+axiom impact . --record-coverage -- pytest --cov=. --cov-context=test
+# ...commit or check out the change...
+axiom impact . --base origin/main --format pytest --fail-safe
+```
+
+In CI, record on the main branch and cache `.coverage` and `.coverage-axiom.json`. The data is
+used only if the merge base of the change is the recorded commit; otherwise selection is static
+and the reason is printed. Recording is refused if the work tree changes while the tests run.
+`--coverage PATH` names another data file. `POST /api/v1/insights/{id}/impact` takes
+`"coverage": true` with `base`.
+
+- Coverage only adds tests. It never removes one and never cancels "run all": a recording cannot
+  show values cached by an earlier test or session fixture, subprocesses, code imported before
+  coverage started, or what another test order would do.
+- Tests absent from the recording (new, skipped, deselected) are always selected.
+- Without `--fail-safe` (or ignoring `run_all`) the list can miss affected tests.
+- Python only. No other language has a standard per-test coverage format.
+
 ## Performance
 
 `axiom check` and `axiom insights` parse files in parallel (`--jobs N`, default `min(cpus, 8)`; `--jobs 1`

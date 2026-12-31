@@ -1,0 +1,1183 @@
+{
+  "click": {
+    "head": "fb0a8e1a6283e5267478120a6cc0a01909fff3b0",
+    "summary": {
+      "commits": 15,
+      "static": {
+        "recall": 0.7894,
+        "selected": 0.7713,
+        "commits_missing_tests": 4
+      },
+      "coverage": {
+        "recall": 0.938,
+        "selected": 0.7652,
+        "commits_missing_tests": 7
+      },
+      "union": {
+        "recall": 1.0,
+        "selected": 0.9166,
+        "commits_missing_tests": 0
+      },
+      "static_listed": {
+        "recall": 0.1539,
+        "selected": 0.1104,
+        "commits_missing_tests": 15
+      },
+      "union_listed": {
+        "recall": 0.938,
+        "selected": 0.7664,
+        "commits_missing_tests": 7
+      },
+      "run_all": {
+        "static": 11,
+        "union": 11
+      },
+      "gate_passed": true
+    },
+    "commits": [
+      {
+        "commit": "b084f75c41",
+        "subject": "Remove the unused private stream helpers",
+        "tests": 631,
+        "affected": 40,
+        "faults": 0,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 0.775,
+          "selected": 0.6403,
+          "missed": [
+            "tests/test_testing.py::test_capture_invalid_mode",
+            "tests/test_testing.py::test_catch_exceptions",
+            "tests/test_testing.py::test_catch_exceptions_cli_runner",
+            "tests/test_testing.py::test_context_settings_duplicates_extra",
+            "tests/test_testing.py::test_context_settings_override_command"
+          ]
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.0,
+          "selected": 0.0111,
+          "missed": [
+            "tests/test_testing.py::test_args",
+            "tests/test_testing.py::test_capture_fd_faulthandler",
+            "tests/test_testing.py::test_capture_fd_logging_handler",
+            "tests/test_testing.py::test_capture_fd_nesting",
+            "tests/test_testing.py::test_capture_fd_os_write"
+          ]
+        },
+        "union_listed": {
+          "recall": 0.775,
+          "selected": 0.6403,
+          "missed": [
+            "tests/test_testing.py::test_capture_invalid_mode",
+            "tests/test_testing.py::test_catch_exceptions",
+            "tests/test_testing.py::test_catch_exceptions_cli_runner",
+            "tests/test_testing.py::test_context_settings_duplicates_extra",
+            "tests/test_testing.py::test_context_settings_override_command"
+          ]
+        }
+      },
+      {
+        "commit": "40a26e8fc4",
+        "subject": "Update the changelog, docs and docstrings for 9.0",
+        "tests": 635,
+        "affected": 505,
+        "faults": 9,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 0.9802,
+          "selected": 0.8252,
+          "missed": [
+            "tests/test_arguments.py::test_multiple_not_allowed",
+            "tests/test_basic.py::test_repr",
+            "tests/test_deprecations.py::test_attr_deprecated",
+            "tests/test_deprecations.py::test_parameter_subclass_without_override_is_silent",
+            "tests/test_deprecations.py::test_unknown_attribute_raises"
+          ]
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.1347,
+          "selected": 0.115,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 0.9802,
+          "selected": 0.8315,
+          "missed": [
+            "tests/test_arguments.py::test_multiple_not_allowed",
+            "tests/test_basic.py::test_repr",
+            "tests/test_deprecations.py::test_attr_deprecated",
+            "tests/test_deprecations.py::test_parameter_subclass_without_override_is_silent",
+            "tests/test_deprecations.py::test_unknown_attribute_raises"
+          ]
+        }
+      },
+      {
+        "commit": "ff253079f9",
+        "subject": "Restore `Parameter.human_readable_name`, refs #3877",
+        "tests": 633,
+        "affected": 633,
+        "faults": 3,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 0.7962,
+          "selected": 0.7962,
+          "missed": [
+            "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
+            "tests/test_compat.py::test_is_jupyter_kernel_output",
+            "tests/test_compat.py::test_should_strip_ansi",
+            "tests/test_compat.py::test_strip_ansi_is_idempotent",
+            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
+          ]
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.0,
+          "selected": 0.0,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 0.7962,
+          "selected": 0.7962,
+          "missed": [
+            "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
+            "tests/test_compat.py::test_is_jupyter_kernel_output",
+            "tests/test_compat.py::test_should_strip_ansi",
+            "tests/test_compat.py::test_strip_ansi_is_idempotent",
+            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
+          ]
+        }
+      },
+      {
+        "commit": "74f0191909",
+        "subject": "Reject a partial value for an argument after a variadic one",
+        "tests": 632,
+        "affected": 394,
+        "faults": 2,
+        "run_all": {
+          "static": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 0.2005,
+          "selected": 0.1456,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.7326,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.7326,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.2005,
+          "selected": 0.1456,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.7326,
+          "missed": []
+        }
+      },
+      {
+        "commit": "b15f28270a",
+        "subject": "Accept a non-string value after an optional-value option",
+        "tests": 631,
+        "affected": 405,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 0.2123,
+          "selected": 0.1458,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.6418,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.6513,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.2123,
+          "selected": 0.1458,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.6513,
+          "missed": []
+        }
+      },
+      {
+        "commit": "b55b5e23b1",
+        "subject": "Remove more deprecated functionality",
+        "tests": 636,
+        "affected": 636,
+        "faults": 3,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 0.8758,
+          "selected": 0.8758,
+          "missed": [
+            "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
+            "tests/test_compat.py::test_is_jupyter_kernel_output",
+            "tests/test_compat.py::test_should_strip_ansi",
+            "tests/test_compat.py::test_strip_ansi_is_idempotent",
+            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
+          ]
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.0849,
+          "selected": 0.0849,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 0.8758,
+          "selected": 0.8758,
+          "missed": [
+            "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
+            "tests/test_compat.py::test_is_jupyter_kernel_output",
+            "tests/test_compat.py::test_should_strip_ansi",
+            "tests/test_compat.py::test_strip_ansi_is_idempotent",
+            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
+          ]
+        }
+      },
+      {
+        "commit": "4b302e62fd",
+        "subject": "Remove BaseCommand, MultiCommand, get_binary_stream, get_text_stream.",
+        "tests": 636,
+        "affected": 636,
+        "faults": 4,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 0.8506,
+          "selected": 0.8506,
+          "missed": [
+            "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
+            "tests/test_compat.py::test_is_jupyter_kernel_output",
+            "tests/test_compat.py::test_should_strip_ansi",
+            "tests/test_compat.py::test_strip_ansi_is_idempotent",
+            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
+          ]
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.0173,
+          "selected": 0.0173,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 0.8506,
+          "selected": 0.8506,
+          "missed": [
+            "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
+            "tests/test_compat.py::test_is_jupyter_kernel_output",
+            "tests/test_compat.py::test_should_strip_ansi",
+            "tests/test_compat.py::test_strip_ansi_is_idempotent",
+            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
+          ]
+        }
+      },
+      {
+        "commit": "7a81527cb4",
+        "subject": "Apply patches, add tests, fix typos to get branch to mergeable state",
+        "tests": 624,
+        "affected": 624,
+        "faults": 15,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 0.7949,
+          "selected": 0.7949,
+          "missed": [
+            "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
+            "tests/test_compat.py::test_is_jupyter_kernel_output",
+            "tests/test_compat.py::test_should_strip_ansi",
+            "tests/test_compat.py::test_strip_ansi_is_idempotent",
+            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
+          ]
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.1667,
+          "selected": 0.1667,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 0.7949,
+          "selected": 0.7949,
+          "missed": [
+            "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
+            "tests/test_compat.py::test_is_jupyter_kernel_output",
+            "tests/test_compat.py::test_should_strip_ansi",
+            "tests/test_compat.py::test_strip_ansi_is_idempotent",
+            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
+          ]
+        }
+      },
+      {
+        "commit": "1ef22c0d2d",
+        "subject": "Move methods to invocation order.",
+        "tests": 624,
+        "affected": 400,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 0.215,
+          "selected": 0.1394,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.641,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.6426,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.215,
+          "selected": 0.1394,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.6426,
+          "missed": []
+        }
+      },
+      {
+        "commit": "0ba0f95896",
+        "subject": "Factor into _scan_tokens.",
+        "tests": 624,
+        "affected": 399,
+        "faults": 1,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.7917,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.213,
+          "selected": 0.1394,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.7917,
+          "missed": []
+        }
+      },
+      {
+        "commit": "4e32cda76e",
+        "subject": "Use dataclass for tables.",
+        "tests": 624,
+        "affected": 402,
+        "faults": 4,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 0.9975,
+          "selected": 0.7917,
+          "missed": [
+            "tests/test_imports.py::test_light_imports"
+          ]
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.2139,
+          "selected": 0.1394,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 0.9975,
+          "selected": 0.7917,
+          "missed": [
+            "tests/test_imports.py::test_light_imports"
+          ]
+        }
+      },
+      {
+        "commit": "0fde8db332",
+        "subject": "Factor out assign_args.",
+        "tests": 623,
+        "affected": 400,
+        "faults": 2,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.7913,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.2125,
+          "selected": 0.138,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.7913,
+          "missed": []
+        }
+      },
+      {
+        "commit": "c12397bcc0",
+        "subject": "Convert _build_opt_tables to static method.",
+        "tests": 623,
+        "affected": 399,
+        "faults": 1,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.7913,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.213,
+          "selected": 0.138,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.7913,
+          "missed": []
+        }
+      },
+      {
+        "commit": "e08755d078",
+        "subject": "Factor build opt tables into method.",
+        "tests": 623,
+        "affected": 400,
+        "faults": 2,
+        "run_all": {
+          "static": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 0.2125,
+          "selected": 0.138,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.7223,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.7223,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.2125,
+          "selected": 0.138,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.7223,
+          "missed": []
+        }
+      },
+      {
+        "commit": "733b6f7c94",
+        "subject": "Make parse args private.",
+        "tests": 623,
+        "affected": 400,
+        "faults": 1,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.7913,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.2125,
+          "selected": 0.138,
+          "missed": [
+            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
+            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
+            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
+            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.7913,
+          "missed": []
+        }
+      }
+    ],
+    "derived": "union rows recomputed after coverage stopped lifting run_all; not re-run"
+  },
+  "flask": {
+    "head": "49943b5a94413a530761350f04e896f76e8d620e",
+    "summary": {
+      "commits": 8,
+      "static": {
+        "recall": 0.8926,
+        "selected": 0.6388,
+        "commits_missing_tests": 1
+      },
+      "coverage": {
+        "recall": 0.9796,
+        "selected": 0.5584,
+        "commits_missing_tests": 2
+      },
+      "union": {
+        "recall": 1.0,
+        "selected": 0.7063,
+        "commits_missing_tests": 0
+      },
+      "static_listed": {
+        "recall": 0.3809,
+        "selected": 0.0249,
+        "commits_missing_tests": 6
+      },
+      "union_listed": {
+        "recall": 0.9796,
+        "selected": 0.5587,
+        "commits_missing_tests": 2
+      },
+      "run_all": {
+        "static": 5,
+        "union": 5
+      },
+      "gate_passed": true
+    },
+    "commits": [
+      {
+        "commit": "bfc8f98387",
+        "subject": "add `versionchanged` for ctx signature change",
+        "tests": 372,
+        "affected": 289,
+        "faults": 14,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 0.9343,
+          "selected": 0.7285,
+          "missed": [
+            "tests/test_blueprints.py::test_add_template_filter",
+            "tests/test_blueprints.py::test_add_template_filter_with_name",
+            "tests/test_blueprints.py::test_add_template_test",
+            "tests/test_blueprints.py::test_add_template_test_with_name",
+            "tests/test_blueprints.py::test_template_filter"
+          ]
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.0242,
+          "selected": 0.0188,
+          "missed": [
+            "tests/test_appctx.py::test_app_context_provides_current_app",
+            "tests/test_appctx.py::test_app_ctx_globals_methods",
+            "tests/test_appctx.py::test_app_tearing_down",
+            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_app_handler",
+            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_except_block"
+          ]
+        },
+        "union_listed": {
+          "recall": 0.9343,
+          "selected": 0.7285,
+          "missed": [
+            "tests/test_blueprints.py::test_add_template_filter",
+            "tests/test_blueprints.py::test_add_template_filter_with_name",
+            "tests/test_blueprints.py::test_add_template_test",
+            "tests/test_blueprints.py::test_add_template_test_with_name",
+            "tests/test_blueprints.py::test_template_filter"
+          ]
+        }
+      },
+      {
+        "commit": "f2ef7a553e",
+        "subject": "werkzeug 3.2 compat",
+        "tests": 372,
+        "affected": 268,
+        "faults": 2,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.922,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.0821,
+          "selected": 0.0591,
+          "missed": [
+            "tests/test_appctx.py::test_app_ctx_globals_methods",
+            "tests/test_appctx.py::test_context_refcounts",
+            "tests/test_appctx.py::test_request_context_means_app_context",
+            "tests/test_appctx.py::test_robust_teardown",
+            "tests/test_async.py::test_async_before_after_request"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.922,
+          "missed": []
+        }
+      },
+      {
+        "commit": "7689f98403",
+        "subject": "drop support for Python 3.10",
+        "tests": 372,
+        "affected": 297,
+        "faults": 3,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 0.9024,
+          "selected": 0.7231,
+          "missed": [
+            "tests/test_basic.py::test_disallow_string_for_allowed_methods",
+            "tests/test_basic.py::test_method_route_no_methods",
+            "tests/test_blueprints.py::test_add_template_filter",
+            "tests/test_blueprints.py::test_add_template_filter_with_name",
+            "tests/test_blueprints.py::test_add_template_test"
+          ]
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.0,
+          "selected": 0.0,
+          "missed": [
+            "tests/test_appctx.py::test_app_context_provides_current_app",
+            "tests/test_appctx.py::test_app_ctx_globals_methods",
+            "tests/test_appctx.py::test_app_tearing_down",
+            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_app_handler",
+            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_except_block"
+          ]
+        },
+        "union_listed": {
+          "recall": 0.9024,
+          "selected": 0.7231,
+          "missed": [
+            "tests/test_basic.py::test_disallow_string_for_allowed_methods",
+            "tests/test_basic.py::test_method_route_no_methods",
+            "tests/test_blueprints.py::test_add_template_filter",
+            "tests/test_blueprints.py::test_add_template_filter_with_name",
+            "tests/test_blueprints.py::test_add_template_test"
+          ]
+        }
+      },
+      {
+        "commit": "d73fa1cdcb",
+        "subject": "fix docs ref",
+        "tests": 372,
+        "affected": 234,
+        "faults": 2,
+        "run_all": {
+          "static": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 0.141,
+          "selected": 0.0914,
+          "missed": [
+            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_app_handler",
+            "tests/test_appctx.py::test_app_tearing_down_with_unhandled_exception",
+            "tests/test_appctx.py::test_context_refcounts",
+            "tests/test_appctx.py::test_robust_teardown",
+            "tests/test_async.py::test_async_before_after_request"
+          ]
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.629,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.6317,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.141,
+          "selected": 0.0914,
+          "missed": [
+            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_app_handler",
+            "tests/test_appctx.py::test_app_tearing_down_with_unhandled_exception",
+            "tests/test_appctx.py::test_context_refcounts",
+            "tests/test_appctx.py::test_robust_teardown",
+            "tests/test_async.py::test_async_before_after_request"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.6317,
+          "missed": []
+        }
+      },
+      {
+        "commit": "d318b68347",
+        "subject": "explain seek",
+        "tests": 372,
+        "affected": 2,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0054,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0054,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0054,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0054,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0054,
+          "missed": []
+        }
+      },
+      {
+        "commit": "7203feabf7",
+        "subject": "Fix IPv6 server name parsing",
+        "tests": 372,
+        "affected": 5,
+        "faults": 1,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.922,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.8,
+          "selected": 0.0108,
+          "missed": [
+            "tests/test_templating.py::test_templates_auto_reload_debug_run"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.922,
+          "missed": []
+        }
+      },
+      {
+        "commit": "de8429ffda",
+        "subject": "Fix IPv6 session transactions",
+        "tests": 371,
+        "affected": 5,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0135,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0135,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0135,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0135,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0135,
+          "missed": []
+        }
+      },
+      {
+        "commit": "81798b406f",
+        "subject": "fix typos",
+        "tests": 365,
+        "affected": 191,
+        "faults": 1,
+        "run_all": {
+          "static": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.5233,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 0.0,
+          "selected": 0.0,
+          "missed": [
+            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_app_handler",
+            "tests/test_appctx.py::test_context_refcounts",
+            "tests/test_async.py::test_async_before_after_request",
+            "tests/test_async.py::test_async_error_handler",
+            "tests/test_async.py::test_async_route"
+          ]
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.5233,
+          "missed": []
+        }
+      }
+    ],
+    "derived": "union rows recomputed after coverage stopped lifting run_all; not re-run"
+  }
+}

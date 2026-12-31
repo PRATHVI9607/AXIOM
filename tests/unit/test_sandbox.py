@@ -153,9 +153,10 @@ def _connect(address: str) -> None:
 
 
 @pytest.mark.parametrize("kind", ["path", "abstract"])
-def test_unix_sockets_outside_are_unreachable(tree, kind):
+def test_unix_sockets_outside_are_unreachable(tree, kind, monkeypatch):
     mine, theirs = tree
-    address = str(theirs / "s") if kind == "path" else f"\0axiom-test-{theirs}"[:100]
+    monkeypatch.chdir(theirs)  # sun_path holds 108 bytes: a relative name, whatever TMPDIR is
+    address = "s" if kind == "path" else f"\0axiom-test-{theirs}"[:100]
     known = sandbox._rights().fs & (1 << 16) if kind == "path" else sandbox._rights().scoped & 1
     if not known:
         pytest.skip("this kernel's Landlock cannot restrict that kind of unix socket")

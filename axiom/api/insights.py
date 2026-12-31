@@ -107,10 +107,18 @@ def _unused_imports(project: Project, functions: list[ParsedFunction]) -> list[d
 
 # ── routes ──────────────────────────────────────────────────────────────────
 @router.get("/{project_id}")
-async def get_summary(project: Project = Depends(get_owned_project)) -> dict[str, Any]:
+async def get_summary(
+    include_guessed: bool = Query(False, description="Also use guessed call edges"),
+    project: Project = Depends(get_owned_project),
+) -> dict[str, Any]:
     """Headline counts of every insight."""
     root = project.root_path
-    return await _cached(project, "summary", (), lambda g, f: insights.summary(g, f, root=root))
+    return await _cached(
+        project,
+        "summary",
+        (include_guessed,),
+        lambda g, f: insights.summary(g, f, root=root, include_guessed=include_guessed),
+    )
 
 
 @router.get("/{project_id}/deadcode")
@@ -141,6 +149,7 @@ async def get_deadcode(
 @router.get("/{project_id}/cycles")
 async def get_cycles(
     level: str = Query("file", pattern="^(file|function)$"),
+    include_guessed: bool = Query(False, description="Also use guessed call edges"),
     project: Project = Depends(get_owned_project),
 ) -> list[dict[str, Any]]:
     """Import/call cycles with the shortest example path and where to cut."""
@@ -148,36 +157,48 @@ async def get_cycles(
     return await _cached(
         project,
         "cycles",
-        (level,),
-        lambda g, f: present_cycles(insights.cycles(g, level=level), level, root),
+        (level, include_guessed),
+        lambda g, f: present_cycles(
+            insights.cycles(g, level=level, include_guessed=include_guessed), level, root
+        ),
     )
 
 
 @router.get("/{project_id}/hotspots")
 async def get_hotspots(
-    top: int = Query(20, ge=1, le=500), project: Project = Depends(get_owned_project)
+    top: int = Query(20, ge=1, le=500),
+    include_guessed: bool = Query(False, description="Also use guessed call edges"),
+    project: Project = Depends(get_owned_project),
 ) -> list[dict[str, Any]]:
     """Most central, most risky functions."""
     root = project.root_path
     return await _cached(
         project,
         "hotspots",
-        (top,),
-        lambda g, f: present_paths(insights.hotspots(g, top=top), root, "file_path"),
+        (top, include_guessed),
+        lambda g, f: present_paths(
+            insights.hotspots(g, top=top, include_guessed=include_guessed), root, "file_path"
+        ),
     )
 
 
 @router.get("/{project_id}/articulation")
 async def get_articulation(
-    top: int = Query(50, ge=1, le=500), project: Project = Depends(get_owned_project)
+    top: int = Query(50, ge=1, le=500),
+    include_guessed: bool = Query(False, description="Also use guessed call edges"),
+    project: Project = Depends(get_owned_project),
 ) -> list[dict[str, Any]]:
     """Functions whose removal splits the graph."""
     root = project.root_path
     return await _cached(
         project,
         "articulation",
-        (top,),
-        lambda g, f: present_paths(insights.articulation_points(g, top=top), root, "file_path"),
+        (top, include_guessed),
+        lambda g, f: present_paths(
+            insights.articulation_points(g, top=top, include_guessed=include_guessed),
+            root,
+            "file_path",
+        ),
     )
 
 

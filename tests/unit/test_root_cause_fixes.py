@@ -343,11 +343,15 @@ APP_IMPORTS = [
     ("app.py", "import conf\n\ndef f():\n    os.system(conf.CMD)\n"),
     ("app.py", "from conf import *\n\ndef f():\n    os.system(CMD)\n"),
     ("app.py", "from conf import CMD\nFULL = CMD + ' -l'\n\ndef f():\n    os.system(FULL)\n"),
+    ("app.py", "from .conf import CMD\n\ndef f():\n    os.system(CMD)\n"),
+    ("app.py", "from . import conf\n\ndef f():\n    os.system(conf.CMD)\n"),
 ]
 
 
 @pytest.mark.parametrize(
-    ("app", "code"), APP_IMPORTS, ids=["name", "alias", "module", "wildcard", "derived"]
+    ("app", "code"),
+    APP_IMPORTS,
+    ids=["name", "alias", "module", "wildcard", "derived", "relative", "relative-module"],
 )
 def test_base_gates_cross_file_readers_of_a_changed_constant(tmp_path, capsys, app, code) -> None:
     other = "\n\ndef g():\n    return 1\n"

@@ -135,6 +135,8 @@ def test_unauthenticated_401(client, pid):
         ("/hotspots", {"top": 501}),
         ("/articulation", {"top": "a"}),
         ("/clones", {"min_tokens": 1}),
+        ("", {"include_guessed": "maybe"}),
+        ("/cycles", {"include_guessed": "maybe"}),
     ],
 )
 def test_bad_params_422(client, pid, path, params):
@@ -183,3 +185,8 @@ def test_impact_constants_only_module_runs_all(client, pid, tmp_path):
     body = r.json()
     assert r.status_code == 200 and body["run_all"] is True
     assert body["unmapped_names"] == ["settings.py"]
+
+
+@pytest.mark.parametrize("path", ["", "/deadcode", "/cycles", "/hotspots", "/articulation"])
+def test_include_guessed_accepted(client, pid, path):
+    assert _get(client, pid, path, include_guessed=True).status_code == 200

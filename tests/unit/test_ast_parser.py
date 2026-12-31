@@ -76,7 +76,7 @@ def test_javascript_arrows_methods_imports():
     assert {"plain", "arrow", "method", "Widget.render", "Widget.handler", "helperOf"} <= set(fns)
     assert ("helperOf", "") in calls(fns["arrow"])  # anonymous callback calls roll up to arrow
     assert ("update", "this") in calls(fns["Widget.render"])
-    assert fns["plain"].imports["fu"] == "api.users.fetchUser"
+    assert fns["plain"].imports["fu"] == ".api.users.fetchUser"
     assert fns["plain"].imports["lodash"] == "lodash"
 
 
@@ -543,7 +543,7 @@ def test_js_hook_units_are_not_called_by_their_name() -> None:
 @pytest.mark.parametrize("ext", ["js", "mjs", "cjs", "mts", "cts"])
 def test_import_suffix_is_not_part_of_the_module(ext: str) -> None:
     src = f"import {{a}} from './lib/x.{ext}'\nfunction f() {{ a() }}\n"
-    assert get_parser().parse_file("m.ts", source=src)[0].imports == {"a": "lib.x.a"}
+    assert get_parser().parse_file("m.ts", source=src)[0].imports == {"a": ".lib.x.a"}
 
 
 def test_js_mocha_spellings_and_commented_title() -> None:

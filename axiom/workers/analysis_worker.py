@@ -566,7 +566,9 @@ class AnalysisWorker:
         )
         return graph, functions
 
-    async def analyze_function(self, project_id: str, function_id: str) -> dict[str, Any]:
+    async def analyze_function(
+        self, project_id: str, function_id: str, include_guessed: bool = False
+    ) -> dict[str, Any]:
         """Blast radius for one function; KeyError if no graph or unknown function."""
         start = time.perf_counter()
         graph = await self.ensure_graph(project_id)
@@ -575,9 +577,10 @@ class AnalysisWorker:
         if function_id not in graph.nodes:
             raise KeyError(function_id)
         loop = asyncio.get_running_loop()
-        blast = await loop.run_in_executor(
-            None, self.predictor.predict_blast_radius, graph, function_id
+        predict = functools.partial(
+            self.predictor.predict_blast_radius, include_guessed=include_guessed
         )
+        blast = await loop.run_in_executor(None, predict, graph, function_id)
         node = graph.nodes[function_id]
         result = {
             "function_id": function_id,

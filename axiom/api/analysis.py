@@ -160,7 +160,9 @@ async def analyze_function(
             status.HTTP_409_CONFLICT, "No analysis yet — run /analyze/workspace first"
         )
     try:
-        result = await worker.analyze_function(project.id, body.function_id)
+        result = await worker.analyze_function(
+            project.id, body.function_id, include_guessed=body.include_guessed
+        )
     except KeyError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown function") from exc
     return FunctionAnalysis(

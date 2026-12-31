@@ -46,6 +46,30 @@
   change in an imported test file or an oversized old file, and the extension sends untracked
   files. Git calls time out; borrowed git objects are refused.
 - **Fix:** a disallowed project root closes the WebSocket with 4430 and a message, not 4401.
+- **Speed:** receivers are typed only when a type written for them could produce an edge, and
+  the CLI pauses cyclic garbage collection while it scans files and builds the graph.
+- **Edge confidence:** every call edge is `exact`, `import` or `guess` (unique method name on an
+  unknown receiver, several candidates, or a base class or method chosen only by proximity). Blast
+  radius, cycles and hotspots ignore guesses unless `--include-guessed` / `include_guessed`;
+  dead code and test impact always count them. The dashboard draws them dashed.
+- **`REF` edges:** a function passed around by name (`run_in_executor(None, fn)`, `key=fn`,
+  `arr.map(fn)`, `onClick={fn}`) is followed by blast radius, dead code and test impact.
+  `GET /graph/{id}` now returns `CALLS,REF` by default.
+- **Anchored imports:** relative imports keep their level (`from ..b import f`, `./x`), tsconfig
+  `paths`/`baseUrl`, `go.mod` and the Rust crate root (`crate::`, `super::`, `self::`) decide which
+  file is meant; other bare JS specifiers are external. Inherited methods follow C3 method
+  resolution order, and nothing inherited past an unresolved base is `exact`. `module.name` no longer links to
+  a same-named method of some class in that module.
+- **Call resolution:** base classes resolve through imports; receivers are typed by annotation or
+  by a constructor all their bindings agree on; monorepo imports pick the nearest module and
+  Python/Java imports must match the whole module path; parameters, locals and local imports
+  shadow; `mod.py` / `index.py` are ordinary Python modules; `Foo()` / `new Foo()` link to
+  `__init__` / `constructor`.
+- **Changed numbers:** `fan_in`, `fan_out` and `called_by` now count non-guess CALLS and REF
+  edges, so they differ from earlier snapshots (more callbacks and nested functions, no guessed
+  callers). Risk scores do not use them and are unchanged.
+- **Gate:** `scripts/eval_callgraph.py` checks call and reference precision and recall against
+  jedi in CI.
 
 ## 2.1.3 — 2026-12-11
 

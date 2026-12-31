@@ -83,6 +83,9 @@ def cmd_migrate(_args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+_GUESSED_HELP = "Also follow guessed call edges (unknown receivers, several candidates)"
+
+
 def _add_scan_flags(p: argparse.ArgumentParser) -> None:
     """--jobs / --no-cache for the commands that scan a whole tree."""
     p.add_argument(
@@ -1033,6 +1036,7 @@ def run_check(
     jobs: int = 1,
     use_cache: bool = False,
     parsed: dict[str, Any] | None = None,
+    include_guessed: bool = False,
 ) -> tuple[list[Finding], dict[str, Any], Path]:
     """Parse the repo, build the graph, and score the in-scope functions. Returns
     (findings sorted by risk desc, summary, path-base used for relative paths).
@@ -1040,6 +1044,7 @@ def run_check(
     `parsed`, if given, is filled with `functions`, `graph` and `scope` so callers can reuse them.
     """
     from axiom.services.ast_service import collect_source_files, looks_vendored
+    from axiom.services.gc_pause import gc_paused
     from axiom.services.gnn_service import get_gnn
     from axiom.services.patch_service import PATTERN_SEVERITY
     from axiom.services.predict_service import get_predictor
@@ -1096,7 +1101,8 @@ def run_check(
     functions = [f for fns, _ in scanned[: len(files)] for f in fns]
     excluded_changed_functions = sum(len(fns) for fns, _ in scanned[len(files) :])
     patches_by_file = {p: c for (p, want, _), (_, c) in zip(tasks, scanned, strict=True) if want}
-    graph = get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
+    with gc_paused():  # one batch run; a server must keep collecting
+        graph = get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
     if parsed is not None:
         parsed.update(functions=functions, graph=graph, scope=scope, top=rel_base)
     predictor = get_predictor()
@@ -1166,7 +1172,9 @@ def run_check(
         )
         if i < top_n or cands:  # blast radius only where it will be shown
             try:
-                radius = predictor.predict_blast_radius(graph, n.id, top_k=50)
+                radius = predictor.predict_blast_radius(
+                    graph, n.id, top_k=50, include_guessed=include_guessed
+                )
             except KeyError:
                 radius = []
             f.blast_count = len(radius)
@@ -1424,6 +1432,7 @@ def _check(args: argparse.Namespace, gate: bool) -> int:
             getattr(args, "include_tests", False),
             getattr(args, "exclude", None),
             parsed=parsed,
+            include_guessed=getattr(args, "include_guessed", False),
             **scan_opts(args),
         )
     except RuntimeError as exc:
@@ -1570,6 +1579,7 @@ def load_project(
     `canonical_root`: see `collect_source_files`.
     """
     from axiom.services.ast_service import collect_source_files
+    from axiom.services.gc_pause import gc_paused
     from axiom.services.gnn_service import get_gnn
     from axiom.services.scan_cache import scan_files
 
@@ -1581,11 +1591,18 @@ def load_project(
     tasks = [(p, False, t) for p, t in test_of.items()]
     scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None, failed)
     functions = [f for fns, _ in scanned for f in fns]
-    return functions, get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
+    with gc_paused():
+        graph = get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
+    return functions, graph
 
 
 def compute_insights(
-    root: Path, functions: list[Any], graph: Any, only: set[str], include_tests: bool = False
+    root: Path,
+    functions: list[Any],
+    graph: Any,
+    only: set[str],
+    include_tests: bool = False,
+    include_guessed: bool = False,
 ) -> dict[str, Any]:
     """Run the requested analyses; every path in the result is relative to `root`."""
     from axiom.services import insights as ins
@@ -1619,10 +1636,14 @@ def compute_insights(
             found.extend(ins.unused_imports(text, "python", rel(fp)))
         out["unused_imports"] = found
     if "cycles" in only:
-        cyc = present_cycles(ins.cycles(graph, level="file"), "file", r)
+        cyc = present_cycles(
+            ins.cycles(graph, level="file", include_guessed=include_guessed), "file", r
+        )
         out["cycles"] = [c for c in cyc if any(keep(n) for n in c["nodes"])]
     if "hotspots" in only:
-        hs = present_paths(ins.hotspots(graph, top=50), r, "file_path")
+        hs = present_paths(
+            ins.hotspots(graph, top=50, include_guessed=include_guessed), r, "file_path"
+        )
         out["hotspots"] = [h for h in hs if keep(h["file_path"])][:_ROWS]
     if "modules" in only:
         mods = ins.modules(graph, root=r, functions=functions)
@@ -1833,7 +1854,7 @@ def cmd_insights(args: argparse.Namespace) -> int:
         return EXIT_ERROR
     failed: list[tuple[str, str]] = []
     functions, graph = load_project(root, **scan_opts(args), failed=failed)
-    data = compute_insights(root, functions, graph, only, args.include_tests)
+    data = compute_insights(root, functions, graph, only, args.include_tests, args.include_guessed)
     broken = failed_files(failed, root)
     if broken:
         data["failed_files"] = broken
@@ -2048,6 +2069,7 @@ def main(argv: list[str] | None = None) -> int:
                        help="Skip paths matching GLOB (relative to root; repeatable)")  # fmt: skip
     p_chk.add_argument("--top", type=int, default=10, help="Rows in the text report")
     p_chk.add_argument("--all", action="store_true", help="Also list rows with no signals")
+    p_chk.add_argument("--include-guessed", action="store_true", help=_GUESSED_HELP)
     _add_scan_flags(p_chk)
     p_chk.set_defaults(func=cmd_check)
 
@@ -2064,6 +2086,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ins.add_argument("--format", choices=["text", "json", "sarif"], default="text")
     p_ins.add_argument("--only", default=None, help=f"Comma list of: {', '.join(SECTIONS)}")
     p_ins.add_argument("--include-tests", action="store_true", help="Also report test/example code")
+    p_ins.add_argument("--include-guessed", action="store_true", help=_GUESSED_HELP)
     _add_scan_flags(p_ins)
     p_ins.set_defaults(func=cmd_insights)
 

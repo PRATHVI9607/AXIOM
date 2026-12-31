@@ -67,7 +67,7 @@ async def get_graph(
     risk_max: float = Query(1.0, ge=0.0, le=1.0),
     q: str = Query("", max_length=200),
     include_tests: bool = Query(False, description="Also list test/fixture functions"),
-    edge_types: str = Query("CALLS", max_length=200, description="Comma-separated edge types"),
+    edge_types: str = Query("CALLS,REF", max_length=200, description="Comma-separated edge types"),
     project: Project = Depends(get_owned_project),
 ) -> GraphResponse:
     """Return one page of the intent graph, riskiest first. Edges only join nodes on the page."""
@@ -100,7 +100,13 @@ async def get_graph(
             for n in page_nodes
         ],
         edges=[
-            GraphEdge(source=e.source, target=e.target, type=e.type, weight=e.weight)
+            GraphEdge(
+                source=e.source,
+                target=e.target,
+                type=e.type,
+                weight=e.weight,
+                confidence=e.confidence,
+            )
             for e in graph.edges
             if e.type.upper() in wanted and e.source in ids and e.target in ids
         ],
@@ -272,7 +278,7 @@ async def function_detail(
             id=other.id, label=other.label, file_path=other.file_path, risk_score=other.risk_score
         )
 
-    calls = graph.call_edges()
+    calls = graph.call_edges(include_guessed=False)
     callers = [r for e in calls if e.target == function_id and (r := ref(e.source))]
     callees = [r for e in calls if e.source == function_id and (r := ref(e.target))]
     # `signals` keeps its dict shape (dashboard compat); names/metrics are additive.

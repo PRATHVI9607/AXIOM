@@ -1,5 +1,7 @@
 """Analysis worker: incremental merge, hashing skip, discovery, persistence, events."""
 
+import gc
+
 import numpy as np
 import pytest
 
@@ -397,3 +399,12 @@ async def test_rule_change_reparses_unchanged_files(worker, tmp_path):
     worker._rules = b"next-version"
     await worker.analyze_paths("m9", [a], full=True)
     assert worker._states["m9"].version == v1 + 1  # new rules: re-parsed and rebuilt
+
+
+async def test_a_server_analysis_never_disables_gc(worker, tmp_path, monkeypatch):
+    """gc is process wide: pausing it here would stop collection for the whole API."""
+    paused: list[bool] = []
+    monkeypatch.setattr(gc, "disable", lambda: paused.append(True))
+    path = write(tmp_path / "a.py", "def f():\n    pass\n")
+    await worker.analyze_paths("gc", [path], root=str(tmp_path), full=True)
+    assert gc.isenabled() and not paused

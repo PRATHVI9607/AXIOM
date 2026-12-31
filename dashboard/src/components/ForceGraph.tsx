@@ -42,11 +42,13 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     const index = new Map(nodes.map((n, i) => [n.id, i]));
     const deg = new Uint16Array(nodes.length);
     const links: [number, number][] = [];
+    const dashed: boolean[] = []; // per link: guessed edges are drawn dashed
     for (const e of edges) {
       const s = index.get(e.source);
       const t = index.get(e.target);
       if (s === undefined || t === undefined) continue;
       links.push([s, t]);
+      dashed.push(e.confidence === "guess");
       deg[s]++;
       deg[t]++;
     }
@@ -64,7 +66,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     }
     // Highest degree first, so hubs win label collisions.
     const byDeg = Array.from(nodes, (_, i) => i).sort((a, b) => deg[b] - deg[a]);
-    return { index, deg, links, start, adj, byDeg };
+    return { index, deg, links, dashed, hasDashed: dashed.includes(true), start, adj, byDeg };
   }, [nodes, edges]);
 
   // Redraw (cheap) when selection/highlight change; no simulation restart.
@@ -119,13 +121,19 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
       const stroke = (pred: (s: number, t: number) => boolean, color: string, width: number) => {
         ctx.strokeStyle = color;
         ctx.lineWidth = width / v.k;
-        ctx.beginPath();
-        for (const [s, t] of model.links) {
-          if (!pred(s, t) || offscreen(s, t)) continue;
-          ctx.moveTo(sim.x[s], sim.y[s]);
-          ctx.lineTo(sim.x[t], sim.y[t]);
+        for (const dashed of model.hasDashed ? [false, true] : [false]) {
+          ctx.setLineDash(dashed ? [4 / v.k, 3 / v.k] : []);
+          ctx.beginPath();
+          for (let l = 0; l < model.links.length; l++) {
+            const [s, t] = model.links[l];
+            if (model.dashed[l] !== dashed) continue;
+            if (!pred(s, t) || offscreen(s, t)) continue;
+            ctx.moveTo(sim.x[s], sim.y[s]);
+            ctx.lineTo(sim.x[t], sim.y[t]);
+          }
+          ctx.stroke();
         }
-        ctx.stroke();
+        ctx.setLineDash([]);
       };
       const isFocusEdge = (s: number, t: number) => f > 0 && (s === focusNode || t === focusNode);
       const baseA = (blast ? 0.05 : 0.28) * (1 - FOCUS_FADE * f);

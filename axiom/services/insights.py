@@ -91,13 +91,15 @@ class _Files:
         return self._rel[path]
 
 
-def _arrays(graph: IntentGraph) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray]:
-    """(ids, src, dst, weight): deduped, self-loop-free edges between known nodes."""
+def _arrays(
+    graph: IntentGraph, include_guessed: bool = False
+) -> tuple[list[str], np.ndarray, np.ndarray, np.ndarray]:
+    """(ids, src, dst, weight): deduped, self-loop-free call edges between known nodes."""
     ids = list(graph.nodes)
     pos = {k: i for i, k in enumerate(ids)}
     n = len(ids)
     s, t, w = [], [], []
-    for e in graph.call_edges():
+    for e in graph.call_edges(include_guessed=include_guessed, refs=False):
         a, b = pos.get(e.source), pos.get(e.target)
         if a is not None and b is not None and a != b:
             s.append(a)
@@ -213,6 +215,7 @@ def dead_code(
     `export` lives outside the parsed function text, so it is read from the line at start_line.
     """
     files = _files or _Files(root)
+    # guesses count: "nothing calls this" must not rest on the edges we are least sure of
     called = {e.target for e in graph.call_edges() if e.source != e.target}
     # token corpus: every word in every file (or, if unreadable, the function texts)
     by_file: dict[str, list[ParsedFunction]] = defaultdict(list)
@@ -442,7 +445,7 @@ def _py_import_targets(text: str) -> set[str]:
     out: set[str] = set()
     for frm, names, plain in _PY_IMPORT.findall(text):
         if frm:
-            frm = frm.lstrip(".")  # relative level is dropped, as in ParsedFunction.imports
+            frm = frm.lstrip(".")  # the relative level is not needed: targets match by suffix
             if frm:
                 out.add(frm)
             out.update(
@@ -640,9 +643,11 @@ def _shortest_cycle(start: int, comp: set[int], adj: dict[int, list[int]]) -> li
     return [start]
 
 
-def cycles(graph: IntentGraph, *, level: str = "file", limit: int = 50) -> list[dict[str, Any]]:
+def cycles(
+    graph: IntentGraph, *, level: str = "file", limit: int = 50, include_guessed: bool = False
+) -> list[dict[str, Any]]:
     """SCCs (size > 1) with a shortest example cycle and weak-edge break suggestions."""
-    ids, src, dst, w = _arrays(graph)
+    ids, src, dst, w = _arrays(graph, include_guessed)
     nodes0 = graph.nodes
     if len(src):  # edges into test/nonprod files are not architecture
         try:
@@ -793,9 +798,11 @@ def _norm(a: np.ndarray) -> np.ndarray:
     return a / m if m > 0 else np.zeros_like(a)
 
 
-def hotspots(graph: IntentGraph, *, top: int = 20) -> list[dict[str, Any]]:
+def hotspots(
+    graph: IntentGraph, *, top: int = 20, include_guessed: bool = False
+) -> list[dict[str, Any]]:
     """Top functions (fan_in >= 3) by centrality x (0.5 + risk)."""
-    ids, src, dst, w = _arrays(graph)
+    ids, src, dst, w = _arrays(graph, include_guessed)
     n = len(ids)
     if n == 0 or top <= 0:
         return []
@@ -829,9 +836,11 @@ def hotspots(graph: IntentGraph, *, top: int = 20) -> list[dict[str, Any]]:
     ]
 
 
-def articulation_points(graph: IntentGraph, *, top: int = 50) -> list[dict[str, Any]]:
+def articulation_points(
+    graph: IntentGraph, *, top: int = 50, include_guessed: bool = False
+) -> list[dict[str, Any]]:
     """Cut vertices of the undirected call graph, by components created when removed."""
-    ids, src, dst, _ = _arrays(graph)
+    ids, src, dst, _ = _arrays(graph, include_guessed)
     n = len(ids)
     adj: list[set[int]] = [set() for _ in range(n)]
     for a, b in zip(src.tolist(), dst.tolist(), strict=True):
@@ -978,7 +987,7 @@ def modules(
             m[k]["risk"] += n.risk_score or 0.0
     fw: dict[tuple[str, str], float] = defaultdict(float)
     pw: dict[tuple[str, str], float] = defaultdict(float)
-    for e in graph.call_edges():
+    for e in graph.call_edges(include_guessed=False, refs=False):
         if e.source in nodes and e.target in nodes:
             a, b = rel[e.source], rel[e.target]
             if a != b:
@@ -1320,7 +1329,11 @@ def test_impact(
 
 # ───────────────────────── summary ─────────────────────────
 def summary(
-    graph: IntentGraph, functions: list[ParsedFunction], *, root: str | None = None
+    graph: IntentGraph,
+    functions: list[ParsedFunction],
+    *,
+    root: str | None = None,
+    include_guessed: bool = False,
 ) -> dict[str, Any]:
     """Headline counts of every analysis."""
     files = _Files(root)
@@ -1332,9 +1345,9 @@ def summary(
         text = files.text(path)
         if text:
             n_unused += len(unused_imports(text, "python", path))
-    cyc = cycles(graph, level="file")
+    cyc = cycles(graph, level="file", include_guessed=include_guessed)
     cl = clones(functions)
-    hs = hotspots(graph, top=1)
+    hs = hotspots(graph, top=1, include_guessed=include_guessed)
     mods = modules(graph, root=root, functions=functions)
     live = [m for m in mods["nodes"] if m["ca"] > 0]
     unstable = max(live, key=lambda m: (m["instability"], m["ce"], m["file"]), default=None)

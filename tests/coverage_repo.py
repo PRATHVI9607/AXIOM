@@ -1,0 +1,70 @@
+"""A tiny git project whose tests were really run with per-test coverage."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from tests.conftest import write_files
+from tests.unit.test_cli_insights import _git
+
+SOURCE = """\
+def helper(x):
+    return x + 1
+
+
+def _op_double(x):
+    y = x * 2
+    return y
+
+
+def dispatch(name, x):
+    return globals()["_op_" + name](x)
+
+
+def _op_start(x):
+    return 1
+
+
+READY = _op_start(0)
+"""
+TESTS = """\
+import pytest
+
+from m import dispatch, helper
+
+
+def test_direct():
+    assert helper(1)
+
+
+@pytest.mark.parametrize("x", [1, 2])
+def test_dispatch(x):
+    assert dispatch("double", x)
+
+
+class TestStartup:
+    def test_again(self):
+        assert dispatch("start", 0)
+"""
+FILES = {"m.py": SOURCE, "test_m.py": TESTS, ".gitignore": "__pycache__/\n"}
+
+
+def run_tests(root: Path, *extra: str) -> None:
+    """Run the project's tests in a clean interpreter, recording which test ran which line."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("COV_", "PYTEST_"))}
+    cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", "."]
+    cmd += ["--cov=.", "--cov-context=test", "--cov-report=", *extra]
+    subprocess.run(cmd, cwd=root, env=env, check=True, capture_output=True)
+
+
+def make_repo(root: Path, files: dict[str, str] = FILES) -> Path:
+    """Commit `files` and run their tests."""
+    write_files(root, files)
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "init")
+    run_tests(root)
+    return root

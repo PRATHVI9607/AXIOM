@@ -277,11 +277,13 @@ class ImpactRequest(BaseModel):
     """Changed files (project-relative or absolute) and/or function ids to map to tests.
 
     `base` is a git ref to compare with; without it any changed source file means run_all.
+    `coverage` adds tests from per-test coverage recorded by `axiom impact --record-coverage`.
     """
 
     base: _NoNul | None = Field(None, min_length=1, max_length=200)
     changed_files: list[_NoNul] = Field(default_factory=list, max_length=5000)
     changed_function_ids: list[str] = Field(default_factory=list, max_length=20000)
+    coverage: bool = False  # also use the recorded `.coverage` of the project; needs `base`
 
 
 class FsDir(BaseModel):

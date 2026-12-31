@@ -1961,16 +1961,103 @@ def impact_inputs(
     return files, {p.relative_to(root).as_posix(): text for p, text in old.items()}
 
 
+def merge_base(root: Path, base: str) -> str:
+    """The commit `base...HEAD` is measured from (`base` must already be verified)."""
+    return _git(root, "merge-base", "--end-of-options", base, "HEAD")
+
+
+def record_coverage(root: Path, data: Path) -> Path:
+    """Tie the coverage `data` of a test run to HEAD by writing its sidecar; return that file.
+
+    Refused (RuntimeError) unless the work tree is still the commit the tests ran on: nothing
+    changed, and nothing written or checked out since the data was.
+    """
+    from axiom.services import coverage_select as cov
+    from axiom.services.ast_service import detect_language
+
+    repo = find_repository(root)
+    top = _toplevel(root)
+    try:
+        content, ran = data.read_bytes(), data.stat().st_mtime_ns
+    except OSError as exc:
+        raise RuntimeError(f"cannot read {data}: {exc}") from exc
+    status = _git(top, "status", "--porcelain", "-z", "--no-renames", "-uall", raw=True)
+    dirty = [
+        entry[3:]
+        for entry in status.split("\0")
+        if entry and (entry[:2] != "??" or detect_language(entry[3:]) is not None)
+    ]
+    if dirty:
+        raise RuntimeError(f"uncommitted changes ({', '.join(dirty[:5])}): commit, then re-test")
+    try:  # a checkout that only deletes files leaves no newer file, but HEAD's log moved
+        moved = (repo.git_dir / "logs" / "HEAD").stat().st_mtime_ns > ran
+    except OSError as exc:
+        raise RuntimeError(f"cannot tell whether HEAD moved since the tests ran: {exc}") from exc
+    tracked = _git(top, "ls-files", "-z", raw=True).split("\0")
+    newer = [
+        name
+        for name in tracked
+        if name
+        and (path := top / name) != data
+        and not path.is_dir()
+        and path.lstat().st_mtime_ns > ran
+    ]
+    if moved or newer:
+        what = ", ".join(newer[:5]) or "HEAD"
+        raise RuntimeError(f"{what} changed after the tests ran: run the tests again")
+    sidecar = cov.sidecar_text(_git(root, "rev-parse", "HEAD"), content, str(root))
+    try:
+        cov.load(content, sidecar.encode())  # fail now, not at the next selection
+    except cov.CoverageUnusable as exc:
+        raise RuntimeError(f"{data}: {exc}") from exc
+    target = data.with_name(data.name + cov.SIDECAR_SUFFIX)
+    target.write_text(sidecar, encoding="utf-8")
+    return target
+
+
+def _read_coverage(root: Path, given: str | None) -> Any:
+    """The CLI's coverage: `Recorded`, why it cannot be used (str), or None if there is none."""
+    from axiom.services import coverage_select as cov
+
+    data = Path(given).resolve() if given else root / cov.DATA_NAME
+    if not given and not data.is_file():
+        return None
+    try:
+        if data.stat().st_size > cov.MAX_DATA_BYTES:
+            return f"{data.name} is too large"
+        sidecar = data.with_name(data.name + cov.SIDECAR_SUFFIX)
+        if not sidecar.is_file():
+            return "not recorded; run `axiom impact --record-coverage` right after the tests"
+        return cov.load(data.read_bytes(), sidecar.read_bytes())
+    except OSError as exc:
+        return f"cannot read {data.name}: {exc.strerror}"
+    except cov.CoverageUnusable as exc:
+        return str(exc)
+
+
 def cmd_impact(args: argparse.Namespace) -> int:
     """Tests that exercise code changed vs --base. Exit 2 on git or scan errors, else 0."""
+    from axiom.services import coverage_select
     from axiom.services import insights as ins
     from axiom.services.insights_view import changed_ids, present_impact, stripper
 
     root = _insight_root(args.path)
     if root is None:
         return EXIT_ERROR
+    if args.record_coverage:
+        try:
+            data = Path(args.coverage).resolve() if args.coverage else root / ".coverage"
+            print(f"recorded: {record_coverage(root, data)}")
+        except RuntimeError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return EXIT_ERROR
+        return EXIT_OK
+    if args.base is None:
+        print("error: --base is required", file=sys.stderr)
+        return EXIT_ERROR
     try:
         files, before = impact_inputs(root, args.base)
+        commit = merge_base(root, args.base)
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
@@ -1982,15 +2069,14 @@ def cmd_impact(args: argparse.Namespace) -> int:
     def is_test(path: str) -> bool:
         return is_test_path(rel(path))
 
-    res = present_impact(
-        ins.test_impact(
-            graph,
-            functions,
-            changed_ids(functions, files, set(), r, is_test=is_test, base=before),
-            is_test=is_test,
-        ),
-        r,
+    changed = changed_ids(functions, files, set(), r, is_test=is_test, base=before)
+    res = present_impact(ins.test_impact(graph, functions, changed, is_test=is_test), r)
+    recorded = _read_coverage(root, args.coverage)
+    res = coverage_select.apply(
+        res, recorded, commit, functions, changed, before, root=r, is_test=is_test
     )
+    if res["coverage"]["reason"]:
+        print(f"coverage not used: {res['coverage']['reason']}", file=sys.stderr)
     names = {f.id: f"{f.function_name} in {rel(f.file_path)}:{f.start_line}" for f in functions}
     res["unmapped"] = [names.get(u, u) for u in res["unmapped"]]
     ids = sorted({t["node_id"] for t in res["tests"]})
@@ -2011,7 +2097,10 @@ def cmd_impact(args: argparse.Namespace) -> int:
     else:
         print(f"Tests that exercise the {len(files)} file(s) changed vs {args.base}.")
         print("Run only these to save CI time; anything listed as 'no test' needs a new test.")
-        lines = [f"  test: {i}" for i in ids] or ["  no tests reach the changed code."]
+        only = {t["node_id"] for t in res["tests"] if t["sources"] == ["coverage"]}
+        lines = [f"  test: {i}" + ("  (coverage)" if i in only else "") for i in ids] or [
+            "  no tests reach the changed code."
+        ]
         lines += [f"  no test: {u} — no test is known to cover it." for u in res["unmapped"]]
         print("\n".join(lines))
         if broken:
@@ -2099,7 +2188,15 @@ def main(argv: list[str] | None = None) -> int:
 
     p_imp = sub.add_parser("impact", help="Tests that exercise code changed vs a git ref")
     p_imp.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
-    p_imp.add_argument("--base", required=True, help="Git ref to diff against")
+    p_imp.add_argument("--base", help="Git ref to diff against")
+    p_imp.add_argument(
+        "--coverage", metavar="PATH", help="coverage.py data file (default: .coverage in PATH)"
+    )
+    p_imp.add_argument(
+        "--record-coverage",
+        action="store_true",
+        help="Tie the coverage data to HEAD; run right after `pytest --cov --cov-context=test`",
+    )
     p_imp.add_argument("--format", choices=["text", "json", "pytest", "list"], default="text")
     p_imp.add_argument(
         "--fail-safe", action="store_true", help="Print ALL when a change has no test"

@@ -79,6 +79,29 @@ Every section opens with what it is and what to do:
 
 `--format json|sarif` for tooling (SARIF results are level `note`). `axiom check --base REF` also prints report-only notes for dead code, cycles and duplicates in the changed files (gating covers changed lines only: functions or module statements); they never change the exit code. The same data is served at `/api/v1/insights/{project_id}` and shown on the dashboard's Insights page. Tests and example code are skipped unless you pass `--include-tests`.
 
+### Test selection with coverage (Python)
+
+`axiom impact` selects tests from the call graph. With per-test coverage it also selects every
+test that ran the changed code, including calls the graph cannot see.
+
+```bash
+pytest --cov=. --cov-context=test      # on a clean checkout, whole suite
+axiom impact . --record-coverage       # writes .coverage-axiom.json next to .coverage
+# ...commit or check out the change...
+axiom impact . --base origin/main --format pytest --fail-safe
+```
+
+In CI, run the first two on the main branch and cache `.coverage` and `.coverage-axiom.json`.
+The data is used only if the merge base of the change is the recorded commit; otherwise
+selection is static and the reason is printed. `--coverage PATH` points at another data file.
+`POST /api/v1/insights/{id}/impact` takes `"coverage": true` with `base`.
+
+- The result is the union of both selections; each test lists its `sources`.
+- "Run all" is lifted for a changed function only if tests ran its body and import time did not.
+- Tests absent from the recording (new, skipped, deselected) are always selected.
+- Not seen: code run in subprocesses, and values cached by an earlier test.
+- Python only. No other language has a standard per-test coverage format.
+
 ## Performance
 
 `axiom check` and `axiom insights` parse files in parallel (`--jobs N`, default `min(cpus, 8)`; `--jobs 1`

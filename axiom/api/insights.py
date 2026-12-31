@@ -19,15 +19,16 @@ from axiom.cli import (
     impact_inputs,
     is_test_path,
     load_project,
+    merge_base,
     pinned_repo,
     untrusted_repo,
 )
 from axiom.core import sandbox
 from axiom.core.config import Settings, get_settings
-from axiom.core.safe_open import read_beneath
+from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.models.api_models import ImpactRequest
 from axiom.models.db_models import Project
-from axiom.services import insights
+from axiom.services import coverage_select, insights
 from axiom.services.ast_service import EXT_TO_LANG, MAX_FILE_BYTES, ParsedFunction
 from axiom.services.gnn_service import IntentGraph
 from axiom.services.insights_view import (
@@ -244,6 +245,23 @@ def _unusable(base: str, exc: RuntimeError) -> HTTPException:
     )
 
 
+def _recorded_coverage(root: str) -> coverage_select.Recorded | str:
+    """The project's `.coverage`, or why it cannot be used. Never follows it out of the root."""
+    name = coverage_select.DATA_NAME
+    try:
+        with ProjectDir(root) as tree:
+            data = tree.read(name, coverage_select.MAX_DATA_BYTES)
+            sidecar = tree.read(
+                name + coverage_select.SIDECAR_SUFFIX, coverage_select.MAX_SIDECAR_BYTES
+            )
+        return coverage_select.load(data, sidecar)
+    except OSError as exc:
+        logger.info("coverage of %s not readable: %s", root, exc)
+        return "no readable .coverage and sidecar in the project root"
+    except coverage_select.CoverageUnusable as exc:
+        return str(exc)
+
+
 @router.post("/{project_id}/impact")
 async def post_impact(
     body: ImpactRequest,
@@ -260,6 +278,9 @@ async def post_impact(
     limited to the project root, its git data and the ignore and attribute files above it; 501 if
     the server cannot provide one.
     With auth off there is a single local user and nobody to protect from.
+
+    `coverage` adds the tests whose recorded coverage touches the change; `coverage.reason` says
+    why it could not be used. Each test lists its `sources` (static, coverage).
     """
     no_sandbox = HTTPException(status.HTTP_501_NOT_IMPLEMENTED, NO_SANDBOX_REASON)
     # behind a reverse proxy a multi-user server listens on loopback: auth is what tells
@@ -269,14 +290,18 @@ async def post_impact(
     snapshot = await _load(project) if body.base is None else None
     root = project.root_path
 
-    def compute(repo: GitRepo | None) -> dict[str, Any]:
+    def compute(
+        repo: GitRepo | None, recorded: coverage_select.Recorded | str | None
+    ) -> dict[str, Any]:
         before: dict[str, str | None] | None = None
         failed: list[tuple[str, str]] = []
+        commit: str | None = None
         if snapshot is None:
             assert body.base is not None and repo is not None
             try:
                 with untrusted_repo(), pinned_repo(repo):
                     changes, before = impact_inputs(Path(root), body.base, body.changed_files)
+                    commit = merge_base(Path(root), body.base)
             except RuntimeError as exc:
                 raise _unusable(body.base, exc) from exc
             with untrusted_repo():  # not pinned: discovery visits submodules too
@@ -297,6 +322,9 @@ async def post_impact(
             base=before,
         )
         res = present_impact(insights.test_impact(graph, functions, ids, is_test=is_test), root)
+        res = coverage_select.apply(
+            res, recorded, commit, functions, ids, before or {}, root=root, is_test=is_test
+        )
         res["reason"] = None
         if body.base is None and any(
             Path(f).suffix.lower() in EXT_TO_LANG for f in body.changed_files
@@ -313,7 +341,10 @@ async def post_impact(
 
     def run() -> dict[str, Any]:
         if body.base is None:
-            return compute(None)
+            needs_base = "coverage needs `base` to tell which commit changed"
+            return compute(None, needs_base if body.coverage else None)
+        # read and parsed before the sandbox, which cannot write the private copy sqlite opens
+        recorded = _recorded_coverage(root) if body.coverage else None
         allowed = settings.allowed_roots_for(project.owner_id)
         try:
             with untrusted_repo():
@@ -321,12 +352,12 @@ async def post_impact(
         except RuntimeError as exc:
             raise _unusable(body.base, exc) from exc
         if not settings.auth_required:
-            return compute(repo)
+            return compute(repo, recorded)
         try:
             # not the work tree: it can be a parent holding other users' directories
             grant = [Path(root), repo.git_dir, repo.common_dir]
             rules = _rule_files(Path(root), repo.work_tree)  # else the file set differs
-            return sandbox.run_sandboxed(lambda: compute(repo), grant, files=rules)
+            return sandbox.run_sandboxed(lambda: compute(repo, recorded), grant, files=rules)
         except sandbox.PathChanged as exc:
             raise _unusable(body.base, exc) from exc
         except sandbox.SandboxError as exc:

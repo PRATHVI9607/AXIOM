@@ -53,6 +53,8 @@ dependencies = [
     # Vector DB + numerics
     "chromadb>=1.5,<2",
     "numpy>=2.0,<3",
+    # Reads .coverage files for test selection
+    "coverage>=7.5,<8",
 ]
 
 [project.urls]

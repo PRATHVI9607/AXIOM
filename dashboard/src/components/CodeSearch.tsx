@@ -7,7 +7,7 @@ export function SearchResults({ data, onSelect }: { data: SearchResponse; onSele
   return (
     <>
       {!data.semantic && (
-        <p className="mt-2 text-xs text-amber-300">No embedding model in use: these results match words only, not meaning.</p>
+        <p className="mt-2 text-xs text-amber-300">No embedding model in use: these results match words only, not meaning.{data.hint ? ` ${data.hint}` : ""}</p>
       )}
       {data.indexed < data.total && (
         <p className="mt-2 text-xs text-amber-300">

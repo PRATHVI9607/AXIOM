@@ -55,6 +55,12 @@ const T_DEFAULT = 5_000;
 const T_PATCH = 30_000;
 const enc = encodeURIComponent;
 
+export interface SearchResponse {
+  semantic: boolean;
+  hint?: string | null;
+  results: { label: string; file_path: string; start_line: number }[];
+}
+
 export class AxiomClient {
   constructor(private readonly context: vscode.ExtensionContext) {}
 
@@ -175,7 +181,7 @@ export class AxiomClient {
     return this.request(`/api/v1/graph/${enc(projectId)}/health`);
   }
 
-  searchCode(projectId: string, query: string): Promise<{ semantic: boolean; results: { label: string; file_path: string; start_line: number }[] }> {
+  searchCode(projectId: string, query: string): Promise<SearchResponse> {
     return this.request(`/api/v1/search/${enc(projectId)}?q=${enc(query)}&k=20`, {}, T_PATCH);
   }
 

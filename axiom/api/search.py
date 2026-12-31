@@ -40,6 +40,7 @@ async def search_code(
     )
     return SearchResponse(
         semantic=result.semantic,
+        hint=result.hint,
         indexed=result.indexed,
         total=result.total,
         results=[

@@ -450,6 +450,7 @@ async def test_hash_vectors_from_an_outage_are_replaced_once_the_provider_is_bac
         return [1.0, 0.0], worker.embedder.tag if up else "fallback"
 
     monkeypatch.setattr(worker.embedder, "embed_with_source", vec)
+    monkeypatch.setattr(worker.embedder, "embed_query", vec)
     await insert_project("outage")
     g, _ = await worker.analyze_paths("outage", [a])
     assert worker.store.indexed_ids("outage", worker.embedder.tag) == set()

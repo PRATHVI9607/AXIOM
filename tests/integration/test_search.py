@@ -59,7 +59,7 @@ def test_search_semantic_uses_indexed_vectors(
     pid, headers = _project(client, make_user, make_project, worker)
     url = f"/api/v1/search/{pid}?q=who sends email"
     empty = client.get(url, headers=headers).json()
-    assert empty == {"semantic": True, "indexed": 0, "total": 2, "results": []}
+    assert empty == {"semantic": True, "hint": None, "indexed": 0, "total": 2, "results": []}
     first = worker.functions[pid][0]
     worker.store.upsert(pid, first.id, [1.0, 0.0], {}, worker.embedder.tag)
     worker.store.upsert(pid, "deleted-function", [1.0, 0.0], {}, worker.embedder.tag)

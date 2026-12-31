@@ -267,6 +267,7 @@ class SearchHit(BaseModel):
 
 class SearchResponse(BaseModel):
     semantic: bool  # False: lexical fallback ranking
+    hint: str | None = None  # what to do to get semantic ranking
     indexed: int
     total: int
     results: list[SearchHit]

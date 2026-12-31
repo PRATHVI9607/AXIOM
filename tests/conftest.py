@@ -123,11 +123,16 @@ def sql(query: str, *params: Any) -> list[tuple[Any, ...]]:
 
 
 @pytest.fixture(autouse=True)
-def _isolate() -> Iterator[None]:
+def _isolate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[None]:
     """Fresh settings cache + empty tables + reset module-level state for every test."""
     from axiom.api import health
     from axiom.core.config import get_settings
+    from axiom.services import embed_service
 
+    # one embedding cache per test, never the developer's own
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("xdg")))
     get_settings.cache_clear()
     if PG_URL:
         sql(
@@ -139,6 +144,8 @@ def _isolate() -> Iterator[None]:
         for t in _TABLES:
             sql(f"DELETE FROM {t}")
     health._ebpf_cache = (0.0, False)
+    # the embedder singleton keeps the settings of whichever test created it
+    monkeypatch.setattr(embed_service, "_embedder", None)
     yield
     get_settings.cache_clear()
 

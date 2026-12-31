@@ -19,6 +19,7 @@ class SearchResult:
     indexed: int  # functions that could have matched, out of `total`
     total: int
     hits: list[tuple[ParsedFunction, float]]
+    hint: str | None = None  # how to get semantic ranking back
 
 
 def index_lexical(
@@ -63,6 +64,7 @@ async def search_functions(
             indexed=indexed,
             total=len(by_id),
             hits=[(by_id[i], score) for i, score in hits if i in by_id],
+            hint=embedder.hint if tag == FALLBACK_TAG else None,
         )
 
     return await loop.run_in_executor(None, lookup)

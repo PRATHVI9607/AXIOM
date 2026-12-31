@@ -104,6 +104,8 @@ export interface SimilarFn {
 export interface SearchResponse {
   /** false: ranked by shared words only (no embedding model) */
   semantic: boolean;
+  /** what to do to get semantic ranking */
+  hint?: string | null;
   indexed: number;
   total: number;
   results: { function_id: string; label: string; file_path: string; start_line: number; score: number; risk_score: number }[];

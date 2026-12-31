@@ -1,0 +1,55 @@
+{
+ "positives": 251,
+ "source": {
+  "nomic-embed-text": {
+   "threshold": 0.99,
+   "precision": 0.422,
+   "recall": 0.183,
+   "f1": 0.256,
+   "edges": 109,
+   "rule": "best F1"
+  },
+  "qwen3-embedding:0.6b": {
+   "threshold": 0.9475,
+   "precision": 0.174,
+   "recall": 0.215,
+   "f1": 0.193,
+   "edges": 310,
+   "rule": "best F1"
+  },
+  "embeddinggemma": {
+   "threshold": 0.9575,
+   "precision": 0.201,
+   "recall": 0.378,
+   "f1": 0.263,
+   "edges": 472,
+   "rule": "best F1"
+  }
+ },
+ "descriptor": {
+  "nomic-embed-text": {
+   "threshold": 0.975,
+   "precision": 0.12,
+   "recall": 0.199,
+   "f1": 0.15,
+   "edges": 416,
+   "rule": "best F1"
+  },
+  "qwen3-embedding:0.6b": {
+   "threshold": 0.95,
+   "precision": 0.121,
+   "recall": 0.255,
+   "f1": 0.164,
+   "edges": 529,
+   "rule": "best F1"
+  },
+  "embeddinggemma": {
+   "threshold": 0.9575,
+   "precision": 0.148,
+   "recall": 0.187,
+   "f1": 0.165,
+   "edges": 318,
+   "rule": "best F1"
+  }
+ }
+}

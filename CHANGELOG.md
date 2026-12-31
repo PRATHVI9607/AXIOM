@@ -29,7 +29,11 @@
 - **Embedding model:** the default is now `qwen3-embedding:0.6b` (was `nomic-embed-text`). Run
   `ollama pull qwen3-embedding:0.6b` (640 MB), or set `AXIOM_OLLAMA_MODEL=nomic-embed-text` to keep the old one.
   Docstring-to-function MRR@10 rose from 0.48 to 0.68 at about 1.5x the embedding time (`eval/embed/README.md`).
-  `SEMANTICALLY_SIMILAR` edges (opt-in) become far fewer and stricter under the same 0.9 threshold.
+  The `SEMANTICALLY_SIMILAR` (opt-in) cut-off is now calibrated per model instead of a fixed 0.9;
+  an uncalibrated model keeps each function's 3 nearest neighbours and logs a warning.
+- **Embedding cache:** vectors are cached in `$XDG_CACHE_HOME/axiom/embed` (or `$AXIOM_CACHE_DIR/embed`), shared by
+  the server and `axiom search`, capped at 200 MB. A model that is not pulled is named in the log, the search
+  response (`hint`), the CLI and the dashboard.
 - **Fix:** a model that is not pulled no longer makes the client treat Ollama as pre-0.3.4 for the rest of the process.
 - **Upgrade note (embeddings):** vector collections are now named by provider, model and document prefix, so vectors of
   two models are never compared, and nomic-embed-text, qwen3-embedding and embeddinggemma now get their documented

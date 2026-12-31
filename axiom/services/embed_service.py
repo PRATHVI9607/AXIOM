@@ -10,18 +10,22 @@ modules and size counts. Docstrings and bodies are never included. With
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import hashlib
 import logging
 import math
 import re
 import time
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 
 from axiom.core.config import Settings, get_settings
+from axiom.services import embed_cache, scan_cache
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +34,7 @@ FALLBACK_TAG = "fallback"
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 MAX_LOCAL_LINES = 50
 BREAKER_COOLDOWN_S = 30.0
+PRUNE_EVERY_BYTES = 10 * 1024 * 1024
 OPENAI_URL = "https://api.openai.com/v1/embeddings"
 OPENAI_MODEL = "text-embedding-3-small"
 
@@ -49,6 +54,17 @@ PREFIXES: dict[str, tuple[str, str]] = {
         "",
     ),
     "embeddinggemma": ("task: code retrieval | query: ", "title: none | text: "),
+}
+
+# Cosine cut-off for SIMILAR edges per (model, input form): best F1 on near-clone pairs, see
+# eval/embed/README.md (`scripts/eval_embed.py --calibrate` writes thresholds.json).
+SIMILAR_THRESHOLDS: dict[tuple[str, str], float] = {
+    ("nomic-embed-text", "source"): 0.99,
+    ("qwen3-embedding:0.6b", "source"): 0.9475,
+    ("embeddinggemma", "source"): 0.9575,
+    ("nomic-embed-text", "descriptor"): 0.975,
+    ("qwen3-embedding:0.6b", "descriptor"): 0.95,
+    ("embeddinggemma", "descriptor"): 0.9575,
 }
 
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
@@ -121,10 +137,14 @@ def _ollama_error(resp: httpx.Response) -> str | None:
         return None
 
 
+class ModelMissingError(RuntimeError):
+    """The configured Ollama model is not pulled; the message says how to fix it."""
+
+
 class Embedder:
     """Generates semantic embeddings for functions with safe fallbacks."""
 
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(self, settings: Settings | None = None, *, use_cache: bool = True) -> None:
         self.settings = settings or get_settings()
         self.provider = self.settings.embed_provider
         self._client: httpx.AsyncClient | None = None
@@ -132,6 +152,10 @@ class Embedder:
         self._degraded_until = 0.0
         self._warm = False  # True after the first successful Ollama request (model loaded)
         self._legacy_ollama = False  # Ollama < 0.3.4 has no /api/embed
+        self._use_cache = use_cache
+        self._unpruned = PRUNE_EVERY_BYTES  # so the first write of a process prunes
+        #: what the user must do to get the model working, while it is missing
+        self.hint: str | None = None
 
     # ── routing ─────────────────────────────────────────
     @property
@@ -152,6 +176,14 @@ class Embedder:
     def degraded(self) -> bool:
         """True while the circuit breaker routes everything to the hashing fallback."""
         return time.monotonic() < self._degraded_until
+
+    @property
+    def similar_threshold(self) -> float | None:
+        """Calibrated SIMILAR-edge cosine for this model and input form; None if there is none."""
+        if self.provider != "ollama":
+            return None
+        model = self.settings.ollama_model.removesuffix(":latest")
+        return SIMILAR_THRESHOLDS.get((model, "source" if self.sends_source else "descriptor"))
 
     def _client_(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -206,9 +238,13 @@ class Embedder:
 
     def build_input(self, fn: Any) -> str:
         """Text to embed for a function, honouring the source-privacy rule."""
+        view = copy.copy(fn)
+        view.called_by = (
+            []
+        )  # the graph fills this after the first embed: text must not vary with it
         if self.sends_source:
-            return self.build_prompt(fn.source_text, fn.file_path, fn.language, fn.called_by)
-        return self.build_descriptor(fn)
+            return self.build_prompt(view.source_text, view.file_path, view.language, [])
+        return self.build_descriptor(view)
 
     # ── embedding ───────────────────────────────────────
     async def embed_with_source(self, text: str) -> tuple[list[float], str]:
@@ -235,29 +271,66 @@ class Embedder:
         """Embed many strings; each result carries the vector-space tag that produced it.
 
         Texts are documents unless ``query``; the model prefix goes to the provider only,
-        never into the hashing fallback.
+        never into the hashing fallback. Document vectors are cached on disk.
         """
         if not texts:
             return []
-        if self.provider == "local" or self.settings.air_gapped or self.degraded:
+        if self.provider == "local" or self.settings.air_gapped:
             return [(hash_embedding(t), FALLBACK_TAG) for t in texts]
-        out: list[tuple[list[float], str]] = []
-        for i in range(0, len(texts), max(1, batch_size)):
-            chunk = list(texts[i : i + batch_size])
-            try:
-                if self.provider == "openai":
-                    vecs = await self._embed_openai(chunk)
-                else:
-                    prefix = model_prefixes(self.settings.ollama_model)[0 if query else 1]
-                    vecs = await self._embed_ollama([prefix + t for t in chunk])
-                out.extend((v, self.tag) for v in vecs)
-            except (httpx.HTTPError, RuntimeError, KeyError, ValueError, IndexError) as exc:
-                self._degraded_until = time.monotonic() + BREAKER_COOLDOWN_S
-                logger.warning(
-                    "Embedding provider '%s' failed; using fallback: %r", self.provider, exc
-                )
-                out.extend((hash_embedding(t), FALLBACK_TAG) for t in chunk)
+        prefix = ""
+        if self.provider == "ollama":
+            prefix = model_prefixes(self.settings.ollama_model)[0 if query else 1]
+        wire = [prefix + t for t in texts]
+        tag = self.tag
+        cache = self.settings.embed_cache_path if self._use_cache and not query else None
+        loop = asyncio.get_running_loop()
+        found: list[list[float] | None] = [None] * len(wire)
+        if cache:
+            found = await loop.run_in_executor(None, embed_cache.load, cache, tag, wire)
+        out = [([], tag) if v is None else (v, tag) for v in found]
+        todo = [i for i, v in enumerate(found) if v is None]
+        for start in range(0, len(todo), max(1, batch_size)):
+            chunk = todo[start : start + batch_size]
+            vecs = await self._request([wire[i] for i in chunk])
+            if vecs is None:
+                for i in chunk:
+                    out[i] = (hash_embedding(texts[i]), FALLBACK_TAG)
+                continue
+            for i, v in zip(chunk, vecs, strict=True):
+                out[i] = (v, tag)
+            if cache:
+                items = [(wire[i], v) for i, v in zip(chunk, vecs, strict=True)]
+                await loop.run_in_executor(None, self._remember, cache, tag, items)
         return out
+
+    async def _request(self, texts: list[str]) -> list[list[float]] | None:
+        """One provider call; None (use the fallback) while the provider is failing."""
+        if time.monotonic() < self._degraded_until:
+            return None
+        try:
+            if self.provider == "openai":
+                vecs = await self._embed_openai(texts)
+            else:
+                vecs = await self._embed_ollama(texts)
+        except ModelMissingError as exc:
+            self._degraded_until = time.monotonic() + BREAKER_COOLDOWN_S
+            if self.hint != str(exc):  # say it once, not once per request
+                self.hint = str(exc)
+                logger.warning("%s. Matching words only until then.", exc)
+            return None
+        except (httpx.HTTPError, RuntimeError, KeyError, ValueError, IndexError) as exc:
+            self._degraded_until = time.monotonic() + BREAKER_COOLDOWN_S
+            logger.warning("Embedding provider '%s' failed; using fallback: %r", self.provider, exc)
+            return None
+        self.hint = None
+        return vecs
+
+    def _remember(self, cache: Path, tag: str, items: list[tuple[str, list[float]]]) -> None:
+        """Cache new vectors and keep the cache under its size cap. Blocking."""
+        self._unpruned += embed_cache.store(cache, tag, items)
+        if self._unpruned >= PRUNE_EVERY_BYTES:
+            self._unpruned = 0
+            scan_cache.prune(cache)
 
     # ── providers ───────────────────────────────────────
     async def _embed_ollama(self, texts: list[str]) -> list[list[float]]:
@@ -274,7 +347,7 @@ class Embedder:
             )
             missing = _ollama_error(resp) if resp.status_code == 404 else None
             if missing:  # the model is not pulled: the endpoint exists
-                raise RuntimeError(f"Ollama: {missing}; run `ollama pull {model}`")
+                raise ModelMissingError(f"Ollama: {missing}; run `ollama pull {model}`")
             if resp.status_code != 404:
                 resp.raise_for_status()
                 vecs = [list(v) for v in resp.json()["embeddings"]]

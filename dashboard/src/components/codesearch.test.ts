@@ -17,7 +17,8 @@ describe("code search results", () => {
   });
 
   it("says when results are lexical, partial or empty", () => {
-    const html = render({ semantic: false, indexed: 1, total: 3, results: [] });
+    const html = render({ semantic: false, hint: "run ollama pull m", indexed: 1, total: 3, results: [] });
+    expect(html).toContain("run ollama pull m");
     for (const text of ["words only", "1 of 3 functions", "No functions found"]) expect(html).toContain(text);
   });
 });

@@ -24,6 +24,7 @@ def _settings(**kw):
         ollama_model="m",
         openai_api_key="",
         air_gapped=False,
+        embed_cache_path=None,
     )
     return SimpleNamespace(**{**base, **kw})
 

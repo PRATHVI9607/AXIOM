@@ -1541,7 +1541,8 @@ async def _search(root: Path, query: str, k: int) -> int:
     )
     await embedder.aclose()
     if not result.semantic:
-        print("note: no embedding model in use; ranking by shared words only", file=sys.stderr)
+        why = result.hint or "no embedding model in use"
+        print(f"note: ranking by shared words only: {why}", file=sys.stderr)
     for fn, score in result.hits:
         rel = fn.file_path.removeprefix(f"{root}{os.sep}")
         print(f"{rel}:{fn.start_line}  {fn.qualified_name or fn.function_name}  {score:.3f}")

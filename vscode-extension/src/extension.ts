@@ -9,7 +9,7 @@ import { LiveSocket } from "./live";
 import { currentProjectId, setProjectId, withProject } from "./project";
 import { PatchFixes } from "./providers/PatchFixes";
 import { RiskDecorations } from "./providers/RiskDecorations";
-import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, impactWithFallback, insightsUrl, isInside, normalizePath, pytestCommand, runAllMessage, SOURCE_GLOB, workingTreeChanges, type Move } from "./util";
+import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, impactWithFallback, insightsUrl, isInside, normalizePath, pytestCommand, runAllMessage, SOURCE_GLOB, workingTreeChanges, type Move, searchItems, searchTitle } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
 const SUPPORTED = ["python", "javascript", "javascriptreact", "typescript", "typescriptreact", "go", "c", "cpp", "java", "rust"];
@@ -134,8 +134,8 @@ async function searchCode(context: vscode.ExtensionContext): Promise<void> {
       return;
     }
     const pick = await vscode.window.showQuickPick(
-      r.results.map((hit) => ({ label: hit.label, description: `${hit.file_path}:${hit.start_line}`, hit })),
-      { title: r.semantic ? "AXIOM search" : "AXIOM search (word match only: no embedding model)", matchOnDescription: true },
+      searchItems(r),
+      { title: searchTitle(r), matchOnDescription: true },
     );
     if (pick) await openAt(pick.hit.file_path, pick.hit.start_line);
   } catch (e) {

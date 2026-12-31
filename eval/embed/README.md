@@ -61,3 +61,34 @@ MRR@10 (paired bootstrap 95% CI [+0.178, +0.205]) and leads on all four reposito
 at 1.5x the time of nomic.
 For a remote Ollama (descriptor mode) `embeddinggemma` scores higher; set `AXIOM_OLLAMA_MODEL` there.
 It is not the default because it ranks below nomic on full source, the normal setup.
+
+## SIMILAR-edge thresholds
+
+`SEMANTICALLY_SIMILAR` edges (opt-in) keep each function's 3 nearest neighbours above a cosine cut-off.
+Models spread similarity very differently, so one constant cannot serve them: the old 0.9 gave 944
+edges on AXIOM with nomic and 19 with qwen3.
+
+```bash
+PYTHONPATH=$PWD python scripts/eval_embed.py --calibrate   # writes thresholds.json
+```
+
+- Ground truth: the 251 function pairs that `insights.clones` groups together (identical, or MinHash near
+  clones with shingle Jaccard 0.85 or more) on the four repos above. django holds 235 of them, click 14,
+  requests 2, AXIOM none.
+- Candidates: the edges production would build, over the functions the detector can label (5 lines and
+  40 tokens or more).
+- Rule: the lowest cut with precision 0.9 and at least 30 edges, else the best F1.
+
+| model | input | threshold | precision | recall | F1 | edges |
+|---|---|---|---|---|---|---|
+| nomic-embed-text | source | 0.99 | 0.422 | 0.183 | 0.256 | 109 |
+| qwen3-embedding:0.6b | source | 0.9475 | 0.174 | 0.215 | 0.193 | 310 |
+| embeddinggemma | source | 0.9575 | 0.201 | 0.378 | 0.263 | 472 |
+| nomic-embed-text | descriptor | 0.975 | 0.12 | 0.199 | 0.15 | 416 |
+| qwen3-embedding:0.6b | descriptor | 0.95 | 0.121 | 0.255 | 0.164 | 529 |
+| embeddinggemma | descriptor | 0.9575 | 0.148 | 0.187 | 0.165 | 318 |
+
+**Precision 0.9 is not reachable for any model**, so every row is best F1, and F1 is low. Treat these edges
+as hints. Precision here is a lower bound: a pair that means the same without sharing its text counts as
+wrong. Functions under 40 tokens were not calibrated and may link more readily. A model or size not in the
+table (including OpenAI) gets no cut-off, only the 3 nearest neighbours, and a warning in the log.

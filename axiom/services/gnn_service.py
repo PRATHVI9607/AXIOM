@@ -837,10 +837,11 @@ class IntentGraph:
 
 
 def semantic_edges(
-    ids: list[str], vecs: np.ndarray, threshold: float = 0.9, top_k: int = 3
+    ids: list[str], vecs: np.ndarray, threshold: float | None = None, top_k: int = 3
 ) -> list[GraphEdge]:
     """SEMANTICALLY_SIMILAR edges: each node keeps its ``top_k`` neighbours with cosine
-    similarity >= ``threshold``; a pair is stored once (smaller id first). Row-blocked, so
+    similarity >= ``threshold`` (all of them when None: a model with no calibrated cut-off);
+    a pair is stored once (smaller id first). Row-blocked, so
     memory stays bounded for large graphs."""
     n = len(ids)
     if n < 2:
@@ -857,7 +858,7 @@ def semantic_edges(
         top = np.argpartition(-sim, k - 1, axis=1)[:, :k]
         for r in range(sim.shape[0]):
             for j in top[r]:
-                if sim[r, j] >= threshold:
+                if threshold is None or sim[r, j] >= threshold:
                     u, v = sorted((ids[a + r], ids[int(j)]))
                     pairs[(u, v)] = round(float(sim[r, j]), 4)
     return [GraphEdge(u, v, SEMANTICALLY_SIMILAR, w) for (u, v), w in sorted(pairs.items())]

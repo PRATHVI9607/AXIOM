@@ -349,7 +349,7 @@ class AnalysisWorker:
             return todo
         hashed = await loop.run_in_executor(None, self.store.indexed_ids, project_id, FALLBACK_TAG)
         if any(f.id in hashed for f in todo):
-            _, used = await self.embedder.embed_with_source("probe")
+            _, used = await self.embedder.embed_query("probe")  # never cached
             if used != tag:
                 return [f for f in todo if f.id not in hashed]
         return todo
@@ -651,7 +651,17 @@ class AnalysisWorker:
             ids, vecs = groups.setdefault((hit[1], len(hit[0])), ([], []))
             ids.append(fn.id)
             vecs.append(hit[0])
-        return [e for ids, vecs in groups.values() for e in semantic_edges(ids, np.stack(vecs))]
+        threshold = self.embedder.similar_threshold
+        if groups and threshold is None:
+            logger.warning(
+                "No calibrated similarity threshold for this embedding model; "
+                "SIMILAR edges are each function's nearest neighbours, however distant"
+            )
+        return [
+            e
+            for ids, vecs in groups.values()
+            for e in semantic_edges(ids, np.stack(vecs), threshold)
+        ]
 
     @staticmethod
     def _map_runtime(

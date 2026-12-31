@@ -258,7 +258,7 @@ flowchart TB
 **ML idea: representation learning and semantic similarity.** An embedding model maps text to a point in ℝᵈ. Functions with similar meaning land close together, even when their names and syntax differ. Distance is cosine distance: `1 − (a·b)/(‖a‖‖b‖)`.
 
 - Each function is wrapped in a prompt that asks for its purpose, external systems, preconditions and postconditions. The model embeds that prompt.
-- Providers, tried in order: **Ollama** (`nomic-embed-text`, local) → **OpenAI** (`text-embedding-3-small`) → **hash fallback**.
+- Providers, tried in order: **Ollama** (`qwen3-embedding:0.6b`, local; see `eval/embed/README.md`) → **OpenAI** (`text-embedding-3-small`) → **hash fallback**.
 - **Circuit breaker:** after the first provider failure, the run switches to the fallback. One missing Ollama does not cost N × timeout.
 - The hash fallback is a deterministic SHA-256 vector of 768 dimensions. It is stable but has **no semantic meaning**. It only keeps the pipeline running.
 - Vectors go into ChromaDB ([vector_store.py](axiom/services/vector_store.py)), a cosine HNSW index. HNSW (Hierarchical Navigable Small World) is an approximate nearest-neighbour graph. It finds the top-K similar vectors in roughly log time.
@@ -314,16 +314,15 @@ The file name is historical. It holds the graph (`IntentGraph`, `build_graph`) a
 
 **Graph construction.** Nodes are functions. A weighted `CALLS` edge goes from caller to callee when the call resolves by name (receiver-aware; ambiguous names are capped). The build is O(V+E).
 
-**Edge types.** `GraphEdge.type` is one of `CALLS` (default), `SEMANTICALLY_SIMILAR`, `TOUCHES_SAME_FILE`, `SHARES_SYSCALL_PATTERN` and `DATA_FLOWS_TO`. Blast radius, dead code, cycles, hotspots, articulation points, modules, impact, fan-in/out, the graph index and the GNN features read only `CALLS` edges (`IntentGraph.call_edges()`); the other types are relations for exploration and never change a risk score. Snapshots store the type per edge; older snapshots without it load as `CALLS`. `GET /api/v1/graph/{id}?edge_types=CALLS,SEMANTICALLY_SIMILAR` chooses which types the edge list returns (default `CALLS`).
+**Edge types.** `GraphEdge.type` is one of `CALLS` (default), `TOUCHES_SAME_FILE`, `SHARES_SYSCALL_PATTERN` and `DATA_FLOWS_TO`. Blast radius, dead code, cycles, hotspots, articulation points, modules, impact, fan-in/out, the graph index and the GNN features read only `CALLS` edges (`IntentGraph.call_edges()`); the other types are relations for exploration and never change a risk score. Snapshots store the type per edge; older snapshots without it load as `CALLS`. `GET /api/v1/graph/{id}?edge_types=CALLS,DATA_FLOWS_TO` chooses which types the edge list returns (default `CALLS`).
 
 | Setting | Effect |
 |---|---|
-| `AXIOM_SEMANTIC_EDGES=1` | After embedding, links functions whose embeddings have cosine similarity >= 0.9 (top 3 per function, each pair stored once) as `SEMANTICALLY_SIMILAR`. Computed in an executor. |
 | `AXIOM_CROSS_FILE_TAINT=1` | Extends the same-file helper-sink rule to a helper in another Python file reached through `from pkg.mod import helper` (one hop). The caller gets the sink signal as `tainted` unless the helper validates its input, and a `DATA_FLOWS_TO` edge caller -> helper is added. |
 
 With the tracer running, `TOUCHES_SAME_FILE` joins functions mapped to different processes that opened the same path, and `SHARES_SYSCALL_PATTERN` joins those whose syscall-category histograms (file, net, process, privilege, other) have cosine similarity >= 0.8. They need the tracer's `open_paths` and `syscall_hist` fields; without eBPF no such edge exists.
 
-**Similar functions.** `GET /api/v1/graph/{project_id}/function/{function_id}/similar?k=5` (1-20) returns `[{function_id, label, file_path, start_line, similarity, risk_score}]`, the nearest stored embeddings in the same project, excluding the function itself and ids missing from the current graph. It returns `[]` when no embedding is stored, 409 when the project is not analyzed and 404 for an unknown function.
+**Related functions.** `GET /api/v1/graph/{project_id}/function/{function_id}/similar?k=5` (1-20) returns `{semantic, results: [{function_id, label, file_path, start_line, similarity, risk_score}]}`, the nearest stored embeddings in the same project, closest first, excluding the function itself and ids missing from the current graph. `semantic` is false when only hashing vectors exist, so the neighbours merely share words; the dashboard says so and shows rank, not a score. `results` is empty when no embedding is stored; 409 when the project is not analyzed, 404 for an unknown function.
 
 **Signals.** Per-language regex rules (`_SIGNAL_DEFS`) carry CWE-style severity bands: critical 0.85, high 0.75-0.80, medium 0.5-0.6, low 0.3-0.4. Matching runs on source with comments masked. Rules that look at literals (SQL building, secrets, path traversal, weak hashes) must start in code, not inside a string. Credential rules use `looks_like_secret` ([credentials.py](axiom/services/credentials.py)): placeholders, URLs and identifier-like values are ignored, password names need any real literal, and token/key/secret names need a known secret format or a random-looking value.
 

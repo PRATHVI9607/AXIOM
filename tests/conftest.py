@@ -26,6 +26,7 @@ if PG_URL and "test" not in PG_URL.rsplit("/", 1)[-1].split("?")[0]:
 os.environ["DATABASE_URL"] = PG_URL or f"sqlite+aiosqlite:///{DB_PATH}"
 os.environ["AXIOM_JWT_DEV_SECRET"] = "test-secret-key-that-is-long-enough-32b"
 os.environ["AXIOM_EBPF_ENABLED"] = "false"
+os.environ["AXIOM_EMBED_PROVIDER"] = "local"  # never depend on a running Ollama
 os.environ["AXIOM_ALLOWED_HOSTS"] = "localhost,127.0.0.1,testserver"
 # Exercise the real auth path by default; tests flip it via `set_env`.
 os.environ["AXIOM_AUTH_REQUIRED"] = "true"
@@ -122,11 +123,16 @@ def sql(query: str, *params: Any) -> list[tuple[Any, ...]]:
 
 
 @pytest.fixture(autouse=True)
-def _isolate() -> Iterator[None]:
+def _isolate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[None]:
     """Fresh settings cache + empty tables + reset module-level state for every test."""
     from axiom.api import health
     from axiom.core.config import get_settings
+    from axiom.services import embed_service
 
+    # one embedding cache per test, never the developer's own
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("xdg")))
     get_settings.cache_clear()
     if PG_URL:
         sql(
@@ -138,6 +144,8 @@ def _isolate() -> Iterator[None]:
         for t in _TABLES:
             sql(f"DELETE FROM {t}")
     health._ebpf_cache = (0.0, False)
+    # the embedder singleton keeps the settings of whichever test created it
+    monkeypatch.setattr(embed_service, "_embedder", None)
     yield
     get_settings.cache_clear()
 
@@ -207,6 +215,9 @@ class FakeWorker:
             "analysis_time_ms": 1,
         }
 
+    async def aclose(self) -> None:
+        pass
+
     async def drop_project(self, project_id: str) -> None:
         self.dropped.append(project_id)
         self.graphs.pop(project_id, None)
@@ -221,6 +232,7 @@ def worker(monkeypatch: pytest.MonkeyPatch) -> FakeWorker:
         "axiom.api.graph",
         "axiom.api.analysis",
         "axiom.api.projects",
+        "axiom.api.search",
     ):
         monkeypatch.setattr(f"{mod}.get_worker", lambda: w)
     return w

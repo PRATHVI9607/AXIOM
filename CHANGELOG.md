@@ -6,6 +6,8 @@
   it did not earn its code or its torch dependency. Gone: `axiom/ml`, `scripts/train_gnn.py`, the
   `ml` extra, `gnn_risk` in the API and dashboard. `AXIOM_GNN_WEIGHTS` is ignored with a warning.
   Numbers and limits: `eval/cve/README.md`. `scripts/build_cve_dataset.py` stays.
+- **Fix (dashboard):** a checkbox whose state lives in the URL (for example "Include tests") no longer snaps back for a
+  frame after a click.
 - **Fixed:** `axiom serve` dropped every INFO log line and ignored `AXIOM_LOG_LEVEL` (a lowercase value crashed
   `--reload`). `/impact` no longer keeps a parser and a compiled query per request thread.
 - **Fixed:** server analysis of larger projects dropped files at random ("the parser is already in use"); each parse
@@ -22,6 +24,33 @@
 - **Test selection from coverage:** `axiom impact` and the impact endpoint add tests from
   `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`
   (needs the `coverage` extra).
+- **Code search:** `GET /api/v1/search/{project_id}?q=&k=`, `axiom search "<words>" [--path .] [-k 10]` (no server
+  needed), a search box in the dashboard header (every page) and `AXIOM: Search Code` in VS Code. Without an embedding model the
+  ranking is by shared words and the answer says so (`semantic: false`). With a remote embedding provider your query
+  text is sent to it; project source still is not.
+- **Embedding model:** the default is now `qwen3-embedding:0.6b` (was `nomic-embed-text`). Run
+  `ollama pull qwen3-embedding:0.6b` (640 MB), or set `AXIOM_OLLAMA_MODEL=nomic-embed-text` to keep the old one.
+  Docstring-to-function MRR@10 rose from 0.48 to 0.68 at about 1.5x the embedding time (`eval/embed/README.md`).
+- **Embedding cache:** vectors are cached in `$XDG_CACHE_HOME/axiom/embed` (or `$AXIOM_CACHE_DIR/embed`), shared by
+  the server and `axiom search`, capped at 200 MB. A model that is not pulled is named in the log, the search
+  response (`hint`), the CLI and the dashboard.
+- **Fix:** a model that is not pulled no longer makes the client treat Ollama as pre-0.3.4 for the rest of the process.
+- **Background indexing:** after a model switch the graph and health are published first; missing vectors are filled
+  in afterwards without holding the project lock.
+- **Removed: `SEMANTICALLY_SIMILAR` edges** and `AXIOM_SEMANTIC_EDGES` (now ignored). Against near-clone pairs they
+  reached precision 0.17 (recall 0.22) with the default model on source text and 0.12 on descriptors, and no cut-off
+  got to 0.9: embeddings do not separate near-copies from merely related code. Stored graphs still load; the edges
+  are dropped.
+- **API change:** `GET /graph/{id}/function/{fn}/similar` now returns `{semantic, results}` instead of a bare list.
+  The dashboard panel is called "Related functions", shows rank order instead of a percentage, and says
+  "matches words only" when there is no embedding model.
+- A vector stored late by another process or replica is now detected by its content hash and redone.
+- **Upgrade note (embeddings):** vector collections are now named by provider, model and document prefix, so vectors of
+  two models are never compared, and nomic-embed-text, qwen3-embedding and embeddinggemma now get their documented
+  query/document prefixes. Vectors stored by earlier versions are not read: **re-run the workspace analysis once per
+  project** after upgrading or after changing `AXIOM_OLLAMA_MODEL`. It embeds every function the current space lacks,
+  including unchanged files (this also refills the in-memory store after a restart). Old collections stay on disk until
+  the project is deleted.
 - **Security:** API reads of tenant project files (analysis, patch generate, insights) are confined to the project
   root, so a symlink swapped in after the path check is refused. Patch generate returns 413 for files over 1.5 MB.
   Hardlinks are not covered: keep `fs.protected_hardlinks=1` on multi-user hosts.

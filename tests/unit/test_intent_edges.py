@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import numpy as np
 import pytest
 
 from axiom.core.config import get_settings
@@ -15,7 +14,6 @@ from axiom.services.gnn_service import (
     GraphEdge,
     GraphNode,
     IntentGraph,
-    semantic_edges,
 )
 from axiom.services.predict_service import get_predictor
 
@@ -24,7 +22,7 @@ def _g() -> IntentGraph:
     g = IntentGraph()
     for i in "abc":
         g.nodes[i] = GraphNode(i, i, "python", f"{i}.py")
-    g.edges = [GraphEdge("a", "b", "CALLS"), GraphEdge("c", "a", "SEMANTICALLY_SIMILAR", 0.9)]
+    g.edges = [GraphEdge("a", "b", "CALLS"), GraphEdge("c", "a", "DATA_FLOWS_TO", 0.9)]
     return g
 
 
@@ -41,18 +39,17 @@ def test_call_edges_and_index_ignore_other_types():
 
 def test_roundtrip_keeps_types_and_old_snapshots_default_to_calls():
     g = IntentGraph.from_dict(_g().to_dict())
-    assert [e.type for e in g.edges] == ["CALLS", "SEMANTICALLY_SIMILAR"]
+    assert [e.type for e in g.edges] == ["CALLS", "DATA_FLOWS_TO"]
     old = {"nodes": [], "edges": [{"source": "a", "target": "b"}]}
     assert IntentGraph.from_dict(old).edges[0].type == "CALLS"
 
 
-def test_semantic_edges_threshold_topk_and_once():
-    v = np.array([[1, 0], [0.99, 0.05], [0.98, 0.1], [0, 1]], np.float32)
-    e = semantic_edges(["a", "b", "c", "d"], v, 0.9, 3)
-    assert {(x.source, x.target) for x in e} == {("a", "b"), ("a", "c"), ("b", "c")}
-    assert all(x.type == "SEMANTICALLY_SIMILAR" for x in e)
-    assert semantic_edges(["a", "b", "c", "d"], v, 0.9, 1) != e or len(e) == 3
-    assert semantic_edges(["a"], v[:1]) == []
+def test_snapshots_with_removed_similarity_edges_still_load():
+    stored = _g().to_dict()
+    stored["edges"].append({"source": "b", "target": "c", "type": "SEMANTICALLY_SIMILAR"})
+    g = IntentGraph.from_dict(stored)
+    assert [(e.source, e.type) for e in g.edges] == [("a", "CALLS"), ("c", "DATA_FLOWS_TO")]
+    assert "SEMANTICALLY_SIMILAR" not in str(g.to_dict())
 
 
 def test_runtime_edges_need_fields_and_different_processes():
@@ -131,10 +128,10 @@ def test_vector_store_similar_uses_stored_embedding():
 
     from axiom.services.vector_store import VectorStore
 
-    vs = VectorStore(SimpleNamespace(chroma_url="http://127.0.0.1:1"))
-    vs._chroma_ok = False
-    vs.upsert("p", "a", [1.0, 0.0], {}, "local")
-    vs.upsert("p", "b", [0.9, 0.1], {}, "local")
-    vs.upsert("q", "c", [1.0, 0.0], {}, "local")
-    assert [h["function_id"] for h in vs.similar("p", "a", 5)] == ["a", "b"]
-    assert vs.similar("p", "zzz") == []
+    settings = SimpleNamespace(embed_provider="local", air_gapped=False, chroma_url="")
+    vs = VectorStore(settings, memory_only=True)
+    vs.upsert("p", "a", [1.0, 0.0], {}, "fallback")
+    vs.upsert("p", "b", [0.9, 0.1], {}, "fallback")
+    vs.upsert("q", "c", [1.0, 0.0], {}, "fallback")
+    assert [h["function_id"] for h in vs.similar("p", "a", 5)[0]] == ["a", "b"]
+    assert vs.similar("p", "zzz") == ([], False)

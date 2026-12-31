@@ -57,10 +57,12 @@ test("graph explorer: load, search, select, blast radius, patches", async ({ pag
   await expect(panel).toContainText("charge_card"); // callee
   const sim = panel.getByTestId("similar-entry");
   await expect(sim).toContainText("charge_card");
-  await expect(sim).toContainText("87%");
+  await expect(sim).toContainText("1.");
+  await expect(sim).not.toContainText("87%"); // a rank, not a score
+  await expect(panel.getByText("matches words only")).toHaveCount(0);
   await sim.click();
   await expect(panel.getByRole("heading", { name: "charge_card" })).toBeVisible();
-  await expect(panel.getByRole("region", { name: "Similar functions" })).toHaveCount(0); // f2 has none
+  await expect(panel.getByRole("region", { name: "Related functions" })).toHaveCount(0); // f2 has none
 
   await panel.getByRole("button", { name: "Generate patches" }).click();
   const patch = page.getByTestId("patch");
@@ -177,23 +179,33 @@ test("graph hover focus draws without errors and a node can be hovered then left
   expect(errors).toEqual([]);
 });
 
-test("similar functions: hidden when empty", async ({ page }) => {
+test("related functions: hidden when empty", async ({ page }) => {
   const mock = await mockBackend(page);
   mock.state.similar = "none";
   await page.goto("/graph");
   await page.getByRole("button", { name: /process_payment/ }).first().click();
   const panel = page.getByTestId("function-panel");
   await expect(panel).toContainText("Why this score");
-  await expect(panel.getByRole("region", { name: "Similar functions" })).toHaveCount(0);
+  await expect(panel.getByRole("region", { name: "Related functions" })).toHaveCount(0);
 });
 
-test("similar functions: inline error on failure", async ({ page }) => {
+test("related functions: inline error on failure", async ({ page }) => {
   const mock = await mockBackend(page);
   mock.state.similar = "error";
   await page.goto("/graph");
   await page.getByRole("button", { name: /process_payment/ }).first().click();
   const panel = page.getByTestId("function-panel");
-  await expect(panel.getByRole("region", { name: "Similar functions" }).getByRole("alert")).toContainText("Backend error 500");
+  await expect(panel.getByRole("region", { name: "Related functions" }).getByRole("alert")).toContainText("Backend error 500");
+});
+
+test("related functions: says when they only match words", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.similar = "words";
+  await page.goto("/graph");
+  await page.getByRole("button", { name: /process_payment/ }).first().click();
+  const related = page.getByTestId("function-panel").getByRole("region", { name: "Related functions" });
+  await expect(related).toContainText("matches words only");
+  await expect(related.getByTestId("similar-entry")).toContainText("charge_card");
 });
 
 test("files that failed to parse are called out after an analysis", async ({ page }) => {
@@ -204,4 +216,52 @@ test("files that failed to parse are called out after an analysis", async ({ pag
   if (!ws) throw new Error("socket not connected");
   ws.send(JSON.stringify({ type: "health_update", job_id: "j", score: 0.7, functions: 6, edges: 5, elapsed_ms: 10, version: 3, failed_files: ["a.py", "b.py"] }));
   await expect(page.getByRole("alert").filter({ hasText: "2 files failed to parse" })).toBeVisible();
+});
+
+test("code search: from any page, a result opens the panel through ?fn=; failures are shown", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/security");
+  const search = page.getByRole("region", { name: "Search code by description" });
+  const input = search.getByLabel("Describe the code you are looking for");
+  await input.fill("where do we charge a card");
+  await input.press("Enter");
+  await expect(search).toContainText("words only");
+  await search.getByTestId("search-result").click();
+  await expect(page).toHaveURL(/\/security\?.*fn=f2/);
+  await expect(page.getByRole("complementary", { name: "Function details" }).getByRole("heading", { name: "charge_card" })).toBeVisible();
+  await expect(search.getByTestId("search-result")).toHaveCount(0);
+
+  await input.fill("boom");
+  await input.press("Enter");
+  await expect(search.getByRole("alert")).toContainText("Search failed");
+  await input.press("Escape"); // closes the results, not the panel
+  await expect(search.getByRole("alert")).toHaveCount(0);
+  await expect(page).toHaveURL(/fn=f2/);
+});
+
+test("a URL-backed checkbox keeps the click (router updates are not deferred)", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/graph");
+  const box = page.getByLabel("Include tests");
+  await expect(box).toBeVisible();
+  // read in the same task as the click: a deferred URL update leaves the box reverted here
+  expect(await box.evaluate((el: HTMLInputElement) => (el.click(), el.checked))).toBe(true);
+  await expect(page).toHaveURL(/tests=1/);
+});
+
+test("code search: a late reply never overwrites a newer one", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/security");
+  const search = page.getByRole("region", { name: "Search code by description" });
+  const input = search.getByLabel("Describe the code you are looking for");
+  const slow = page.waitForResponse((r) => r.url().includes("q=slow"));
+  await input.fill("slow");
+  await input.press("Enter");
+  await input.fill("fast");
+  await input.press("Enter");
+  await expect(search).toContainText("No functions found");
+  await (await slow).finished();
+  await page.waitForTimeout(100); // the stale reply has been handled by now
+  await expect(search).toContainText("No functions found");
+  await expect(search.getByTestId("search-result")).toHaveCount(0);
 });

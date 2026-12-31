@@ -53,7 +53,14 @@ interface TokenPair {
 const T_ANALYZE = 10_000;
 const T_DEFAULT = 5_000;
 const T_PATCH = 30_000;
+const T_SEARCH = 120_000; // a cold embedding model takes a while to load
 const enc = encodeURIComponent;
+
+export interface SearchResponse {
+  semantic: boolean;
+  hint?: string | null;
+  results: { label: string; file_path: string; start_line: number }[];
+}
 
 export class AxiomClient {
   constructor(private readonly context: vscode.ExtensionContext) {}
@@ -173,6 +180,10 @@ export class AxiomClient {
 
   getHealthScore(projectId: string): Promise<HealthScore> {
     return this.request(`/api/v1/graph/${enc(projectId)}/health`);
+  }
+
+  searchCode(projectId: string, query: string): Promise<SearchResponse> {
+    return this.request(`/api/v1/search/${enc(projectId)}?q=${enc(query)}&k=20`, {}, T_SEARCH);
   }
 
   /** Dead-code candidates; tolerates `name`/`function_name` and a bare-array body. */

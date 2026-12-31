@@ -65,6 +65,7 @@ Find code that is unused, tangled or duplicated, and which tests a change affect
 axiom insights .                      # dead code, call cycles, hotspots, unstable modules, duplicates
 axiom deadcode . --min-confidence high  # only what is safe to delete
 axiom impact . --base origin/main --format pytest --fail-safe   # tests to run for this change ("ALL" if unsure)
+axiom search "where do we charge a card" --path .   # find functions by description (eval/embed/README.md)
 ```
 
 Every section opens with what it is and what to do:

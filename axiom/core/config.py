@@ -81,7 +81,6 @@ class Settings(BaseSettings):
         return (init_settings, env_settings, dotenv_safe, file_secret_settings)
 
     # Optional analysis extensions, all off by default so scores stay byte-identical.
-    semantic_edges: bool = Field(default=False, alias="AXIOM_SEMANTIC_EDGES")
     cross_file_taint: bool = Field(default=False, alias="AXIOM_CROSS_FILE_TAINT")
     llm_patches: bool = Field(default=False, alias="AXIOM_LLM_PATCHES")
     llm_patch_model: str = Field(default="qwen2.5-coder:7b", alias="AXIOM_LLM_PATCH_MODEL")
@@ -103,7 +102,7 @@ class Settings(BaseSettings):
         default="ollama", alias="AXIOM_EMBED_PROVIDER"
     )
     ollama_url: str = Field(default="http://localhost:11434", alias="AXIOM_OLLAMA_URL")
-    ollama_model: str = Field(default="nomic-embed-text", alias="AXIOM_OLLAMA_MODEL")
+    ollama_model: str = Field(default="qwen3-embedding:0.6b", alias="AXIOM_OLLAMA_MODEL")
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
 
     # ── Auth ─────────────────────────────────────────────
@@ -148,6 +147,7 @@ class Settings(BaseSettings):
     # Shared secret the tracer daemon requires before streaming syscall events.
     ebpf_token: str = Field(default="", alias="AXIOM_EBPF_TOKEN")
     xdg_data_home: str = Field(default="", alias="XDG_DATA_HOME")
+    xdg_cache_home: str = Field(default="", alias="XDG_CACHE_HOME")
     # Scan cache for `axiom check|insights` (default: <project>/.axiom/cache).
     cache_dir: str = Field(default="", alias="AXIOM_CACHE_DIR")
 
@@ -254,6 +254,19 @@ class Settings(BaseSettings):
         if not base.is_absolute():  # XDG: unset or relative means the default
             base = Path.home() / ".local" / "share"
         return base / "axiom" / "ebpf.tok"
+
+    @property
+    def embed_cache_path(self) -> Path:
+        """Embedding cache: $AXIOM_CACHE_DIR/embed, else the user's cache directory.
+
+        Never inside a project: the server must not write into a tenant's tree.
+        """
+        if self.cache_dir:
+            return Path(self.cache_dir) / "embed"
+        base = Path(self.xdg_cache_home)
+        if not base.is_absolute():
+            base = Path.home() / ".cache"
+        return base / "axiom" / "embed"
 
     @property
     def tracer_token(self) -> str:

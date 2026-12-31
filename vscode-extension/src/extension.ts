@@ -9,7 +9,7 @@ import { LiveSocket } from "./live";
 import { currentProjectId, setProjectId, withProject } from "./project";
 import { PatchFixes } from "./providers/PatchFixes";
 import { RiskDecorations } from "./providers/RiskDecorations";
-import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, impactWithFallback, insightsUrl, isInside, normalizePath, pytestCommand, runAllMessage, SOURCE_GLOB, workingTreeChanges, type Move } from "./util";
+import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, impactWithFallback, insightsUrl, isInside, normalizePath, pytestCommand, runAllMessage, SOURCE_GLOB, workingTreeChanges, type Move, searchItems, searchTitle } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
 const SUPPORTED = ["python", "javascript", "javascriptreact", "typescript", "typescriptreact", "go", "c", "cpp", "java", "rust"];
@@ -120,6 +120,26 @@ async function testsForChanges(context: vscode.ExtensionContext): Promise<void> 
     } else await openAt(r.tests.find((t) => t.node_id === pick.label)?.file_path ?? "", 1);
   } catch (e) {
     fail("AXIOM test impact failed", e);
+  }
+}
+
+async function searchCode(context: vscode.ExtensionContext): Promise<void> {
+  const query = await vscode.window.showInputBox({ prompt: "Describe the code you are looking for", ignoreFocusOut: true });
+  if (!query?.trim()) return;
+  try {
+    if (!(await backendOrWarn())) return;
+    const r = await client.searchCode(currentProjectId(context), query.trim().slice(0, 500));
+    if (r.results.length === 0) {
+      void vscode.window.showInformationMessage("AXIOM: nothing found. Scan the workspace first if you have not.");
+      return;
+    }
+    const pick = await vscode.window.showQuickPick(
+      searchItems(r),
+      { title: searchTitle(r), matchOnDescription: true },
+    );
+    if (pick) await openAt(pick.hit.file_path, pick.hit.start_line);
+  } catch (e) {
+    fail("AXIOM search failed", e);
   }
 }
 
@@ -298,6 +318,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("axiom.openDashboard", () => openDashboardPage(cfg().get<string>("dashboardUrl", "http://localhost:5173"))),
     vscode.commands.registerCommand("axiom.showInsights", () => openDashboardPage(insightsUrl(cfg().get<string>("dashboardUrl", "http://localhost:5173")))),
     vscode.commands.registerCommand("axiom.testsForChanges", () => testsForChanges(context)),
+    vscode.commands.registerCommand("axiom.searchCode", () => searchCode(context)),
     vscode.workspace.onDidSaveTextDocument((doc) => {
       setTimeout(() => void refreshDeadCode(context), 3000); // after the on-save analysis settles; health_update also refreshes
       if (cfg().get<boolean>("autoAnalyzeOnSave", true) && SUPPORTED.includes(doc.languageId)) schedule(doc.fileName, () => analyzePath(context, doc.fileName, true));

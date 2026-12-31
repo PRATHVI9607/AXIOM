@@ -253,3 +253,19 @@ export function liveClose(code: number): { reconnect: boolean; message?: string 
   }
   return { reconnect: code !== 4401 && code !== 4404 };
 }
+
+export interface SearchHitLike {
+  label: string;
+  file_path: string;
+  start_line: number;
+}
+
+/** Quick-pick rows for code search results, in ranking order. */
+export function searchItems<T extends SearchHitLike>(r: { results: T[] }): { label: string; description: string; hit: T }[] {
+  return r.results.map((hit) => ({ label: hit.label, description: `${hit.file_path}:${hit.start_line}`, hit }));
+}
+
+/** Quick-pick title; says when the ranking is by words only, and how to fix that. */
+export function searchTitle(r: { semantic: boolean; hint?: string | null }): string {
+  return r.semantic ? "AXIOM search" : `AXIOM search (word match only: ${r.hint || "no embedding model"})`;
+}

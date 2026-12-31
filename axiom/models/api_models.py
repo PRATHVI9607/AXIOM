@@ -256,6 +256,28 @@ class SimilarFunction(BaseModel):
     risk_score: float
 
 
+class SimilarResponse(BaseModel):
+    semantic: bool  # False: the neighbours only share words with the function
+    results: list[SimilarFunction]
+
+
+class SearchHit(BaseModel):
+    function_id: str
+    label: str
+    file_path: str
+    start_line: int
+    score: float
+    risk_score: float
+
+
+class SearchResponse(BaseModel):
+    semantic: bool  # False: lexical fallback ranking
+    hint: str | None = None  # what to do to get semantic ranking
+    indexed: int
+    total: int
+    results: list[SearchHit]
+
+
 class HealthPoint(BaseModel):
     version: int
     score: float

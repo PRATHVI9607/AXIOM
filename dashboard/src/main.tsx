@@ -3,6 +3,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import CodeSearch from "./components/CodeSearch";
 import "@fontsource/geist-sans/400.css";
 import "@fontsource/geist-sans/500.css";
 import "@fontsource/geist-sans/600.css";
@@ -26,8 +27,9 @@ if (urlToken || hash.has("refresh_token")) {
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <App />
+    {/* URL state drives controlled inputs: a transition would revert them for a frame */}
+    <BrowserRouter useTransitions={false}>
+      <App search={<CodeSearch />} />
     </BrowserRouter>
   </React.StrictMode>
 );

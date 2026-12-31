@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from axiom.services.embed_service import vector_tag
 from axiom.services.gnn_service import GraphEdge, GraphNode, IntentGraph
+from axiom.services.vector_store import VectorStore
 from tests.conftest import sql
 
 
@@ -230,13 +232,13 @@ def test_function_detail_risk_breakdown_and_taint(client, pid, worker):
 
 
 class _FakeStore:
-    def __init__(self, hits=None, fail=False):
-        self.hits, self.fail = hits or [], fail
+    def __init__(self, hits=None, fail=False, semantic=True):
+        self.hits, self.fail, self.semantic = hits or [], fail, semantic
 
     def similar(self, project_id, function_id, top_k):
         if self.fail:
             raise RuntimeError("down")
-        return self.hits
+        return self.hits, self.semantic
 
 
 def _sim(client, pid, fn="f3", qs=""):
@@ -254,7 +256,8 @@ def test_similar_happy_path_filters_self_and_stale(client, pid, worker):
     )
     r = _sim(client, pid, qs="?k=1")
     assert r.status_code == 200
-    body = r.json()
+    assert r.json()["semantic"] is True
+    body = r.json()["results"]
     assert [b["function_id"] for b in body] == ["f7"]
     assert body[0]["similarity"] == 0.95 and body[0]["label"] == "func_7"
     assert {"file_path", "start_line", "risk_score"} <= set(body[0])
@@ -262,9 +265,23 @@ def test_similar_happy_path_filters_self_and_stale(client, pid, worker):
 
 def test_similar_empty_when_store_unavailable(client, pid, worker):
     worker.store = _FakeStore(fail=True)
-    assert _sim(client, pid).json() == []
+    assert _sim(client, pid).json() == {"semantic": False, "results": []}
     worker.store = _FakeStore()
-    assert _sim(client, pid).json() == []
+    assert _sim(client, pid).json() == {"semantic": True, "results": []}
+
+
+@pytest.mark.parametrize("provider, semantic", [("local", False), ("ollama", True)])
+def test_similar_says_when_neighbours_only_share_words(
+    client, pid, worker, set_env, provider, semantic
+):
+    set_env(AXIOM_EMBED_PROVIDER=provider)
+    store = VectorStore(memory_only=True)
+    for function_id in ("f3", "f7"):
+        store.upsert(pid, function_id, [1.0, 0.0], {}, vector_tag(store.settings))
+    worker.store = store
+    body = _sim(client, pid).json()
+    assert body["semantic"] is semantic
+    assert [r["function_id"] for r in body["results"]] == ["f7"]
 
 
 def test_similar_errors(client, pid, worker, make_user, make_project):

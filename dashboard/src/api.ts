@@ -97,9 +97,22 @@ export interface SimilarFn {
   label: string;
   file_path: string;
   start_line: number;
-  /** 0..1 */
-  similarity: number;
   risk_score: number;
+}
+export interface SimilarResult {
+  /** false: the neighbours only share words with the function */
+  semantic: boolean;
+  /** closest first */
+  results: SimilarFn[];
+}
+export interface SearchResponse {
+  /** false: ranked by shared words only (no embedding model) */
+  semantic: boolean;
+  /** what to do to get semantic ranking */
+  hint?: string | null;
+  indexed: number;
+  total: number;
+  results: { function_id: string; label: string; file_path: string; start_line: number; score: number; risk_score: number }[];
 }
 export interface RuntimeFunction {
   function_id: string;
@@ -319,18 +332,19 @@ export function normalizeDetail(raw: Record<string, unknown>): FunctionDetail {
   };
 }
 
-export function normalizeSimilar(raw: unknown): SimilarFn[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
+export function normalizeSimilar(raw: unknown): SimilarResult {
+  const r = (raw ?? {}) as Rec;
+  const rows: unknown[] = Array.isArray(r.results) ? r.results : [];
+  const results = rows
     .filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null && typeof (x as Rec).function_id === "string")
     .map((x) => ({
       function_id: String(x.function_id),
       label: typeof x.label === "string" ? x.label : String(x.function_id),
       file_path: typeof x.file_path === "string" ? x.file_path : "",
       start_line: typeof x.start_line === "number" ? x.start_line : 0,
-      similarity: typeof x.similarity === "number" ? Math.min(1, Math.max(0, x.similarity)) : 0,
       risk_score: typeof x.risk_score === "number" ? x.risk_score : 0,
     }));
+  return { semantic: r.semantic === true, results };
 }
 
 // ---- Insights (normalised tolerantly: the backend shapes may grow additively) ----
@@ -596,6 +610,8 @@ export const api = {
     const raw = await request<Omit<Overview, "insights"> & { insights: Rec | null }>(`/graph/${enc(pid)}/overview`, {}, SLOW_MS);
     return { ...raw, insights: raw.insights ? normalizeSummary(raw.insights) : null };
   },
+  // a cold embedding model can take a minute or two to load before it answers
+  search: (pid: string, q: string) => request<SearchResponse>(`/search/${enc(pid)}?${new URLSearchParams({ q, k: "10" })}`, {}, SLOW_MS),
   functionDetail: async (pid: string, fid: string) =>
     normalizeDetail(await request<Record<string, unknown>>(`/graph/${enc(pid)}/function/${enc(fid)}?refs_limit=200`, {}, SLOW_MS)),
   similarFunctions: async (pid: string, fid: string) =>

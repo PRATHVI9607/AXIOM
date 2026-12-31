@@ -302,7 +302,7 @@ def test_facts_come_from_the_scan_and_are_cached_privately(tmp_path):
         facts: dict = {}
         functions, graph = load_project(tmp_path, use_cache=True, facts=facts)
         assert str(tmp_path / "pkg/core.py") in facts
-    entries = list((tmp_path / ".axiom/cache").rglob("*/*/*"))
+    entries = list((tmp_path / ".axiom/cache/v1").glob("??/*"))  # scan entries: source text
     assert entries and all(e.stat().st_mode & 0o077 == 0 for e in entries)
     assert (tmp_path / ".axiom/cache/v1").stat().st_mode & 0o077 == 0
 

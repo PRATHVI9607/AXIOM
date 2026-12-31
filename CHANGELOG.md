@@ -29,7 +29,7 @@
 - **`axiom check`:** (and `insights`, `deadcode`, `impact`) exits 2 and lists the files (text, JSON `failed_files`, SARIF) when any file could not be scanned; BOM files get verified patches; an internal patch-generator failure now raises instead of reading as clean.
 - **VS Code:** Python quick fixes preview an AXIOM patch as a diff and apply it only if verified and the file is unchanged; new command `AXIOM: Fix this function`.
 - **Speed:** receivers are typed only when a type written for them could produce an edge, and
-  cyclic garbage collection pauses while files are scanned and the graph is built.
+  the CLI pauses cyclic garbage collection while it scans files and builds the graph.
 - **Edge confidence:** every call edge is `exact`, `import` or `guess` (unique method name on an
   unknown receiver, several candidates, or a base class or method chosen only by proximity). Blast
   radius, cycles and hotspots ignore guesses unless `--include-guessed` / `include_guessed`;

@@ -561,31 +561,6 @@ def test_a_module_attribute_is_never_a_method(tmp_path, use):
     assert got == [("run", "api.py", "import")]
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-def test_build_graph_pauses_gc_and_restores_it(tmp_path, monkeypatch, enabled):
-    seen = []
-    real = gnn_service._Resolver.resolve
-
-    def resolve(self):
-        seen.append(gc.isenabled())
-        if len(seen) > 1:
-            raise RuntimeError("boom")
-        return real(self)
-
-    monkeypatch.setattr(gnn_service._Resolver, "resolve", resolve)
-    was = gc.isenabled()
-    (gc.enable if enabled else gc.disable)()
-    try:
-        build(tmp_path, {"a.py": "def f():\n    pass\n"})
-        assert gc.isenabled() is enabled
-        with pytest.raises(RuntimeError):
-            build(tmp_path, {"b.py": "def f():\n    pass\n"})
-        assert gc.isenabled() is enabled
-    finally:
-        (gc.enable if was else gc.disable)()
-    assert seen == [False, False]
-
-
 def _edge_set(graph: IntentGraph) -> list[tuple[str, str, str, float, str]]:
     return sorted((e.source, e.target, e.type, e.weight, e.confidence) for e in graph.edges)
 
@@ -648,12 +623,58 @@ def test_only_a_bindable_spelling_parses_a_scope(use, can_bind):
     assert gnn_service._written_bare(use, "Foo") is can_bind
 
 
-def test_scans_and_builds_pause_gc(tmp_path, monkeypatch):
-    seen = []
-    real = scan_cache._compute
-    monkeypatch.setattr(
-        scan_cache, "_compute", lambda *a: (seen.append(gc.isenabled()), real(*a))[1]
-    )
+@pytest.mark.parametrize("enabled", [True, False])
+def test_the_cli_pauses_gc_and_restores_it(tmp_path, monkeypatch, enabled):
+    seen: list[bool] = []
+    scan, resolve = scan_cache._compute, gnn_service._Resolver.resolve
+
+    def spy(real):
+        def run(*a):
+            seen.append(gc.isenabled())
+            if len(seen) > 2:
+                raise RuntimeError("boom")
+            return real(*a)
+
+        return run
+
+    monkeypatch.setattr(scan_cache, "_compute", spy(scan))
+    monkeypatch.setattr(gnn_service._Resolver, "resolve", spy(resolve))
     was = gc.isenabled()
-    build(tmp_path, {"a.py": "def f():\n    pass\n"})
-    assert seen == [False] and gc.isenabled() is was
+    (gc.enable if enabled else gc.disable)()
+    try:
+        build(tmp_path, {"a.py": "def f():\n    pass\n"})
+        assert gc.isenabled() is enabled
+        with pytest.raises(RuntimeError):
+            build(tmp_path, {"b.py": "def f():\n    pass\n"})
+        assert gc.isenabled() is enabled
+    finally:
+        (gc.enable if was else gc.disable)()
+    assert seen == [False, False, False]
+
+
+@pytest.mark.parametrize(
+    "annotation", ["Svc[]", "readonly Svc[]", "Svc[][]", "Array<Svc>", "Svc[] | null", "Svc<T>[]"]
+)
+def test_a_typescript_array_is_not_its_element(tmp_path, annotation):
+    src = f"class Svc {{ filter() {{}} }}\nfunction go(s: {annotation}) {{ s.filter() }}\n"
+    assert all(e.confidence == "guess" for e in build(tmp_path, {"a.ts": src}).call_edges())
+
+
+@pytest.mark.parametrize(
+    ("name", "src"),
+    [
+        ("a.ts", "class Svc<T> { run() {} }\nfunction go(s: Svc<string[]>) { s.run() }\n"),
+        ("a.py", "class Svc:\n    def run(self): pass\ndef go(s: Svc[int]):\n    s.run()\n"),
+    ],
+)
+def test_a_generic_class_is_still_the_class(tmp_path, name, src):
+    assert [e.confidence for e in build(tmp_path, {name: src}).call_edges()] == ["exact"]
+
+
+def test_a_walrus_binding_types_its_name(tmp_path):
+    src = (
+        "class Svc:\n    def run(self): pass\nclass Other:\n    def run(self): pass\n"
+        "def go():\n    if s := Svc():\n        s.run()\n"
+    )
+    g = build(tmp_path, {"a.py": src})
+    assert [g.nodes[e.target].start_line for e in g.call_edges()] == [2]

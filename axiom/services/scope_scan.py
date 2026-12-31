@@ -92,17 +92,20 @@ class Scope:
     bound: set[str] = field(default_factory=set)  # parameters and local variables
     imported: set[str] = field(default_factory=set)  # names bound by an import inside it
     bindings: dict[str, list[Any]] = field(default_factory=dict)  # name -> binding nodes
+    python: bool = False  # the language of the annotations
     values: set[tuple[str, str]] = field(default_factory=set)  # (base, name) used as a value
 
     def type_of(self, name: str) -> str:
         """Class of `name`, only when every binding of it agrees on one. Worked out on demand:
         resolution asks about few of the names a function binds."""
-        kinds = {k for n in self.bindings.get(name, ()) if (k := _binding_type(n)) is not None}
+        nodes = self.bindings.get(name, ())
+        kinds = {k for n in nodes if (k := _binding_type(n, self.python)) is not None}
         return str(kinds.pop()) if len(kinds) == 1 else ""
 
 
-def _type_name(text: str) -> str:
-    """Class named by an annotation: `Foo`, `mod.Foo`, `Foo | None`, `Optional["Foo"]`; else ""."""
+def _type_name(text: str, python: bool) -> str:
+    """Class named by an annotation: `Foo`, `mod.Foo`, `Foo | None`, `Optional["Foo"]`; else "".
+    `Foo[int]` is a Foo in Python; in TypeScript `Foo[]` is an array and `Foo["k"]` a member."""
     text = text.replace('"', "").replace("'", "").lstrip(": ").strip()
     for wrapper in ("Optional[", "typing.Optional["):
         if text.startswith(wrapper) and text.endswith("]"):
@@ -111,7 +114,9 @@ def _type_name(text: str) -> str:
     parts = [p for p in parts if p not in ("None", "null", "undefined")]
     if len(parts) != 1:
         return ""
-    name = parts[0].split("[", 1)[0].split("<", 1)[0]
+    if not python and parts[0].endswith("]"):
+        return ""
+    name = parts[0].split("[" if python else "<", 1)[0]
     ok = all(p.isidentifier() for p in name.split("."))
     return name if ok and name not in ("Any", "object", "any", "unknown") else ""
 
@@ -126,14 +131,14 @@ def _constructed(node: Any) -> str:
     return name if parts[-1][:1].isupper() and all(p.isidentifier() for p in parts) else ""
 
 
-def _binding_type(node: Any) -> str | None:
+def _binding_type(node: Any, python: bool) -> str | None:
     """Class this one binding gives its name; "" if unknown, None if it says nothing."""
     parent = node.parent
     if (annotation := parent.child_by_field_name("type")) is not None:
         first = parent.child_by_field_name("name") or parent.child_by_field_name("left")
         first = first or parent.child_by_field_name("pattern") or parent.named_children[0]
         if first == node:
-            return _type_name((annotation.text or b"").decode("utf-8", "replace"))
+            return _type_name((annotation.text or b"").decode("utf-8", "replace"), python)
     if parent.type in ("assignment", "named_expression", "variable_declarator"):
         target = parent.child_by_field_name("left") or parent.child_by_field_name("name")
     elif parent.type == "assignment_expression":
@@ -157,7 +162,7 @@ def _query(grammar: str, parser: Any) -> Any:
 
 def scan_scope(fn: ParsedFunction, children: Sequence[tuple[int, int]] = ()) -> Scope:
     """Scope of `fn`; `children` are the line spans of functions nested in it."""
-    out = Scope()
+    out = Scope(python=fn.language == "python")
     grammar = "tsx" if fn.file_path.lower().endswith(".tsx") else fn.language
     if grammar not in _QUERIES or (parser := get_parser()._parser_for(grammar)) is None:
         return out

@@ -22,7 +22,6 @@ import numpy as np
 from axiom.core.config import get_settings
 from axiom.services.ast_service import ParsedFunction, c3_merge
 from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
-from axiom.services.gc_pause import gc_paused
 from axiom.services.module_paths import (
     ModuleIndex,
     file_segs,
@@ -609,7 +608,7 @@ _COMMON_METHODS = frozenset(
 )
 # What follows `x` when the source may give it a type: `x: T`, `x = [new] mod.Foo(`.
 _TYPED_RE = re.compile(
-    r"[ \t]*(?:\??:(?![:=])[ \t]*[\w\"'\[({]|=[ \t]*(?:new[ \t]+)?(?:\w+\.)*[A-Z]\w*[ \t]*\()"
+    r"[ \t]*(?:\??:(?![:=])[ \t]*[\w\"'\[({]|:?=[ \t]*(?:new[ \t]+)?(?:\w+\.)*[A-Z]\w*[ \t]*\()"
 )
 # Go/Java/Rust/C++ (no scope scan): any `x =` / `x :=`, with the class when it is a constructor.
 _ASSIGN_RE = re.compile(r"[ \t]*:?=(?![=>])[ \t]*(?:(?:new[ \t]+)?([A-Z]\w*)[ \t]*[({])?")
@@ -1369,7 +1368,6 @@ class GNNEngine:
         self._model_ready = True  # transparent rule-based scorer is always available
 
     # ── graph construction ──────────────────────────────
-    @gc_paused()
     def build_graph(
         self,
         functions: list[ParsedFunction],

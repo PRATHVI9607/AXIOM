@@ -890,6 +890,7 @@ def run_check(
     `parsed`, if given, is filled with `functions`, `graph` and `scope` so callers can reuse them.
     """
     from axiom.services.ast_service import collect_source_files, looks_vendored
+    from axiom.services.gc_pause import gc_paused
     from axiom.services.gnn_service import get_gnn
     from axiom.services.patch_service import PATTERN_SEVERITY
     from axiom.services.predict_service import get_predictor
@@ -946,7 +947,8 @@ def run_check(
     functions = [f for fns, _ in scanned[: len(files)] for f in fns]
     excluded_changed_functions = sum(len(fns) for fns, _ in scanned[len(files) :])
     patches_by_file = {p: c for (p, want, _), (_, c) in zip(tasks, scanned, strict=True) if want}
-    graph = get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
+    with gc_paused():  # one batch run; a server must keep collecting
+        graph = get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
     if parsed is not None:
         parsed.update(functions=functions, graph=graph, scope=scope, top=rel_base)
     predictor = get_predictor()
@@ -1421,6 +1423,7 @@ def load_project(
     Files that could not be scanned are appended to `failed` as (path, reason).
     """
     from axiom.services.ast_service import collect_source_files
+    from axiom.services.gc_pause import gc_paused
     from axiom.services.gnn_service import get_gnn
     from axiom.services.scan_cache import scan_files
 
@@ -1432,7 +1435,9 @@ def load_project(
     tasks = [(p, False, t) for p, t in test_of.items()]
     scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None, failed)
     functions = [f for fns, _ in scanned for f in fns]
-    return functions, get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
+    with gc_paused():
+        graph = get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
+    return functions, graph
 
 
 def compute_insights(

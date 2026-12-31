@@ -20,7 +20,8 @@ import hashlib
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterable, Mapping
+import sys
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from fnmatch import fnmatch
@@ -31,7 +32,6 @@ from axiom.services.ast_service import ParsedFunction, get_parser
 from axiom.services.insights import files_with_tests
 
 try:  # the `coverage` extra; imported here so a sandboxed thread never has to
-    from coverage.numbits import numbits_to_nums
     from coverage.sqldata import SCHEMA
 except ImportError:
     SCHEMA = ""
@@ -40,7 +40,11 @@ DATA_NAME = ".coverage"
 SIDECAR_SUFFIX = "-axiom.json"  # not ".coverage.*": `coverage combine` would swallow that
 MAX_DATA_BYTES = 64 * 1024 * 1024
 MAX_SIDECAR_BYTES = 64 * 1024
-MAX_LINE_HITS = 5_000_000  # (line, test) pairs held in memory
+# what a data file may expand to; a tenant controls it, so each is checked before the work
+MAX_LINE_HITS = 5_000_000  # rows plus (line, test) pairs
+MAX_LINES = 1_000_000  # distinct (file, line): each costs a few hundred bytes
+MAX_NAMES = 200_000  # test contexts, and files
+_SET_BYTE = re.compile(rb"[^\x00]")
 TOO_LARGE = "coverage file too large"
 _PHASES = ("setup", "run", "teardown")
 _PLAIN = re.compile(r"[\w.]+")  # a test or doctest name; ids reach command lines
@@ -90,29 +94,63 @@ def _check_schema(db: sqlite3.Connection) -> None:
             raise CoverageUnusable("the data file does not have coverage.py's schema")
 
 
-def _line_hits(db: sqlite3.Connection) -> dict[int, dict[int, set[str]]]:
-    """file id -> line -> contexts, from line or branch data, bounded by MAX_LINE_HITS."""
-    contexts = {i: str(name) for i, name in db.execute("select id, context from context")}
-    found: dict[int, dict[int, set[str]]] = {}
-    seen = 0
+def _names(db: sqlite3.Connection, query: str) -> dict[int, str]:
+    """id -> name rows of a `context` or `file` table, at most MAX_NAMES of them."""
+    rows = db.execute(f"{query} limit {MAX_NAMES + 1}").fetchall()
+    if len(rows) > MAX_NAMES:
+        raise CoverageUnusable(TOO_LARGE)
+    if not all(isinstance(name, str) for _, name in rows):
+        raise CoverageUnusable("the data file cannot be read")
+    return dict(rows)
 
-    def add(file: int, context: int, numbers: Iterable[int]) -> None:
-        nonlocal seen
+
+def _set_bits(blob: bytes) -> Iterator[int]:
+    """The numbers in a coverage.py `numbits` blob; runs of zero bytes cost next to nothing."""
+    for found in _SET_BYTE.finditer(blob):
+        at = found.start()
+        yield from (at * 8 + bit for bit in range(8) if blob[at] >> bit & 1)
+
+
+def _line_hits(
+    db: sqlite3.Connection, contexts: Mapping[int, str]
+) -> dict[int, dict[int, set[str]]]:
+    """file id -> line -> contexts, from line or branch data, within the limits above."""
+    found: dict[int, dict[int, set[str]]] = {}
+    hits = distinct = 0
+
+    def add(file: int, context: int, count: int, numbers: Iterable[int]) -> None:
+        nonlocal hits, distinct
+        hits += 1 + count  # a row without lines still costs a step
+        if hits > MAX_LINE_HITS:  # before `numbers` is expanded
+            raise CoverageUnusable(TOO_LARGE)
         lines = found.setdefault(file, {})
         name = contexts.get(context, "")
-        seen += 1  # a row without lines still costs a step
         for n in numbers:
             if n > 0:  # arcs use negative numbers for entering and leaving code
-                seen += 1
-                lines.setdefault(n, set()).add(name)
-        if seen > MAX_LINE_HITS:
-            raise CoverageUnusable(TOO_LARGE)
+                if n not in lines:
+                    distinct += 1
+                    if distinct > MAX_LINES:
+                        raise CoverageUnusable(TOO_LARGE)
+                    lines[n] = set()
+                lines[n].add(name)
 
     for file, context, blob in db.execute("select file_id, context_id, numbits from line_bits"):
-        add(file, context, numbits_to_nums(blob))
+        add(file, context, int.from_bytes(blob, "little").bit_count(), _set_bits(blob))
     for file, context, a, b in db.execute("select file_id, context_id, fromno, tono from arc"):
-        add(file, context, (a, b))
+        add(file, context, 2, (a, b))
     return found
+
+
+def _open(db: sqlite3.Connection, data: bytes) -> None:
+    """Load `data` into `db` as untrusted: coverage.py's schema, and a structure that checks out."""
+    if sys.version_info >= (3, 12):
+        db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+    db.execute("PRAGMA trusted_schema=OFF")
+    db.deserialize(data)
+    # first: quick_check would evaluate a CHECK constraint that a foreign schema brought along
+    _check_schema(db)
+    if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+        raise CoverageUnusable("the data file is damaged")
 
 
 def load(data: bytes, sidecar: bytes) -> Recorded:
@@ -135,21 +173,17 @@ def load(data: bytes, sidecar: bytes) -> Recorded:
     lines: dict[str, dict[int, list[str]]] = {}
     try:
         with closing(sqlite3.connect(":memory:")) as db:
-            db.deserialize(data)
-            _check_schema(db)
-            hits = _line_hits(db)
-            for file, name in db.execute("select id, path from file"):
+            _open(db, data)
+            contexts = _names(db, "select id, context from context")
+            hits = _line_hits(db, contexts)
+            for file, name in _names(db, "select id, path from file").items():
                 path = name.replace("\\", "/")
                 if Path(name).is_absolute():
                     if not path.startswith(prefix):
                         continue  # installed packages and other code outside the project
                     path = path.removeprefix(prefix)
                 lines[path] = {n: sorted(c) for n, c in hits.get(file, {}).items()}
-            tests = frozenset(
-                node
-                for (context,) in db.execute("select context from context")
-                if (node := _node_of(context)) is not None
-            )
+            tests = frozenset(n for c in contexts.values() if (n := _node_of(c)) is not None)
     except (sqlite3.Error, ValueError, TypeError, AttributeError, OverflowError) as exc:
         raise CoverageUnusable("the data file cannot be read") from exc
     if not tests:

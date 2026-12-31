@@ -7,6 +7,9 @@ import os
 import shutil
 import sqlite3
 import sys
+import time
+import tracemalloc
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -303,3 +306,53 @@ def test_without_the_extra_the_reason_names_it(recorded, monkeypatch):
     monkeypatch.setattr(cov, "SCHEMA", "")
     with pytest.raises(cov.CoverageUnusable, match=r"loki-axiom\[coverage\]"):
         cov.load(b"", b"")
+
+
+def _poisoned(recorded: Path, tmp_path: Path, sql: str, *values: object) -> bytes:
+    evil = tmp_path / "evil"
+    shutil.copy(recorded / ".coverage", evil)
+    with sqlite3.connect(evil) as db:
+        db.execute(sql, values)
+    return evil.read_bytes()
+
+
+@pytest.mark.parametrize("fill", [b"\xff", b"\x00"], ids=["every-line", "all-zero"])
+def test_a_huge_blob_costs_neither_memory_nor_time(recorded, tmp_path, monkeypatch, fill):
+    """512 KiB of set bits is 4 million lines: it must be refused before being expanded."""
+    monkeypatch.setattr(cov, "MAX_LINE_HITS", 100_000)
+    data = _poisoned(recorded, tmp_path, "update line_bits set numbits = ?", fill * 512 * 1024)
+    tracemalloc.start()
+    started = time.perf_counter()
+    try:
+        cov.load(data, _sidecar(data))
+    except cov.CoverageUnusable as exc:
+        assert fill == b"\xff" and str(exc) == cov.TOO_LARGE
+    else:
+        assert fill == b"\x00"  # no lines at all: harmless once skipping it is cheap
+    finally:
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+    assert peak < 40 * 1024 * 1024 and time.perf_counter() - started < 20
+
+
+@pytest.mark.parametrize("limit", ["MAX_LINES", "MAX_NAMES"])
+def test_distinct_lines_and_names_are_capped(recorded, monkeypatch, limit):
+    monkeypatch.setattr(cov, limit, 2)
+    data = (recorded / ".coverage").read_bytes()
+    with pytest.raises(cov.CoverageUnusable, match="too large"):
+        cov.load(data, _sidecar(data))
+
+
+@pytest.mark.parametrize("damage", ["header", "page"])
+def test_a_damaged_database_is_refused(recorded, damage):
+    data = bytearray((recorded / ".coverage").read_bytes())
+    if damage == "header":  # claims free pages it lacks: every query would still succeed
+        data[36:40] = (5).to_bytes(4, "big")
+    else:
+        with closing(sqlite3.connect(recorded / ".coverage")) as db:
+            size = db.execute("PRAGMA page_size").fetchone()[0]
+            query = "select rootpage from sqlite_master where name = 'line_bits'"
+            root = db.execute(query).fetchone()[0]
+        data[(root - 1) * size : root * size] = b"\xa5" * size
+    with pytest.raises(cov.CoverageUnusable, match="damaged|cannot be read"):
+        cov.load(bytes(data), _sidecar(bytes(data)))

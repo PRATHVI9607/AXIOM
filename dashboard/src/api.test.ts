@@ -92,15 +92,10 @@ describe("insights normalizers vs a real `axiom serve` response", () => {
   });
 });
 
-describe("normalizeSimilar / gnn_risk", () => {
+describe("normalizeSimilar", () => {
   it("clamps similarity, drops malformed rows, tolerates non-arrays", () => {
     const r = normalizeSimilar([{ function_id: "a", label: "f", similarity: 1.4, risk_score: 0.5 }, { label: "bad" }, null]);
     expect(r).toEqual([{ function_id: "a", label: "f", file_path: "", start_line: 0, similarity: 1, risk_score: 0.5 }]);
     expect(normalizeSimilar({})).toEqual([]);
-  });
-
-  it("keeps gnn_risk only when numeric", () => {
-    expect(normalizeDetail({ id: "a", gnn_risk: 0.3 }).gnn_risk).toBe(0.3);
-    expect(normalizeDetail({ id: "a" }).gnn_risk).toBeNull();
   });
 });

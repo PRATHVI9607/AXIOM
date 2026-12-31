@@ -11,7 +11,7 @@ authors = [{ name = "Rakshak S", email = "rakshaksujith@gmail.com" }]
 readme = "README.md"
 requires-python = ">=3.11"
 license = "LicenseRef-Proprietary"
-keywords = ["code-intelligence", "static-analysis", "ebpf", "gnn", "security", "ast"]
+keywords = ["code-intelligence", "static-analysis", "ebpf", "security", "ast"]
 classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -67,11 +67,6 @@ axiom = "axiom.cli:main"
 # Test selection from per-test coverage data.
 coverage = [
     "coverage>=7.5,<8",
-]
-# Heavy ML stack — optional so the API can boot without torch installed.
-ml = [
-    "torch>=2.3",
-    "sentence-transformers>=3.0",
 ]
 # Opt-in differential property checks of patches (AXIOM_PROPERTY_CHECKS).
 patch-checks = [

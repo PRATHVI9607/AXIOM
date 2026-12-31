@@ -96,8 +96,7 @@ runs static-only automatically.
 
 ## 6. Models
 
-- Risk scoring is transparent and CPU-only (calibrated security signals + capped complexity); no model weights or torch needed.
-- For the learned torch-geometric model: `pip install ".[ml]"`, train, and drop weights in.
+- Risk scoring is transparent and CPU-only (calibrated security signals + capped complexity); no model weights or torch.
 - ChromaDB persists embeddings; back up its volume.
 
 ## 7. CI/CD

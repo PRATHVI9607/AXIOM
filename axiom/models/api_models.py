@@ -240,7 +240,6 @@ class FunctionDetail(BaseModel):
     metrics: dict[str, float] = Field(default_factory=dict)
     risk_breakdown: dict[str, float] = Field(default_factory=dict)
     taint: dict[str, str] = Field(default_factory=dict)
-    gnn_risk: float | None = None  # optional model score; None unless AXIOM_GNN_WEIGHTS is set
     callers: list[FunctionRef] = Field(default_factory=list)
     callees: list[FunctionRef] = Field(default_factory=list)
     # counts before `refs_limit`

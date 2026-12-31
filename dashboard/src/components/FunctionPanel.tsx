@@ -91,14 +91,6 @@ function WhyScore({ detail }: { detail: FunctionDetail }) {
           </li>
         ))}
       </ul>
-      {typeof detail.gnn_risk === "number" && (
-        <div className="flex items-center justify-between gap-2 text-xs" data-testid="gnn-risk">
-          <span className="text-slate-100">Graph model score</span>
-          <span className={`font-mono tabular-nums ${BAND_TEXT[riskBand(detail.gnn_risk)]}`}>
-            {detail.gnn_risk.toFixed(2)} {RISK_LABEL[riskBand(detail.gnn_risk)]}
-          </span>
-        </div>
-      )}
       {taint.length > 0 && (
         <ul aria-label="Taint" className="space-y-1 text-[11px] text-slate-300">
           {taint.map(([sink, v]) => (

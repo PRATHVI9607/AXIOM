@@ -10,7 +10,7 @@ hidden = (
     + collect_submodules("alembic")
 )
 
-# Ship migration scripts (inside the axiom package), the GNN weights, and the eBPF program alongside the binary.
+# Ship migration scripts (inside the axiom package), and the eBPF program alongside the binary.
 datas = [
     ("../axiom/migrations", "axiom/migrations"),
     ("../axiom/ebpf/syscall_tracer.bpf.c", "axiom/ebpf"),
@@ -24,7 +24,6 @@ a = Analysis(
     hiddenimports=hidden,
     hookspath=[],
     runtime_hooks=[],
-    excludes=["torch", "torch_geometric"],  # optional, huge; omit from the binary
     noarchive=False,
 )
 pyz = PYZ(a.pure)

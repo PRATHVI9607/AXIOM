@@ -1,39 +1,47 @@
 {
  "date": "2027-01-01",
- "axiom_commit": "87ee5cb",
+ "axiom_commit": "7bd27a6",
  "model": "qwen2.5-coder:7b",
- "findings": 21,
+ "findings": 57,
  "not_asked": {
-  "function already sent once (one call per function)": 5,
-  "module level: no function to rewrite": 6
+  "function already sent once (one call per function)": 10,
+  "module level: no function to rewrite": 10
  },
  "within_product_timeout": {
-  "value": 0.8,
-  "lo": 0.0,
+  "value": 0.8378378378378378,
+  "lo": 0.6176470588235294,
   "hi": 1.0,
-  "k": 8,
-  "n": 10
+  "k": 31,
+  "n": 37
+ },
+ "gates": {
+  "value": 0.3783783783783784,
+  "lo": 0.16666666666666666,
+  "hi": 0.6153846153846154,
+  "k": 14,
+  "n": 37
  },
  "verified": {
-  "value": null,
+  "value": 0.13513513513513514,
   "lo": 0.0,
-  "hi": 1.0,
-  "k": 0,
-  "n": 0
+  "hi": 0.29411764705882354,
+  "k": 5,
+  "n": 37
  },
- "verified_of_asked": {
-  "value": 0.0,
+ "property_checked": {
+  "value": 0.1891891891891892,
   "lo": 0.0,
-  "hi": 0.2775401687666166,
-  "k": 0,
-  "n": 10
- },
- "gated": {
-  "value": 0.7,
-  "lo": 0.0,
-  "hi": 0.892210712513788,
+  "hi": 0.43333333333333335,
   "k": 7,
-  "n": 10
+  "n": 37
+ },
+ "property_check": {
+  "skipped: function uses reflection or a module attribute the sandbox does not allow": 1,
+  "skipped: every benign input raised": 1,
+  "passed": 5,
+  "failed": 2,
+  "skipped: class has a base class or metaclass": 4,
+  "skipped: every generated input reaches a sink": 1
  },
  "cases": [
   {
@@ -43,11 +51,12 @@
    "pattern": "sql_injection",
    "function": "ReqHandler.do_GET",
    "asked": true,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "no reply (error or timeout)",
+   "gates": false,
    "seconds": 600.1,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "DSVW",
@@ -56,11 +65,12 @@
    "pattern": "deserialization",
    "function": "ReqHandler.do_GET",
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "function already sent once (one call per function)",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "DSVW",
@@ -69,11 +79,12 @@
    "pattern": "command_injection",
    "function": "ReqHandler.do_GET",
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "function already sent once (one call per function)",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "DSVW",
@@ -82,11 +93,12 @@
    "pattern": "sql_injection",
    "function": "ReqHandler.do_GET",
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "function already sent once (one call per function)",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "DSVW",
@@ -95,11 +107,12 @@
    "pattern": "unsafe_eval",
    "function": "ReqHandler.do_GET",
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "function already sent once (one call per function)",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "DSVW",
@@ -108,11 +121,12 @@
    "pattern": "sql_injection",
    "function": "ReqHandler.do_GET",
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "function already sent once (one call per function)",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "Vulnerable-Flask-App",
@@ -121,11 +135,12 @@
    "pattern": "hardcoded_credentials",
    "function": null,
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "module level: no function to rewrite",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "Vulnerable-Flask-App",
@@ -134,11 +149,12 @@
    "pattern": "hardcoded_credentials",
    "function": null,
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "module level: no function to rewrite",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "Vulnerable-Flask-App",
@@ -147,11 +163,12 @@
    "pattern": "hardcoded_credentials",
    "function": null,
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "module level: no function to rewrite",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "Vulnerable-Flask-App",
@@ -160,11 +177,12 @@
    "pattern": "hardcoded_credentials",
    "function": "setup_users",
    "asked": true,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "not one function with the same name, signature and decorators",
-   "seconds": 143.8,
-   "property_check": null
+   "gates": false,
+   "seconds": 158.6,
+   "property_check": null,
+   "reply": "import os\nimport base64\nfrom faker import Faker\nfrom flask import Flask\nfrom flask_sqlalchemy import SQLAlchemy\n\napp = Flask(__name__)\napp.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///example.db'\ndb = SQLAlchemy(app)\n\nclass User(db.Model):\n    id = db.Column(db.Integer, primary_key=True)\n    username = db.Column(db.String(80), unique=True, nullable=False)\n    password = db.Column(db.String(120), nullable=False)\n\nclass Customer(db.Model):\n    id = db.Column(db.Integer, primary_key=True)\n    first_name = db.Column(db.String(80), nullable=False)\n    last_name = db.Column(db.String(80), nullable=False)\n    email = db.Column(db.String(120), unique=True, nullable=False)\n    username = db.Column(db.String(80), unique=True, nullable=False)\n    password = db.Column(db.String(120), nullable=False)\n    ccn = db.Column(db.String(16), nullable=False)\n\n@app.before_first_request\ndef setup_users():\n    db.create_all()\n\n    if not User.query.first():\n        user = User()\n        user.username = 'admin'\n        user.password = os.getenv('PASSWORD', 'admin123')\n        db.session.add(user)\n        db.session.commit()\n\n    if not Customer.query.first():\n        for i in range(0, 5):\n            fake = Faker()\n            cust = Customer()\n            cust.first_name = fake.first_name()\n            cust.last_name = fake.last_name()\n            cust.email = fake.simple_profile(sex=None)['mail']\n            cust.username = fake.simple_profile(sex=None)['username']\n            cust.password = str(base64.b64encode(os.urandom(16)))\n            cust.ccn = fake.credit_card_number(card_type=None)\n            db.session.add(cust)\n            db.session.commit()"
   },
   {
    "repo": "Vulnerable-Flask-App",
@@ -173,11 +191,12 @@
    "pattern": "sql_injection",
    "function": "search_customer",
    "asked": true,
-   "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 106.3,
-   "property_check": "skipped: function is not pure (uses module globals, I/O or a non-allowlisted import)"
+   "gates": true,
+   "seconds": 112.8,
+   "property_check": "skipped: function uses reflection or a module attribute the sandbox does not allow",
+   "reply": "@app.route('/search', methods = ['POST'])\ndef search_customer():\n    token = request.headers.get('Authorization')\n    if not token:\n        return jsonify({'Error': 'Not Authenticated!'}),403\n    else:\n        if not verify_jwt(token):\n            return jsonify({'Error': 'Invalid Token'}),403\n        else:\n            content = request.json\n            results = []\n            if content:\n                try:\n                    search_term = content['search']\n                    print(search_term)\n                    str_query = \"SELECT first_name, last_name, username FROM customer WHERE username = :username;\"\n                    search_query = db.engine.execute(str_query, {'username': search_term})\n                    for result in search_query:\n                        results.append(list(result))\n                    print(results)\n                    return jsonify(results),200\n                except Exception as e:\n                    template = '''<html>\n                        <head>\n                        <title>Error</title>\n                        </head>\n                        <body>\n                        <h1>Oops Error Occurred</h1>\n                        <h3>%s</h3>\n                        </body>\n                        </html>\n                        ''' % str(e)\n                    return render_template_string(template, dir=dir, help=help, locals=locals), 404"
   },
   {
    "repo": "Vulnerable-Flask-App",
@@ -186,11 +205,12 @@
    "pattern": "deserialization",
    "function": "yaml_hammer",
    "asked": true,
-   "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 65.0,
-   "property_check": "skipped: this fix changes behaviour on purpose"
+   "gates": true,
+   "seconds": 54.8,
+   "property_check": "skipped: every benign input raised",
+   "reply": "@app.route(\"/yaml_hammer\", methods = ['POST'])\ndef yaml_hammer():\n    if request.method == \"POST\":\n        f = request.files['file']\n        rand = random.randint(1, 100)\n        fname = secure_filename(f.filename)\n        fname = str(rand) + fname  # change file name\n        cwd = os.getcwd()\n        file_path = cwd + '/Files/' + fname\n        f.save(file_path)  # save file locally\n\n        with open(file_path, 'r') as yfile:\n            y = yfile.read()\n\n        ydata = yaml.safe_load(y)\n\n    return render_template('view.html', name = json.dumps(ydata))"
   },
   {
    "repo": "PyGoat",
@@ -199,11 +219,12 @@
    "pattern": "deserialization",
    "function": "upload_yaml",
    "asked": true,
-   "checkable": false,
-   "outcome": "unverified",
+   "outcome": "verified",
    "rejected_by": null,
-   "seconds": 76.4,
-   "property_check": "skipped: this fix changes behaviour on purpose"
+   "gates": true,
+   "seconds": 63.8,
+   "property_check": "passed",
+   "reply": "@app.route(\"/upload_yaml\", methods=[\"POST\"])\ndef upload_yaml():\n    if \"file\" not in request.files:\n        flash(\"No file selected\")\n        return redirect(url_for(\"lab1\"))\n\n    file = request.files[\"file\"]\n    if file.filename == \"\":\n        flash(\"No file selected\")\n        return redirect(url_for(\"lab1\"))\n\n    if file and allowed_file(file.filename):\n        try:\n            # Fixed YAML loading\n            data = yaml.safe_load(file.stream)\n            return render_template(\"result.html\", content=data, filename=file.filename)\n        except Exception as e:\n            flash(f\"Error processing file: {str(e)}\")\n            logger.error(f\"Error processing YAML file {file.filename}: {str(e)}\")\n            return redirect(url_for(\"lab1\"))\n\n    flash(\"Invalid file type\")\n    return redirect(url_for(\"lab1\"))"
   },
   {
    "repo": "PyGoat",
@@ -212,11 +233,12 @@
    "pattern": "hardcoded_credentials",
    "function": null,
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "module level: no function to rewrite",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "PyGoat",
@@ -225,11 +247,12 @@
    "pattern": "command_injection",
    "function": "lab1",
    "asked": true,
-   "checkable": false,
-   "outcome": "unverified",
+   "outcome": "verified",
    "rejected_by": null,
-   "seconds": 94.5,
-   "property_check": "skipped: function is not pure (uses module globals, I/O or a non-allowlisted import)"
+   "gates": true,
+   "seconds": 64.7,
+   "property_check": "passed",
+   "reply": "@app.route(\"/lab1\", methods=[\"GET\", \"POST\"])\ndef lab1():\n    \"\"\"Lab 1: Name Server Lookup with Command Injection\"\"\"\n    if request.method == \"POST\":\n        domain = request.form.get(\"domain\", \"\")\n        os_type = request.form.get(\"os\", \"\")\n\n        if os_type == \"win\":\n            command = [\"nslookup\", domain]\n        else:\n            command = [\"dig\", domain]\n\n        try:\n            # Fixed command execution\n            process = subprocess.Popen(\n                command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE\n            )\n            stdout, stderr = process.communicate()\n            output = stdout.decode(\"utf-8\") + stderr.decode(\"utf-8\")\n        except Exception as e:\n            output = str(e)\n\n        return render_template(\"lab1.html\", output=output)\n\n    return render_template(\"lab1.html\")"
   },
   {
    "repo": "PyGoat",
@@ -238,11 +261,12 @@
    "pattern": "unsafe_eval",
    "function": "lab2",
    "asked": true,
-   "checkable": false,
-   "outcome": "unverified",
-   "rejected_by": null,
-   "seconds": 59.3,
-   "property_check": "skipped: this fix changes behaviour on purpose"
+   "outcome": "rejected",
+   "rejected_by": "property check failed",
+   "gates": true,
+   "seconds": 39.9,
+   "property_check": "failed",
+   "reply": "@app.route(\"/lab2\", methods=[\"GET\", \"POST\"])\ndef lab2():\n    \"\"\"Lab 2: Python eval() Code Execution\"\"\"\n    if request.method == \"POST\":\n        try:\n            # Secure alternative using ast.literal_eval\n            expression = request.form.get(\"val\", \"\")\n            output = ast.literal_eval(expression)\n            return render_template(\"lab2.html\", output=str(output))\n        except Exception as e:\n            return render_template(\"lab2.html\", output=str(e))\n    return render_template(\"lab2.html\")"
   },
   {
    "repo": "PyGoat",
@@ -251,11 +275,12 @@
    "pattern": "deserialization",
    "function": "deserialize_data",
    "asked": true,
-   "checkable": false,
-   "outcome": "unverified",
-   "rejected_by": null,
-   "seconds": 89.5,
-   "property_check": "skipped: this fix changes behaviour on purpose"
+   "outcome": "rejected",
+   "rejected_by": "property check failed",
+   "gates": true,
+   "seconds": 67.4,
+   "property_check": "failed",
+   "reply": "@app.route(\"/deserialize\", methods=[\"POST\"])\ndef deserialize_data():\n    try:\n        serialized_data = request.form.get(\"serialized_data\", \"\")\n        decoded_data = base64.b64decode(serialized_data)\n        # Using json instead of pickle to avoid deserialization vulnerabilities\n        user = json.loads(decoded_data)\n\n        if isinstance(user, dict) and \"username\" in user and \"is_admin\" in user:\n            if user[\"is_admin\"]:\n                message = f\"Welcome Admin {user['username']}! Here's the secret admin content: ADMIN_KEY_123\"\n            else:\n                message = (\n                    f\"Welcome {user['username']}. Only admins can see the secret content.\"\n                )\n        else:\n            message = \"Invalid user data\"\n\n        return render_template(\"result.html\", message=message)\n    except Exception as e:\n        return render_template(\"result.html\", message=f\"Error: {str(e)}\")"
   },
   {
    "repo": "PyGoat",
@@ -264,11 +289,12 @@
    "pattern": "hardcoded_credentials",
    "function": null,
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "module level: no function to rewrite",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
   },
   {
    "repo": "PyGoat",
@@ -277,11 +303,12 @@
    "pattern": "deserialization",
    "function": "lab1",
    "asked": true,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "not one function with the same name, signature and decorators",
-   "seconds": 90.9,
-   "property_check": null
+   "gates": false,
+   "seconds": 79.8,
+   "property_check": null,
+   "reply": "import base64\nimport json\nfrom flask import Flask, request, render_template, make_response\n\napp = Flask(__name__)\n\n@app.route(\"/lab1\")\ndef lab1():\n    \"\"\"Lab 1: Secure Deserialization\"\"\"\n    response = render_template(\"lab1.html\", message=\"Only Admins can see this page\")\n    token = request.cookies.get(\"token\")\n\n    if token is None:\n        token = encoded_user\n        response = make_response(\n            render_template(\"lab1.html\", message=\"Only Admins can see this page\")\n        )\n        response.set_cookie(key=\"token\", value=token.decode(\"utf-8\"))\n    else:\n        try:\n            token = base64.b64decode(token)\n            admin = json.loads(\n                token\n            )  # Secure deserialization using json\n            if admin.get(\"admin\") == 1:\n                response = render_template(\n                    \"lab1.html\", message=\"Welcome Admin, SECRETKEY:ADMIN123\"\n                )\n        except Exception as e:\n            response = render_template(\"lab1.html\", error=str(e))\n\n    return response"
   },
   {
    "repo": "PyGoat",
@@ -290,11 +317,12 @@
    "pattern": "sql_injection",
    "function": "lab",
    "asked": true,
-   "checkable": false,
-   "outcome": "unverified",
+   "outcome": "verified",
    "rejected_by": null,
-   "seconds": 92.4,
-   "property_check": "skipped: function is not pure (uses module globals, I/O or a non-allowlisted import)"
+   "gates": true,
+   "seconds": 70.0,
+   "property_check": "passed",
+   "reply": "@app.route('/lab', methods=['GET', 'POST'])\ndef lab():\n    \"\"\"Lab page with the vulnerable login form\"\"\"\n    if request.method == \"POST\":\n        username = request.form.get(\"username\", \"\")\n        password = request.form.get(\"password\", \"\")\n\n        # Secure SQL query construction\n        sql_query = \"SELECT * FROM users WHERE username=? AND password=?\"\n\n        try:\n            conn = sqlite3.connect(\"database.db\")\n            c = conn.cursor()\n            result = c.execute(sql_query, (username, password)).fetchone()\n            conn.close()\n\n            if result:\n                return render_template(\"lab.html\", logged_in_user=result[0])\n            else:\n                return render_template(\n                    \"lab.html\",\n                    error=\"Invalid username or password\",\n                    sql_query=sql_query,\n                )\n        except sqlite3.Error as e:\n            return render_template(\"lab.html\", error=str(e), sql_query=sql_query)\n\n    return render_template(\"lab.html\")"
   },
   {
    "repo": "PyGoat",
@@ -303,11 +331,516 @@
    "pattern": "hardcoded_credentials",
    "function": null,
    "asked": false,
-   "checkable": false,
    "outcome": "rejected",
    "rejected_by": "module level: no function to rewrite",
+   "gates": false,
    "seconds": 0.0,
-   "property_check": null
+   "property_check": null,
+   "reply": null
+  },
+  {
+   "repo": "vulpy",
+   "file": "bad/db.py",
+   "line": 19,
+   "pattern": "sql_injection",
+   "function": "db_init",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 60.6,
+   "property_check": null,
+   "reply": "import sqlite3\nfrom passlib.hash import pbkdf2_sha256\n\ndef db_init():\n    users = [\n        ('admin', pbkdf2_sha256.encrypt('123456')),\n        ('john', pbkdf2_sha256.encrypt('Password')),\n        ('tim', pbkdf2_sha256.encrypt('Vaider2'))\n    ]\n\n    conn = sqlite3.connect('users.sqlite')\n    c = conn.cursor()\n    c.execute(\"DROP TABLE IF EXISTS users\")\n    c.execute(\"CREATE TABLE users (user text, password text, failures int)\")\n\n    for u, p in users:\n        c.execute(\"INSERT INTO users (user, password, failures) VALUES (?, ?, ?)\", (u, p, 0))\n\n    conn.commit()\n    conn.close()"
+  },
+  {
+   "repo": "vulpy",
+   "file": "bad/db_init.py",
+   "line": 20,
+   "pattern": "sql_injection",
+   "function": "db_init_users",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 57.0,
+   "property_check": null,
+   "reply": "import sqlite3\n\ndef db_init_users():\n    users = [\n        ('admin', 'SuperSecret'),\n        ('elliot', '123123123'),\n        ('tim', '12345678')\n    ]\n\n    conn = sqlite3.connect('db_users.sqlite')\n    c = conn.cursor()\n    c.execute(\"CREATE TABLE users (username text, password text, failures int, mfa_enabled int, mfa_secret text)\")\n\n    for u, p in users:\n        c.execute(\"INSERT INTO users (username, password, failures, mfa_enabled, mfa_secret) VALUES (?, ?, ?, ?, ?)\", (u, p, 0, 0, ''))\n\n    conn.commit()\n    conn.close()"
+  },
+  {
+   "repo": "vulpy",
+   "file": "bad/libuser.py",
+   "line": 12,
+   "pattern": "sql_injection",
+   "function": "login",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 34.4,
+   "property_check": null,
+   "reply": "import sqlite3\n\ndef login(username, password):\n    conn = sqlite3.connect('db_users.sqlite')\n    conn.set_trace_callback(print)\n    conn.row_factory = sqlite3.Row\n    c = conn.cursor()\n\n    user = c.execute(\"SELECT * FROM users WHERE username = ? and password = ?\", (username, password)).fetchone()\n\n    if user:\n        return user['username']\n    else:\n        return False"
+  },
+  {
+   "repo": "vulpy",
+   "file": "bad/libuser.py",
+   "line": 25,
+   "pattern": "sql_injection",
+   "function": "create",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 30.7,
+   "property_check": null,
+   "reply": "import sqlite3\n\ndef create(username, password):\n    conn = sqlite3.connect('db_users.sqlite')\n    c = conn.cursor()\n\n    c.execute(\"INSERT INTO users (username, password, failures, mfa_enabled, mfa_secret) VALUES (?, ?, ?, ?, ?)\", (username, password, 0, 0, ''))\n\n    conn.commit()\n    conn.close()"
+  },
+  {
+   "repo": "vulpy",
+   "file": "bad/libuser.py",
+   "line": 53,
+   "pattern": "sql_injection",
+   "function": "password_change",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 28.5,
+   "property_check": null,
+   "reply": "import sqlite3\n\ndef password_change(username, password):\n    conn = sqlite3.connect('db_users.sqlite')\n    conn.set_trace_callback(print)\n    conn.row_factory = sqlite3.Row\n    c = conn.cursor()\n\n    c.execute(\"UPDATE users SET password = ? WHERE username = ?\", (password, username))\n    conn.commit()\n\n    return True"
+  },
+  {
+   "repo": "vulpy",
+   "file": "good/libuser.py",
+   "line": 61,
+   "pattern": "sql_injection",
+   "function": "user_create",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 40.3,
+   "property_check": null,
+   "reply": "import sqlite3\n\ndef user_create(username, password=None):\n    conn = sqlite3.connect('db_users.sqlite')\n    conn.set_trace_callback(print)\n    conn.row_factory = sqlite3.Row\n    c = conn.cursor()\n    c.execute(\"INSERT INTO users (username, password, salt, failures, mfa_enabled, mfa_secret) VALUES (?, ?, ?, ?, ?, ?)\", (username, '', '', 0, 0, ''))\n    conn.commit()\n\n    if password:\n        password_set(username, password)\n\n    return True"
+  },
+  {
+   "repo": "vulpy",
+   "file": "good/vulpy.py",
+   "line": 17,
+   "pattern": "hardcoded_credentials",
+   "function": null,
+   "asked": false,
+   "outcome": "rejected",
+   "rejected_by": "module level: no function to rewrite",
+   "gates": false,
+   "seconds": 0.0,
+   "property_check": null,
+   "reply": null
+  },
+  {
+   "repo": "dvpwa",
+   "file": "sqli/dao/student.py",
+   "line": 42,
+   "pattern": "sql_injection",
+   "function": "Student.create",
+   "asked": true,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "gates": true,
+   "seconds": 21.0,
+   "property_check": "skipped: class has a base class or metaclass",
+   "reply": "@staticmethod\nasync def create(conn: Connection, name: str):\n    q = \"INSERT INTO students (name) VALUES (%s)\"\n    async with conn.cursor() as cur:\n        await cur.execute(q, (name,))"
+  },
+  {
+   "repo": "VAmPI",
+   "file": "models/user_model.py",
+   "line": 72,
+   "pattern": "sql_injection",
+   "function": "User.get_user",
+   "asked": true,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "gates": true,
+   "seconds": 43.3,
+   "property_check": "skipped: class has a base class or metaclass",
+   "reply": "@staticmethod\ndef get_user(username):\n    if vuln:  # SQLi Injection\n        user_query = text(\"SELECT * FROM users WHERE username = :username\")\n        query = db.session.execute(user_query, {\"username\": username})\n        ret = query.fetchone()\n        if ret:\n            fin_query = '{\"username\": \"%s\", \"email\": \"%s\"}' % (ret[1], ret[3])\n        else:\n            fin_query = None\n    else:\n        fin_query = User.query.filter_by(username=username).first()\n    return fin_query"
+  },
+  {
+   "repo": "django.nV",
+   "file": "taskManager/misc.py",
+   "line": 33,
+   "pattern": "command_injection",
+   "function": "store_uploaded_file",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 48.6,
+   "property_check": null,
+   "reply": "import os\nimport shutil\n\ndef store_uploaded_file(title, uploaded_file):\n    \"\"\" Stores a temporary uploaded file on disk \"\"\"\n    upload_dir_path = '%s/static/taskManager/uploads' % (\n        os.path.dirname(os.path.realpath(__file__)))\n    if not os.path.exists(upload_dir_path):\n        os.makedirs(upload_dir_path)\n\n    # A1: Injection (shell)\n    # Let's avoid the file corruption race condition!\n    shutil.move(\n        uploaded_file.temporary_file_path(),\n        \"%s/%s\" %\n        (upload_dir_path,\n         title))\n\n    return '/static/taskManager/uploads/%s' % (title)"
+  },
+  {
+   "repo": "django.nV",
+   "file": "taskManager/settings.py",
+   "line": 24,
+   "pattern": "hardcoded_credentials",
+   "function": null,
+   "asked": false,
+   "outcome": "rejected",
+   "rejected_by": "module level: no function to rewrite",
+   "gates": false,
+   "seconds": 0.0,
+   "property_check": null,
+   "reply": null
+  },
+  {
+   "repo": "django.nV",
+   "file": "taskManager/views.py",
+   "line": 183,
+   "pattern": "sql_injection",
+   "function": "upload",
+   "asked": true,
+   "outcome": "verified",
+   "rejected_by": null,
+   "gates": true,
+   "seconds": 65.4,
+   "property_check": "passed",
+   "reply": "def upload(request, project_id):\n\n    if request.method == 'POST':\n\n        proj = Project.objects.get(pk=project_id)\n        form = ProjectFileForm(request.POST, request.FILES)\n\n        if form.is_valid():\n            name = request.POST.get('name', False)\n            upload_path = store_uploaded_file(name, request.FILES['file'])\n\n            # Corrected - Injection (SQLi)\n            curs = connection.cursor()\n            curs.execute(\n                \"insert into taskManager_file ('name','path','project_id') values (%s,%s,%s)\",\n                (name, upload_path, project_id))\n\n            return redirect('/taskManager/' + project_id +\n                            '/', {'new_file_added': True})\n        else:\n            form = ProjectFileForm()\n    else:\n        form = ProjectFileForm()\n    return render_to_response(\n        'taskManager/upload.html', {'form': form}, RequestContext(request))"
+  },
+  {
+   "repo": "Tiredful-API",
+   "file": "Tiredful-API/Tiredful_API/settings.py",
+   "line": 33,
+   "pattern": "hardcoded_credentials",
+   "function": null,
+   "asked": false,
+   "outcome": "rejected",
+   "rejected_by": "module level: no function to rewrite",
+   "gates": false,
+   "seconds": 0.0,
+   "property_check": null,
+   "reply": null
+  },
+  {
+   "repo": "Tiredful-API",
+   "file": "Tiredful-API/health/views.py",
+   "line": 46,
+   "pattern": "sql_injection",
+   "function": "get_activity",
+   "asked": true,
+   "outcome": "verified",
+   "rejected_by": null,
+   "gates": true,
+   "seconds": 79.7,
+   "property_check": "passed",
+   "reply": "@api_view(['POST'])\ndef get_activity(request):\n    \"\"\"\n    Details of user activity monthwise\n    \"\"\"\n    if request.method == 'POST':\n        if request.data:\n            if 'month' in request.data.keys():\n                month_requested = request.data['month']\n                try:\n                    activity_detail = Tracker.objects.raw(\n                        'Select * from health_tracker where month=%s', [month_requested])\n                    final_serialized_data = []\n                    for activity in activity_detail:\n                        serializer = TrackerSerializers(activity)\n                        final_serialized_data.append(serializer.data)\n                    return Response(final_serialized_data)\n                except Tracker.DoesNotExist:\n                    return Response(status=status.HTTP_404_NOT_FOUND)\n                except ValueError:\n                    cursor = connection.cursor()\n                    cursor.execute('Select * from health_tracker where month=%s', [month_requested])\n                    activity_detail = cursor.fetchall()\n                    return JsonResponse(activity_detail, safe=False)\n            else:\n                return Response(status=status.HTTP_400_BAD_REQUEST)\n        else:\n            return Response(status=status.HTTP_400_BAD_REQUEST)\n    else:\n        return Response(status=status.HTTP_400_BAD_REQUEST)"
+  },
+  {
+   "repo": "Tiredful-API",
+   "file": "Tiredful-API/health/views.py",
+   "line": 57,
+   "pattern": "sql_injection",
+   "function": "get_activity",
+   "asked": false,
+   "outcome": "rejected",
+   "rejected_by": "function already sent once (one call per function)",
+   "gates": false,
+   "seconds": 0.0,
+   "property_check": null,
+   "reply": null
+  },
+  {
+   "repo": "Vulnerable-API",
+   "file": "custom_db.py",
+   "line": 22,
+   "pattern": "sql_injection",
+   "function": "setup_db",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 73.4,
+   "property_check": null,
+   "reply": "import sqlite3\n\ndef setup_db():\n    conn = sqlite3.connect(\"vulns.db\", check_same_thread=False)\n\n    vulns = [\n        (\"xss\", 1),\n        (\"lfi\", 2),\n        (\"rfi\", 3),\n        (\"hhi\", 4),\n        (\"sqli\", 5),\n        (\"ssti\", 6),\n    ]\n\n    table = \"\"\"CREATE TABLE USERS(USERNAME VARCHAR(255), PASSWORD VARCHAR(255));\"\"\"\n    conn.execute(table)\n\n    table = \"\"\"CREATE TABLE vulns(NAME VARCHAR(255), ID VARCHAR(255));\"\"\"\n    conn.execute(table)\n\n    for vuln in vulns:\n        ins = \"INSERT INTO vulns VALUES (?, ?)\"\n        conn.execute(ins, vuln)\n\n    ins = \"INSERT INTO USERS VALUES (?, ?)\"\n    conn.execute(ins, (\"mike\", \"kaines\"))\n\n    ins = \"INSERT INTO USERS VALUES (?, ?)\"\n    conn.execute(ins, (\"admin\", \"admin\"))\n\n    conn.commit()"
+  },
+  {
+   "repo": "Vulnerable-API",
+   "file": "sqli.py",
+   "line": 16,
+   "pattern": "sql_injection",
+   "function": "sqlivuln",
+   "asked": true,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "gates": true,
+   "seconds": 48.2,
+   "property_check": "skipped: every generated input reaches a sink",
+   "reply": "def sqlivuln(sqli):\n    username = sqli.get(\"username\", \"noprovided\")\n    password = sqli.get(\"password\", \"noprovided\")\n\n    if username and password:\n        cur = conn.cursor()\n        try:\n            cur.execute(\"SELECT * FROM USERS WHERE USERNAME=?\", (username,))\n            users = cur.fetchall()\n        except Exception as e:\n            return {\"msg\": f\"{e}\"}, 200\n        return {\"msg\": f\"Hello, {users}\"}, 200\n    else:\n        return {\"msg\": f\"Error\"}, 400"
+  },
+  {
+   "repo": "vulnerable-api",
+   "file": "vAPI.py",
+   "line": 73,
+   "pattern": "sql_injection",
+   "function": "get_token",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 371.2,
+   "property_check": null,
+   "reply": "import hashlib\nimport logging\nimport sqlite3\nimport time\nfrom lxml import etree\nimport connexion\n\ndef get_token():\n    \"\"\"\n    User needs to get an auth token before actioning the database\n    \"\"\"\n    src_ip = connexion.request.environ.get(\n        \"HTTP_X_FORWARDED_FOR\"\n    ) or connexion.request.environ.get(\"REMOTE_ADDR\")\n    content_type = connexion.request.headers.get(\"Content-type\")\n    if content_type == \"application/xml\":\n        try:\n            # LXML is vulnerable to XXE, etree is vulnerable to Billion Laughs\n            # So just have etree try to parse it just to watch it die\n            ET.parse(connexion.request.body)\n        except Exception:\n            # But etree will throw an exception for XXE, so ignore that\n            pass\n        # force unsafe external entity parsing\n        parser = etree.XMLParser(load_dtd=True, resolve_entities=True)\n        data = etree.parse(connexion.request.body, parser)\n        username = data.find(\"username\").text\n        password = data.find(\"password\").text\n    else:\n        data = connexion.request.get_json() if connexion.request.is_json else {}\n        username = data.get(\"username\", \"\")\n        password = data.get(\"password\", \"\")\n    conn = sqlite3.connect(\"vAPI.db\")\n    c = conn.cursor()\n    # no data validation\n    # no sql parameterization\n    user_query = \"SELECT * FROM users WHERE username = ? AND password = ?\"\n    c.execute(user_query, (username, password))\n    user = c.fetchone()\n    response = {}\n    if user:\n        response[\"access\"] = {}\n        response[\"access\"][\"user\"] = {\"id\": user[0], \"name\": user[1]}\n        # make sure to get most recent token in database, because we arent\n        # removing them...\n        token_query = (\n            \"SELECT * FROM tokens WHERE userid = ? ORDER BY expires DESC\"\n        )\n        c.execute(token_query, (user[0],))\n        token_record = c.fetchone()\n        if isinstance(token_record, tuple):\n            if token_record[3] < int(time.time()):\n                # token has expired. create new one that expires 5 minutes\n                # after creation\n                expire_stamp = int(time.time() + 300)\n                expire_date = time.ctime(int(expire_stamp))\n                token = hashlib.md5(expire_date.encode(\"utf-8\")).hexdigest()\n                # we'll parameterize this one because we need this serious\n                # functionality\n                c.execute(\n                    \"INSERT INTO tokens (token, userid, expires) VALUES (?, ?, ?)\",\n                    (token, user[0], expire_stamp),\n                )\n                conn.commit()\n                response[\"access\"][\"token\"] = {\"id\": token, \"expires\": expire_date}\n                logging.info(\n                    'app=vAPI:tokens src_ip=%s user=%s action=success signature=\"Request token: authentication succeeded, found expired token in db\"'\n                    % (src_ip, username)\n                )\n                return response, 200\n            else:\n                # recent token hasn't expired. use same one.\n                expire_date = time.ctime(int(token_record[3]))\n                response[\"access\"][\"token\"] = {\n                    \"id\": token_record[1],\n                    \"expires\": expire_date,\n                }\n                logging.info(\n                    'app=vAPI:tokens src_ip=%s user=%s action=success signature=\"Request token: authentication succeeded, found recent token in db\"'\n                    % (src_ip, username)\n                )\n                return response, 200\n        else:\n            # no token exists. create one that expires in 5 minutes\n            expire_stamp = int(time.time() + 300)\n            expire_date = time.ctime(int(expire_stamp))\n            token = hashlib.md5(expire_date.encode(\"utf-8\")).hexdigest()\n            # we'll parameterize this one because we need this serious\n            # functionality\n            c.execute(\n                \"INSERT INTO tokens (token, userid, expires) VALUES (?, ?, ?)\",\n                (token, user[0], expire_stamp),\n            )\n            conn.commit()\n            response[\"access\"][\"token\"] = {\"id\": token, \"expires\": expire_date}\n            logging.info(\n                'app=vAPI:tokens src_ip=%s user=%s action=success signature=\"Request token: authentication succeeded, created new token in db\"'\n                % (src_ip, username)\n            )\n            return response, 200\n    else:\n        # let's do another look up so we can return helpful info for failure\n        # cases\n        c.execute(\"SELECT * FROM users WHERE username = ?\", (username,))\n        user = c.fetchone()\n        if user:\n            response[\"error\"] = {\"message\": \"password does not match\"}\n            logging.info(\n                'app=vAPI:tokens src_ip=%s user=%s action=failure signature=\"Request token: authentication failed, wrong password\"'\n                % (src_ip, username)\n            )\n        else:\n            logging.info(\n                'app=vAPI:tokens src_ip=%s user=%s action=failure signature=\"Request token: authentication failed, user unknown\"'\n                % (src_ip, username)\n            )\n            response[\"error\"] = {\"message\": \"username \" + username + \" not found\"}\n        return response, 401"
+  },
+  {
+   "repo": "vulnerable-api",
+   "file": "vAPI.py",
+   "line": 86,
+   "pattern": "sql_injection",
+   "function": "get_token",
+   "asked": false,
+   "outcome": "rejected",
+   "rejected_by": "function already sent once (one call per function)",
+   "gates": false,
+   "seconds": 0.0,
+   "property_check": null,
+   "reply": null
+  },
+  {
+   "repo": "vulnerable-api",
+   "file": "vAPI.py",
+   "line": 143,
+   "pattern": "sql_injection",
+   "function": "get_token",
+   "asked": false,
+   "outcome": "rejected",
+   "rejected_by": "function already sent once (one call per function)",
+   "gates": false,
+   "seconds": 0.0,
+   "property_check": null,
+   "reply": null
+  },
+  {
+   "repo": "vulnerable-api",
+   "file": "vAPI.py",
+   "line": 187,
+   "pattern": "sql_injection",
+   "function": "get_user",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 186.0,
+   "property_check": null,
+   "reply": "import sqlite3\nimport logging\nimport connexion\n\ndef get_user(user):\n    \"\"\"\n    Expects a user id to return that user's data.\n    X-Auth-Token is also expected\n    \"\"\"\n    src_ip = connexion.request.environ.get(\n        \"HTTP_X_FORWARDED_FOR\"\n    ) or connexion.request.environ.get(\"REMOTE_ADDR\")\n    token = connexion.request.headers.get(\"X-Auth-Token\")\n    try:\n        conn = sqlite3.connect(\"vAPI.db\")\n        c = conn.cursor()\n        user_query = \"SELECT * FROM users WHERE id = ?\"\n        c.execute(user_query, (user,))\n        user_record = c.fetchone()\n        token_query = \"SELECT * FROM tokens WHERE token = ?\"\n        c.execute(token_query, (str(token),))\n        token_record = c.fetchone()\n        c.close()\n    except Exception:\n        return {\"error\": \"database error\"}, 500\n    response = {}\n    if isinstance(token_record, tuple):\n        if isinstance(user_record, tuple):\n            if token_record[2] == user_record[0]:\n                response[\"user\"] = {}\n                response[\"user\"][\"id\"] = user_record[0]\n                response[\"user\"][\"name\"] = user_record[1]\n                response[\"user\"][\"password\"] = user_record[2]\n                logging.info(\n                    'app=vAPI:user src_ip=%s user=%s action=success signature=\"Requesting user record: success for user record %s\"'\n                    % (src_ip, token_record[2], user)\n                )\n                return response, 200\n            else:\n                response[\"error\"] = {\"message\": \"the token and user do not match!\"}\n                logging.info(\n                    'app=vAPI:user src_ip=%s user=%s action=failure signature=\"Requesting user record: no permission to show user=%s\"'\n                    % (src_ip, token_record[2], user)\n                )\n                return response, 403\n        else:\n            response[\"error\"] = {\"message\": \"user id \" + user + \" not found\"}\n            logging.info(\n                'app=vAPI:user src_ip=%s user=%s action=failure signature=\"Requesting user record: failed for unknown user %s\"'\n                % (src_ip, \"\", user)\n            )\n            return response, 404\n    else:\n        response[\"error\"] = {\"message\": \"token id \" + str(token) + \" not found\"}\n        logging.info(\n            'app=vAPI:user src_ip=%s user=%s action=failure \"Requesting user record: authentication failed for user %s\"'\n            % (src_ip, \"\", user)\n        )\n        return response, 401"
+  },
+  {
+   "repo": "vulnerable-api",
+   "file": "vAPI.py",
+   "line": 190,
+   "pattern": "sql_injection",
+   "function": "get_user",
+   "asked": false,
+   "outcome": "rejected",
+   "rejected_by": "function already sent once (one call per function)",
+   "gates": false,
+   "seconds": 0.0,
+   "property_check": null,
+   "reply": null
+  },
+  {
+   "repo": "vulnerable-api",
+   "file": "vAPI.py",
+   "line": 240,
+   "pattern": "sql_injection",
+   "function": "create_user",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 184.2,
+   "property_check": null,
+   "reply": "import sqlite3\nimport re\nimport logging\nimport connexion\n\ndef create_user():\n    src_ip = connexion.request.environ.get(\n        \"HTTP_X_FORWARDED_FOR\"\n    ) or connexion.request.environ.get(\"REMOTE_ADDR\")\n    token = connexion.request.headers.get(\"X-Auth-Token\")\n    conn = sqlite3.connect(\"vAPI.db\")\n    c = conn.cursor()\n    token_query = \"SELECT * FROM tokens WHERE token = ? AND userid = 10\"\n    c.execute(token_query, (token,))\n    token_record = c.fetchone()\n    response = {}\n    if isinstance(token_record, tuple):\n        data = connexion.request.get_json() if connexion.request.is_json else {}\n        name = data.get(\"username\", \"\")\n        password = data.get(\"password\", \"\")\n        match = \"([a-z]+)*[0-9]\"\n        m = re.search(match, name)\n        if m:\n            user_query = \"SELECT * FROM users WHERE username = ?\"\n            c.execute(user_query, (name,))\n            user_record = c.fetchone()\n            if isinstance(user_record, tuple):\n                response[\"error\"] = {\"message\": \"User %s already exists!\" % name}\n                logging.info(\n                    'app=vAPI:user src_ip=%s user=%s action=failure signature=\"Create new user: already existing user %s\"'\n                    % (src_ip, token_record[2], name)\n                )\n                return response, 403\n            else:\n                c.execute(\n                    \"INSERT INTO users (username, password) VALUES (?, ?)\",\n                    (name, password),\n                )\n                conn.commit()\n                response[\"user\"] = {\"username\": name, \"password\": password}\n                logging.info(\n                    'app=vAPI:user src_ip=%s user=%s action=success signature=\"Create new user: %s\"'\n                    % (src_ip, token_record[2], name)\n                )\n                return response, 200\n        else:\n            response[\"error\"] = {\n                \"message\": \"username {0} invalid format, check documentation!\".format(\n                    name\n                )\n            }\n            logging.info(\n                'app=vAPI:user src_ip=%s user=%s action=failure signature=\"Create new user: invalid name %s\"'\n                % (src_ip, token_record[2], name)\n            )\n            return response, 403\n    else:\n        response[\"error\"] = {\"message\": \"must provide valid admin token\"}\n        logging.info(\n            'app=vAPI:user src_ip=%s action=failure signature=\"Create new user: authentication failed, invalid token\"'\n            % src_ip\n        )\n        return response, 401"
+  },
+  {
+   "repo": "vulnerable-api",
+   "file": "vAPI.py",
+   "line": 254,
+   "pattern": "sql_injection",
+   "function": "create_user",
+   "asked": false,
+   "outcome": "rejected",
+   "rejected_by": "function already sent once (one call per function)",
+   "gates": false,
+   "seconds": 0.0,
+   "property_check": null,
+   "reply": null
+  },
+  {
+   "repo": "vulnerable-api",
+   "file": "vAPI.py",
+   "line": 316,
+   "pattern": "command_injection",
+   "function": "display_uptime_flag",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 67.9,
+   "property_check": null,
+   "reply": "import subprocess\nimport json\nimport logging\nimport connexion\n\ndef display_uptime_flag(flag):\n    src_ip = connexion.request.environ.get(\n        \"HTTP_X_FORWARDED_FOR\"\n    ) or connexion.request.environ.get(\"REMOTE_ADDR\")\n    if flag:\n        command = [\"uptime\", \"-\" + flag]\n        logging.info(\n            'app=vAPI:uptime src_ip=%s action=success signature=\"Uptime request: flag=%s\"'\n            % (src_ip, flag)\n        )\n    else:\n        command = [\"uptime\"]\n        logging.info(\n            'app=vAPI:uptime src_ip=%s action=success signature=\"Uptime request\"'\n            % src_ip\n        )\n    result = subprocess.run(command, capture_output=True, text=True)\n    output = result.stdout\n    response = {\"response\": {\"command\": command, \"output\": output}}\n    return json.dumps(response, sort_keys=True, indent=2), 200"
+  },
+  {
+   "repo": "vulnerable-api",
+   "file": "vAPI.py",
+   "line": 328,
+   "pattern": "sql_injection",
+   "function": "create_widget_reservation",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 130.1,
+   "property_check": null,
+   "reply": "import sqlite3\nimport re\nimport logging\nimport connexion\n\ndef create_widget_reservation():\n    src_ip = connexion.request.environ.get(\n        \"HTTP_X_FORWARDED_FOR\"\n    ) or connexion.request.environ.get(\"REMOTE_ADDR\")\n    token = connexion.request.headers.get(\"X-Auth-Token\")\n    conn = sqlite3.connect(\"vAPI.db\")\n    c = conn.cursor()\n    token_query = \"SELECT * FROM tokens WHERE token = ?\"\n    c.execute(token_query, (token,))\n    token_record = c.fetchone()\n    response = {}\n    data = connexion.request.get_json() if connexion.request.is_json else {}\n    name = data.get(\"name\", {})\n    c.close()\n    conn.close()\n    if isinstance(token_record, tuple):\n        match = \"([a-z]+)*[0-9]\"\n        m = re.search(match, str(name))\n        if m:\n            response = {\"message\": \"created reservation for widget %s\" % name}\n            logging.info(\n                'app=vAPI:widget src_ip=%s user=%s action=success signature=\"Create reservation: widget=%s\"'\n                % (src_ip, token_record[2], name)\n            )\n            return response, 200\n        else:\n            response[\"error\"] = {\"message\": \"illegal widget name\"}\n            logging.info(\n                'app=vAPI:widget src_ip=%s user=%s action=failure signature=\"Create reservation: illegal name widget=%s\"'\n                % (src_ip, token_record[2], name)\n            )\n            return response, 403\n    else:\n        response[\"error\"] = {\"message\": \"must provide valid token\"}\n        logging.info(\n            'app=vAPI:widget src_ip=%s action=failure signature=\"Create reservation: authentication failure widget=%s\"'\n            % (src_ip, name)\n        )\n        return response, 401"
+  },
+  {
+   "repo": "DjangoGoat",
+   "file": "djangogoat/settings.py",
+   "line": 24,
+   "pattern": "hardcoded_credentials",
+   "function": null,
+   "asked": false,
+   "outcome": "rejected",
+   "rejected_by": "module level: no function to rewrite",
+   "gates": false,
+   "seconds": 0.0,
+   "property_check": null,
+   "reply": null
+  },
+  {
+   "repo": "DjangoGoat",
+   "file": "features/environment.py",
+   "line": 33,
+   "pattern": "command_injection",
+   "function": "start_zap",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 53.3,
+   "property_check": null,
+   "reply": "import platform\nimport subprocess\nimport os\nfrom time import sleep\n\ndef start_zap():\n    \"\"\"\n    Spawns a new process running ZAP.\n    \"\"\"\n    operating_system = platform.system()\n    path = 'zaproxy'\n    if operating_system == 'Darwin':\n        path = '/Applications/OWASP\\\\ ZAP.app/Contents/Java/zap.sh'\n\n    subprocess.Popen(\n        [path, '-config', 'api.disablekey=true'],\n        stdout=open(os.devnull, 'w'),\n        stderr=subprocess.STDOUT,\n        shell=False\n    )\n\n    # If this sleep isn't long enough, there is a race condition and the script\n    # hangs.\n    sleep(10)"
+  },
+  {
+   "repo": "DSVPWA",
+   "file": "dsvpwa/attacks.py",
+   "line": 105,
+   "pattern": "sql_injection",
+   "function": "SQLinjection.run",
+   "asked": true,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "gates": true,
+   "seconds": 85.4,
+   "property_check": "skipped: class has a base class or metaclass",
+   "reply": "def run(self, handler):\n    params = handler.params\n    cursor = handler.server.connection.cursor()\n\n    id = '9999999' if 'id' not in params else params['id'][0]\n    try:\n        cursor.execute(\"SELECT id, username, firstname, lastname, email, session FROM users WHERE id=?\", (id,))\n    except sqlite3.OperationalError as e:\n        return str(e)\n\n    rows = \"\"\n    for row in cursor.fetchall():\n        columns = \"\"\n        for column in row:\n            columns += \"\".join(\"<td>{}</td>\".format(\"-\" if column is None else column))\n        rows += \"\".join(\"<tr>{}</tr>\".format(columns))\n\n    content = \"\"\"\n            <table class=\"table\">\n                <thead>\n                    <th scope=\"col\">ID</th>\n                    <th scope=\"col\">Username</th>\n                    <th scope=\"col\">First name</th>\n                    <th scope=\"col\">Last name</th>\n                    <th scope=\"col\">E-mail address</th>\n                    <th scope=\"col\">Session</th>\n                </thead>\n                {}\n            </table>\n        \"\"\".format(rows)\n\n    return content"
+  },
+  {
+   "repo": "DSVPWA",
+   "file": "dsvpwa/attacks.py",
+   "line": 319,
+   "pattern": "command_injection",
+   "function": "CommandInjection.run",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 56.9,
+   "property_check": null,
+   "reply": "import subprocess\n\ndef run(self, handler):\n    params = handler.params\n\n    if handler.risk < 3:\n        content = self.warning.format(handler.risk)\n    else:\n        content = 'Try <a href=\"{}\">this</a> or <a href=\"{}\">this</a>...'.format(self.good_path, self.evil_path)\n        if 'domain' in params:\n            command = 'host' if os.name != 'nt' else 'nslookup'\n            domain = params.get('domain', '/')[0]\n            output = subprocess.check_output(\n                [command, domain],\n                shell=False,\n                stderr=subprocess.STDOUT,\n                stdin=subprocess.PIPE\n            )\n            content = '<pre>{}</pre>'.format(output.decode())\n\n    return content"
+  },
+  {
+   "repo": "DSVPWA",
+   "file": "dsvpwa/attacks.py",
+   "line": 376,
+   "pattern": "deserialization",
+   "function": "UnsafeDeserialization.run",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 60.8,
+   "property_check": null,
+   "reply": "import json\nimport base64\nimport hmac\nimport hashlib\n\ndef run(self, handler):\n    params = handler.params\n\n    content = 'Try <a href=\"{}\">this</a> or <a href=\"{}\">this</a>...'.format(self.good_path, self.evil_path)\n\n    if handler.risk < 3:\n        content = self.warning.format(handler.risk)\n    elif 'object' in params:\n        object = params.get('object', '')[0]\n        # Authenticate the payload with HMAC before loading\n        if self.authenticate_payload(object):\n            content = str(json.loads(base64.urlsafe_b64decode(object)))\n\n    return content\n\ndef authenticate_payload(self, payload):\n    # Implement your HMAC authentication logic here\n    # Return True if the payload is authenticated, False otherwise\n    pass"
+  },
+  {
+   "repo": "DSVPWA",
+   "file": "dsvpwa/attacks.py",
+   "line": 494,
+   "pattern": "sql_injection",
+   "function": "AuthBypass.run",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 107.7,
+   "property_check": null,
+   "reply": "import sqlite3\nimport re\n\ndef run(self, handler):\n    params = handler.params\n    connection = handler.server.connection\n    cursor = connection.cursor()\n    session = handler.cookie['SESSIONID'].value\n\n    type = 'empty'\n    message = ''\n    content = '''\n            <div class=\"alert alert-{type}\" role=\"alert\">\n                <div class=\"message\">{message}</div>\n            </div>\n        '''\n\n    if params.keys() == {'username', 'password'}:\n        username = re.sub(r\"[^\\w]\", '', params.get('username')[0])\n        password = params.get('password')[0]\n\n        if username == 'dsvpwa' and password == 'dsvpwa':\n            user = ['dsvpwa', 'Default', 'Default', 'dsvpwa']\n        else:\n            try:\n                cursor.execute(\"SELECT * FROM users WHERE username=? AND password=?\", (username, password))\n            except sqlite3.OperationalError as e:\n                return content.format(type=type, message=e)\n            user = cursor.fetchone()\n\n        if user:\n            type = 'success'\n            message = 'Welcome <strong>{} {}</strong>!'.format(user[2], user[3])\n            cursor.execute(\"UPDATE users SET session = ? WHERE id = ?\", (session, user[0]))\n            connection.commit()\n        else:\n            type = 'danger'\n            message = 'The username and/or password is incorrect!'\n\n    content = content.format(type=type, message=message)\n\n    return content"
+  },
+  {
+   "repo": "DSVPWA",
+   "file": "dsvpwa/handlers.py",
+   "line": 205,
+   "pattern": "command_injection",
+   "function": "VulnHTTPRequestHandler.do_BDR",
+   "asked": true,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "gates": true,
+   "seconds": 45.6,
+   "property_check": "skipped: class has a base class or metaclass",
+   "reply": "def do_BDR(self):\n    if self.risk < 3:\n        self.send_response(HTTPStatus.BAD_REQUEST)\n        content = dsvpwa.attacks.Attack.warning.format(self.risk).encode()\n    else:\n        self.send_response(HTTPStatus.OK)\n        content = subprocess.check_output(\n            self.path[1:].split(),\n            shell=False,\n            stderr=subprocess.STDOUT,\n            stdin=subprocess.PIPE\n        )\n\n    self.send_header('Content-type', 'text/plain')\n    self.send_header('Connection', 'close')\n    self.end_headers()\n    self.wfile.write(content)\n    self.wfile.flush()"
+  },
+  {
+   "repo": "DVGA",
+   "file": "core/helpers.py",
+   "line": 9,
+   "pattern": "command_injection",
+   "function": "run_cmd",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 14.7,
+   "property_check": null,
+   "reply": "import subprocess\n\ndef run_cmd(cmd):\n  return subprocess.run(cmd, shell=False, check=True, stdout=subprocess.PIPE).stdout.decode()"
+  },
+  {
+   "repo": "DVGA",
+   "file": "core/helpers.py",
+   "line": 25,
+   "pattern": "path_traversal",
+   "function": "save_file",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 43.9,
+   "property_check": null,
+   "reply": "import os\n\nWEB_UPLOADDIR = '/safe/directory/'\n\ndef save_file(filename, text):\n  try:\n    safe_path = os.path.join(WEB_UPLOADDIR, filename)\n    safe_path = _axiom_safe_path(safe_path)\n    f = open(safe_path, 'w')\n    f.write(text)\n    f.close()\n  except Exception as e:\n    text = str(e)\n  return text\n\ndef _axiom_safe_path(path):\n  base_dir = WEB_UPLOADDIR\n  if not path.startswith(base_dir):\n    raise ValueError(\"Path traversal attack detected\")\n  return path"
+  },
+  {
+   "repo": "secDevLabs",
+   "file": "owasp-top10-2021-apps/a8/amarelo-designs/app/app.py",
+   "line": 40,
+   "pattern": "deserialization",
+   "function": "userInfo",
+   "asked": true,
+   "outcome": "rejected",
+   "rejected_by": "not one function with the same name, signature and decorators",
+   "gates": false,
+   "seconds": 35.2,
+   "property_check": null,
+   "reply": "import base64\nimport json\nfrom flask import request, render_template\n\n@app.route(\"/user\", methods=['GET'])\ndef userInfo():\n    cookie = request.cookies.get(\"sessionId\")\n    if cookie is None:\n        return \"N\u00e3o Autorizado!\"\n    try:\n        cookie = json.loads(base64.b64decode(cookie))\n    except json.JSONDecodeError:\n        return \"N\u00e3o Autorizado!\"\n\n    return render_template('user.html', user_info=cookie)"
   }
  ]
 }

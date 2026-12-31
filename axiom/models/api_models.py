@@ -256,6 +256,11 @@ class SimilarFunction(BaseModel):
     risk_score: float
 
 
+class SimilarResponse(BaseModel):
+    semantic: bool  # False: the neighbours only share words with the function
+    results: list[SimilarFunction]
+
+
 class SearchHit(BaseModel):
     function_id: str
     label: str

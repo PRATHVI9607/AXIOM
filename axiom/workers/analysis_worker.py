@@ -23,8 +23,10 @@ import os
 import threading
 import time
 import uuid
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -156,6 +158,7 @@ class AnalysisWorker:
         # backfill must never overwrite a newer vector. Guarded, as writes happen on threads.
         self._latest: dict[str, dict[str, str]] = {}
         self._deleted: set[str] = set()
+        self._writers: Counter[str] = Counter()  # jobs that may still write a project's vectors
         self._write_guard = threading.Lock()
 
     # ── state access ────────────────────────────────────
@@ -171,6 +174,23 @@ class AnalysisWorker:
                 break
             if pid != keep and not self._states[pid].lock.locked():
                 del self._states[pid]
+                if task := self._backfills.pop(pid, None):
+                    task.cancel()
+
+    @contextmanager
+    def _writing(self, project_id: str) -> Iterator[None]:
+        """Keep the project's ``_latest`` guard while this job may still write vectors.
+
+        Once none can, no write is left to hold back, so the guard is dropped.
+        """
+        self._writers[project_id] += 1
+        try:
+            yield
+        finally:
+            self._writers[project_id] -= 1
+            if not self._writers[project_id]:
+                del self._writers[project_id]
+                self._latest.pop(project_id, None)  # atomic: never wait for a thread here
 
     async def _state(self, project_id: str, *, allow_fresh: bool = False) -> ProjectState:
         """Cached state, else loaded from the DB.
@@ -382,14 +402,21 @@ class AnalysisWorker:
         functions = [f for fns in files.values() for f in fns]
         if not functions:
             return []
-        vector, used = await self.embedder.embed_query("probe")  # never cached
-        have = await loop.run_in_executor(
-            None, self.store.indexed_ids, project_id, used, len(vector)
-        )
-        if used != self.embedder.tag:  # hash vectors stand in until the provider is back
-            have |= await loop.run_in_executor(
-                None, self.store.indexed_ids, project_id, self.embedder.tag
+        current = {f.id: f.content_hash for f in functions}
+
+        async def indexed(tag: str, dim: int | None) -> set[str]:
+            return await loop.run_in_executor(
+                None, self.store.indexed_ids, project_id, tag, dim, current
             )
+
+        dim = self.embedder.dim
+        if len(await indexed(self.embedder.tag, dim)) == len(current) and dim is not None:
+            return []
+        vector, used = await self.embedder.embed_query("probe")  # never cached
+        if used == self.embedder.tag:
+            have = await indexed(used, len(vector))
+        else:  # hash vectors stand in until the provider is back
+            have = await indexed(used, len(vector)) | await indexed(self.embedder.tag, None)
         return [f for f in functions if f.id not in have]
 
     def _schedule_backfill(self, project_id: str) -> None:
@@ -403,11 +430,12 @@ class AnalysisWorker:
             st = self._states.get(project_id)
             if st is None or st.dropped:
                 return
-            missing = await self._unindexed(project_id, st.files)
-            if not missing:
-                return
-            logger.info("Indexing %d functions of %s for search", len(missing), project_id)
-            await self._embed_functions(project_id, missing, "", st, progress=False)
+            with self._writing(project_id):  # from the snapshot of st.files to the last write
+                missing = await self._unindexed(project_id, st.files)
+                if not missing:
+                    return
+                logger.info("Indexing %d functions of %s for search", len(missing), project_id)
+                await self._embed_functions(project_id, missing, "", st, progress=False)
         except Exception:  # noqa: BLE001 - nothing awaits this task: report, never lose it
             logger.exception("Background indexing failed for %s", project_id)
 
@@ -609,10 +637,11 @@ class AnalysisWorker:
         }
 
         # 2) Embed what changed, plus what the current vector space lacks (best-effort).
-        if (changed or gone_ids) and not st.dropped:  # no stale vector may outlive an edit
-            await loop.run_in_executor(None, self._supersede, project_id, changed, gone_ids)
-        if changed:
-            await self._embed_functions(project_id, changed, job_id, st)
+        with self._writing(project_id):
+            if (changed or gone_ids) and not st.dropped:  # no stale vector may outlive an edit
+                await loop.run_in_executor(None, self._supersede, project_id, changed, gone_ids)
+            if changed:
+                await self._embed_functions(project_id, changed, job_id, st)
 
         # 3) Rebuild the graph from the union, fusing runtime features.
         functions = [fn for fns in new_files.values() for fn in fns]

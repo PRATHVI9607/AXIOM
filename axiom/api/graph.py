@@ -30,6 +30,7 @@ from axiom.models.api_models import (
     RuntimeFunction,
     RuntimeResponse,
     SimilarFunction,
+    SimilarResponse,
     TracerStatus,
 )
 from axiom.models.db_models import HealthHistory, Project
@@ -390,14 +391,12 @@ def _str_map(raw: Any) -> dict[str, str]:
     return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
 
 
-@router.get(
-    "/{project_id}/function/{function_id:path}/similar", response_model=list[SimilarFunction]
-)
+@router.get("/{project_id}/function/{function_id:path}/similar", response_model=SimilarResponse)
 async def similar_functions(
     function_id: str,
     k: int = Query(5, ge=1, le=20),
     project: Project = Depends(get_owned_project),
-) -> list[SimilarFunction]:
+) -> SimilarResponse:
     """Functions closest in embedding space to this one (same project, itself excluded).
     Empty when the vector store has no embedding for it."""
     graph = await _graph_or_404(project.id)
@@ -405,12 +404,12 @@ async def similar_functions(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown function")
     store = get_worker().store
     try:
-        hits = await asyncio.get_running_loop().run_in_executor(
+        hits, semantic = await asyncio.get_running_loop().run_in_executor(
             None, store.similar, project.id, function_id, 2 * k + 1
         )
     except Exception as exc:  # noqa: BLE001 - an unavailable store is an empty answer
         logger.warning("Similar-function lookup failed: %s", exc)
-        return []
+        return SimilarResponse(semantic=False, results=[])
     out: list[SimilarFunction] = []
     for h in hits:
         node = graph.nodes.get(h["function_id"])
@@ -426,7 +425,7 @@ async def similar_functions(
                 risk_score=node.risk_score,
             )
         )
-    return out[:k]
+    return SimilarResponse(semantic=semantic, results=out[:k])
 
 
 @router.get("/{project_id}/function/{function_id:path}", response_model=FunctionDetail)

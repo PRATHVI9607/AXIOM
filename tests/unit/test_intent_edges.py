@@ -133,5 +133,5 @@ def test_vector_store_similar_uses_stored_embedding():
     vs.upsert("p", "a", [1.0, 0.0], {}, "fallback")
     vs.upsert("p", "b", [0.9, 0.1], {}, "fallback")
     vs.upsert("q", "c", [1.0, 0.0], {}, "fallback")
-    assert [h["function_id"] for h in vs.similar("p", "a", 5)] == ["a", "b"]
-    assert vs.similar("p", "zzz") == []
+    assert [h["function_id"] for h in vs.similar("p", "a", 5)[0]] == ["a", "b"]
+    assert vs.similar("p", "zzz") == ([], False)

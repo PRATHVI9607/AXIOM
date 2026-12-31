@@ -58,7 +58,7 @@ export interface Mock {
   requests: string[];
   posts: string[];
   authHeaders: (string | undefined)[];
-  state: { many?: number; down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean; similar?: "none" | "error"; runtime?: "on" | "error" };
+  state: { many?: number; down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean; similar?: "none" | "error" | "words"; runtime?: "on" | "error" };
   ws: () => WebSocketRoute | null;
 }
 
@@ -202,8 +202,8 @@ export async function mockBackend(page: Page): Promise<Mock> {
     const sm = p.match(new RegExp(`^/api/v1/graph/${PID}/function/(f\\d)/similar$`));
     if (sm) {
       if (mock.state.similar === "error") return json(route, { detail: "boom" }, 500);
-      if (mock.state.similar === "none" || sm[1] !== "f1") return json(route, []);
-      return json(route, [{ function_id: "f2", label: "charge_card", file_path: "/src/pay.py", start_line: 50, similarity: 0.87, risk_score: 0.9 }]);
+      if (mock.state.similar === "none" || sm[1] !== "f1") return json(route, { semantic: true, results: [] });
+      return json(route, { semantic: mock.state.similar !== "words", results: [{ function_id: "f2", label: "charge_card", file_path: "/src/pay.py", start_line: 50, similarity: 0.87, risk_score: 0.9 }] });
     }
     const fm = p.match(new RegExp(`^/api/v1/graph/${PID}/function/(f\\d)$`));
     if (fm) {

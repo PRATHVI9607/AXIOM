@@ -221,14 +221,19 @@ class VectorStore:
         usable = [(n, t, int(d)) for n, t, d in current if t in tags and d.isdigit()]
         return [n for n, _, _ in sorted(usable, key=lambda x: tags.index(x[1]))]
 
-    def similar(self, project_id: str, function_id: str, top_k: int = 5) -> list[dict[str, Any]]:
-        """Nearest neighbours of a stored function (itself included), [] if it has no vector."""
+    def similar(
+        self, project_id: str, function_id: str, top_k: int = 5
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Nearest neighbours of a stored function (itself included), [] if it has no vector.
+
+        The flag is False when they come from hashing vectors, which only compare words.
+        """
         for name in self._names():
             tag, _, dim = name[len(COLLECTION_PREFIX) + 1 :].rpartition("_")
             vec = self.get(project_id, function_id, int(dim), tag)
             if vec is not None:
-                return self.query_similar(project_id, vec, top_k, tag)
-        return []
+                return self.query_similar(project_id, vec, top_k, tag), tag != FALLBACK_TAG
+        return [], False
 
     def search(
         self, project_id: str, vector: list[float], top_k: int, provider: str
@@ -237,10 +242,18 @@ class VectorStore:
         hits = self.query_similar(project_id, vector, top_k, provider)
         return [(h["function_id"], 1.0 - float(h["distance"])) for h in hits]
 
-    def indexed_ids(self, project_id: str, provider: str, dim: int | None = None) -> set[str]:
+    def indexed_ids(
+        self,
+        project_id: str,
+        provider: str,
+        dim: int | None = None,
+        current: dict[str, str] | None = None,
+    ) -> set[str]:
         """Function ids of the project that have a vector under ``provider``.
 
         With ``dim`` only vectors of that size count: any other cannot match a query.
+        With ``current`` (id -> content hash) only vectors of exactly that code count, so one
+        that another writer or replica stored late is redone.
         """
         prefix = f"{project_id}:"
         out: set[str] = set()
@@ -249,18 +262,30 @@ class VectorStore:
         def wanted(name: str) -> bool:
             return name.startswith(head) and (dim is None or name == f"{head}{dim}")
 
+        def add(key: str, meta: Any) -> None:
+            function_id = key[len(prefix) :]
+            if current is None or (meta or {}).get("content_hash") == current.get(function_id):
+                out.add(function_id)
+
         with self._lock:
             for name, items in self._mem.items():
                 if wanted(name):
-                    out.update(k[len(prefix) :] for k in items if k.startswith(prefix))
+                    for key, (_, meta) in items.items():
+                        if key.startswith(prefix):
+                            add(key, meta)
         if self._chroma() is not None:
             try:
                 for name in self._known_collections():
                     if wanted(name):
                         res = self._collection(name).get(
-                            where={"project_id": project_id}, include=[]
+                            where={"project_id": project_id},
+                            include=[] if current is None else ["metadatas"],
                         )
-                        out.update(k[len(prefix) :] for k in res["ids"])
+                        metas = res["metadatas"] if current is not None else None
+                        for key, meta in zip(
+                            res["ids"], metas or [None] * len(res["ids"]), strict=True
+                        ):
+                            add(key, meta)
             except Exception as exc:  # noqa: BLE001
                 self._chroma_failed(exc)
         return out

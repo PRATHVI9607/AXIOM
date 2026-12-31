@@ -26,9 +26,14 @@ def index_lexical(
     embedder: Embedder, store: VectorStore, project_id: str, functions: Sequence[ParsedFunction]
 ) -> None:
     """Give every function a hashing vector (CPU only, nothing leaves the machine). Blocking."""
-    have = store.indexed_ids(project_id, FALLBACK_TAG)
+    current = {f.id: f.content_hash for f in functions}
+    have = store.indexed_ids(project_id, FALLBACK_TAG, current=current)
     rows = [
-        (fn.id, hash_embedding(embedder.build_input(fn)), {"file_path": fn.file_path})
+        (
+            fn.id,
+            hash_embedding(embedder.build_input(fn)),
+            {"file_path": fn.file_path, "content_hash": fn.content_hash},
+        )
         for fn in functions
         if fn.id not in have
     ]
@@ -59,7 +64,8 @@ async def search_functions(
     def lookup() -> SearchResult:
         if tag == FALLBACK_TAG:
             index_lexical(embedder, store, project_id, functions)
-        indexed = len(by_id.keys() & store.indexed_ids(project_id, tag, len(vector)))
+        current = {i: f.content_hash for i, f in by_id.items()}
+        indexed = len(by_id.keys() & store.indexed_ids(project_id, tag, len(vector), current))
         hits = store.search(project_id, vector, k, tag) if indexed else []
         return SearchResult(
             semantic=tag != FALLBACK_TAG,

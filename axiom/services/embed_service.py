@@ -155,6 +155,8 @@ class Embedder:
         self._legacy_ollama = False  # Ollama < 0.3.4 has no /api/embed
         self._use_cache = use_cache
         self._unpruned = PRUNE_EVERY_BYTES  # so the first write of a process prunes
+        #: size of the last vector the provider returned (None until it has answered)
+        self.dim: int | None = None
         #: what the user must do to get the model working, while it is missing
         self.hint: str | None = None
 
@@ -312,6 +314,8 @@ class Embedder:
             logger.warning("Embedding provider '%s' failed; using fallback: %r", self.provider, exc)
             return None
         self.hint = None
+        if vecs:
+            self.dim = len(vecs[0])
         return vecs
 
     def _remember(self, cache: Path, tag: str, items: list[tuple[str, list[float]]]) -> None:

@@ -77,4 +77,4 @@ above, with a cut-off fitted per model for the best F1 and `click` held out of t
 
 No cut-off reached precision 0.9. Embeddings place related code as close as near-copies, so the edges could
 not tell the two apart. Finding variants of a function is a job for clone detection, not for this index.
-Embeddings stay where ranking is what matters: code search and the "similar functions" list.
+Embeddings stay where ranking is what matters: code search and the "related functions" list.

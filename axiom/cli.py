@@ -1535,7 +1535,7 @@ async def _search(root: Path, query: str, k: int) -> int:
     lexical = any(tag != embedder.tag for _, tag in vectors)
     if not lexical:
         rows = [
-            (fn.id, vector, {"file_path": fn.file_path})
+            (fn.id, vector, {"file_path": fn.file_path, "content_hash": fn.content_hash})
             for fn, (vector, _) in zip(functions, vectors, strict=True)
         ]
         store.upsert_many("cli", rows, embedder.tag)

@@ -247,10 +247,94 @@ def test_a_vector_of_the_wrong_size_counts_as_missing(repo, ollama):
     graph, _ = asyncio.run(_analyze(worker, *args, root=str(repo)))
     tag = worker.embedder.tag
     worker.store.delete_project("dim")
-    for function_id in graph.nodes:
-        worker.store.upsert("dim", function_id, [1.0], {}, tag)
+    for fn in (f for fns in worker._states["dim"].files.values() for f in fns):
+        worker.store.upsert("dim", fn.id, [1.0], {"content_hash": fn.content_hash}, tag)
     asyncio.run(_analyze(worker, *args, root=str(repo)))
-    assert worker.store.indexed_ids("dim", tag, 2) == set(graph.nodes)
+    for function_id in graph.nodes:
+        assert worker.store.get("dim", function_id, 2, tag) is not None
+
+
+def test_a_late_write_from_another_replica_is_redone(repo, ollama):
+    """Regression: replica A's slow backfill overwrote B's newer vector for good."""
+    a, b = _worker(), _worker()
+    b.store = a.store  # one Chroma, two API processes
+    paths = [str(repo / "app.py")]
+
+    async def scenario():
+        await _analyze(a, "r", paths, root=str(repo))
+        old = {f.id: f for fns in a._states["r"].files.values() for f in fns}
+        (repo / "app.py").write_text(SOURCE.replace("smtp.send", "mail.post"))
+        await _analyze(b, "r", paths, root=str(repo))
+        new = [f for fns in b._states["r"].files.values() for f in fns]
+        edited = next(f for f in new if f.content_hash != old[f.id].content_hash)
+        a._write_vector("r", old[edited.id], [9.0, 9.0], a.embedder.tag)  # lands late
+        assert [f.id for f in await b._unindexed("r", b._states["r"].files)] == [edited.id]
+        await _analyze(b, "r", paths, root=str(repo))
+        assert await b._unindexed("r", b._states["r"].files) == []
+        assert b.store.get("r", edited.id, 2, b.embedder.tag) == pytest.approx([1.0, 0.0])
+
+    asyncio.run(scenario())
+
+
+def test_on_save_with_nothing_missing_embeds_nothing(repo, ollama):
+    worker = _worker()
+    args = ("idle", [str(repo / "app.py")])
+
+    async def scenario():
+        await _analyze(worker, *args, root=str(repo))
+        ollama.inputs.clear()
+        await _analyze(worker, *args, root=str(repo))
+
+    asyncio.run(scenario())
+    assert ollama.inputs == []
+
+
+def _stuck(worker):
+    """Make the worker's backfill hang where it looks for missing vectors."""
+    started = asyncio.Event()
+
+    async def unindexed(*_):
+        started.set()
+        await asyncio.Event().wait()
+
+    worker._unindexed = unindexed
+    return started
+
+
+@pytest.mark.parametrize("how", ["delete", "evict"])
+def test_dropping_a_project_cancels_its_backfill(repo, ollama, monkeypatch, how):
+    monkeypatch.setattr("axiom.workers.analysis_worker.MAX_PROJECTS", 1)
+    worker = _worker()
+    started = _stuck(worker)
+
+    async def scenario():
+        await worker.analyze_paths("gone", [str(repo / "app.py")], root=str(repo))
+        await started.wait()
+        task = worker._backfills["gone"]
+        if how == "delete":
+            await worker.drop_project("gone")
+        else:  # a second project pushes the first out of memory
+            await worker.analyze_paths("next", [str(repo / "app.py")], root=str(repo))
+        await asyncio.wait({task}, timeout=2)
+        cancelled = task.cancelled()
+        task.cancel()
+        assert cancelled and "gone" not in worker._backfills
+        await worker.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_the_stale_write_guard_does_not_grow(repo, ollama):
+    worker = _worker()
+    paths = [str(repo / "app.py")]
+
+    async def scenario():
+        await _analyze(worker, "grow", paths, root=str(repo))
+        (repo / "app.py").write_text("def other():\n    return 1\n")  # edit one, remove the rest
+        await _analyze(worker, "grow", paths, root=str(repo))
+
+    asyncio.run(scenario())
+    assert worker._latest == {} and not worker._writers
 
 
 def test_model_switch_does_not_delay_the_health_update(repo, ollama, set_env, monkeypatch):
@@ -297,12 +381,13 @@ def test_slow_backfill_never_overwrites_an_edited_function(repo, ollama):
     async def scenario():
         _, functions = await _analyze(worker, "edit", [str(repo / "app.py")], root=str(repo))
         old = functions[0]
-        (repo / "app.py").write_text(SOURCE.replace("smtp.send", "mail.post"))
-        await _analyze(worker, "edit", [str(repo / "app.py")], root=str(repo))
-        worker._write_vector("edit", old, [9.0, 9.0], worker.embedder.tag)  # arrives late
-        assert worker.store.get("edit", old.id, 2, worker.embedder.tag) != pytest.approx(
-            [0.7071, 0.7071], abs=1e-3
-        )
+        with worker._writing("edit"):  # the slow backfill is still running
+            (repo / "app.py").write_text(SOURCE.replace("smtp.send", "mail.post"))
+            await _analyze(worker, "edit", [str(repo / "app.py")], root=str(repo))
+            worker._write_vector("edit", old, [9.0, 9.0], worker.embedder.tag)  # arrives late
+            assert worker.store.get("edit", old.id, 2, worker.embedder.tag) != pytest.approx(
+                [0.7071, 0.7071], abs=1e-3
+            )
         await worker.drop_project("edit")
         worker._write_vector("edit", functions[1], [1.0, 0.0], worker.embedder.tag)
         assert worker.store.indexed_ids("edit", worker.embedder.tag) == set()

@@ -40,7 +40,11 @@
 - **Removed: `SEMANTICALLY_SIMILAR` edges** and `AXIOM_SEMANTIC_EDGES` (now ignored). Against near-clone pairs they
   reached precision 0.17 (recall 0.22) with the default model on source text and 0.12 on descriptors, and no cut-off
   got to 0.9: embeddings do not separate near-copies from merely related code. Stored graphs still load; the edges
-  are dropped. Code search and the similar-functions list are unchanged.
+  are dropped.
+- **API change:** `GET /graph/{id}/function/{fn}/similar` now returns `{semantic, results}` instead of a bare list.
+  The dashboard panel is called "Related functions", shows rank order instead of a percentage, and says
+  "matches words only" when there is no embedding model.
+- A vector stored late by another process or replica is now detected by its content hash and redone.
 - **Upgrade note (embeddings):** vector collections are now named by provider, model and document prefix, so vectors of
   two models are never compared, and nomic-embed-text, qwen3-embedding and embeddinggemma now get their documented
   query/document prefixes. Vectors stored by earlier versions are not read: **re-run the workspace analysis once per

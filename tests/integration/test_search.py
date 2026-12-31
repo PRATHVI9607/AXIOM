@@ -61,7 +61,8 @@ def test_search_semantic_uses_indexed_vectors(
     empty = client.get(url, headers=headers).json()
     assert empty == {"semantic": True, "hint": None, "indexed": 0, "total": 2, "results": []}
     first = worker.functions[pid][0]
-    worker.store.upsert(pid, first.id, [1.0, 0.0], {}, worker.embedder.tag)
+    meta = {"content_hash": first.content_hash}
+    worker.store.upsert(pid, first.id, [1.0, 0.0], meta, worker.embedder.tag)
     worker.store.upsert(pid, "deleted-function", [1.0, 0.0], {}, worker.embedder.tag)
     body = client.get(url, headers=headers).json()
     assert body["semantic"] is True and body["indexed"] == 1

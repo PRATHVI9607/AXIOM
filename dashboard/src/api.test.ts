@@ -93,10 +93,13 @@ describe("insights normalizers vs a real `axiom serve` response", () => {
 });
 
 describe("normalizeSimilar", () => {
-  it("clamps similarity, drops malformed rows, tolerates non-arrays", () => {
-    const r = normalizeSimilar([{ function_id: "a", label: "f", similarity: 1.4, risk_score: 0.5 }, { label: "bad" }, null]);
-    expect(r).toEqual([{ function_id: "a", label: "f", file_path: "", start_line: 0, similarity: 1, risk_score: 0.5 }]);
-    expect(normalizeSimilar({})).toEqual([]);
+  it("keeps rank order and the semantic flag, drops malformed rows, tolerates junk", () => {
+    const rows = [{ function_id: "b", label: "g", risk_score: 0.5 }, { label: "bad" }, null, { function_id: "a" }];
+    const r = normalizeSimilar({ semantic: true, results: rows });
+    expect(r.semantic).toBe(true);
+    expect(r.results.map((x) => x.function_id)).toEqual(["b", "a"]);
+    expect(normalizeSimilar({ results: rows }).semantic).toBe(false);
+    for (const junk of [{}, [], null]) expect(normalizeSimilar(junk)).toEqual({ semantic: false, results: [] });
   });
 });
 

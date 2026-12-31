@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from axiom.core.config import get_settings
 from axiom.services.embed_service import (
     Embedder,
     hash_embedding,
@@ -323,14 +324,14 @@ def test_model_switch_never_queries_the_old_collection():
     store = VectorStore(old, memory_only=True)
     store.upsert("p", "f", [1.0, 0.0], {}, vector_tag(old))
     store.upsert("p", "g", [1.0, 0.0], {}, "ollama")  # pre-upgrade collection name
-    assert [h["function_id"] for h in store.similar("p", "f")] == ["f"]
+    assert [h["function_id"] for h in store.similar("p", "f")[0]] == ["f"]
     store.settings = new
-    assert store.similar("p", "f") == [] and store.similar("p", "g") == []
+    assert store.similar("p", "f") == ([], False) == store.similar("p", "g")
     assert store.search("p", [1.0, 0.0], 5, vector_tag(new)) == []
     assert store.indexed_ids("p", vector_tag(new)) == set()
     store.delete_project("p")  # cleanup still reaches every collection
     store.settings = old
-    assert store.similar("p", "f") == []
+    assert store.similar("p", "f") == ([], False)
 
 
 async def test_missing_model_is_not_mistaken_for_an_old_ollama(caplog):
@@ -352,3 +353,9 @@ async def test_missing_model_is_not_mistaken_for_an_old_ollama(caplog):
     _, tag = await e.embed_with_source("a")
     assert tag == e.tag and paths == ["/api/embed", "/api/embed"]
     await e.aclose()
+
+
+def test_the_removed_similar_edges_switch_still_loads_and_does_nothing(set_env):
+    """An old deployment's AXIOM_SEMANTIC_EDGES must not stop the server from starting."""
+    set_env(AXIOM_SEMANTIC_EDGES="1")
+    assert not hasattr(get_settings(), "semantic_edges")

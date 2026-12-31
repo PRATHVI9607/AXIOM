@@ -57,10 +57,12 @@ test("graph explorer: load, search, select, blast radius, patches", async ({ pag
   await expect(panel).toContainText("charge_card"); // callee
   const sim = panel.getByTestId("similar-entry");
   await expect(sim).toContainText("charge_card");
-  await expect(sim).toContainText("87%");
+  await expect(sim).toContainText("1.");
+  await expect(sim).not.toContainText("87%"); // a rank, not a score
+  await expect(panel.getByText("matches words only")).toHaveCount(0);
   await sim.click();
   await expect(panel.getByRole("heading", { name: "charge_card" })).toBeVisible();
-  await expect(panel.getByRole("region", { name: "Similar functions" })).toHaveCount(0); // f2 has none
+  await expect(panel.getByRole("region", { name: "Related functions" })).toHaveCount(0); // f2 has none
 
   await panel.getByRole("button", { name: "Generate patches" }).click();
   const patch = page.getByTestId("patch");
@@ -177,23 +179,33 @@ test("graph hover focus draws without errors and a node can be hovered then left
   expect(errors).toEqual([]);
 });
 
-test("similar functions: hidden when empty", async ({ page }) => {
+test("related functions: hidden when empty", async ({ page }) => {
   const mock = await mockBackend(page);
   mock.state.similar = "none";
   await page.goto("/graph");
   await page.getByRole("button", { name: /process_payment/ }).first().click();
   const panel = page.getByTestId("function-panel");
   await expect(panel).toContainText("Why this score");
-  await expect(panel.getByRole("region", { name: "Similar functions" })).toHaveCount(0);
+  await expect(panel.getByRole("region", { name: "Related functions" })).toHaveCount(0);
 });
 
-test("similar functions: inline error on failure", async ({ page }) => {
+test("related functions: inline error on failure", async ({ page }) => {
   const mock = await mockBackend(page);
   mock.state.similar = "error";
   await page.goto("/graph");
   await page.getByRole("button", { name: /process_payment/ }).first().click();
   const panel = page.getByTestId("function-panel");
-  await expect(panel.getByRole("region", { name: "Similar functions" }).getByRole("alert")).toContainText("Backend error 500");
+  await expect(panel.getByRole("region", { name: "Related functions" }).getByRole("alert")).toContainText("Backend error 500");
+});
+
+test("related functions: says when they only match words", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.similar = "words";
+  await page.goto("/graph");
+  await page.getByRole("button", { name: /process_payment/ }).first().click();
+  const related = page.getByTestId("function-panel").getByRole("region", { name: "Related functions" });
+  await expect(related).toContainText("matches words only");
+  await expect(related.getByTestId("similar-entry")).toContainText("charge_card");
 });
 
 test("files that failed to parse are called out after an analysis", async ({ page }) => {

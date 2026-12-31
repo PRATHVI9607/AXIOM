@@ -161,3 +161,75 @@ def test_class_facts_survive_serialisation() -> None:
     )  # fmt: skip
     again = ParsedFunction.from_dict(fn.to_dict())
     assert (again.bare_classes, again.module_vars) == (fn.bare_classes, fn.module_vars)
+
+
+HOOKS = """\
+from typing import Protocol
+
+
+class Store:
+    def save(self):
+        raise NotImplementedError
+
+
+class Disk(Store):
+    def save(self):
+        return 1
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return None
+
+
+class Factory(Protocol):
+    def __call__(self) -> Disk: ...
+
+
+def persist(store: Store):
+    store.save()
+
+
+def scoped():
+    with Disk() as disk:
+        pass
+
+
+def build(factory: Factory):
+    factory()
+
+
+def aliased(store: Disk):
+    save = store.save
+    save()
+"""
+
+
+def test_abstract_calls_reach_overrides_and_context_managers_are_called(tmp_path: Path) -> None:
+    edges = _edges(tmp_path, {"m.py": HOOKS})
+    for pair in [
+        ("persist", "Store.save"),
+        ("persist", "Disk.save"),
+        ("scoped", "Disk.__enter__"),
+        ("scoped", "Disk.__exit__"),
+        ("aliased", "Disk.save"),
+    ]:
+        assert edges[pair][0] == "CALLS" and edges[pair][1] != "guess", pair
+    assert ("build", "Factory.__call__") not in edges
+
+
+def test_reexports_self_rebinding_and_sent_values_are_typed(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    files = {
+        "pkg/__init__.py": "from .core import *\n",
+        "pkg/core.py": "class URL:\n    def copy_with(self):\n        return self\n",
+        "use.py": "import pkg\nfrom typing import Generator\nfrom pkg.core import URL\n\n\n"
+        "class Other:\n    def copy_with(self):\n        pass\n\n\n"
+        "def rebinds():\n    url = pkg.URL()\n    url = url.copy_with()\n\n\n"
+        "def flow() -> Generator[int, URL, None]:\n    got = yield 1\n    got.copy_with()\n",
+    }
+    edges = _edges(tmp_path, files)
+    assert edges[("rebinds", "URL.copy_with")] == ("CALLS", "import")
+    assert edges[("flow", "URL.copy_with")] == ("CALLS", "import")
+    assert ("rebinds", "Other.copy_with") not in edges

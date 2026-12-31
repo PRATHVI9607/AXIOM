@@ -903,6 +903,18 @@ _Cands = tuple[list[int], str]  # candidate callee indexes and how they were fou
 _Ancestor = tuple[str, str, str]  # (file, class, confidence)
 
 
+# A Python method whose whole body (after the signature and docstring) does nothing.
+_STUB_RE = re.compile(
+    r":[ \t]*(?:#[^\n]*)?\n?(?:\s*(?:\"\"\"(?:[^\"]|\"(?!\"\"))*\"\"\"|#[^\n]*))*"
+    r"\s*(?:pass|\.\.\.|raise NotImplementedError\b[^\n]*(?:\n[ \t]*\))?)\s*\Z"
+)
+
+
+def _is_stub(f: ParsedFunction) -> bool:
+    """`f` is abstract: a body of `pass`, `...` or `raise NotImplementedError`."""
+    return any("abstractmethod" in d for d in f.decorators) or bool(_STUB_RE.search(f.source_text))
+
+
 class _Resolver:
     """Resolves call and function references to (caller, callee) edges. Never crosses languages."""
 
@@ -956,6 +968,8 @@ class _Resolver:
         self._shared: dict[tuple[str, str], int] = {}
         self.edges: dict[tuple[int, int], tuple[str, float, str]] = {}
         self.out: dict[int, dict[int, tuple[str, float, str]]] = {}  # the same, by caller
+        self._overrides: dict[int, list[int]] = {}
+        self._subclasses: dict[tuple[str, str], list[tuple[str, str]]] = {}
         self.module_vars = {f.file_path: f.module_vars for f in functions}
         for f in functions:  # classes without methods still take part in every MRO
             lang = _link_lang(f.language)
@@ -1321,15 +1335,49 @@ class _Resolver:
             return
         if len(cands) > 1:
             conf, weight = GUESS, weight / len(cands)
-        rank = (_CONFIDENCE_RANK[conf], kind == CALLS, weight)
+
+        def rank(kind: str, conf: str, weight: float) -> tuple[bool, bool, int, float]:
+            # a proven call beats a mere reference, however sure the reference is
+            return conf != GUESS, kind == CALLS, _CONFIDENCE_RANK[conf], weight
+
+        new = rank(kind, conf, weight)
         for j in cands:
             old = self.edges.get((i, j))
-            if old is None or rank > (_CONFIDENCE_RANK[old[2]], old[0] == CALLS, old[1]):
+            if old is None or new > rank(old[0], old[2], old[1]):
                 self.edges[(i, j)] = self.out.setdefault(i, {})[j] = (kind, weight, conf)
 
-    def typed_link(self, i: int, cands: list[int], kind: str) -> None:
+    def overrides(self, j: int) -> list[int]:
+        """Subclass methods that run when abstract method `j` is called: `j` itself has no body."""
+        if j not in self._overrides:
+            self._overrides[j] = []
+            f = self.functions[j]
+            if f.language == "python" and f.class_name and _is_stub(f):
+                lang = self.lang[j]
+                if not self._subclasses:
+                    for path, cls in self.classes:
+                        if (path, lang, cls) in self.bases_file:
+                            for where, ancestor, conf in self.mro(lang, path, cls):
+                                if conf != GUESS:
+                                    self._subclasses.setdefault((where, ancestor), []).append(
+                                        (path, cls)
+                                    )
+                for path, cls in sorted(self._subclasses.get((f.file_path, f.class_name), [])):
+                    found = self.members(lang, cls, f.function_name, [path])
+                    self._overrides[j] += [k for k in found if not _is_stub(self.functions[k])]
+        return self._overrides[j]
+
+    def dispatch(self, i: int, cands: list[int], kind: str = CALLS) -> None:
+        """Link what calling an abstract candidate really runs: every override of it."""
+        for j in cands:
+            for k in self.visible(i, self.overrides(j)):
+                self.link(i, [k], IMPORT, kind=kind)
+
+    def typed_link(self, i: int, cands: list[int], kind: str, declared: bool = True) -> None:
         """An edge type propagation proved: the receiver's class is inferred, so never exact."""
-        self.link(i, self.visible(i, cands), IMPORT, kind=kind)
+        cands = self.visible(i, cands)
+        linked = cands if declared else [j for j in cands if not _is_stub(self.functions[j])]
+        self.link(i, linked, IMPORT, kind=kind)
+        self.dispatch(i, cands, kind)
 
     def constructs(self, i: int, name: str, recv: str) -> None:
         """`Foo()` / `mod.Foo()` / `new Foo()` runs Foo's initialiser, when Foo is surely it."""
@@ -1360,7 +1408,10 @@ class _Resolver:
             if not cands_all and (recv or name not in f.imports):
                 continue
             if recv in _SELF_RECV:
-                self.link(i, *self.on_self(i, name, recv))
+                found, conf = self.on_self(i, name, recv)
+                self.link(i, found, conf)
+                if not recv.startswith("super"):
+                    self.dispatch(i, found)
             elif recv == "new":
                 made = [j for j in cands_all if self.functions[j].class_name == name]
                 local = [j for j in made if self.functions[j].file_path == f.file_path]
@@ -1368,6 +1419,8 @@ class _Resolver:
             elif recv:
                 cands, conf, weight = self.on_receiver(i, name, recv)
                 self.link(i, cands, conf, weight=weight)
+                if conf != GUESS:
+                    self.dispatch(i, cands)
             else:
                 self.link(i, *self.plain(i, name))
 

@@ -18,6 +18,7 @@ _SELF_SET_RE = re.compile(r"\bself\.\w+\s*[:=,)]")
 _PROPERTY = ("property", "cached_property", "abc.abstractproperty", "functools.cached_property")
 _GENERATORS = ("Iterator", "Iterable", "Generator", "AsyncIterator", "AsyncGenerator")
 _Def = ast.FunctionDef | ast.AsyncFunctionDef
+_CONTEXT = frozenset({"__enter__", "__exit__", "__aenter__", "__aexit__"})
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
@@ -240,6 +241,31 @@ class TypeFlow:
             return Value("inst", made.where, made.name)
         return self.result(made.name, None) if made and made.kind == "func" else None
 
+    def reexported(self, path: str, module: str, name: str) -> Value | None:
+        """`pkg.name` when `pkg/__init__.py` only re-exports: it has no function, so its imports
+        are not recorded. The package's one class or function of that name."""
+        packages = [
+            f.rsplit("/", 1)[0] + "/"
+            for f in self.module(path, module)
+            if f.endswith("/__init__.py")
+        ]
+        inside = tuple(packages)
+        if not inside:
+            return None
+        classes = [p for p in self.r.class_files.get(("python", name), ()) if p.startswith(inside)]
+        funcs = [
+            j
+            for j in self.r.by_name.get(("python", name), [])
+            if j not in self.r.parent
+            and not self.functions[j].class_name
+            and self.functions[j].file_path.startswith(inside)
+        ]
+        if len(classes) + len(funcs) != 1:
+            return None
+        if classes:
+            return Value("class", classes[0], name)
+        return Value("func", self.functions[funcs[0]].file_path, funcs[0])
+
     def imported(self, path: str, target: str, depth: int = 0) -> Value | None:
         """What an import of the dotted `target`, written in `path`, binds."""
         mod, name = split_target(target)
@@ -256,7 +282,7 @@ class TypeFlow:
                 return Value("class", next(iter(found)), name)
         return None
 
-    def name(self, frame: Frame, name: str, line: int = 0) -> Value | None:
+    def name(self, frame: Frame, name: str) -> Value | None:
         """Value of `name` as seen from `frame`; None unless every binding agrees."""
         f = self.functions[frame.fn]
         at: Frame | None = frame
@@ -266,21 +292,29 @@ class TypeFlow:
             return Value("inst" if name == "self" else "class", f.file_path, f.class_name)
         if at is None:
             return self.lookup(f.file_path, name)
-        key = ("name", at.fn, name, line)
+        key = ("name", at.fn, name)
         if key in self.known:
             return self.known[key]
         if key in self.active or len(self.active) > _MAX_DEPTH * 4:
             return None
         self.active.add(key)
         try:
-            kinds: set[Value | None] = set()
+            plain: list[tuple[str, Any]] = []
+            again: list[tuple[str, Any]] = []  # `url = url.copy_with()`: typed by the others
             for how, what in at.bindings[name]:
                 if how == "expr" and isinstance(what, ast.Constant) and what.value is None:
                     continue
-                written = getattr(what, "lineno", 0)
-                if written != line or how != "expr":  # `x = x.copy()` types from the old x
-                    kinds.add(self.binding(at, name, how, what))
-            self.known[key] = value = kinds.pop() if len(kinds) == 1 else None
+                reads = how == "expr" and any(
+                    isinstance(n, ast.Name) and n.id == name for n in ast.walk(what)
+                )
+                (again if reads else plain).append((how, what))
+            kinds = {self.binding(at, name, how, what) for how, what in plain}
+            value = kinds.pop() if len(kinds) == 1 else None
+            if value and again:
+                self.known[key] = value  # what the self-referring bindings read
+                if {self.binding(at, name, how, what) for how, what in again} - {value, None}:
+                    value = None
+            self.known[key] = value
             return value
         finally:
             self.active.discard(key)
@@ -288,6 +322,8 @@ class TypeFlow:
     def binding(self, frame: Frame, name: str, how: str, what: Any) -> Value | None:
         path = self.functions[frame.fn].file_path
         if how == "expr":
+            if isinstance(what, ast.Yield):
+                return self.sent(frame.fn)
             return self.expr(frame, what)
         if how == "ann":
             return self.annotation(path, what, None)
@@ -306,6 +342,19 @@ class TypeFlow:
             return Value("class", path, name)
         if how == "param":
             return self.fixture(frame.fn, name)
+        return None
+
+    def sent(self, i: int) -> Value | None:
+        """What `x = yield` receives: the send type of a `-> Generator[Y, S, R]`."""
+        node = self.tree(i)
+        returns = node.returns if node is not None else None
+        if (
+            isinstance(returns, ast.Subscript)
+            and _dotted(returns.value).rsplit(".", 1)[-1] in ("Generator", "AsyncGenerator")
+            and isinstance(returns.slice, ast.Tuple)
+            and len(returns.slice.elts) > 1
+        ):
+            return self.annotation(self.functions[i].file_path, returns.slice.elts[1], None)
         return None
 
     def fixture(self, i: int, name: str) -> Value | None:
@@ -329,7 +378,7 @@ class TypeFlow:
     # ── expressions ─────────────────────────────────────
     def expr(self, frame: Frame, node: ast.AST) -> Value | None:
         if isinstance(node, ast.Name):
-            return self.name(frame, node.id, node.lineno)
+            return self.name(frame, node.id)
         if isinstance(node, ast.Attribute):
             return self.attribute(self.expr(frame, node.value), node.attr)
         if isinstance(node, ast.Call):
@@ -379,7 +428,9 @@ class TypeFlow:
                 if found := self.lookup(where, name):
                     return found
             sub = f"{base.name}.{name}"
-            return Value("module", base.where, sub) if self.module(base.where, sub) else None
+            if self.module(base.where, sub):
+                return Value("module", base.where, sub)
+            return self.reexported(base.where, base.name, name)
         if methods := self.member(base, name):
             j = methods[-1]
             if self.is_property(j):
@@ -598,13 +649,17 @@ class TypeFlow:
             return True
         done = {
             self.functions[t].function_name
-            for t, (_, _, conf) in self.r.out.get(i, {}).items()
-            if conf != "guess"
+            for t, (kind, _, conf) in self.r.out.get(i, {}).items()
+            if conf != "guess" and kind == "CALLS"
         }
+        if self.method_names & _CONTEXT and "with " in source:
+            return True
         written = set(_ATTR_RE.findall(source))
         called = set()
         for name, recv in f.call_refs:
             called.add(name)
+            if not recv and name == "cls" and f.class_name:
+                return True
             if recv not in ("self", "cls") and name not in done and name in self.function_names:
                 return True
         # methods and properties read but not called
@@ -622,6 +677,8 @@ class TypeFlow:
             if isinstance(node, ast.Call):
                 called.add(id(node.func))
                 self.link_call(i, frame, node.func)
+            elif isinstance(node, (ast.With, ast.AsyncWith)):
+                self.link_context(i, frame, node)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for deco in node.decorator_list:
                     if not isinstance(deco, ast.Call):
@@ -650,6 +707,15 @@ class TypeFlow:
             if base and base.kind == "module":
                 self.link_reference(i, frame, node)
 
+    def link_context(self, i: int, frame: Frame, node: ast.With | ast.AsyncWith) -> None:
+        """`with x:` calls x's `__enter__` and `__exit__`."""
+        prefix = "__a" if isinstance(node, ast.AsyncWith) else "__"
+        for item in node.items:
+            value = self.expr(frame, item.context_expr)
+            if value and value.kind == "inst":
+                for name in (f"{prefix}enter__", f"{prefix}exit__"):
+                    self.r.typed_link(i, self.member(value, name), "CALLS")
+
     def link_call(self, i: int, frame: Frame, func: ast.expr) -> None:
         if isinstance(func, ast.Attribute):
             if func.attr not in self.method_names:
@@ -668,7 +734,8 @@ class TypeFlow:
         elif value and value.kind == "class":  # running the class runs its initialiser
             self.r.typed_link(i, self.member(value, "__init__"), "CALLS")
         elif value and value.kind == "inst":
-            self.r.typed_link(i, self.member(value, "__call__"), "CALLS")
+            # an instance call never runs a stub: `factory: SomeProtocol` only declares it
+            self.r.typed_link(i, self.member(value, "__call__"), "CALLS", declared=False)
 
     def link_reference(self, i: int, frame: Frame, node: ast.expr) -> None:
         value = self.expr(frame, node)

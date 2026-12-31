@@ -31,9 +31,12 @@ from axiom.services.module_paths import (
 from axiom.services.scope_scan import Scope, scan_scope
 from axiom.services.taint import (
     CONSTANT_FACTOR,
+    DOM_XSS_RX,
+    INNER_HTML_RX,
     SINKS,
     Helper,
     analyze,
+    constant_html_writes,
     wrapper_calls,
     wrapper_helper,
     wrapper_sinks,
@@ -212,13 +215,13 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "js_inner_html",
         0.60,
         _JS,
-        r"\.(?:innerHTML|outerHTML)\s*=(?!=)|\bdocument\.write\s*\(|\bdangerouslySetInnerHTML\b",
+        INNER_HTML_RX,
     ),
     (  # browser data (location, referrer, window.name) written as HTML: DOM XSS
         "dom_xss",
         0.75,
         _JS,
-        r"\.(?:innerHTML|outerHTML)\s*=(?!=)|\b(?:document\.write(?:ln)?|insertAdjacentHTML)\s*\(",
+        DOM_XSS_RX,
     ),
     ("go_exec_command", 0.50, ("go",), r"\bexec\.Command\s*\("),
     ("c_unsafe_string", 0.75, ("cpp", "c"), r"(?<![\w.])(?:strcpy|strcat|sprintf|gets)\s*\("),
@@ -1547,6 +1550,8 @@ class GNNEngine:
                     break
         if fn.sql_consts:
             GNNEngine._const_sql_hits(fn.sql_consts, code, nocomment, seen, hits)
+        if "js_inner_html" in hits and constant_html_writes(code, nocomment):
+            del seen["js_inner_html"]  # fixed markup: no data reaches the DOM
         sinks = [n for n in seen if n in SINKS]
         taint = (
             analyze(fn.language, text, sinks, hits, fn.decorators, fn.sql_consts) if sinks else {}

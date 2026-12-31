@@ -21,6 +21,14 @@ SINKS = REQUEST_SINKS | {
     "js_child_process", "c_system", "java_exec", "go_exec_command", "rust_command",
     "js_deserialize", "shell_c", "template_write",
 }  # fmt: skip
+# The one definition of the DOM HTML sinks: the signal regexes and `constant_html_writes`
+# are both built from these names, so the literal-only proof never knows fewer sinks.
+_HTML_PROPS = r"innerHTML|outerHTML"
+_HTML_CALLS = r"document\.write(?:ln)?|insertAdjacentHTML"
+_HTML_JSX = "dangerouslySetInnerHTML"
+_HTML_PROP_WRITE = rf"\.(?:{_HTML_PROPS})\s*=(?!=)"
+INNER_HTML_RX = rf"{_HTML_PROP_WRITE}|\bdocument\.write\s*\(|\b{_HTML_JSX}\b"
+DOM_XSS_RX = rf"{_HTML_PROP_WRITE}|\b(?:{_HTML_CALLS})\s*\("
 # Sinks whose regex is only a pre-filter: no qualifying call in the AST means no finding.
 _AST_CONFIRMED = frozenset({"shell_c", "template_write"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
@@ -775,6 +783,50 @@ def _has_data(raw: str) -> bool:
     # identifiers after `.` (method chains, fields) are not data roots; bare ones are
     idents = re.findall(r"(?<![\w$.])[A-Za-z_$][\w$]*", region)
     return any(t not in _IGNORE for t in idents)
+
+
+# A JS literal without interpolation, `+`-joined; used to prove an HTML-sink write is constant.
+_JS_LIT = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|\$(?!\{)|[^`\\$])*`)"""
+_JS_CONCAT = rf"{_JS_LIT}(?:\s*\+\s*{_JS_LIT})*"
+# after `innerHTML =`: the statement must end there (a next line may not continue it)
+_CONST_ASSIGN = re.compile(
+    rf"\s*{_JS_CONCAT}[ \t\r]*(?:[;}}]|\Z|\n(?!\s*(?:[-+*/%<>=?.,(\[|&^`]|in(?:stanceof)?\b)))"
+)
+_CONST_ARGS = re.compile(rf"\s*{_JS_CONCAT}(?:\s*,\s*{_JS_CONCAT})*\s*,?\s*\)")
+
+
+# Every HTML-writing name the family knows, detected or not. Any mention that is not a proven
+# literal write (`||=`, `['innerHTML']`, `Object.assign`, `$(el).html(x)`) keeps the finding.
+_HTML_NAMES = re.compile(
+    rf"\b(?:{_HTML_PROPS}|{_HTML_CALLS}|{_HTML_JSX}|srcdoc|setHTMLUnsafe|createContextualFragment)\b"
+    # jQuery parses HTML in all of these, and `$(x)` itself does: literal arguments stay proven
+    r"|\.\s*(?:html|append|prepend|after|before|replaceWith|wrap\w*)\b(?=\s*\()"
+    r"|(?<![\w$])(?:\$|jQuery)(?=\s*\()"
+    r"|\b(?:parseFromString|parseHTMLUnsafe)\b|\bdocument\s*(?=\[)"
+)
+_ASSIGN_OP = re.compile(r"\s*(?:\+|\|\||&&|\?\?)?=(?!=)")
+_CALL_OPEN = re.compile(r"\s*\(")
+
+
+def constant_html_writes(code: str, text: str) -> bool:
+    """Is every HTML sink written with fixed literals only?
+
+    ``code`` has comments and strings blanked, ``text`` only comments. A `\\u` escape left in
+    ``code`` can spell any sink (`el.inner\\u0048TML`), so it proves nothing.
+    """
+    if "\\u" in code:
+        return False
+    sites = list(_HTML_NAMES.finditer(text))
+    for site in sites:
+        if op := _ASSIGN_OP.match(text, site.end()):
+            proven = _CONST_ASSIGN.match(text, op.end())
+        elif paren := _CALL_OPEN.match(text, site.end()):
+            proven = _CONST_ARGS.match(text, paren.end())
+        else:
+            proven = None
+        if not proven:
+            return False
+    return bool(sites)  # no write recognised: nothing proven
 
 
 def _token_taint(matches: dict[str, tuple[str, re.Match[str]]]) -> dict[str, str]:

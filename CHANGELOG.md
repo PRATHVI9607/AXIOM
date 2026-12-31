@@ -12,6 +12,8 @@
 - **Insights:** computed once per graph version and prepared right after an analysis; all tabs and the summary share
   the results. New `GET /graph/{id}/overview` serves the overview page in one request.
 
+- **Fewer false positives:** `innerHTML`/`document.write` with only literal text is no longer
+  reported. Corpus precision 0.85 -> 0.96, recall 1.00 (`eval/PRECISION.md`).
 - **Test selection from coverage:** `axiom impact` and the impact endpoint add tests from
   `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`
   (needs the `coverage` extra).

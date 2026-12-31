@@ -520,3 +520,210 @@ def test_jwt_token_in_header_is_not_injection():
     )
     assert "header_injection" not in sigs(src)
     assert "header_injection" in sigs(src.replace("jwt.encode({'user': u}, KEY)", "u"))
+
+
+# Real code: PyGoat introduction/static/js/lab_manager.js `stopLab` (clears a list) ...
+_CLEAR_LIST = """async function stopLab(labName) {
+  const labList = document.getElementById('manage-lab-list');
+  const listData = await (await fetch('/challenge/list-labs/')).json();
+  if (listData.status === 'success' && listData.labs.length > 0) {
+    renderManageLabList(listData.labs, labList);
+  } else {
+    labList.innerHTML = '';
+    modalStopAllBtn.style.display = 'none';
+  }
+}"""
+# ... and its twins: dependency_attack_lab/templates/lab.html and a9_uckv_lab/templates/lab1.html
+_ONE_LINE_DATA = """function logActivity(message, type) {
+  const activityItem = document.createElement('div');
+  activityItem.innerHTML = `<span class="activity-time">[${timestamp}]</span> ${message}`;
+}"""
+_MULTI_LINE_DATA = """function show(data) {
+  const versionDiv = document.getElementById('versionInfo');
+  versionDiv.innerHTML = `
+      <div class="alert alert-info">
+          <strong>PyYAML Version:</strong> ${data.pyyaml}<br>
+      </div>
+  `;
+}"""
+# paella-core CaptionsCanvas.ts (CVE pre-fix): clears with a literal, then appends caption data
+_APPEND_DATA = """function timeChanged(cue) {
+  this._captionsContainer.innerHTML = "";
+  cue && cue.captions.forEach(c => {
+      this._captionsContainer.innerHTML += c;
+      this._captionsContainer.innerHTML += '<br/>';
+  });
+}"""
+
+
+@pytest.mark.parametrize(
+    ("src", "hit"),
+    [
+        (_APPEND_DATA, True),
+        # a unicode escape spells the sink without its name
+        (_CLEAR_LIST.replace("= '';", "= '';\n    labList.inner\\u0048TML = listData.html;"), True),
+        (_CLEAR_LIST.replace("= '';", "= '';\n    labList.\\u{69}nnerHTML = listData.html;"), True),
+        (_CLEAR_LIST.replace("= '';", "= '\\u2713';"), False),  # inside a literal it is just text
+        # review twins: logical assignment and every other route to the same sink
+        *(
+            (_CLEAR_LIST.replace("= '';", f"= '';\n    {write}"), True)
+            for write in (
+                "labList.innerHTML ||= listData.html;",
+                "labList.innerHTML ??= listData.html;",
+                "labList.innerHTML &&= listData.html;",
+                "labList['innerHTML'] = listData.html;",
+                "Object.assign(labList, {innerHTML: listData.html});",
+                "labList.setHTMLUnsafe(listData.html);",
+                "$(labList).html(listData.html);",
+                "frame.srcdoc = listData.html;",
+                "labList.append(range.createContextualFragment(listData.html));",
+            )
+        ),
+        (_APPEND_DATA.replace("+= c;", "+= '<hr>';"), False),
+        (_CLEAR_LIST, False),
+        # "clear, then append": jQuery and DOMParser parse the string as HTML
+        *(
+            (_CLEAR_LIST.replace("= '';", f"= '';\n    {write}"), True)
+            for write in (
+                "$(labList).append(listData.html);",
+                "$list.prepend(listData.html);",
+                "$list.after(listData.html);",
+                "$list.before(listData.html);",
+                "$list.replaceWith(listData.html);",
+                "$list.wrapAll(listData.html);",
+                "$(listData.html).appendTo(labList);",
+                "jQuery(listData.html).appendTo(labList);",
+                "new DOMParser().parseFromString(listData.html, 'text/html');",
+                "Document.parseHTMLUnsafe(listData.html);",
+                "document['write'](listData.html);",
+            )
+        ),
+        (_CLEAR_LIST.replace("= '';", "= '';\n    $('#list').append('<li></li>');"), False),
+        (_ONE_LINE_DATA, True),
+        (_MULTI_LINE_DATA, True),
+        (_CLEAR_LIST.replace("= '';", "= '<b>' +\n      listData.message;"), True),
+        (_CLEAR_LIST.replace("= '';", "= ''\n      + listData.message;"), True),
+        (_CLEAR_LIST.replace("= '';", "= listData.html;"), True),
+        # one literal write does not clear a function that also writes data
+        (_CLEAR_LIST.replace("= '';", "= '';\n    labList.innerHTML = listData.html;"), True),
+        (_CLEAR_LIST.replace("labList.innerHTML = '';", "document.write('<hr>');"), False),
+        (_CLEAR_LIST.replace("labList.innerHTML = '';", "document.write(listData.x);"), True),
+    ],
+)
+def test_constant_html_writes_are_not_a_sink(src: str, hit: bool) -> None:
+    assert ("js_inner_html" in sigs(src, "javascript")) is hit
+
+
+# Real code: PyGoat challenge/views.py, a lock file named from a filtered username
+_LOCK_VIEWS = """import os, tempfile
+
+def _sanitize_username(username: str) -> str:
+    return "".join(ch for ch in username if ch.isalnum() or ch in "-_")
+
+def _user_lab_lock(username: str):
+    path = os.path.join(tempfile.gettempdir(), f"pygoat-lab-{_sanitize_username(username)}.lock")
+    with open(path, "w") as fh:
+        yield
+
+def start_lab(request, lab_image_name):
+    username = request.user.username
+    with _user_lab_lock(username):
+        pass
+"""
+
+
+@pytest.mark.parametrize(
+    ("src", "hit"),
+    [
+        (_LOCK_VIEWS, True),  # a sound filter too: by choice, see eval/PRECISION.md
+        (_LOCK_VIEWS.replace('ch in "-_"', 'ch in "-_./"'), True),  # lets `../` through
+        (_LOCK_VIEWS.replace("if ch.isalnum() or ch in", "if ch.isprintable() or ch in"), True),
+        (_LOCK_VIEWS.replace("{_sanitize_username(username)}", "{username}"), True),
+        # the name is bound a second time, anywhere in the file
+        *(
+            (_LOCK_VIEWS + "\n" + rebind + "\n", True)
+            for rebind in (
+                "_sanitize_username = lambda s: s",
+                "_sanitize_username = str",
+                "from util import _sanitize_username",
+                "import util as _sanitize_username",
+                "from util import *",
+                "def patch():\n    global _sanitize_username\n    _sanitize_username = str",
+                "for _sanitize_username in HOOKS:\n    pass",
+                "with hooks() as _sanitize_username:\n    pass",
+                "if DEBUG:\n    _sanitize_username = str",
+                # dynamic rebinds never spell the name as a binding
+                "globals()['_sanitize_username'] = lambda s: s",
+                "vars()['_sanitize_username'] = str",
+                "exec('_sanitize_username = str')",
+                "eval(CONFIG)",
+                "setattr(sys.modules[__name__], '_sanitize_username', str)",
+                "sys.modules[__name__]._sanitize_username = str",
+                "this = importlib.import_module(__name__)\nsetattr(this, HOOK, str)",
+                "from sys import modules",
+                "import builtins",
+                "this.__dict__[HOOK] = str",
+                # the filter escapes: anything but its def and a direct call
+                "_sanitize_username.__code__ = (lambda s: s).__code__",
+                "locals()['_sanitize_username'] = str",
+                "sys._getframe().f_globals['_sanitize_username'] = str",
+                "importlib.import_module(__name__).__setattr__('_sanitize_username', str)",
+                "other = _sanitize_username",
+                "patch(_sanitize_username)",
+                "HOOK = '_sanitize_username'",
+                "locals()[HOOK] = str",
+                "sys._getframe().f_locals[HOOK] = str",
+                "getattr(importlib.import_module(__name__), '__dict__')[HOOK] = str",
+                "s = setattr\ns(mod, HOOK, str)",
+                "apply(getattr)",
+                "f.__globals__[HOOK] = str",
+                "sys._getframe().f_globals[HOOK] = str",
+            )
+        ),
+        # the name is redefined, or only a nested function is the filter
+        (_LOCK_VIEWS + "\ndef _sanitize_username(username):\n    return username\n", True),
+        (
+            _LOCK_VIEWS.replace(
+                "def _sanitize_username(username: str) -> str:\n",
+                "def _sanitize_username(username):\n    return username\n\n"
+                "def _other():\n    def _sanitize_username(username):\n    ",
+            ),
+            True,
+        ),
+    ],
+)
+def test_rebound_or_weak_filters_never_hide_a_finding(src: str, hit: bool) -> None:
+    graph, fns = build(
+        {"challenge/views.py": src.replace("request.user.username", "request.GET['u']")}
+    )
+    start = next(f for f in fns if f.function_name == "start_lab")
+    assert ("file_inclusion" in graph.nodes[start.id].features["signals"]) is hit
+
+
+# PyGoat's lock helper again, with the filtered value changed on its way to `open`
+_USE = "{_sanitize_username(username)}"
+_PATH = f'os.path.join(tempfile.gettempdir(), f"pygoat-lab-{_USE}.lock")'
+
+
+@pytest.mark.parametrize(
+    ("path", "hit"),
+    [
+        ("_sanitize_username(username).replace('-', '/')", True),
+        ("os.path.join('/tmp', _sanitize_username(username).replace('-', '/'))", True),
+        (f"{_PATH}.replace('-', '/')", True),
+        ("base64.urlsafe_b64decode(_sanitize_username(username))", True),
+        ("bytes.fromhex(_sanitize_username(username))", True),
+        ("_sanitize_username(username)[::-1]", True),
+    ],
+)
+def test_transformed_filtered_values_never_hide_a_finding(path: str, hit: bool) -> None:
+    assert _PATH in _LOCK_VIEWS
+    src = _LOCK_VIEWS.replace(_PATH, path).replace("request.user.username", "request.GET['u']")
+    graph, fns = build({"challenge/views.py": src})
+    start = next(f for f in fns if f.function_name == "start_lab")
+    assert ("file_inclusion" in graph.nodes[start.id].features["signals"]) is hit
+
+
+def test_old_snapshot_with_char_filter_key_loads() -> None:
+    old = {"id": "i", "file_path": "a.py", "language": "python", "function_name": "f"}
+    assert ParsedFunction.from_dict({**old, "char_filter": True}).function_name == "f"

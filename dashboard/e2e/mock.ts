@@ -189,6 +189,9 @@ export async function mockBackend(page: Page): Promise<Mock> {
     }
     if (p === `/api/v1/search/${PID}`) {
       if (url.searchParams.get("q") === "boom") return json(route, { detail: "boom" }, 500);
+      const asked = url.searchParams.get("q") ?? "";
+      if (asked === "slow") await new Promise((r) => setTimeout(r, 600));
+      if (asked === "fast") return json(route, { semantic: true, indexed: 6, total: 6, results: [] });
       return json(route, {
         semantic: false,
         indexed: 6,

@@ -37,6 +37,8 @@
   the server and `axiom search`, capped at 200 MB. A model that is not pulled is named in the log, the search
   response (`hint`), the CLI and the dashboard.
 - **Fix:** a model that is not pulled no longer makes the client treat Ollama as pre-0.3.4 for the rest of the process.
+- **Background indexing:** after a model switch the graph and health are published first; missing vectors are filled
+  in afterwards without holding the project lock.
 - **Upgrade note (embeddings):** vector collections are now named by provider, model and document prefix, so vectors of
   two models are never compared, and nomic-embed-text, qwen3-embedding and embeddinggemma now get their documented
   query/document prefixes. Vectors stored by earlier versions are not read: **re-run the workspace analysis once per

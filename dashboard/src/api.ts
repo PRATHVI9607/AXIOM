@@ -605,7 +605,8 @@ export const api = {
     const raw = await request<Omit<Overview, "insights"> & { insights: Rec | null }>(`/graph/${enc(pid)}/overview`, {}, SLOW_MS);
     return { ...raw, insights: raw.insights ? normalizeSummary(raw.insights) : null };
   },
-  search: (pid: string, q: string) => request<SearchResponse>(`/search/${enc(pid)}?${new URLSearchParams({ q, k: "10" })}`),
+  // a cold embedding model can take a minute or two to load before it answers
+  search: (pid: string, q: string) => request<SearchResponse>(`/search/${enc(pid)}?${new URLSearchParams({ q, k: "10" })}`, {}, SLOW_MS),
   functionDetail: async (pid: string, fid: string) =>
     normalizeDetail(await request<Record<string, unknown>>(`/graph/${enc(pid)}/function/${enc(fid)}?refs_limit=200`, {}, SLOW_MS)),
   similarFunctions: async (pid: string, fid: string) =>

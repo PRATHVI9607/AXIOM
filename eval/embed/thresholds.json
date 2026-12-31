@@ -1,55 +1,92 @@
 {
- "positives": 251,
+ "positives": 237,
+ "held_out": "click",
  "source": {
   "nomic-embed-text": {
    "threshold": 0.99,
-   "precision": 0.422,
-   "recall": 0.183,
-   "f1": 0.256,
-   "edges": 109,
-   "rule": "best F1"
+   "precision": 0.41,
+   "recall": 0.181,
+   "f1": 0.251,
+   "edges": 105,
+   "rule": "best F1",
+   "heldout": {
+    "precision": 0.75,
+    "recall": 0.214,
+    "edges": 4,
+    "positives": 14
+   }
   },
   "qwen3-embedding:0.6b": {
    "threshold": 0.9475,
-   "precision": 0.174,
+   "precision": 0.169,
    "recall": 0.215,
-   "f1": 0.193,
-   "edges": 310,
-   "rule": "best F1"
+   "f1": 0.19,
+   "edges": 301,
+   "rule": "best F1",
+   "heldout": {
+    "precision": 0.333,
+    "recall": 0.214,
+    "edges": 9,
+    "positives": 14
+   }
   },
   "embeddinggemma": {
-   "threshold": 0.9575,
-   "precision": 0.201,
-   "recall": 0.378,
-   "f1": 0.263,
-   "edges": 472,
-   "rule": "best F1"
+   "threshold": 0.97,
+   "precision": 0.255,
+   "recall": 0.257,
+   "f1": 0.256,
+   "edges": 239,
+   "rule": "best F1",
+   "heldout": {
+    "precision": 0.455,
+    "recall": 0.357,
+    "edges": 11,
+    "positives": 14
+   }
   }
  },
  "descriptor": {
   "nomic-embed-text": {
    "threshold": 0.975,
    "precision": 0.12,
-   "recall": 0.199,
-   "f1": 0.15,
-   "edges": 416,
-   "rule": "best F1"
+   "recall": 0.203,
+   "f1": 0.151,
+   "edges": 399,
+   "rule": "best F1",
+   "heldout": {
+    "precision": 0.118,
+    "recall": 0.143,
+    "edges": 17,
+    "positives": 14
+   }
   },
   "qwen3-embedding:0.6b": {
    "threshold": 0.95,
-   "precision": 0.121,
-   "recall": 0.255,
-   "f1": 0.164,
-   "edges": 529,
-   "rule": "best F1"
+   "precision": 0.117,
+   "recall": 0.245,
+   "f1": 0.158,
+   "edges": 497,
+   "rule": "best F1",
+   "heldout": {
+    "precision": 0.188,
+    "recall": 0.429,
+    "edges": 32,
+    "positives": 14
+   }
   },
   "embeddinggemma": {
    "threshold": 0.9575,
-   "precision": 0.148,
-   "recall": 0.187,
-   "f1": 0.165,
-   "edges": 318,
-   "rule": "best F1"
+   "precision": 0.147,
+   "recall": 0.194,
+   "f1": 0.168,
+   "edges": 312,
+   "rule": "best F1",
+   "heldout": {
+    "precision": 0.167,
+    "recall": 0.071,
+    "edges": 6,
+    "positives": 14
+   }
   }
  }
 }

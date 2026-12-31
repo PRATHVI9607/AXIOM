@@ -27,10 +27,12 @@ def index_lexical(
 ) -> None:
     """Give every function a hashing vector (CPU only, nothing leaves the machine). Blocking."""
     have = store.indexed_ids(project_id, FALLBACK_TAG)
-    for fn in functions:
-        if fn.id not in have:
-            vector = hash_embedding(embedder.build_input(fn))
-            store.upsert(project_id, fn.id, vector, {"file_path": fn.file_path}, FALLBACK_TAG)
+    rows = [
+        (fn.id, hash_embedding(embedder.build_input(fn)), {"file_path": fn.file_path})
+        for fn in functions
+        if fn.id not in have
+    ]
+    store.upsert_many(project_id, rows, FALLBACK_TAG)
 
 
 async def search_functions(
@@ -57,7 +59,7 @@ async def search_functions(
     def lookup() -> SearchResult:
         if tag == FALLBACK_TAG:
             index_lexical(embedder, store, project_id, functions)
-        indexed = len(by_id.keys() & store.indexed_ids(project_id, tag))
+        indexed = len(by_id.keys() & store.indexed_ids(project_id, tag, len(vector)))
         hits = store.search(project_id, vector, k, tag) if indexed else []
         return SearchResult(
             semantic=tag != FALLBACK_TAG,

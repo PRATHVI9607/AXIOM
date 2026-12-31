@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import os
+import threading
 import time
 import uuid
 from collections import OrderedDict
@@ -46,6 +47,7 @@ from axiom.services.ast_service import (
 from axiom.services.ebpf_service import get_tracer, runtime_edges
 from axiom.services.embed_service import FALLBACK_TAG, get_embedder
 from axiom.services.gnn_service import (
+    SEMANTICALLY_SIMILAR,
     GNNEngine,
     GraphEdge,
     IntentGraph,
@@ -152,6 +154,14 @@ class AnalysisWorker:
         self._vec_cache: dict[str, tuple[np.ndarray, str]] = (
             {}
         )  # content_hash -> (f32 vec, provider)
+        # vectors the current space lacks are filled in the background, one task per project
+        self._backfills: dict[str, asyncio.Task[None]] = {}
+        # project -> function id -> content hash of its newest version ('' once removed): a slow
+        # backfill must never overwrite a newer vector. Guarded, as writes happen on threads.
+        self._latest: dict[str, dict[str, str]] = {}
+        self._deleted: set[str] = set()
+        self._write_guard = threading.Lock()
+        self._warned_uncalibrated: set[str] = set()
 
     # ── state access ────────────────────────────────────
     def get_graph(self, project_id: str) -> IntentGraph | None:
@@ -258,7 +268,16 @@ class AnalysisWorker:
 
     async def _purge(self, project_id: str) -> None:
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(None, self.store.delete_project, project_id)
+        if task := self._backfills.pop(project_id, None):
+            task.cancel()
+
+        def delete_vectors() -> None:
+            with self._write_guard:  # a write already on a thread cannot land afterwards
+                self._deleted.add(project_id)
+                self._latest.pop(project_id, None)
+                self.store.delete_project(project_id)
+
+        await loop.run_in_executor(None, delete_vectors)
         await graph_store.delete(project_id)
 
     # ── analysis ────────────────────────────────────────
@@ -288,8 +307,32 @@ class AnalysisWorker:
             return None
         return path, digest, fns
 
+    def _supersede(self, project_id: str, changed: list[ParsedFunction], gone: set[str]) -> None:
+        """Forget the vectors of edited and removed functions. Blocking."""
+        with self._write_guard:
+            latest = self._latest.setdefault(project_id, {})
+            latest.update({i: "" for i in gone})
+            latest.update({f.id: f.content_hash for f in changed})
+            self.store.delete_functions(project_id, [*gone, *(f.id for f in changed)])
+
+    def _write_vector(
+        self, project_id: str, fn: ParsedFunction, vec: list[float], provider: str
+    ) -> None:
+        """Store one vector unless the function or project has moved on. Blocking."""
+        meta = {**fn.to_dict(), "lines": fn.end_line - fn.start_line + 1}
+        with self._write_guard:
+            latest = self._latest.get(project_id, {}).get(fn.id, fn.content_hash)
+            if project_id not in self._deleted and latest == fn.content_hash:
+                self.store.upsert(project_id, fn.id, vec, meta, provider)
+
     async def _embed_functions(
-        self, project_id: str, fns: list[ParsedFunction], job_id: str, st: ProjectState
+        self,
+        project_id: str,
+        fns: list[ParsedFunction],
+        job_id: str,
+        st: ProjectState,
+        *,
+        progress: bool = True,
     ) -> None:
         """Embed + upsert vectors; never raises (embedding is best-effort)."""
         loop = asyncio.get_running_loop()
@@ -314,15 +357,14 @@ class AnalysisWorker:
                 if st.dropped:
                     return
                 vec, provider = cached
-                meta = {**fn.to_dict(), "lines": fn.end_line - fn.start_line + 1}
                 await loop.run_in_executor(
-                    None, self.store.upsert, project_id, fn.id, vec.tolist(), meta, provider
+                    None, self._write_vector, project_id, fn, vec.tolist(), provider
                 )
             except Exception as exc:  # noqa: BLE001 - embedding must not fail the analysis
                 logger.warning("Embedding failed for %s: %s", fn.id, exc)
             finally:
                 done += 1
-                if done % 25 == 0 or done == len(fns):
+                if progress and (done % 25 == 0 or done == len(fns)):
                     await manager.broadcast(
                         project_id,
                         {
@@ -337,22 +379,123 @@ class AnalysisWorker:
         await asyncio.gather(*(one(f) for f in fns))
 
     async def _unindexed(
-        self, project_id: str, files: dict[str, list[ParsedFunction]], skip: set[str]
+        self, project_id: str, files: dict[str, list[ParsedFunction]]
     ) -> list[ParsedFunction]:
-        """Unchanged functions to embed: no vector at all, or only a hashing one and the provider
-        answers again (model switch, lost store, outage)."""
+        """Functions with no usable vector: none of the model's size in the configured space, or,
+        while the provider is down, none at all (model switch, lost store, outage)."""
         loop = asyncio.get_running_loop()
-        tag = self.embedder.tag
-        have = await loop.run_in_executor(None, self.store.indexed_ids, project_id, tag)
-        todo = [f for fns in files.values() for f in fns if f.id not in have and f.id not in skip]
-        if not todo or tag == FALLBACK_TAG:
-            return todo
-        hashed = await loop.run_in_executor(None, self.store.indexed_ids, project_id, FALLBACK_TAG)
-        if any(f.id in hashed for f in todo):
-            _, used = await self.embedder.embed_query("probe")  # never cached
-            if used != tag:
-                return [f for f in todo if f.id not in hashed]
-        return todo
+        functions = [f for fns in files.values() for f in fns]
+        if not functions:
+            return []
+        vector, used = await self.embedder.embed_query("probe")  # never cached
+        have = await loop.run_in_executor(
+            None, self.store.indexed_ids, project_id, used, len(vector)
+        )
+        if used != self.embedder.tag:  # hash vectors stand in until the provider is back
+            have |= await loop.run_in_executor(
+                None, self.store.indexed_ids, project_id, self.embedder.tag
+            )
+        return [f for f in functions if f.id not in have]
+
+    def _schedule_backfill(self, project_id: str) -> None:
+        """Fill missing vectors after the analysis; holds no project lock while embedding."""
+        running = self._backfills.get(project_id)
+        if running is None or running.done():
+            self._backfills[project_id] = asyncio.create_task(self._backfill(project_id))
+
+    async def _backfill(self, project_id: str) -> None:
+        start = time.perf_counter()
+        try:
+            st = self._states.get(project_id)
+            if st is None or st.dropped:
+                return
+            missing = await self._unindexed(project_id, st.files)
+            if not missing:
+                return
+            logger.info("Indexing %d functions of %s for search", len(missing), project_id)
+            await self._embed_functions(project_id, missing, "", st, progress=False)
+            if get_settings().semantic_edges and self.embedder.tag != FALLBACK_TAG:
+                await self._refresh_similar(project_id, st, {f.id for f in missing}, start)
+        except Exception:  # noqa: BLE001 - nothing awaits this task: report, never lose it
+            logger.exception("Background indexing failed for %s", project_id)
+
+    async def _refresh_similar(
+        self, project_id: str, st: ProjectState, added: set[str], start: float
+    ) -> None:
+        """Publish a graph version whose SIMILAR edges include the newly indexed functions."""
+        loop = asyncio.get_running_loop()
+        async with st.lock, self._slots, database.project_lock(project_id):
+            await self._refresh(project_id, st)
+            old = st.graph
+            now = await loop.run_in_executor(
+                None, self.store.indexed_ids, project_id, self.embedder.tag
+            )
+            if st.dropped or old is None or not added & now:
+                return
+            similar = await loop.run_in_executor(
+                None, self._semantic_edges, st.functions(), old, project_id
+            )
+            edges = [e for e in old.edges if e.type != SEMANTICALLY_SIMILAR] + similar
+            st.graph = IntentGraph(nodes=old.nodes, edges=edges)
+            st.version += 1
+            st.graph.version = st.version
+            try:
+                await self._persist(project_id, st, st.graph)
+            except graph_store.VersionConflict:
+                logger.info("%s was re-analyzed meanwhile; its edges are newer", project_id)
+                await self._refresh(project_id, st, force=True)
+                return
+            await self._health_update(project_id, st, st.functions(), "", [], start)
+
+    async def _persist(self, project_id: str, st: ProjectState, graph: IntentGraph) -> None:
+        """Save the snapshot and its health point."""
+        loop = asyncio.get_running_loop()
+        payload = await loop.run_in_executor(None, lambda: graph_store.encode(st.to_dict()))
+        saved = await graph_store.save(
+            project_id,
+            payload,
+            st.version,
+            len(graph.nodes),
+            len(graph.edges),
+            self.gnn.codebase_health(graph),
+            bands=graph_store.risk_bands(n.risk_score for n in prod_nodes(graph)),
+            expected_version=st.persisted,
+        )
+        if saved:
+            st.persisted = st.version
+
+    async def _health_update(
+        self,
+        project_id: str,
+        st: ProjectState,
+        functions: list[ParsedFunction],
+        job_id: str,
+        failed: list[str],
+        start: float,
+    ) -> None:
+        graph = st.graph
+        assert graph is not None
+        await manager.broadcast(
+            project_id,
+            {
+                "type": "health_update",
+                "job_id": job_id,
+                "failed_files": failed,
+                "score": self.gnn.codebase_health(graph),
+                "functions": len(functions),
+                "edges": len(graph.edges),
+                "elapsed_ms": int((time.perf_counter() - start) * 1000),
+                "version": st.version,
+            },
+        )
+
+    async def aclose(self) -> None:
+        """Stop background indexing (server shutdown)."""
+        tasks = list(self._backfills.values())
+        self._backfills.clear()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def analyze_paths(
         self,
@@ -426,6 +569,7 @@ class AnalysisWorker:
                 project_id,
                 (time.perf_counter() - start) * 1000,
             )
+            self._schedule_backfill(project_id)  # starts once this job has let go of its locks
             return result
 
     async def _run(
@@ -501,22 +645,10 @@ class AnalysisWorker:
         }
 
         # 2) Embed what changed, plus what the current vector space lacks (best-effort).
-        if changed and not st.dropped:  # no stale vector may outlive an edit
-            await loop.run_in_executor(
-                None, self.store.delete_functions, project_id, [f.id for f in changed]
-            )
-        missing = await self._unindexed(project_id, new_files, {f.id for f in changed})
-        if changed or missing:
-            await self._embed_functions(project_id, changed + missing, job_id, st)
-        if missing and not dirty:  # re-indexed after a model switch: rebuild similarity edges
-            now = await loop.run_in_executor(
-                None, self.store.indexed_ids, project_id, self.embedder.tag
-            )
-            dirty = self.embedder.tag != FALLBACK_TAG and any(f.id in now for f in missing)
-        if gone_ids and not st.dropped:
-            await loop.run_in_executor(
-                None, self.store.delete_functions, project_id, list(gone_ids)
-            )
+        if (changed or gone_ids) and not st.dropped:  # no stale vector may outlive an edit
+            await loop.run_in_executor(None, self._supersede, project_id, changed, gone_ids)
+        if changed:
+            await self._embed_functions(project_id, changed, job_id, st)
 
         # 3) Rebuild the graph from the union, fusing runtime features.
         functions = [fn for fns in new_files.values() for fn in fns]
@@ -554,21 +686,8 @@ class AnalysisWorker:
                     "total": 1,
                 },
             )
-            health = self.gnn.codebase_health(graph)
             if not st.dropped:
-                payload = await loop.run_in_executor(None, lambda: graph_store.encode(st.to_dict()))
-                saved = await graph_store.save(
-                    project_id,
-                    payload,
-                    st.version,
-                    len(graph.nodes),
-                    len(graph.edges),
-                    health,
-                    bands=graph_store.risk_bands(n.risk_score for n in prod_nodes(graph)),
-                    expected_version=st.persisted,
-                )
-                if saved:
-                    st.persisted = st.version
+                await self._persist(project_id, st, graph)
             await manager.broadcast(
                 project_id,
                 {
@@ -585,19 +704,7 @@ class AnalysisWorker:
             insight_cache.of(graph, functions, root).warm(
                 lambda: self._states.get(project_id) is st and st.graph is graph
             )
-        await manager.broadcast(
-            project_id,
-            {
-                "type": "health_update",
-                "job_id": job_id,
-                "failed_files": failed,
-                "score": self.gnn.codebase_health(graph),
-                "functions": len(functions),
-                "edges": len(graph.edges),
-                "elapsed_ms": int((time.perf_counter() - start) * 1000),
-                "version": st.version,
-            },
-        )
+        await self._health_update(project_id, st, functions, job_id, failed, start)
         return graph, functions
 
     async def analyze_function(
@@ -652,7 +759,8 @@ class AnalysisWorker:
             ids.append(fn.id)
             vecs.append(hit[0])
         threshold = self.embedder.similar_threshold
-        if groups and threshold is None:
+        if groups and threshold is None and self.embedder.tag not in self._warned_uncalibrated:
+            self._warned_uncalibrated.add(self.embedder.tag)
             logger.warning(
                 "No calibrated similarity threshold for this embedding model; "
                 "SIMILAR edges are each function's nearest neighbours, however distant"

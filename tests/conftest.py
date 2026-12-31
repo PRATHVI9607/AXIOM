@@ -215,6 +215,9 @@ class FakeWorker:
             "analysis_time_ms": 1,
         }
 
+    async def aclose(self) -> None:
+        pass
+
     async def drop_project(self, project_id: str) -> None:
         self.dropped.append(project_id)
         self.graphs.pop(project_id, None)

@@ -24,6 +24,20 @@ describe("search code", () => {
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer token-1");
   });
 
+  it("waits for a cold embedding model", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", (_url: string, init: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        setTimeout(() => resolve(new Response(JSON.stringify({ semantic: true, results: [] }))), 90_000);
+      }),
+    );
+    const answer = expect(new AxiomClient(context).searchCode("p", "q")).resolves.toMatchObject({ semantic: true });
+    await vi.advanceTimersByTimeAsync(90_000);
+    await answer;
+    vi.useRealTimers();
+  });
+
   it("surfaces the backend's error detail", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ detail: "Project has not been analyzed yet" }), { status: 409 }));
     await expect(new AxiomClient(context).searchCode("p", "q")).rejects.toThrow("Project has not been analyzed yet");

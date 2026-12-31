@@ -1534,8 +1534,11 @@ async def _search(root: Path, query: str, k: int) -> int:
     vectors = await embedder.embed_batch_with_source(texts, batch_size=16)
     lexical = any(tag != embedder.tag for _, tag in vectors)
     if not lexical:
-        for fn, (vector, tag) in zip(functions, vectors, strict=True):
-            store.upsert("cli", fn.id, vector, {"file_path": fn.file_path}, tag)
+        rows = [
+            (fn.id, vector, {"file_path": fn.file_path})
+            for fn, (vector, _) in zip(functions, vectors, strict=True)
+        ]
+        store.upsert_many("cli", rows, embedder.tag)
     result = await search_functions(
         embedder, store, "cli", functions, query, k, lexical=lexical or embedder.tag == "fallback"
     )

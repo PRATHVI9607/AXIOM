@@ -31,7 +31,7 @@ from eval_corpus import checkout  # noqa: E402
 from axiom.core.config import get_settings  # noqa: E402
 from axiom.services import embed_service, insights  # noqa: E402
 from axiom.services.ast_service import ASTParser, collect_source_files  # noqa: E402
-from axiom.services.embed_service import Embedder, hash_embedding  # noqa: E402
+from axiom.services.embed_service import Embedder, hash_embedding, model_prefixes  # noqa: E402
 from axiom.services.gnn_service import semantic_edges  # noqa: E402
 from axiom.workers.analysis_worker import EMBED_CONCURRENCY  # noqa: E402
 
@@ -51,6 +51,8 @@ MODES = ("source", "descriptor")
 TIMING_SAMPLE = 300
 BATCH = 8
 BOOTSTRAP = 2000
+# Never used to fit a threshold, only to report it. Not django: it holds most clone pairs.
+HELD_OUT = "click"
 
 
 @dataclass
@@ -143,7 +145,8 @@ async def embed(
     out: list[np.ndarray] = []
     for i in range(0, len(texts), 256):
         chunk = texts[i : i + 256]
-        key = _order(embedder.tag, str(query), *chunk).hex()
+        model = embedder.settings.ollama_model
+        key = _order(model, model_prefixes(model)[0 if query else 1], str(query), *chunk).hex()
         path = cache / f"{key}.npy"
         if not path.exists():
             vectors: list[list[float]] = []
@@ -340,6 +343,17 @@ def clone_universe(name: str, cache: Path) -> tuple[list[Any], set[tuple[int, in
     return eligible, positives
 
 
+def score(edges: list[tuple[float, bool]], positives: int, threshold: float) -> dict[str, Any]:
+    """Precision, recall and edge count of the edges at or above ``threshold``."""
+    kept = [hit for sim, hit in edges if sim >= threshold]
+    return {
+        "precision": round(sum(kept) / len(kept), 3) if kept else None,
+        "recall": round(sum(kept) / positives, 3) if positives else None,
+        "edges": len(kept),
+        "positives": positives,
+    }
+
+
 def pick_threshold(edges: list[tuple[float, bool]], positives: int) -> dict[str, Any]:
     """Lowest cosine with precision >= 0.9, else the one with the best F1."""
     sim = np.array([s for s, _ in edges])
@@ -371,24 +385,28 @@ async def calibrate(args: argparse.Namespace) -> dict[str, Any]:
     vectors = args.cache / "embed-vectors"
     vectors.mkdir(exist_ok=True)
     universes = {name: clone_universe(name, args.cache) for name in REPOS}
-    positives = sum(len(p) for _, p in universes.values())
+    positives = sum(len(p) for n, (_, p) in universes.items() if n != HELD_OUT)
+    held = len(universes[HELD_OUT][1])
     print(
         "clone pairs: "
         + ", ".join(f"{n} {len(p)} of {len(f)} functions" for n, (f, p) in universes.items())
     )
-    result: dict[str, Any] = {"positives": positives}
+    result: dict[str, Any] = {"positives": positives, "held_out": HELD_OUT}
     for mode in ("source", "descriptor"):
         for model in args.models:
             embedder = embedder_for(model)
             writer = embedder_for(model, remote=mode == "descriptor")  # text format only
             edges: list[tuple[float, bool]] = []
-            for fns, pairs in universes.values():
+            unseen: list[tuple[float, bool]] = []
+            for name, (fns, pairs) in universes.items():
+                into = unseen if name == HELD_OUT else edges
                 v = await embed(embedder, [writer.build_input(f) for f in fns], vectors)
                 ids = [f"{i:06d}" for i in range(len(v))]
                 for e in semantic_edges(ids, v, 0.5):  # production's top-3 rule
-                    edges.append((e.weight, (int(e.source), int(e.target)) in pairs))
+                    into.append((e.weight, (int(e.source), int(e.target)) in pairs))
             await embedder.aclose()
             best = pick_threshold(edges, positives)
+            best["heldout"] = score(unseen, held, best["threshold"])
             result.setdefault(mode, {})[model] = best
             print(mode, model, best, flush=True)
     return result

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Sequence
 from typing import Any
 from urllib.parse import urlparse
 
@@ -20,6 +21,7 @@ from axiom.services.embed_service import FALLBACK_TAG, vector_tag
 logger = logging.getLogger(__name__)
 
 COLLECTION_PREFIX = "axiom_fn"
+UPSERT_BATCH = 1000  # under Chroma's maximum batch size
 
 
 META_KEYS = (
@@ -111,18 +113,34 @@ class VectorStore:
         provider: str = "fallback",
     ) -> None:
         """Insert or replace one function's vector."""
-        name = self._name(provider, len(embedding))
-        key = f"{project_id}:{function_id}"
-        meta = _scalar_meta(metadata, project_id)
-        try:
-            col = self._collection(name)
-            if col is not None:
-                col.upsert(ids=[key], embeddings=[embedding], metadatas=[meta])
-                return
-        except Exception as exc:  # noqa: BLE001
-            self._chroma_failed(exc)
-        with self._lock:
-            self._mem.setdefault(name, {})[key] = (_unit(embedding), meta)
+        self.upsert_many(project_id, [(function_id, embedding, metadata)], provider)
+
+    def upsert_many(
+        self,
+        project_id: str,
+        items: Sequence[tuple[str, list[float], dict[str, Any]]],
+        provider: str = "fallback",
+    ) -> None:
+        """Insert or replace many (function_id, vector, metadata) in as few writes as possible."""
+        by_name: dict[str, list[tuple[str, list[float], dict[str, Any]]]] = {}
+        for function_id, embedding, metadata in items:
+            row = (f"{project_id}:{function_id}", embedding, _scalar_meta(metadata, project_id))
+            by_name.setdefault(self._name(provider, len(embedding)), []).append(row)
+        for name, rows in by_name.items():
+            try:
+                col = self._collection(name)
+                if col is not None:
+                    for i in range(0, len(rows), UPSERT_BATCH):
+                        ids, embeddings, metas = zip(*rows[i : i + UPSERT_BATCH], strict=True)
+                        col.upsert(
+                            ids=list(ids), embeddings=list(embeddings), metadatas=list(metas)
+                        )
+                    continue
+            except Exception as exc:  # noqa: BLE001
+                self._chroma_failed(exc)
+            with self._lock:
+                store = self._mem.setdefault(name, {})
+                store.update({key: (_unit(vec), meta) for key, vec, meta in rows})
 
     def query_similar(
         self,
@@ -219,19 +237,26 @@ class VectorStore:
         hits = self.query_similar(project_id, vector, top_k, provider)
         return [(h["function_id"], 1.0 - float(h["distance"])) for h in hits]
 
-    def indexed_ids(self, project_id: str, provider: str) -> set[str]:
-        """Function ids of the project that have a vector under ``provider``."""
+    def indexed_ids(self, project_id: str, provider: str, dim: int | None = None) -> set[str]:
+        """Function ids of the project that have a vector under ``provider``.
+
+        With ``dim`` only vectors of that size count: any other cannot match a query.
+        """
         prefix = f"{project_id}:"
         out: set[str] = set()
         head = f"{COLLECTION_PREFIX}_{provider}_"
+
+        def wanted(name: str) -> bool:
+            return name.startswith(head) and (dim is None or name == f"{head}{dim}")
+
         with self._lock:
             for name, items in self._mem.items():
-                if name.startswith(head):
+                if wanted(name):
                     out.update(k[len(prefix) :] for k in items if k.startswith(prefix))
         if self._chroma() is not None:
             try:
                 for name in self._known_collections():
-                    if name.startswith(head):
+                    if wanted(name):
                         res = self._collection(name).get(
                             where={"project_id": project_id}, include=[]
                         )

@@ -1,6 +1,6 @@
 // api.test.ts — unit tests for API error mapping, 401 notification and detail normalization.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, authEvents, describeError, normalizeClones, normalizeCycles, normalizeDeadCode, normalizeDetail, normalizeHotspots, normalizeModules, normalizeSimilar, normalizeSummary, isNoGraph, request } from "./api";
+import { ApiError, api, authEvents, describeError, normalizeClones, normalizeCycles, normalizeDeadCode, normalizeDetail, normalizeHotspots, normalizeModules, normalizeSimilar, normalizeSummary, isNoGraph, request } from "./api";
 import fixture from "./fixtures/insights-real.json";
 import { cycleEdges } from "./lib/insights";
 
@@ -97,5 +97,22 @@ describe("normalizeSimilar", () => {
     const r = normalizeSimilar([{ function_id: "a", label: "f", similarity: 1.4, risk_score: 0.5 }, { label: "bad" }, null]);
     expect(r).toEqual([{ function_id: "a", label: "f", file_path: "", start_line: 0, similarity: 1, risk_score: 0.5 }]);
     expect(normalizeSimilar({})).toEqual([]);
+  });
+});
+
+describe("search", () => {
+  it("waits for a cold embedding model", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("sessionStorage", { getItem: () => null });
+    vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        setTimeout(() => resolve(new Response(JSON.stringify({ semantic: true, indexed: 0, total: 0, results: [] }))), 90_000);
+      }),
+    ));
+    const answer = expect(api.search("p", "q")).resolves.toMatchObject({ semantic: true });
+    await vi.advanceTimersByTimeAsync(90_000);
+    await answer;
+    vi.useRealTimers();
   });
 });

@@ -1,5 +1,5 @@
 // CodeSearch.tsx — header search by plain-language description; a result opens in the function panel.
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { api, describeError, type SearchResponse } from "../api";
 import { useApp } from "../context";
@@ -56,20 +56,24 @@ function SearchBox({ projectId, onSelect }: { projectId: string; onSelect: (id: 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const latest = useRef(0); // replies can arrive out of order: only the newest one counts
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!query.trim()) return;
+    const mine = ++latest.current;
     setBusy(true);
     setError(null);
     setOpen(true);
     try {
-      setData(await api.search(projectId, query.trim()));
+      const found = await api.search(projectId, query.trim());
+      if (mine === latest.current) setData(found);
     } catch (err) {
+      if (mine !== latest.current) return;
       setData(null);
       setError(describeError(err));
     } finally {
-      setBusy(false);
+      if (mine === latest.current) setBusy(false);
     }
   }
 

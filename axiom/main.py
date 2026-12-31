@@ -68,9 +68,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # Warm the analysis worker (loads the parser).
         from axiom.workers.analysis_worker import get_worker
 
-        get_worker()
+        worker = get_worker()
         yield
         logger.info("AXIOM shutting down.")
+        await worker.aclose()
         await database.engine.dispose()
 
 

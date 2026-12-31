@@ -236,3 +236,20 @@ test("a URL-backed checkbox keeps the click (router updates are not deferred)", 
   expect(await box.evaluate((el: HTMLInputElement) => (el.click(), el.checked))).toBe(true);
   await expect(page).toHaveURL(/tests=1/);
 });
+
+test("code search: a late reply never overwrites a newer one", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/security");
+  const search = page.getByRole("region", { name: "Search code by description" });
+  const input = search.getByLabel("Describe the code you are looking for");
+  const slow = page.waitForResponse((r) => r.url().includes("q=slow"));
+  await input.fill("slow");
+  await input.press("Enter");
+  await input.fill("fast");
+  await input.press("Enter");
+  await expect(search).toContainText("No functions found");
+  await (await slow).finished();
+  await page.waitForTimeout(100); // the stale reply has been handled by now
+  await expect(search).toContainText("No functions found");
+  await expect(search.getByTestId("search-result")).toHaveCount(0);
+});

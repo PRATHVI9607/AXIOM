@@ -61,10 +61,22 @@ PREFIXES: dict[str, tuple[str, str]] = {
 SIMILAR_THRESHOLDS: dict[tuple[str, str], float] = {
     ("nomic-embed-text", "source"): 0.99,
     ("qwen3-embedding:0.6b", "source"): 0.9475,
-    ("embeddinggemma", "source"): 0.9575,
+    ("embeddinggemma", "source"): 0.97,
     ("nomic-embed-text", "descriptor"): 0.975,
     ("qwen3-embedding:0.6b", "descriptor"): 0.95,
     ("embeddinggemma", "descriptor"): 0.9575,
+}
+
+# Other names of the exact weights the thresholds were measured on. Anything else (another size,
+# version or quantisation) is uncalibrated and gets no cut-off.
+MODEL_ALIASES: dict[str, str] = {
+    "nomic-embed-text:latest": "nomic-embed-text",
+    "nomic-embed-text:v1.5": "nomic-embed-text",
+    "nomic-embed-text:137m-v1.5-fp16": "nomic-embed-text",
+    "embeddinggemma:latest": "embeddinggemma",
+    "embeddinggemma:300m": "embeddinggemma",
+    "embeddinggemma:300m-bf16": "embeddinggemma",
+    "qwen3-embedding:0.6b-q8_0": "qwen3-embedding:0.6b",
 }
 
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
@@ -111,11 +123,22 @@ def model_prefixes(model: str) -> tuple[str, str]:
     return PREFIXES.get(family, ("", ""))
 
 
+def input_form(settings: Settings) -> str:
+    """``source`` (full function text, loopback Ollama only) or ``descriptor`` (source-free)."""
+    local = (
+        settings.embed_provider == "ollama"
+        and not settings.air_gapped
+        and is_loopback_url(settings.ollama_url)
+    )
+    return "source" if local else "descriptor"
+
+
 def vector_tag(settings: Settings) -> str:
     """Identity of the configured vector space; names the collection its vectors live in.
 
-    Changes with the provider, the model or the document prefix, so vectors from different
-    spaces are never compared (two models may well share a dimension).
+    Changes with the provider, the model, the document prefix or the input form (source or
+    descriptor), so vectors from different spaces are never
+    compared (two models may well share a dimension).
     """
     if settings.embed_provider == "local" or settings.air_gapped:
         return FALLBACK_TAG
@@ -125,7 +148,8 @@ def vector_tag(settings: Settings) -> str:
         model = settings.ollama_model.removesuffix(":latest")
         prefix = model_prefixes(model)[1]
     slug = re.sub(r"[^A-Za-z0-9.-]", "-", model)[-24:]
-    digest = hashlib.blake2b(f"{model}\0{prefix}".encode(), digest_size=4).hexdigest()
+    space = f"{model}\0{prefix}\0{input_form(settings)}"
+    digest = hashlib.blake2b(space.encode(), digest_size=4).hexdigest()
     return f"{settings.embed_provider}-{slug}-{digest}"
 
 
@@ -161,11 +185,7 @@ class Embedder:
     @property
     def sends_source(self) -> bool:
         """True only when the active provider is a local Ollama that may see raw source."""
-        return (
-            self.provider == "ollama"
-            and not self.settings.air_gapped
-            and is_loopback_url(self.settings.ollama_url)
-        )
+        return self.provider == "ollama" and input_form(self.settings) == "source"
 
     @property
     def tag(self) -> str:
@@ -182,8 +202,9 @@ class Embedder:
         """Calibrated SIMILAR-edge cosine for this model and input form; None if there is none."""
         if self.provider != "ollama":
             return None
-        model = self.settings.ollama_model.removesuffix(":latest")
-        return SIMILAR_THRESHOLDS.get((model, "source" if self.sends_source else "descriptor"))
+        model = self.settings.ollama_model
+        model = MODEL_ALIASES.get(model, model)
+        return SIMILAR_THRESHOLDS.get((model, input_form(self.settings)))
 
     def _client_(self) -> httpx.AsyncClient:
         if self._client is None:

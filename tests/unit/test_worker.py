@@ -1,5 +1,6 @@
 """Analysis worker: incremental merge, hashing skip, discovery, persistence, events."""
 
+import asyncio
 import gc
 
 import numpy as np
@@ -414,6 +415,10 @@ async def test_a_server_analysis_never_disables_gc(worker, tmp_path, monkeypatch
     assert gc.isenabled() and not paused
 
 
+async def _backfilled(worker):
+    await asyncio.gather(*worker._backfills.values())
+
+
 async def test_reanalysis_reindexes_unchanged_files_after_a_model_switch(
     worker, tmp_path, monkeypatch
 ):
@@ -431,6 +436,7 @@ async def test_reanalysis_reindexes_unchanged_files_after_a_model_switch(
         monkeypatch.setattr(worker.embedder, "settings", settings)
         monkeypatch.setattr(worker.store, "settings", settings)
         g, _ = await worker.analyze_paths("switch", [a], full=True)
+        await _backfilled(worker)
         assert worker.store.indexed_ids("switch", worker.embedder.tag) == set(g.nodes)
 
 
@@ -453,11 +459,14 @@ async def test_hash_vectors_from_an_outage_are_replaced_once_the_provider_is_bac
     monkeypatch.setattr(worker.embedder, "embed_query", vec)
     await insert_project("outage")
     g, _ = await worker.analyze_paths("outage", [a])
+    await _backfilled(worker)
     assert worker.store.indexed_ids("outage", worker.embedder.tag) == set()
     sent.clear()
     await worker.analyze_paths("outage", [a])
+    await _backfilled(worker)
     assert sent == ["probe"]  # still down: hashed functions are not redone on every save
     up = True
     await worker.analyze_paths("outage", [a])
+    await _backfilled(worker)
     assert worker.store.indexed_ids("outage", worker.embedder.tag) == set(g.nodes)
     assert worker.store.indexed_ids("outage", "fallback") == set(g.nodes)

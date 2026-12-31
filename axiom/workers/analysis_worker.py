@@ -187,10 +187,14 @@ class AnalysisWorker:
         try:
             yield
         finally:
-            self._writers[project_id] -= 1
-            if not self._writers[project_id]:
-                del self._writers[project_id]
-                self._latest.pop(project_id, None)  # atomic: never wait for a thread here
+            self._release(project_id)
+
+    def _release(self, project_id: str) -> None:
+        self._writers[project_id] -= 1
+        if not self._writers[project_id]:
+            del self._writers[project_id]
+            self._latest.pop(project_id, None)  # atomic: never wait for a thread here
+            self._deleted.discard(project_id)
 
     async def _state(self, project_id: str, *, allow_fresh: bool = False) -> ProjectState:
         """Cached state, else loaded from the DB.
@@ -293,6 +297,8 @@ class AnalysisWorker:
                 self.store.delete_project(project_id)
 
         await loop.run_in_executor(None, delete_vectors)
+        if not self._writers[project_id]:  # nothing left that could write it back
+            self._deleted.discard(project_id)
         await graph_store.delete(project_id)
 
     # ── analysis ────────────────────────────────────────
@@ -372,9 +378,13 @@ class AnalysisWorker:
                 if st.dropped:
                     return
                 vec, provider = cached
-                await loop.run_in_executor(
+                write = loop.run_in_executor(
                     None, self._write_vector, project_id, fn, vec.tolist(), provider
                 )
+                # the thread outlives a cancelled job: it stays a writer until it is done
+                self._writers[project_id] += 1
+                write.add_done_callback(lambda _: self._release(project_id))
+                await asyncio.shield(write)
             except Exception as exc:  # noqa: BLE001 - embedding must not fail the analysis
                 logger.warning("Embedding failed for %s: %s", fn.id, exc)
             finally:
@@ -410,7 +420,7 @@ class AnalysisWorker:
             )
 
         dim = self.embedder.dim
-        if len(await indexed(self.embedder.tag, dim)) == len(current) and dim is not None:
+        if current.keys() <= await indexed(self.embedder.tag, dim) and dim is not None:
             return []
         vector, used = await self.embedder.embed_query("probe")  # never cached
         if used == self.embedder.tag:

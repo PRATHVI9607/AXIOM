@@ -169,7 +169,7 @@ All are off by default, so default output is byte-identical (golden test, eval c
 
 | Switch | What it adds |
 |---|---|
-| `AXIOM_EMBED_PROVIDER=ollama` (default) | Neural embeddings via local Ollama `nomic-embed-text` (`/api/embed` batches). Similar functions panel + `GET /graph/{pid}/function/{fid}/similar`. |
+| `AXIOM_EMBED_PROVIDER=ollama` (default) | Neural embeddings via local Ollama `nomic-embed-text` (`/api/embed` batches). Related functions panel + `GET /graph/{pid}/function/{fid}/similar`. |
 | eBPF tracer running (root, loopback, token) | `TOUCHES_SAME_FILE` / `SHARES_SYSCALL_PATTERN` edges from per-process open paths + syscall histograms |
 | `AXIOM_CROSS_FILE_TAINT=true` | One-hop imported helper sinks + `DATA_FLOWS_TO` edges |
 | `AXIOM_LLM_PATCHES=true` | `qwen2.5-coder:7b` via loopback Ollama for findings the templates can't patch; verified only with a passing property check |

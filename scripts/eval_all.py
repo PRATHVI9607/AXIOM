@@ -84,8 +84,8 @@ def row(
         status = "INSUFFICIENT"
     goal = None
     if group in ("core", "ai") and target is not None and value is not None:
-        enough = lo is not None and (n is None or n >= MIN_N)
-        goal = "met" if enough and lo >= GOAL else "not met"
+        met = lo is not None and lo >= GOAL and (n is None or n >= MIN_N)
+        goal = "met" if met else "not met"
     return {"group": group, "metric": metric, "value": value, "lo": lo, "hi": hi, "n": n,
             "target": target, "status": status, "goal": goal, "note": note}  # fmt: skip
 

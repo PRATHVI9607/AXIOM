@@ -8,6 +8,7 @@ import ctypes
 import functools
 import os
 import shutil
+import stat
 import sys
 import threading
 from collections.abc import Callable, Iterator, Sequence
@@ -34,7 +35,7 @@ class SandboxError(OSError):
 
 
 class PathChanged(RuntimeError):
-    """A path to be granted is no longer the directory that was checked."""
+    """A path to be granted is no longer what was checked."""
 
 
 class _RulesetAttr(ctypes.Structure):
@@ -129,9 +130,12 @@ def _system_paths() -> Iterator[Path]:
     yield Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "git"
 
 
-def _allow(ruleset: int, path: Path, access: int, exact: bool = False) -> None:
-    """Grant `access` beneath `path`. With `exact`, only if `path` still is that very directory:
-    a link put anywhere along it since it was checked raises PathChanged."""
+def _allow(
+    ruleset: int, path: Path, access: int, exact: bool = False, regular: bool = False
+) -> None:
+    """Grant `access` beneath `path`. With `exact`, only if `path` still is that very path:
+    a link put anywhere along it since it was checked raises PathChanged. With `regular`, only
+    if it is a regular file: a rule on a directory would cover everything beneath it."""
     try:
         fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
     except OSError as exc:
@@ -141,7 +145,10 @@ def _allow(ruleset: int, path: Path, access: int, exact: bool = False) -> None:
     try:
         if exact and os.readlink(f"/proc/self/fd/{fd}") != str(path):
             raise PathChanged(f"{path} now leads elsewhere")
-        if not os.path.isdir(fd):
+        mode = os.fstat(fd).st_mode
+        if regular and not stat.S_ISREG(mode):
+            raise PathChanged(f"{path} is not a regular file")
+        if not stat.S_ISDIR(mode):
             access &= _FILE_ONLY
         rule = _PathBeneathAttr(access, fd)
         _syscall(
@@ -155,7 +162,7 @@ def _allow(ruleset: int, path: Path, access: int, exact: bool = False) -> None:
         os.close(fd)
 
 
-def _restrict_current_thread(read: Sequence[Path]) -> None:
+def _restrict_current_thread(read: Sequence[Path], files: Sequence[Path]) -> None:
     attr = _RulesetAttr(*_rights())  # everything handled, and no network rule: all denied
     ruleset = _create_ruleset(attr)
     try:
@@ -163,6 +170,8 @@ def _restrict_current_thread(read: Sequence[Path]) -> None:
             _allow(ruleset, path, _READ)
         for path in read:
             _allow(ruleset, path, _READ, exact=True)
+        for path in files:
+            _allow(ruleset, path, _READ_FILE, exact=True, regular=True)
         _allow(ruleset, Path(os.devnull), _READ_FILE | _WRITE_FILE)
         _allow(ruleset, Path("/dev/urandom"), _READ_FILE)
         if _libc().prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
@@ -172,11 +181,12 @@ def _restrict_current_thread(read: Sequence[Path]) -> None:
         os.close(ruleset)
 
 
-def run_sandboxed(fn: Callable[[], T], read: Sequence[Path]) -> T:
-    """`fn()` in a fresh thread that may read only `read` and system code, write nothing, and
-    open no network connection or socket outside itself.
+def run_sandboxed(fn: Callable[[], T], read: Sequence[Path], files: Sequence[Path] = ()) -> T:
+    """`fn()` in a fresh thread that may read only `read`, `files` and system code, write
+    nothing, and open no network connection or socket outside itself.
 
-    `read` must hold resolved paths, as checked by the caller: PathChanged if one no longer is.
+    `read` and `files` (regular files, each granted alone) must hold resolved paths, as checked
+    by the caller: PathChanged if one no longer is.
     The thread is never reused, because a restriction cannot be lifted. Raises SandboxError if
     the sandbox cannot be set up: `fn` never runs unconfined.
     """
@@ -187,7 +197,7 @@ def run_sandboxed(fn: Callable[[], T], read: Sequence[Path]) -> T:
     def target() -> None:
         try:
             try:
-                _restrict_current_thread(read)
+                _restrict_current_thread(read, files)
             except OSError as exc:
                 raise SandboxError(exc.errno, f"cannot sandbox: {exc}") from exc
             result.append(context.run(fn))

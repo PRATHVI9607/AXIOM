@@ -41,8 +41,8 @@ With auth on, the dashboard uses the GitHub OAuth flow and CI uses API keys
 - **Multi-tenant deployments need Landlock** (Linux 5.13+, `landlock` in
   `/sys/kernel/security/lsm`; container seccomp profiles must allow its system calls). With auth
   on, `POST /insights/{id}/impact` with `base` runs git and parses the repository in a sandbox
-  that can read only the project directory, its git directory and system code, write nothing and open
-  no connection, so links swapped in during a request lead nowhere. It answers 501 to `base`
+  that can read only the project directory, its git directory, the `.gitignore` and `.gitattributes`
+  files of the directories above it, and system code; it writes nothing and opens no connection, so links swapped in during a request lead nowhere. It answers 501 to `base`
   when Landlock or `AXIOM_ALLOWED_ROOTS` is missing, on any bind address.
 - Server-side git ignores `GIT_*` variables. If it reports "dubious ownership", set
   `safe.directory` in `/etc/gitconfig` or the server user's `~/.gitconfig`.

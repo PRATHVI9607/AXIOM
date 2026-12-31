@@ -204,6 +204,16 @@ async def get_clones(
     )
 
 
+def _rule_files(root: Path, work_tree: Path) -> list[Path]:
+    """The `.gitignore` and `.gitattributes` git applies to `root` from the directories above it.
+
+    Links are left out: git does not follow them in a work tree.
+    """
+    above = [d for d in root.parents if d.is_relative_to(work_tree)]
+    found = (d / name for d in above for name in (".gitignore", ".gitattributes"))
+    return [p for p in found if p.is_file() and not p.is_symlink()]
+
+
 def _unusable(base: str, exc: RuntimeError) -> HTTPException:
     """422 for a `base` git cannot compare with; the details go to the log only."""
     logger.info("impact vs %r failed: %s", base, exc)
@@ -226,8 +236,9 @@ async def post_impact(
     changed source file means `run_all`, with the `reason`.
 
     With auth on, everything that reads the project for `base` runs in a Landlock sandbox
-    limited to the project root and its git data; 501 if the server cannot provide one. With auth
-    off there is a single local user and nobody to protect from.
+    limited to the project root, its git data and the ignore and attribute files above it; 501 if
+    the server cannot provide one.
+    With auth off there is a single local user and nobody to protect from.
     """
     no_sandbox = HTTPException(status.HTTP_501_NOT_IMPLEMENTED, NO_SANDBOX_REASON)
     # behind a reverse proxy a multi-user server listens on loopback: auth is what tells
@@ -248,7 +259,7 @@ async def post_impact(
             except RuntimeError as exc:
                 raise _unusable(body.base, exc) from exc
             with untrusted_repo():  # not pinned: discovery visits submodules too
-                functions, graph = load_project(Path(root), failed=failed)
+                functions, graph = load_project(Path(root), failed=failed, canonical_root=True)
         else:
             graph, functions = snapshot
             changes = dict.fromkeys(body.changed_files)  # names only: no lines, no old source
@@ -293,7 +304,8 @@ async def post_impact(
         try:
             # not the work tree: it can be a parent holding other users' directories
             grant = [Path(root), repo.git_dir, repo.common_dir]
-            return sandbox.run_sandboxed(lambda: compute(repo), grant)
+            rules = _rule_files(Path(root), repo.work_tree)  # else the file set differs
+            return sandbox.run_sandboxed(lambda: compute(repo), grant, files=rules)
         except sandbox.PathChanged as exc:
             raise _unusable(body.base, exc) from exc
         except sandbox.SandboxError as exc:

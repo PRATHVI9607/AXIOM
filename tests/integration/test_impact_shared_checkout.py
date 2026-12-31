@@ -10,7 +10,7 @@ import pytest
 
 from axiom.api import insights as api
 from axiom.core import sandbox
-from axiom.services import scan_cache
+from axiom.services import ast_service, scan_cache
 from tests.conftest import write_files
 from tests.unit.test_cli_insights import _git
 
@@ -60,10 +60,13 @@ def test_sandbox_grants_only_the_project_and_its_git_data(checkout, monkeypatch)
     granted: list[list[Path]] = []
     real = sandbox.run_sandboxed
     monkeypatch.setattr(
-        sandbox, "run_sandboxed", lambda fn, read: granted.append(list(read)) or real(fn, read)
+        sandbox,
+        "run_sandboxed",
+        lambda fn, read, files: granted.append([*read, *files]) or real(fn, read, files),
     )
     post(base="HEAD")
-    assert granted == [[srv / "alice", srv / ".git", srv / ".git"]]
+    rules = [srv / ".gitignore", srv / ".gitattributes"]
+    assert granted == [[srv / "alice", srv / ".git", srv / ".git", *rules]]
 
 
 def test_link_swapped_to_a_sibling_project_reads_nothing(checkout, monkeypatch):
@@ -121,3 +124,37 @@ def test_project_ignored_by_the_checkout(checkout):
     _git(srv, "add", ".gitignore")
     _git(srv, "commit", "-q", "-m", "ignore alice")
     assert _summary(post(changed_files=["m.py"], base="HEAD")) == (["test_mine"], [], False)
+
+
+def test_ignore_rules_above_the_project_apply_in_the_sandbox(checkout, monkeypatch):
+    """The sandboxed run parses the files normal analysis would, and still reads no sibling."""
+    srv, post = checkout
+    write_files(srv, {".gitignore": "*~\ngen/\n"})
+    write_files(srv / "alice", {"gen/out.py": "def generated():\n    return 1\n"})
+    real = ast_service.collect_source_files
+    normal = real(str(srv / "alice"), canonical_root=True)
+    assert str(srv / "alice" / "gen" / "out.py") not in normal
+
+    sandboxed: list[list[str]] = []
+    refused: list[str] = []
+
+    def record(root, *args, **kw):
+        files = real(root, *args, **kw)
+        sandboxed.append(files)
+        try:
+            (srv / "settings.toml").read_text()
+        except PermissionError:
+            refused.append("settings.toml")
+        return files
+
+    monkeypatch.setattr(ast_service, "collect_source_files", record)
+    post(base="HEAD")
+    assert sandboxed == [normal] and refused == ["settings.toml"]
+
+
+def test_a_directory_in_place_of_an_ignore_file_is_not_opened_up(checkout):
+    srv, _ = checkout
+    (srv / ".gitignore").unlink()
+    write_files(srv / ".gitignore", {"other.py": "x = 1\n"})
+    with pytest.raises(sandbox.PathChanged):
+        sandbox.run_sandboxed(lambda: None, [], files=[srv / ".gitignore"])

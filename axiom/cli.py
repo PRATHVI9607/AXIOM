@@ -1562,10 +1562,12 @@ def load_project(
     jobs: int = 1,
     use_cache: bool = False,
     failed: list[tuple[str, str]] | None = None,
+    canonical_root: bool = False,
 ) -> tuple[list[Any], Any]:
     """Parse every source file under `root` (tests included: test-only callers keep code alive).
 
     Files that could not be scanned are appended to `failed` as (path, reason).
+    `canonical_root`: see `collect_source_files`.
     """
     from axiom.services.ast_service import collect_source_files
     from axiom.services.gnn_service import get_gnn
@@ -1573,7 +1575,7 @@ def load_project(
 
     test_of = {
         p: is_test_path(r.relative_to(root).as_posix())
-        for p in collect_source_files(str(root))
+        for p in collect_source_files(str(root), canonical_root=canonical_root)
         if (r := Path(p).resolve()).is_relative_to(root)
     }  # a symlink pointing outside the project is skipped
     tasks = [(p, False, t) for p, t in test_of.items()]

@@ -10,9 +10,11 @@ from typing import Any, NamedTuple
 
 from axiom.services.ast_service import ParsedFunction
 from axiom.services.module_paths import split_target
+from axiom.services.resolve_cache import Keys, Tracked, TrackedSet
 
 _MAX_DEPTH = 8
 _ATTR_RE = re.compile(r"\.\s*(\w+)")
+_DECORATED_RE = re.compile(r"\n[ \t]+@[A-Za-z_]")
 _OWNER_RE = re.compile(r"\b(\w+)\.")
 _SELF_SET_RE = re.compile(r"\bself\.\w+\s*[:=,)]")
 _PROPERTY = ("property", "cached_property", "abc.abstractproperty", "functools.cached_property")
@@ -51,31 +53,47 @@ class Frame(NamedTuple):
 
 
 # Child fields that can hold something this module reads: `ctx`, operators and names cannot.
-_LEAF_FIELDS = frozenset({"ctx", "op", "ops", "id", "attr", "arg", "name", "kind", "asname"})
+_LEAF_FIELDS = frozenset(
+    {"ctx", "op", "ops", "id", "attr", "arg", "name", "kind", "asname", "type_comment"}
+)
 _FIELDS: dict[type, tuple[str, ...]] = {}
+# The node types some pass reads; the others are only walked through.
+_KEPT = frozenset(
+    {
+        *_SCOPES, ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.For, ast.AsyncFor,
+        ast.comprehension, ast.withitem, ast.Import, ast.ImportFrom, ast.Yield, ast.Return,
+        ast.Call, ast.With, ast.AsyncWith, ast.Attribute,
+    }
+)  # fmt: skip
+_SKIPPED = frozenset(
+    {ast.Name, ast.Constant, ast.Pass, ast.alias, ast.Break, ast.Continue, str, int, bytes}
+)
 
 
 def _walk(node: ast.AST) -> list[ast.AST]:
-    """Nodes of a body, without the bodies of nested functions and classes (hand-rolled:
-    `ast.iter_child_nodes` costs several times as much, and this is the hot loop)."""
+    """The `_KEPT` nodes of a body, without the bodies of nested functions and classes
+    (hand-rolled: `ast.iter_child_nodes` costs several times as much, in the hot loop)."""
     out: list[ast.AST] = []
     todo: list[Any] = [*node.body, node.args] if isinstance(node, _Def) else [node]
     while todo:
         n = todo.pop()
-        out.append(n)
         kind = type(n)
-        if kind in _SCOPES:
-            if kind is not ast.Lambda:
-                todo += n.decorator_list  # evaluated in the enclosing function
-            continue
+        if kind in _KEPT:
+            out.append(n)
+            if kind in _SCOPES:
+                if kind is not ast.Lambda:
+                    todo += n.decorator_list  # evaluated in the enclosing function
+                continue
         fields = _FIELDS.get(kind)
         if fields is None:
             fields = _FIELDS[kind] = tuple(f for f in kind._fields if f not in _LEAF_FIELDS)
         for name in fields:
             value = getattr(n, name, None)
             if type(value) is list:
-                todo += [v for v in value if isinstance(v, ast.AST)]
-            elif isinstance(value, ast.AST):
+                for child in value:
+                    if child is not None and type(child) not in _SKIPPED:
+                        todo.append(child)
+            elif value is not None and type(value) not in _SKIPPED:
                 todo.append(value)
     return out
 
@@ -148,7 +166,6 @@ class TypeFlow:
         self.returns: dict[tuple[int, Value | None], Value | None] = {}
         self.attrs: dict[tuple[str, str], dict[str, list[tuple[int, str, Any]]]] = {}
         self.active: set[Any] = set()
-        self.current = ""  # the dependency-graph node being worked for (`self.r.reads`)
         self.known: dict[tuple[Any, ...], Value | None] = {}
         self.modules: dict[tuple[str, str], list[str]] = {}
         self.names: dict[tuple[str, str], Value | None] = {}
@@ -168,24 +185,22 @@ class TypeFlow:
                 self.members_of.setdefault((f.file_path, f.class_name), []).append(i)
                 if self.is_property(i):
                     self.properties.add(f.function_name)
+        if resolver.tracking:
+
+            r, names = resolver, Keys("?N ")
+            self.method_names = TrackedSet(self.method_names, r, names)
+            self.function_names = TrackedSet(self.function_names, r, names)
+            self.properties = TrackedSet(self.properties, r, names)
+            self.cached = TrackedSet(self.cached, r, names)
+            self.members_of = Tracked(self.members_of, r, names)
 
     def is_property(self, j: int) -> bool:
         return any(d.lstrip("@") in _PROPERTY for d in self.functions[j].decorators)
 
     # ── dependencies ────────────────────────────────────
-    def reading(self, node: str) -> str:
-        """Note that the current node depends on `node` (a function id, or the name of a
-        memoised fact), then work on its behalf; returns the node to restore. Callers enter
-        before looking at a memo, so a hit records the dependency too."""
-        previous = self.current
-        if previous != node:
-            self.r.reads.setdefault(previous, set()).add(node)
-            self.current = node
-        return previous
-
     def touch(self, i: int) -> None:
         """Note that the current node depends on the body of function `i`."""
-        self.r.reads.setdefault(self.current, set()).add(self.functions[i].id)
+        self.r.note(self.functions[i].id)
 
     # ── parsing ─────────────────────────────────────────
     def tree(self, i: int) -> _Def | None:
@@ -223,6 +238,9 @@ class TypeFlow:
 
     # ── names ───────────────────────────────────────────
     def module(self, path: str, name: str) -> list[str]:
+        if self.r.tracking:  # before the memo, which would hide the lookup
+            for part in name.split("."):
+                self.r.note(f"?M {part}")
         if (path, name) not in self.modules:
             self.modules[(path, name)] = sorted(self.r.modules.files(name, "python", path))
         return self.modules[(path, name)]
@@ -231,11 +249,11 @@ class TypeFlow:
         """What the module-level `name` of file `path` is."""
         if depth > _MAX_DEPTH:
             return None
-        previous = self.reading(f"n{path}\0{name}")
+        previous = self.r.reading(f"n{path}\0{name}")
         if (path, name) not in self.names:
             self.names[(path, name)] = None  # cuts import cycles
             self.names[(path, name)] = self.find(path, name, depth)
-        self.current = previous
+        self.r.seen = previous
         return self.names[(path, name)]
 
     def find(self, path: str, name: str, depth: int) -> Value | None:
@@ -323,9 +341,9 @@ class TypeFlow:
             return Value("inst" if name == "self" else "class", f.file_path, f.class_name)
         if at is None:
             return self.lookup(f.file_path, name)
-        previous = self.reading(f"v{at.fn}\0{name}")
+        previous = self.r.reading(f"v{self.functions[at.fn].id}\0{name}")
         found = self.bound(at, name)
-        self.current = previous
+        self.r.seen = previous
         return found
 
     def bound(self, at: Frame, name: str) -> Value | None:
@@ -503,13 +521,13 @@ class TypeFlow:
         ancestors = self.r.mro("python", base.where, base.name)
         for where, cls in [(base.where, base.name), *((w, c) for w, c, _ in ancestors)]:
             if sites := self.attributes(where, cls).get(name):
-                return self.agreed(sites)
+                return self.agreed(sites, f"s{where}\0{cls}\0{name}")
         return None
 
     def attributes(self, path: str, cls: str) -> dict[str, list[tuple[int, str, Any]]]:
-        previous = self.reading(f"a{path}\0{cls}")
+        previous = self.r.reading(f"a{path}\0{cls}")
         found = self.collect_attributes(path, cls)
-        self.current = previous
+        self.r.seen = previous
         return found
 
     def collect_attributes(self, path: str, cls: str) -> dict[str, list[tuple[int, str, Any]]]:
@@ -533,10 +551,10 @@ class TypeFlow:
             self.attrs[(path, cls)] = out
         return self.attrs[(path, cls)]
 
-    def agreed(self, sites: list[tuple[int, str, Any]]) -> Value | None:
-        previous = self.reading(f"s{id(sites)}")
+    def agreed(self, sites: list[tuple[int, str, Any]], node: str) -> Value | None:
+        previous = self.r.reading(node)
         found = self.agree(sites)
-        self.current = previous
+        self.r.seen = previous
         return found
 
     def agree(self, sites: list[tuple[int, str, Any]]) -> Value | None:
@@ -603,9 +621,9 @@ class TypeFlow:
         return found.pop() if len(found) == 1 else None
 
     def result(self, j: int, owner: Value | None, unwrap: bool = False) -> Value | None:
-        previous = self.reading(self.functions[j].id)
+        previous = self.r.reading(self.functions[j].id)
         found = self.returned(j, owner, unwrap)
-        self.current = previous
+        self.r.seen = previous
         return found
 
     def returned(self, j: int, owner: Value | None, unwrap: bool) -> Value | None:
@@ -683,9 +701,9 @@ class TypeFlow:
                 made = self.attribute(made, part)
         if made is None or made.kind != "func":
             return None
-        previous = self.reading(self.functions[made.name].id)
+        previous = self.r.reading(self.functions[made.name].id)
         found = self.declared(made.name, factory)
-        self.current = previous
+        self.r.seen = previous
         return found
 
     def declared(self, j: int, factory: bool) -> Value | None:
@@ -735,7 +753,13 @@ class TypeFlow:
         """Cheap test: can typing this body add anything the name-based pass did not?"""
         f = self.functions[i]
         source = f.source_text
-        if "@" in source and ("def " in source[source.find("@") :]):
+        if self.r.tracking:  # set operations below do not go through `__contains__`
+            for name in (*_ATTR_RE.findall(source), *_OWNER_RE.findall(source)):
+                self.r.note(f"?N {name}")
+            for name, _ in f.call_refs:
+                self.r.note(f"?N {name}")
+            self.r.note("?N __enter__")
+        if _DECORATED_RE.search(source):  # a nested definition with a decorator
             return True
         done = {
             self.functions[t].function_name
@@ -759,7 +783,6 @@ class TypeFlow:
 
     def run(self, i: int) -> None:
         """Link what the types of function `i`'s receivers prove."""
-        self.current = f"L{self.functions[i].id}"
         if not self.wanted(i) or (frame := self.frame(i)) is None:
             return
         called: set[int] = set()

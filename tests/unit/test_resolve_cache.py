@@ -68,11 +68,40 @@ def test_cached_runs_equal_cold_runs_through_edits(
     assert ("go", "Other.save") in edited[1]
     assert edited == _graph(project, use_cache=False)
 
-    # a new definition can change any lookup: everything is resolved again
-    make.write_text(make.read_text() + "\n\ndef extra():\n    pass\n", encoding="utf-8")
+    # a new definition: only functions that looked its name up are resolved again
+    make.write_text(make.read_text() + "\n\ndef unrelated():\n    pass\n", encoding="utf-8")
     resolved.clear()
-    assert _graph(project, use_cache=True) == _graph(project, use_cache=False)
-    assert "run" in resolved
+    edited = _graph(project, use_cache=True)
+    assert set(resolved) == {"unrelated"}
+    assert edited == _graph(project, use_cache=False)
+
+
+@pytest.mark.parametrize(
+    ("file", "old", "new"),
+    [
+        ("lib.py", "class Other:", "def save():\n    pass\n\n\nclass Other:"),  # same name added
+        ("lib.py", "    def save(self):\n        return 1", "    pass"),  # override removed
+        (
+            "use.py",
+            "def go():",
+            "def helper():\n    pass\n\n\ndef go():\n    helper()\n    later()",
+        ),
+        ("make.py", "def make():", "def later():\n    pass\n\n\ndef make():"),  # a miss appears
+        ("lib.py", "class Disk(Base):", "class Disk:"),  # a base goes away
+    ],
+)
+def test_added_and_removed_definitions_reach_the_functions_that_looked(
+    project: Path, file: str, old: str, new: str
+) -> None:
+    use = project / "use.py"
+    use.write_text(use.read_text() + "    later()\n", encoding="utf-8")  # defined nowhere yet
+    before = _graph(project, use_cache=True)
+    path = project / file
+    path.write_text(path.read_text().replace(old, new), encoding="utf-8")
+    edited = _graph(project, use_cache=True)
+    assert edited == _graph(project, use_cache=False)
+    path.write_text(path.read_text().replace(new, old), encoding="utf-8")
+    assert _graph(project, use_cache=True)[1] == before[1]
 
 
 def test_an_edit_to_an_abstract_body_reaches_its_callers(project: Path) -> None:

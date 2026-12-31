@@ -7,9 +7,10 @@ Prints wall seconds for four scenarios, once pinned to one CPU (taskset -c 0) an
 
 Speed gate against main (django, one CPU, user+sys): jobs8-warm and warm+touch at most +3%;
 a cold run may cost up to +26% (owner's decision, for call-graph recall). The call resolver's
-links are cached per function (`axiom/services/resolve_cache.py`). Known misses of the gate, last
-measured on django: a run after adding or removing a definition resolves everything again (+95%),
-and a cold run costs +39% (+48% when it fills the cache).
+links are cached per function (`axiom/services/resolve_cache.py`), with the names each one looked
+up, so an edit resolves again only what it can change. Last measured on django, in user-space
+instructions against main: warm -12%, body edit -2%, added definition -3%, cold without cache +26%.
+Known miss: a cold run that fills the cache costs +38%.
 """
 
 from __future__ import annotations

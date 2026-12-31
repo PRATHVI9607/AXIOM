@@ -1,6 +1,6 @@
 {
- "date": "2026-12-31",
- "axiom_commit": "45835d0",
+ "date": "2027-01-01",
+ "axiom_commit": "87ee5cb",
  "model": "qwen2.5-coder:7b",
  "findings": 21,
  "not_asked": {
@@ -20,6 +20,13 @@
   "hi": 1.0,
   "k": 0,
   "n": 0
+ },
+ "verified_of_asked": {
+  "value": 0.0,
+  "lo": 0.0,
+  "hi": 0.2775401687666166,
+  "k": 0,
+  "n": 10
  },
  "gated": {
   "value": 0.7,
@@ -156,7 +163,7 @@
    "checkable": false,
    "outcome": "rejected",
    "rejected_by": "not one function with the same name, signature and decorators",
-   "seconds": 127.1,
+   "seconds": 143.8,
    "property_check": null
   },
   {
@@ -169,8 +176,8 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 87.3,
-   "property_check": "skipped"
+   "seconds": 106.3,
+   "property_check": "skipped: function is not pure (uses module globals, I/O or a non-allowlisted import)"
   },
   {
    "repo": "Vulnerable-Flask-App",
@@ -182,8 +189,8 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 48.7,
-   "property_check": "skipped"
+   "seconds": 65.0,
+   "property_check": "skipped: this fix changes behaviour on purpose"
   },
   {
    "repo": "PyGoat",
@@ -195,8 +202,8 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 59.0,
-   "property_check": "skipped"
+   "seconds": 76.4,
+   "property_check": "skipped: this fix changes behaviour on purpose"
   },
   {
    "repo": "PyGoat",
@@ -221,8 +228,8 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 60.7,
-   "property_check": "skipped"
+   "seconds": 94.5,
+   "property_check": "skipped: function is not pure (uses module globals, I/O or a non-allowlisted import)"
   },
   {
    "repo": "PyGoat",
@@ -234,8 +241,8 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 37.7,
-   "property_check": "skipped"
+   "seconds": 59.3,
+   "property_check": "skipped: this fix changes behaviour on purpose"
   },
   {
    "repo": "PyGoat",
@@ -247,8 +254,8 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 65.0,
-   "property_check": "skipped"
+   "seconds": 89.5,
+   "property_check": "skipped: this fix changes behaviour on purpose"
   },
   {
    "repo": "PyGoat",
@@ -273,7 +280,7 @@
    "checkable": false,
    "outcome": "rejected",
    "rejected_by": "not one function with the same name, signature and decorators",
-   "seconds": 76.0,
+   "seconds": 90.9,
    "property_check": null
   },
   {
@@ -286,8 +293,8 @@
    "checkable": false,
    "outcome": "unverified",
    "rejected_by": null,
-   "seconds": 65.2,
-   "property_check": "skipped"
+   "seconds": 92.4,
+   "property_check": "skipped: function is not pure (uses module globals, I/O or a non-allowlisted import)"
   },
   {
    "repo": "PyGoat",

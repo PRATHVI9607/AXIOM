@@ -1301,15 +1301,16 @@ class _Resolver:
         if target is None:
             return None
         cands_all = self.by_name.get((lang, name), [])  # module alias or imported symbol
-        mod = f.imports.get(recv) or target
         python = lang == "python"
+        mod = f.imports.get(recv) or target
         if python and recv not in f.imports:
             mod = target + recv[len(head) :]  # `pkg.sub`, not just `pkg`
         if self.in_module(i, cands_all, mod):  # `recv` names a module
             hit = self.attributes(i, cands_all, mod)
+        elif python and recv not in f.imports:
+            hit = []  # some object reached from a module: its type decides, never its name
         else:  # a symbol of one: an instance or a class, whose methods are fair
-            owner = split_target(f.imports.get(recv) or target)[0]
-            hit = self.in_module(i, cands_all, owner)
+            hit = self.in_module(i, cands_all, split_target(f.imports.get(recv) or target)[0])
             if python:  # an object's attribute is never its module's function
                 hit = [j for j in hit if self.functions[j].class_name]
         return hit, IMPORT  # external module: nothing to link
@@ -1378,12 +1379,15 @@ class _Resolver:
             for k in self.visible(i, self.overrides(j)):
                 self.link(i, [k], IMPORT, kind=kind)
 
-    def typed_link(self, i: int, cands: list[int], kind: str, declared: bool = True) -> None:
+    def typed_link(
+        self, i: int, cands: list[int], kind: str, declared: bool = True, virtual: bool = True
+    ) -> None:
         """An edge type propagation proved: the receiver's class is inferred, so never exact."""
         cands = self.visible(i, cands)
         linked = cands if declared else [j for j in cands if not _is_stub(self.functions[j])]
         self.link(i, linked, IMPORT, kind=kind)
-        self.dispatch(i, cands, kind)
+        if virtual:  # not for `Foo()`, which is exactly a Foo
+            self.dispatch(i, cands, kind)
 
     def constructs(self, i: int, name: str, recv: str) -> None:
         """`Foo()` / `mod.Foo()` / `new Foo()` runs Foo's initialiser, when Foo is surely it."""

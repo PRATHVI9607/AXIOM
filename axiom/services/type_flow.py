@@ -29,6 +29,16 @@ class Value(NamedTuple):
     kind: str
     where: str
     name: Any
+    built: bool = False  # constructed here by name: exactly this class, never a subclass
+
+    def __eq__(self, other: object) -> bool:  # `built` does not make it another type
+        return isinstance(other, Value) and self[:3] == other[:3]
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+    def __hash__(self) -> int:
+        return hash(self[:3])
 
 
 class Frame(NamedTuple):
@@ -288,7 +298,7 @@ class TypeFlow:
         at: Frame | None = frame
         while at is not None and name not in at.bindings:
             at = at.outer
-        if f.class_name and name in ("self", "cls"):
+        if f.class_name and name in ("self", "cls") and self.is_receiver(at, name):
             return Value("inst" if name == "self" else "class", f.file_path, f.class_name)
         if at is None:
             return self.lookup(f.file_path, name)
@@ -318,6 +328,14 @@ class TypeFlow:
             return value
         finally:
             self.active.discard(key)
+
+    def is_receiver(self, frame: Frame | None, name: str) -> bool:
+        """`name` is the method's own first parameter, not a local or another argument."""
+        if frame is None:
+            return True
+        args = [*frame.node.args.posonlyargs, *frame.node.args.args]
+        hows = {how for how, _ in frame.bindings[name]}
+        return bool(args) and args[0].arg == name and hows <= {"param", "ann"}
 
     def binding(self, frame: Frame, name: str, how: str, what: Any) -> Value | None:
         path = self.functions[frame.fn].file_path
@@ -380,7 +398,9 @@ class TypeFlow:
         if isinstance(node, ast.Name):
             return self.name(frame, node.id)
         if isinstance(node, ast.Attribute):
-            return self.attribute(self.expr(frame, node.value), node.attr)
+            return self.submodule(frame, node) or self.attribute(
+                self.expr(frame, node.value), node.attr
+            )
         if isinstance(node, ast.Call):
             return self.call(frame, node)
         if isinstance(node, (ast.Await, ast.NamedExpr)):
@@ -390,6 +410,15 @@ class TypeFlow:
             found = {self.expr(frame, p) for p in parts} - {None}
             return found.pop() if len(found) == 1 else None
         return None
+
+    def submodule(self, frame: Frame, node: ast.Attribute) -> Value | None:
+        """`pkg.sub` under `import pkg.sub`, where `pkg/__init__.py` has nothing to index."""
+        head, _, rest = _dotted(node).partition(".")
+        path = self.functions[frame.fn].file_path
+        target = self.r.imports.get(path, {}).get(head)
+        if target is None or head in frame.bindings or not self.module(path, f"{target}.{rest}"):
+            return None
+        return Value("module", path, f"{target}.{rest}")
 
     def call(self, frame: Frame, node: ast.Call) -> Value | None:
         func = node.func
@@ -403,7 +432,8 @@ class TypeFlow:
         if made is None:
             return None
         if made.kind == "class":
-            return Value("inst", made.where, made.name)
+            built = _dotted(func).rsplit(".", 1)[-1] == made.name
+            return Value("inst", made.where, made.name, built)
         if made.kind == "func":
             owner = self.expr(frame, func.value) if isinstance(func, ast.Attribute) else None
             return self.result(made.name, owner)
@@ -695,7 +725,7 @@ class TypeFlow:
             if base and base.kind in ("inst", "class", "super"):
                 found = self.member(base, node.attr)[:1]
                 if found and (base.kind != "class" or not self.is_property(found[0])):
-                    self.r.typed_link(i, found, "REF")
+                    self.r.typed_link(i, found, "REF", virtual=not base.built)
                 return
         if isinstance(node.value, ast.Name) and node.value.id in self.cached:
             owner = self.expr(frame, node.value)
@@ -724,7 +754,7 @@ class TypeFlow:
                 base = self.expr(frame, func.value)
                 if base and base.kind in ("inst", "class", "super"):
                     found = self.member(base, func.attr)
-                    self.r.typed_link(i, found, "CALLS")
+                    self.r.typed_link(i, found, "CALLS", virtual=not base.built)
                     return
                 value = self.attribute(base, func.attr)
         else:

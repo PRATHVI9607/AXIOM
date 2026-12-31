@@ -237,18 +237,18 @@ def test_reexports_self_rebinding_and_sent_values_are_typed(tmp_path: Path) -> N
 
 @pytest.mark.parametrize(
     "call",
-    ["lib.registry.clear()", "lib.fetch().json().get()"],
-    ids=["module attribute object", "call chain"],
+    ["lib.registry.clear()", "lib.fetch().json().get()", "lib.proxy.session.save()"],
+    ids=["module attribute object", "call chain", "object reached from a module"],
 )
 def test_attribute_call_on_an_object_never_binds_a_module_function(
     tmp_path: Path, call: str
 ) -> None:
     lib = (
         "registry = {}\n\n\ndef clear():\n    pass\n\n\ndef get():\n    pass\n\n\n"
-        "def fetch():\n    pass\n"
+        "def fetch():\n    pass\n\n\nclass Globals:\n    def save(self):\n        pass\n"
     )
     edges = _edges(tmp_path, {"lib.py": lib, "use.py": f"import lib\n\n\ndef go():\n    {call}\n"})
-    assert ("go", "clear") not in edges and ("go", "get") not in edges
+    assert not {callee for _, callee in edges} & {"clear", "get", "Globals.save"}
 
 
 def test_attribute_call_on_a_module_still_binds_its_function(tmp_path: Path) -> None:
@@ -259,3 +259,55 @@ def test_attribute_call_on_a_module_still_binds_its_function(tmp_path: Path) -> 
         "use.py": "import pkg.sub\n\n\ndef go():\n    pkg.sub.clear()\n",
     }
     assert _edges(tmp_path, files)[("go", "clear")][0] == "CALLS"
+
+
+WRONG = """\\
+import pkg.ds
+
+
+class Base:
+    def check(self):
+        raise NotImplementedError
+
+
+class Sub(Base):
+    def check(self):
+        return 1
+
+
+class Client:
+    def __init__(self):
+        pass
+
+
+class App:
+    client_class = None
+
+    def make(self):
+        cls = self.client_class
+        return cls()
+
+
+def constructed():
+    base = Base()
+    ref = base.check
+
+
+def chained():
+    pkg.ds.Range().to_header()
+"""
+
+
+def test_edges_that_cannot_happen_are_not_linked(tmp_path: Path) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/__init__.py").write_text("")
+    files = {
+        "pkg/ds.py": "class Range:\n    def to_header(self):\n        pass\n",
+        "pkg/agent.py": "class Agent:\n    def to_header(self):\n        pass\n",
+        "use.py": WRONG,
+    }
+    edges = _edges(tmp_path, files)
+    assert ("App.make", "App.__init__") not in edges  # a local `cls` is not the class
+    assert ("constructed", "Sub.check") not in edges  # `Base()` is exactly a Base
+    assert ("chained", "Agent.to_header") not in edges
+    assert edges[("chained", "Range.to_header")][0] == "CALLS"

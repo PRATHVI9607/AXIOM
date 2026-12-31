@@ -1302,6 +1302,7 @@ def test_impact(
     or fixture in a file
     that has tests of its own selects those tests when nothing refers to it.
     """
+    is_test = functools.cache(is_test)  # asked per unit, answered per path
     index = {f.id: i for i, f in enumerate(functions)}
     files = _Files(root)
     paths = {f.file_path for f in functions}

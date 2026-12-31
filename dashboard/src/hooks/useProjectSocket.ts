@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { authEvents } from "../api";
 import { backoffDelay } from "../lib/backoff";
-import { parseEvent, type Stage } from "../lib/events";
+import { closeAction, parseEvent, type Stage } from "../lib/events";
 import { getToken } from "../lib/session";
 
 export interface SocketState {
@@ -15,7 +15,7 @@ export interface SocketState {
   failure: { id: number; error: string } | null;
   /** Set when an analysis finished but some files could not be read or parsed. */
   skipped: { id: number; count: number } | null;
-  /** Set when the server rejected the page origin; reconnecting cannot help. */
+  /** Set when the server refused this socket for good; says why. */
   blocked: string | null;
 }
 
@@ -80,13 +80,10 @@ export function useProjectSocket(projectId: string | null): SocketState {
       ws.onclose = (ev: CloseEvent) => {
         clearInterval(ping);
         if (disposed) return;
-        if (ev.code === 4401) authEvents.dispatchEvent(new Event("unauthorized"));
-        if (ev.code === 4403) {
-          patch({ status: "closed", blocked: "Live updates blocked: open the dashboard at http://localhost:5173" });
-          return;
-        }
-        if (ev.code === 4401 || ev.code === 4404) {
-          patch({ status: "closed" });
+        const action = closeAction(ev.code);
+        if (action.signIn) authEvents.dispatchEvent(new Event("unauthorized"));
+        if (!action.reconnect) {
+          patch({ status: "closed", blocked: action.blocked });
           return;
         }
         patch({ status: "reconnecting" });

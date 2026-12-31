@@ -28,10 +28,12 @@ import subprocess
 import sys
 import tempfile
 from collections import deque
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from axiom import __version__
 
@@ -307,11 +309,75 @@ class GitError(RuntimeError):
         self.returncode = returncode
 
 
+# set while running git in a repository the server does not trust (see `untrusted_repo`)
+_UNTRUSTED_REPO: ContextVar[bool] = ContextVar("untrusted_repo", default=False)
+
+
+class GitRepo(NamedTuple):
+    """Resolved locations of one repository."""
+
+    git_dir: Path
+    common_dir: Path
+    work_tree: Path
+
+
+# the validated repository plus open descriptors for its git and common directories
+_PINNED_REPO: ContextVar[tuple[GitRepo, tuple[int, ...]] | None] = ContextVar(
+    "pinned_repo", default=None
+)
+_HAS_FD_PATHS = os.path.isdir("/proc/self/fd") and hasattr(os, "O_PATH")
+
+
+def _open_dir(path: Path) -> int:
+    """Descriptor for the directory `path` itself; RuntimeError if it is now anything else."""
+    try:
+        return os.open(path, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise RuntimeError(f"git directory {path} changed: {exc}") from exc
+
+
+@contextmanager
+def pinned_repo(repo: GitRepo) -> Iterator[None]:
+    """Make untrusted git calls read exactly `repo`, without discovering it again.
+
+    A `.git` file or symlink changed after `repo` was validated then has no effect: on Linux git
+    reaches the directories through descriptors held open here. What is inside them can still
+    change, which is what the Landlock sandbox is for.
+    """
+    fds: list[int] = []
+    try:
+        if _HAS_FD_PATHS:
+            fds += [_open_dir(repo.git_dir), _open_dir(repo.common_dir)]
+        token = _PINNED_REPO.set((repo, tuple(fds)))
+        try:
+            yield
+        finally:
+            _PINNED_REPO.reset(token)
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+@contextmanager
+def untrusted_repo() -> Iterator[None]:
+    """Treat the repository as someone else's (server side), for this context.
+
+    Every git call is already inert (`_inert_env`). This also drops every inherited `GIT_*`
+    variable, and lets `pinned_repo` fix which repository is read.
+    """
+    token = _UNTRUSTED_REPO.set(True)
+    try:
+        yield
+    finally:
+        _UNTRUSTED_REPO.reset(token)
+
+
 def _run_git(
     root: Path, args: tuple[str, ...], env: dict[str, str], timeout: float | None = None
 ) -> str:
     """One git subprocess; GitError with its stderr on failure."""
     timeout = GIT_TIMEOUT if timeout is None else timeout
+    pinned = _PINNED_REPO.get()
     try:
         proc = subprocess.run(
             ["git", "-C", str(root), *args],
@@ -319,6 +385,7 @@ def _run_git(
             check=False,
             env=env,
             timeout=timeout,
+            pass_fds=pinned[1] if pinned else (),
         )
     except OSError as exc:
         raise GitError(f"git is not available: {exc}") from exc
@@ -352,17 +419,37 @@ def _inert_env(
 ) -> dict[str, str]:
     """Environment in which git runs nothing the repository's config names and uses no network.
 
+    Under `untrusted_repo` no `GIT_*` variable is inherited, and under `pinned_repo` git reads
+    the validated repository instead of discovering one.
+
     Covers the lazy fetch of a partial clone (core.sshCommand, remote helpers), hooks, fsmonitor
     and the clean/smudge/process filters applied to working-tree files. Overrides are appended to
     GIT_CONFIG_PARAMETERS: the last value wins, over the repo's and over the caller's own `-c`
-    settings (which are kept, e.g. safe.directory). Its 'key'='value' form allows `=` in names.
+    settings. Its 'key'='value' form allows `=` in names. The CLI keeps the caller's settings
+    (e.g. safe.directory); `untrusted_repo` drops them with every other `GIT_*` variable, so a
+    server needs safe.directory in its system or global git config file.
     """
+    untrusted = _UNTRUSTED_REPO.get()
     env = {
-        **{k: v for k, v in os.environ.items() if k not in _GIT_REPO_VARS},
+        **{
+            k: v
+            for k, v in os.environ.items()
+            if not (k.startswith("GIT_") if untrusted else k in _GIT_REPO_VARS)
+        },
         "GIT_NO_LAZY_FETCH": "1",
         "GIT_ALLOW_PROTOCOL": "",  # no transport at all; beats protocol.<name>.allow in the repo
         "GIT_TERMINAL_PROMPT": "0",
     }
+    if pinned := _PINNED_REPO.get():
+        repo, fds = pinned
+        dirs = [f"/proc/self/fd/{fd}" for fd in fds] or [str(repo.git_dir), str(repo.common_dir)]
+        env |= {
+            "GIT_DIR": dirs[0],
+            "GIT_WORK_TREE": str(repo.work_tree),
+            "GIT_COMMON_DIR": dirs[1],
+            "GIT_CEILING_DIRECTORIES": str(root.resolve().parent),
+            "GIT_DISCOVERY_ACROSS_FILESYSTEM": "0",
+        }
     names = _run_git(root, ("config", "--list", "--name-only", "-z"), env, timeout).split("\0")
     drivers = dict.fromkeys(
         n[len("filter.") : n.rfind(".")]
@@ -397,8 +484,32 @@ def _git(
     paths os.walk returns. `raw` keeps the output unstripped (for NUL-separated -z listings).
     A caller making many calls may pass the `_inert_env(root)` it already built.
     """
-    out = _run_git(root, args, env or _inert_env(root, timeout), timeout)
+    argv = list(args)
+    for i, arg in enumerate(argv):
+        # a submodule's own config could run commands; "dirty" still reports a moved commit
+        if arg in ("diff", "status"):
+            argv.insert(i + 1, "--ignore-submodules=dirty")
+            break
+    out = _run_git(root, tuple(argv), env or _inert_env(root, timeout), timeout)
     return out if raw else out.strip()
+
+
+def find_repository(root: Path) -> GitRepo:
+    """The repository git discovers for `root`, every path resolved."""
+    out = _git(
+        root,
+        *("rev-parse", "--path-format=absolute"),
+        *("--absolute-git-dir", "--git-common-dir", "--show-toplevel"),
+    )
+    return GitRepo(*(Path(line).resolve() for line in out.split("\n")))
+
+
+def _toplevel(root: Path) -> Path:
+    """The work tree holding `root`; RuntimeError if `core.worktree` points somewhere else."""
+    top = Path(_git(root, "rev-parse", "--show-toplevel")).resolve()
+    if not root.resolve().is_relative_to(top):
+        raise RuntimeError(f"git work tree {top} does not contain {root}")
+    return top
 
 
 Record = tuple[str, str, str, str]  # (new file mode, status letter, old path, new path)
@@ -425,7 +536,7 @@ def _parse_raw(out: str) -> tuple[list[Record], str]:
 
 def _diff_records(root: Path, base: str) -> tuple[list[Record], Path]:
     """Files added/changed/modified/renamed vs `base` (merge-base diff), plus the repo toplevel."""
-    top = Path(_git(root, "rev-parse", "--show-toplevel"))
+    top = _toplevel(root)
     try:
         # --end-of-options: a hostile base like "--output=/x" must never be parsed as a flag.
         _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}")
@@ -444,12 +555,6 @@ def _diff_records(root: Path, base: str) -> tuple[list[Record], Path]:
             f"{exc}\nIs '{base}' fetched? In CI use `fetch-depth: 0` on actions/checkout."
         ) from exc
     return _parse_raw(out)[0], top
-
-
-def _changed_files(root: Path, base: str) -> tuple[set[Path], Path]:
-    """Resolved paths of the files changed vs `base`, plus the repo toplevel."""
-    records, top = _diff_records(root, base)
-    return {(top / new).resolve() for *_, new in records}, top
 
 
 _HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
@@ -502,7 +607,36 @@ def _filtered(top: Path, paths: list[str]) -> set[str]:
     return found
 
 
-def changed_hunks(root: Path, base: str, *, unseen: Callable[[str], bool] | None = None) -> Changes:
+def _oversized(top: Path, base: str, edited: list[tuple[str, str]]) -> set[str]:
+    """The new paths whose old or working-tree source is over the parser's size limit."""
+    from axiom.services import ast_service
+
+    limit = ast_service.MAX_FILE_BYTES
+    found = {
+        new for _, new in edited if (top / new).is_file() and (top / new).stat().st_size > limit
+    }
+    if edited:
+        rev = _git(top, "merge-base", "--end-of-options", base, "HEAD")
+        new_of = dict(edited)
+        for paths in _batches([(old,) for old in new_of]):
+            out = _git(
+                top, "--literal-pathspecs", "ls-tree", "-l", "-z", rev, "--", *paths, raw=True
+            )
+            for entry in out.split("\0")[:-1]:
+                meta, path = entry.split("\t", 1)
+                size = meta.split()[-1]
+                if size.isdigit() and int(size) > limit:
+                    found.add(new_of[path])
+    return found
+
+
+def changed_hunks(
+    root: Path,
+    base: str,
+    *,
+    unseen: Callable[[str], bool] | None = None,
+    within: Path | None = None,
+) -> Changes:
     """What `base...HEAD` changed: file path -> changed 1-based inclusive line ranges.
 
     Keys are repo toplevel / repo path (symlinks are not followed); deleted files and symlinks are
@@ -511,6 +645,9 @@ def changed_hunks(root: Path, base: str, *, unseen: Callable[[str], bool] | None
     without edits is `[]`. None means the whole file is new code: added, type-changed, renamed from
     another language, stored through a git filter, or renamed (or newly symlinked) from a path,
     relative to the repo toplevel, for which `unseen` is true. Raises RuntimeError on git errors.
+
+    With `within`, only work-tree files under it are read: a change outside it counts as a whole
+    file, taken from the commits alone.
     """
     from axiom.services.ast_service import detect_language
 
@@ -519,22 +656,35 @@ def changed_hunks(root: Path, base: str, *, unseen: Callable[[str], bool] | None
     def unscanned(old: str, new: str) -> bool:
         return detect_language(old) != detect_language(new) or (unseen is not None and unseen(old))
 
+    def outside(path: str) -> bool:
+        return within is not None and not (top / path).is_relative_to(within)
+
     changed: Changes = {}
     edited: list[tuple[str, str]] = []  # (old, new) of the sources whose hunks are needed
-    filtered = _filtered(top, [new for mode, _, _, new in records if mode != _SYMLINK])
+    filtered = _filtered(
+        top, [new for mode, _, _, new in records if mode != _SYMLINK and not outside(new)]
+    )
     for mode, status, old, new in records:
         if mode == _SYMLINK:  # no code of its own, unless it exposes a file nothing else scans
             target = (top / new).resolve()
             inside = target.is_file() and target.is_relative_to(top)
             if inside and unscanned(target.relative_to(top).as_posix(), new):
                 _mark(changed, target, None)
-        elif status in "AT" or new in filtered or (old != new and unscanned(old, new)):
+        elif (
+            status in "AT"
+            or new in filtered
+            or outside(new)
+            or (old != new and (outside(old) or unscanned(old, new)))
+        ):
             _mark(changed, top / new, None)
         else:
             _mark(changed, top / new, [])
             if detect_language(new):  # never load the blobs of files that are not scanned
                 edited.append((old, new))
-    for paths in _batches(edited):
+    too_big = _oversized(top, base, edited)  # never diffed: the whole file counts
+    for new in too_big:
+        _mark(changed, top / new, None)
+    for paths in _batches([(old, new) for old, new in edited if new not in too_big]):
         specs = [f":(top,literal){p}" for p in paths]
         out = _git(
             root,
@@ -602,12 +752,16 @@ def _base_reader(root: Path, base: str) -> Callable[[Path], str | None]:
     old_paths = {(top / new).resolve(): old for _, status, old, new in records if status != "A"}
     rev = _git(root, "merge-base", "--end-of-options", base, "HEAD")
     env = _inert_env(root)
+    from axiom.services import ast_service
 
     def read(path: Path) -> str | None:
         if path not in old_paths:
             return None
+        name = f"{rev}:{old_paths[path]}"
         try:
-            return _git(top, "show", "--no-textconv", f"{rev}:{old_paths[path]}", raw=True, env=env)
+            if int(_git(top, "cat-file", "-s", name, env=env)) > ast_service.MAX_FILE_BYTES:
+                return None  # too large to parse: treat the file as new
+            return _git(top, "show", "--no-textconv", name, raw=True, env=env)
         except RuntimeError:  # e.g. the blob is not in a partial clone: treat the file as new
             return None
 
@@ -811,7 +965,7 @@ def _signals(features: dict[str, Any]) -> list[str]:
     return [str(s) for s in raw]
 
 
-_TEST_DIRS = {"tests", "test", "__tests__", "fixtures", "testdata", "spec"}
+_TEST_DIRS = {"tests", "test", "__tests__", "fixtures", "testdata", "spec", "e2e"}
 _TEST_FILE_GLOBS = (
     "test_*.py", "*_test.py", "*_test.go", "*.test.js", "*.test.jsx", "*.test.ts",
     "*.test.tsx", "*.spec.js", "*.spec.jsx", "*.spec.ts", "*.spec.tsx", "*Test.java",
@@ -1184,7 +1338,7 @@ def _failed_lines(broken: list[dict[str, str]]) -> list[str]:
     return [head, *(f"  {b['file']}: {b['error']}" for b in broken)]
 
 
-def _failed_files(failed: list[tuple[str, str]], root: Path) -> list[dict[str, str]]:
+def failed_files(failed: list[tuple[str, str]], root: Path) -> list[dict[str, str]]:
     """`failed` pairs as report entries with paths relative to `root`."""
     return [{"file": os.path.relpath(Path(p).resolve(), root), "error": why} for p, why in failed]
 
@@ -1408,10 +1562,12 @@ def load_project(
     jobs: int = 1,
     use_cache: bool = False,
     failed: list[tuple[str, str]] | None = None,
+    canonical_root: bool = False,
 ) -> tuple[list[Any], Any]:
     """Parse every source file under `root` (tests included: test-only callers keep code alive).
 
     Files that could not be scanned are appended to `failed` as (path, reason).
+    `canonical_root`: see `collect_source_files`.
     """
     from axiom.services.ast_service import collect_source_files
     from axiom.services.gnn_service import get_gnn
@@ -1419,7 +1575,7 @@ def load_project(
 
     test_of = {
         p: is_test_path(r.relative_to(root).as_posix())
-        for p in collect_source_files(str(root))
+        for p in collect_source_files(str(root), canonical_root=canonical_root)
         if (r := Path(p).resolve()).is_relative_to(root)
     }  # a symlink pointing outside the project is skipped
     tasks = [(p, False, t) for p, t in test_of.items()]
@@ -1678,7 +1834,7 @@ def cmd_insights(args: argparse.Namespace) -> int:
     failed: list[tuple[str, str]] = []
     functions, graph = load_project(root, **scan_opts(args), failed=failed)
     data = compute_insights(root, functions, graph, only, args.include_tests)
-    broken = _failed_files(failed, root)
+    broken = failed_files(failed, root)
     if broken:
         data["failed_files"] = broken
     if args.format == "json":
@@ -1700,7 +1856,7 @@ def cmd_deadcode(args: argparse.Namespace) -> int:
     failed: list[tuple[str, str]] = []
     functions, graph = load_project(root, failed=failed)
     data = compute_insights(root, functions, graph, {"dead"}, args.include_tests)
-    broken = _failed_files(failed, root)
+    broken = failed_files(failed, root)
     if broken:
         data["failed_files"] = broken
     keep = _CONF[args.min_confidence]
@@ -1714,6 +1870,76 @@ def cmd_deadcode(args: argparse.Namespace) -> int:
     return EXIT_ERROR if broken else EXIT_OK
 
 
+def _removed_files(root: Path, base: str) -> set[Path]:
+    """Paths deleted, renamed away or changed in type vs `base` (which must already be verified)."""
+    top = _toplevel(root)
+    out = _git(
+        root,
+        *_DIFF,
+        "--no-renames",
+        "--diff-filter=DT",
+        "--end-of-options",
+        f"{base}...HEAD",
+        raw=True,
+    )
+    return {top / old for _, _, old, _ in _parse_raw(out)[0]}
+
+
+def _impact_changes(root: Path, base: str) -> Changes:
+    """Changed files -> changed line ranges for test impact; None = the whole file."""
+    # `changed_hunks` says [] for a file without edited lines (a pure rename or a mode change).
+    # No line can narrow the selection then, so the whole file counts; the old name of a rename
+    # is reported by `_removed_files` and runs everything.
+    changes: Changes = {
+        p: ranges or None for p, ranges in changed_hunks(root, base, within=root.resolve()).items()
+    }
+    # `changed_hunks` leaves symlinks out; a new or retargeted link changes what gets read
+    records, top = _diff_records(root, base)
+    changes |= {top / new: None for mode, _, _, new in records if mode == _SYMLINK}
+    return changes
+
+
+def _base_sources(root: Path, base: str, paths: set[Path]) -> dict[Path, str | None]:
+    """Each source file of `paths` as it was at the merge base (absent = it did not exist).
+
+    None stands for a file over the parser's size limit, which is never read.
+    """
+    from axiom.services import ast_service
+
+    top = _toplevel(root)
+    fork = _git(root, "merge-base", "--end-of-options", base, "HEAD")  # `base` already verified
+    out: dict[Path, str | None] = {}
+    for path in paths:
+        if ast_service.detect_language(str(path)) is None:
+            continue
+        name = f"{fork}:{path.relative_to(top).as_posix()}"
+        if _git(root, "ls-tree", "--name-only", fork, "--", str(path)):
+            small = int(_git(root, "cat-file", "-s", name)) <= ast_service.MAX_FILE_BYTES
+            out[path] = _git(root, "cat-file", "blob", name, raw=True) if small else None
+    return out
+
+
+def impact_inputs(
+    root: Path, base: str, listed: Iterable[str] = ()
+) -> tuple[dict[str, list[tuple[int, int]] | None], dict[str, str | None]]:
+    """What `changed_ids` needs for a change vs `base`: (changes, old source), root-relative.
+
+    `listed` files (for example uncommitted edits) count as changed as a whole. Raises
+    RuntimeError on git errors.
+    """
+    changes = _impact_changes(root, base)
+    changes |= dict.fromkeys(_removed_files(root, base))
+    changes |= dict.fromkeys((root / name).resolve() for name in listed)
+    old = _base_sources(root, base, {p for p in changes if p.is_relative_to(root)})
+    # files above the project root too: that is where a monorepo keeps lockfiles and config
+    files = {
+        Path(os.path.relpath(p, root)).as_posix(): ranges
+        for p, ranges in changes.items()
+        if p.is_relative_to(root) or p.parent in root.parents
+    }
+    return files, {p.relative_to(root).as_posix(): text for p, text in old.items()}
+
+
 def cmd_impact(args: argparse.Namespace) -> int:
     """Tests that exercise code changed vs --base. Exit 2 on git or scan errors, else 0."""
     from axiom.services import insights as ins
@@ -1723,7 +1949,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
     if root is None:
         return EXIT_ERROR
     try:
-        scope, _top = _changed_files(root, args.base)
+        files, before = impact_inputs(root, args.base)
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
@@ -1731,20 +1957,23 @@ def cmd_impact(args: argparse.Namespace) -> int:
     functions, graph = load_project(root, failed=failed)
     r = str(root)
     rel = stripper(r)
-    files = {p.relative_to(root).as_posix() for p in scope if p.is_relative_to(root)}
+
+    def is_test(path: str) -> bool:
+        return is_test_path(rel(path))
+
     res = present_impact(
         ins.test_impact(
             graph,
             functions,
-            changed_ids(functions, files, set(), r),
-            is_test=lambda p: is_test_path(rel(p)),
+            changed_ids(functions, files, set(), r, is_test=is_test, base=before),
+            is_test=is_test,
         ),
         r,
     )
     names = {f.id: f"{f.function_name} in {rel(f.file_path)}:{f.start_line}" for f in functions}
     res["unmapped"] = [names.get(u, u) for u in res["unmapped"]]
     ids = sorted({t["node_id"] for t in res["tests"]})
-    broken = _failed_files(failed, root)
+    broken = failed_files(failed, root)
     if broken:  # the graph has holes: no selection from it can be trusted
         res["failed_files"] = broken
         res["run_all"] = True
@@ -1762,9 +1991,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
         print(f"Tests that exercise the {len(files)} file(s) changed vs {args.base}.")
         print("Run only these to save CI time; anything listed as 'no test' needs a new test.")
         lines = [f"  test: {i}" for i in ids] or ["  no tests reach the changed code."]
-        lines += [
-            f"  no test: {u} — no test calls it, directly or indirectly." for u in res["unmapped"]
-        ]
+        lines += [f"  no test: {u} — no test is known to cover it." for u in res["unmapped"]]
         print("\n".join(lines))
         if broken:
             print("\n".join(_failed_lines(broken)))

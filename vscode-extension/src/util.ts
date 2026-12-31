@@ -213,6 +213,28 @@ export function parseChangedFiles(stdout: string): string[] {
   return stdout.split("\n").map((l) => l.trim()).filter(Boolean);
 }
 
+/** Test impact with `base`; a server that cannot sandbox git (501) is asked again without it,
+ * which answers "run all". */
+export async function impactWithFallback<T>(ask: (base?: string) => Promise<T>, base: string): Promise<T> {
+  try {
+    return await ask(base);
+  } catch (e) {
+    if (e instanceof AxiomError && e.status === 501) return ask();
+    throw e;
+  }
+}
+
+/** Files changed against HEAD, untracked ones included. `git` runs in the workspace folder. */
+export async function workingTreeChanges(git: (...args: string[]) => Promise<string>): Promise<string[]> {
+  const verbatim = ["-c", "core.quotePath=false"];
+  const out = await Promise.all([
+    // --no-renames: the old name of a renamed file must be listed too
+    git(...verbatim, "diff", "--name-only", "--no-renames", "--relative", "HEAD"),
+    git(...verbatim, "ls-files", "--others", "--exclude-standard"),
+  ]);
+  return [...new Set(out.flatMap(parseChangedFiles))];
+}
+
 /** `<dashboardUrl>/insights` without doubling the slash. */
 export function insightsUrl(dashboardUrl: string): string {
   return `${dashboardUrl.replace(/\/+$/, "")}/insights`;
@@ -222,4 +244,12 @@ export function insightsUrl(dashboardUrl: string): string {
 export function runAllMessage(r: ImpactResult): string {
   const names = r.unmapped_names ?? r.unmapped;
   return `Run the full suite. ${names.length} changed function(s) have no covering test (${names.slice(0, 3).join(", ")}).`;
+}
+
+/** How the live socket treats a close code from the server (see axiom/main.py). */
+export function liveClose(code: number): { reconnect: boolean; message?: string } {
+  if (code === 4430) {
+    return { reconnect: false, message: "AXIOM: this project's folder is outside your allowed roots. Ask an administrator, or delete the project." };
+  }
+  return { reconnect: code !== 4401 && code !== 4404 };
 }

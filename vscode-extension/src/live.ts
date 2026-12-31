@@ -1,6 +1,6 @@
 // live.ts — project WebSocket client: auth first frame, backoff reconnect, 25 s ping, health_update callback.
 import type { AxiomClient } from "./axiomClient";
-import { backoffDelay, wsUrl } from "./util";
+import { backoffDelay, liveClose, wsUrl } from "./util";
 
 export class LiveSocket {
   private ws?: WebSocket;
@@ -13,6 +13,7 @@ export class LiveSocket {
     private readonly client: AxiomClient,
     private readonly onHealthUpdate: () => void,
     private readonly onFailure: (error: string) => void,
+    private readonly onRefused: (message: string) => void,
   ) {}
 
   start(projectId: string): void {
@@ -50,7 +51,10 @@ export class LiveSocket {
     };
     ws.onclose = (ev: { code: number }) => {
       clearInterval(this.ping);
-      if (gen !== this.generation || ev.code === 4401 || ev.code === 4404) return;
+      if (gen !== this.generation) return;
+      const { reconnect, message } = liveClose(ev.code);
+      if (message) this.onRefused(message);
+      if (!reconnect) return;
       this.retry = setTimeout(() => void this.connect(projectId, gen), backoffDelay(this.attempt++));
     };
     ws.onerror = () => undefined; // onclose follows and schedules the reconnect

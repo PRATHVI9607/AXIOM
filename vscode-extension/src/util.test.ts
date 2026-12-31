@@ -1,6 +1,6 @@
 // util.test.ts — unit tests for pure extension helpers: path matching, debounce, error mapping, backoff, ws url.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, findVenvLaunchers, formatStatus, isInside, riskBand, toRelative, wsUrl, SOURCE_EXTS } from "./util";
+import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, findVenvLaunchers, formatStatus, isInside, liveClose, riskBand, workingTreeChanges, toRelative, wsUrl, SOURCE_EXTS, impactWithFallback } from "./util";
 
 afterEach(() => vi.useRealTimers());
 
@@ -116,5 +116,46 @@ describe("insights helpers", () => {
 describe("source extensions", () => {
   it("covers ES and CommonJS module suffixes", () => {
     for (const ext of ["mjs", "cjs", "mts", "cts"]) expect(SOURCE_EXTS).toContain(ext);
+  });
+});
+
+describe("liveClose", () => {
+  it("tells the user when the project root is disallowed", () => {
+    expect(liveClose(4430).reconnect).toBe(false);
+    expect(liveClose(4430).message).toContain("outside your allowed roots");
+  });
+  it("stays quiet otherwise and reconnects only after a dropped link", () => {
+    expect(liveClose(4401)).toEqual({ reconnect: false });
+    expect(liveClose(4404)).toEqual({ reconnect: false });
+    expect(liveClose(1006)).toEqual({ reconnect: true });
+  });
+});
+
+describe("workingTreeChanges", () => {
+  it("lists edits, both sides of a rename and untracked files once each", async () => {
+    const calls: string[][] = [];
+    const git = async (...args: string[]) => {
+      calls.push(args);
+      return args.includes("ls-files") ? "new.py\nsrc/x.py\n" : "src/x.py\nold.py\n";
+    };
+    expect(await workingTreeChanges(git)).toEqual(["src/x.py", "old.py", "new.py"]);
+    expect(calls.flat()).toEqual(expect.arrayContaining(["--no-renames", "--relative", "--others", "--exclude-standard"]));
+  });
+});
+
+describe("impactWithFallback", () => {
+  it("asks again without a base when the server cannot sandbox git", async () => {
+    const bases: (string | undefined)[] = [];
+    const ask = async (base?: string) => {
+      bases.push(base);
+      if (base) throw new AxiomError("no Landlock", 501);
+      return "run all";
+    };
+    expect(await impactWithFallback(ask, "HEAD")).toBe("run all");
+    expect(bases).toEqual(["HEAD", undefined]);
+  });
+  it("passes other errors on", async () => {
+    const ask = async () => Promise.reject(new AxiomError("bad ref", 422));
+    await expect(impactWithFallback(ask, "HEAD")).rejects.toThrow("bad ref");
   });
 });

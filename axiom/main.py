@@ -33,6 +33,7 @@ logger = logging.getLogger("axiom")
 
 WS_AUTH_TIMEOUT = 5.0
 WS_UNAUTHORIZED, WS_FORBIDDEN, WS_NOT_FOUND = 4401, 4403, 4404
+WS_ROOT_DISALLOWED = 4430  # signed in and owner, but the project root is no longer allowed
 
 
 class _ProbeAwareTrustedHost(TrustedHostMiddleware):
@@ -127,7 +128,7 @@ async def _ws_first_token(websocket: WebSocket) -> str:
 
 
 async def _ws_authorize(websocket: WebSocket, project_id: str) -> bool:
-    """Authenticate and check project ownership; closes the socket with 4401/4404 on failure."""
+    """Authenticate and check project ownership; closes with 4401/4404/4430 on failure."""
     settings = get_settings()
     async with database.AsyncSessionLocal() as db:
         try:
@@ -144,7 +145,8 @@ async def _ws_authorize(websocket: WebSocket, project_id: str) -> bool:
             await get_owned_project(project_id, user, db)
             await db.commit()
         except HTTPException as exc:
-            code = WS_NOT_FOUND if exc.status_code == 404 else WS_UNAUTHORIZED
+            codes = {403: WS_ROOT_DISALLOWED, 404: WS_NOT_FOUND}
+            code = codes.get(exc.status_code, WS_UNAUTHORIZED)
             await websocket.close(code=code)
             return False
     return True

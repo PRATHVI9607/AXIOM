@@ -33,3 +33,21 @@ export function parseEvent(data: unknown): WsEvent | null {
   }
   return null;
 }
+
+export interface CloseAction {
+  reconnect: boolean;
+  /** The token was rejected: ask for a new one. */
+  signIn: boolean;
+  /** Message for the user when reconnecting cannot help. */
+  blocked: string | null;
+}
+
+/** What to do when the live socket closes with `code` (see axiom/main.py). */
+export function closeAction(code: number): CloseAction {
+  const stop = { reconnect: false, signIn: false, blocked: null };
+  if (code === 4401) return { ...stop, signIn: true };
+  if (code === 4403) return { ...stop, blocked: "Live updates blocked: open the dashboard at http://localhost:5173" };
+  if (code === 4404) return stop;
+  if (code === 4430) return { ...stop, blocked: "This project's folder is outside your allowed roots. Ask an administrator, or delete the project." };
+  return { ...stop, reconnect: true };
+}

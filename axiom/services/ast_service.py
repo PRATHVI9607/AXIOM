@@ -1606,6 +1606,65 @@ def get_parser() -> ASTParser:
     return _parser
 
 
+# Comments a compiler, test runner or checker obeys, so editing one changes behaviour.
+# Pragmas may sit anywhere in a comment; directives open it.
+_PRAGMA = re.compile(
+    rb"eslint|pylint:|\bnoqa\b|type:\s*ignore|@ts-(?:ignore|expect-error|nocheck|check)"
+    rb"|@(?:jest|vitest)-environment"
+)
+_DIRECTIVES: dict[str, re.Pattern[bytes]] = {
+    "go": re.compile(rb"//go:|// \+build|//export "),
+    "rust": re.compile(rb"///|//!|/\*\*|/\*!"),  # doc comments hold doctests
+    "javascript": re.compile(rb"///\s*<"),  # /// <reference ...>
+    "typescript": re.compile(rb"///\s*<"),
+    "python": re.compile(rb"#!"),
+}
+_CODING_COOKIE = re.compile(rb"coding[:=]\s*[-\w.]+")  # Python: first two lines only
+
+
+def _steers_tools(comment: bytes, language: str, row: int) -> bool:
+    directive = _DIRECTIVES.get(language)
+    if (directive and directive.match(comment)) or _PRAGMA.search(comment):
+        return True
+    return language == "python" and row < 2 and _CODING_COOKIE.search(comment) is not None
+
+
+def code_lines(file_path: str, source: str) -> dict[int, str] | None:
+    """Lines (1-based) holding code, with prose comments removed; None if unparsable.
+
+    Comment spans come from the syntax tree, never from how a line starts. Blank lines inside a
+    string literal are code.
+    """
+    language = detect_language(file_path)
+    if language is None:
+        return None
+    grammar = "tsx" if file_path.lower().endswith(".tsx") else language
+    parser = get_parser()._parser_for(grammar)
+    if parser is None:
+        return None
+    data = source.encode("utf-8", "replace")
+    out = bytearray(data)
+    # cgo compiles the comment above `import "C"`, so in such a file every comment counts
+    cgo = language == "go" and re.search(rb'(?m)^\s*(?:import\s+)?"C"', data) is not None
+    in_string: set[int] = set()
+    stack = [parser.parse(data).root_node]
+    while stack:
+        node = stack.pop()
+        span = slice(node.start_byte, node.end_byte)
+        if "comment" in node.type:
+            if not cgo and not _steers_tools(data[span], language, node.start_point[0]):
+                out[span] = re.sub(rb"[^\n]", b" ", data[span])
+        elif "string" in node.type:
+            in_string.update(range(node.start_point[0] + 1, node.end_point[0] + 2))
+        else:
+            stack.extend(node.children)
+    return {
+        i: line.rstrip().decode("utf-8", "replace")
+        for i, line in enumerate(bytes(out).split(b"\n"), 1)
+        if line.strip() or i in in_string
+    }
+
+
 # ── File discovery (kept here so the CLI never imports the server stack) ──
 # Directories that hold dependencies, build output, or caches — never source.
 IGNORE_DIRS = frozenset(

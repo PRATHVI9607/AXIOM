@@ -2,12 +2,26 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import re
+from collections import defaultdict
+from collections.abc import Callable, Mapping
+from fnmatch import fnmatch
+from pathlib import Path, PurePosixPath
 from typing import Any
 
-from axiom.services.ast_service import ParsedFunction
+from axiom.services.ast_service import (
+    EXT_TO_LANG,
+    ParsedFunction,
+    code_lines,
+    collect_source_files,
+    get_parser,
+)
+from axiom.services.insights import files_with_tests, is_test_fn
 
 MAX_SOURCE_CHARS = 4000
+_PROSE_NAMES = ("README*", "CHANGELOG*", "LICENSE*", "CONTRIBUTING*")
+
+LineRanges = list[tuple[int, int]] | None  # changed lines of one file; None = the whole file
 
 
 def stripper(root: str | None) -> Callable[[str], str]:
@@ -85,10 +99,133 @@ def present_impact(res: dict[str, Any], root: str | None) -> dict[str, Any]:
     return {**res, "tests": tests}
 
 
+def _module_code(path: str, source: str, functions: list[ParsedFunction]) -> list[str] | None:
+    """The code lines of `source` outside every function; None if it cannot be parsed."""
+    lines = code_lines(path, source)
+    if lines is None:
+        return None
+    return [
+        text
+        for n, text in lines.items()
+        if not any(f.start_line <= n <= f.end_line for f in functions)
+    ]
+
+
+def _may_be_imported(path: str, root: str) -> bool:
+    """True if another source file may use `path`'s module-level names.
+
+    Naming the module anywhere counts. Go shares a package's names without any import.
+    """
+    this = Path(path)
+    if this.suffix == ".go":
+        return True
+    name = this.parent.name if this.stem in ("__init__", "index", "mod") else this.stem
+    word = re.compile(rf"\b{re.escape(name)}\b")
+    for other in collect_source_files(root):
+        if Path(other).resolve() != this.resolve():
+            try:
+                if word.search(Path(other).read_text(encoding="utf-8", errors="replace")):
+                    return True
+            except OSError:
+                return True
+    return False
+
+
+def _changed_beyond_functions(
+    old: str,
+    now: list[ParsedFunction],
+    own_tests: bool,
+    is_test: Callable[[str], bool],
+    root: str,
+) -> bool:
+    """True if the edit since `old` is not accounted for by the functions the file has now.
+
+    That is: a function vanished (deleted or renamed, so its callers' tests are unknown), or
+    code outside every function differs. The latter is covered by a file's own tests only when
+    no other file imports it.
+    """
+    path = now[0].file_path
+    before = get_parser().parse_file(path, old)
+    ids = {f.id for f in now}
+    if any(f.id not in ids and not (own_tests and is_test_fn(f, is_test)) for f in before):
+        return True
+    try:
+        new = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+    module = _module_code(path, old, before)
+    if module is not None and module == _module_code(path, new, now):
+        return False
+    return not own_tests or _may_be_imported(path, root)
+
+
+def _is_documentation(path: PurePosixPath) -> bool:
+    """README, CHANGELOG, LICENSE, CONTRIBUTING and the top-level docs/ tree. Nothing else.
+
+    Other text files (VERSION.txt, fixtures, prompts) can be read by tests, and neither source
+    code nor dependency lists are prose wherever they sit.
+    """
+    suffix = path.suffix.lower()
+    if suffix in EXT_TO_LANG or any(
+        fnmatch(path.name, g) for g in ("requirements*", "constraints*")
+    ):
+        return False
+    if [d for d in path.parts[:-1] if d != ".."][:1] == ["docs"]:  # ".." = above the root
+        return True
+    return suffix in {"", ".md", ".rst", ".txt"} and any(
+        fnmatch(path.name, g) for g in _PROSE_NAMES
+    )
+
+
 def changed_ids(
-    functions: list[ParsedFunction], files: set[str], ids: set[str], root: str | None
+    functions: list[ParsedFunction],
+    changes: Mapping[str, LineRanges],
+    ids: set[str],
+    root: str,
+    *,
+    is_test: Callable[[str], bool],
+    base: Mapping[str, str | None] | None = None,
 ) -> set[str]:
-    """Function ids in the changed files (matched root-relative) plus explicitly given ids."""
+    """What `test_impact` should treat as changed: function ids plus explicitly given `ids`.
+
+    A source file counts the functions its line ranges overlap (all of them for test files and
+    whole-file changes). `base` maps changed source files to their old content (None = too large
+    to read). A file's own relative path is added, and so reported as unmapped (run everything),
+    when the functions cannot tell which tests matter: a function vanished or module-level code
+    changed since `base`, a source file with no functions (deleted ones included), conftest.py,
+    and any other file but documentation. Line ranges or test-support files without `base` count
+    as such too.
+    """
     rel = stripper(root)
-    want = {rel(f).removeprefix("./") for f in files}
-    return {f.id for f in functions if rel(f.file_path) in want} | ids
+    by_file: dict[str, list[ParsedFunction]] = defaultdict(list)
+    for f in functions:
+        by_file[rel(f.file_path)].append(f)
+    tested = {rel(p) for p in files_with_tests(functions, is_test)}
+    out = set(ids)
+    for name, ranges in changes.items():
+        path = rel(name).removeprefix("./")
+        pure = PurePosixPath(path)
+        if _is_documentation(pure):
+            continue
+        in_file = by_file.get(path, [])
+        if pure.suffix.lower() not in EXT_TO_LANG or pure.name == "conftest.py" or not in_file:
+            out.add(path)
+            continue
+        if not ranges or is_test(path):  # no line information = the whole file
+            out |= {f.id for f in in_file}
+        else:
+            out |= {
+                f.id
+                for f in in_file
+                if any(f.start_line <= hi and lo <= f.end_line for lo, hi in ranges)
+            }
+        old = (base or {}).get(path)
+        if old is not None:
+            unknown = _changed_beyond_functions(old, in_file, path in tested, is_test, root)
+        elif path in (base or {}):  # existed, but too large to compare
+            unknown = True
+        else:  # nothing to compare with
+            unknown = bool(ranges) or (is_test(path) and path not in tested)
+        if unknown:
+            out.add(path)
+    return out

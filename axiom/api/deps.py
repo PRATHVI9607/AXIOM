@@ -2,17 +2,61 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
+from collections.abc import Sequence
 from pathlib import Path
 
 from fastapi import Depends, HTTPException, status
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from axiom.core.database import get_db
+from axiom.cli import GitRepo, find_repository
+from axiom.core.config import get_settings
+from axiom.core.database import get_db, is_postgres
 from axiom.core.security import CurrentUser, get_current_user, require_role
 from axiom.models.db_models import Project
 from axiom.services.ast_service import EXT_TO_LANG
 
-__all__ = ["get_owned_project", "resolve_in_project", "require_role", "validate_root_path"]
+__all__ = [
+    "confine_repository",
+    "ensure_root_unclaimed",
+    "get_owned_project",
+    "get_owned_project_row",
+    "require_role",
+    "resolve_in_project",
+    "validate_root_path",
+]
+
+_ROOTS_LOCK_NS = 0x41584D  # advisory-lock namespace of project-root registration
+
+
+def _within(root: Path, allowed_roots: list[Path] | None) -> bool:
+    """True if the resolved `root` lies under an allowed root (None = unrestricted)."""
+    return allowed_roots is None or any(root.is_relative_to(a) for a in allowed_roots)
+
+
+def _root_still_allowed(project: Project) -> bool:
+    """The owner's current roots, not the ones in force when the project was registered."""
+    allowed = get_settings().allowed_roots_for(project.owner_id)
+    return _within(Path(project.root_path).resolve(), allowed)
+
+
+async def get_owned_project_row(
+    project_id: str,
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Project:
+    """The project row if `user` owns it; 404 otherwise (never leaks existence).
+
+    Does not check the root, so only for operations that read no files (deleting).
+    """
+    project = await db.get(Project, project_id)
+    if project is None or (user.key_project_id and user.key_project_id != project.id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    if not user.is_admin and project.owner_id != user.user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    return project
 
 
 async def get_owned_project(
@@ -20,12 +64,11 @@ async def get_owned_project(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Project:
-    """Return the project if `user` may access it; 404 otherwise (never leaks existence)."""
-    project = await db.get(Project, project_id)
-    if project is None or (user.key_project_id and user.key_project_id != project.id):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
-    if not user.is_admin and project.owner_id != user.user_id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    """The project if `user` owns it and its root is still allowed; else 404 or 403."""
+    project = await get_owned_project_row(project_id, user, db)
+    loop = asyncio.get_running_loop()
+    if not await loop.run_in_executor(None, _root_still_allowed, project):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Project root is outside your allowed roots")
     return project
 
 
@@ -46,7 +89,7 @@ def resolve_in_project(project: Project, file_path: str, must_exist: bool = True
     return resolved
 
 
-def validate_root_path(root_path: str, allowed_roots: list[Path]) -> str:
+def validate_root_path(root_path: str, allowed_roots: list[Path] | None) -> str:
     """Return the resolved project root; 400 if not an absolute existing directory."""
     raw = Path(root_path).expanduser()
     if not raw.is_absolute():
@@ -56,6 +99,96 @@ def validate_root_path(root_path: str, allowed_roots: list[Path]) -> str:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "root_path is not an existing directory")
     if root == Path(root.anchor):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "root_path cannot be the filesystem root")
-    if allowed_roots and not any(root.is_relative_to(a) for a in allowed_roots):
+    if not _within(root, allowed_roots):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "root_path is outside the allowed roots")
     return str(root)
+
+
+def _case_insensitive(path: Path) -> bool:
+    """True if the filesystem holding `path` ignores case (probed on its nearest cased name)."""
+    for p in (path, *path.parents):
+        if p.name != p.name.swapcase() and p.exists():
+            try:
+                return os.path.samefile(p, p.with_name(p.name.swapcase()))
+            except OSError:  # the other spelling does not exist: case matters
+                return False
+    return False
+
+
+def _overlaps_any(root_path: str, others: Sequence[str]) -> bool:
+    """True if `root_path` equals, is inside or contains any of `others` (symlinks resolved)."""
+    root = Path(root_path)
+    for other in (Path(p).resolve() for p in others):
+        a, b = root, other
+        if _case_insensitive(a) or _case_insensitive(b):
+            a, b = Path(str(a).casefold()), Path(str(b).casefold())
+        if a.is_relative_to(b) or b.is_relative_to(a):
+            return True
+    return False
+
+
+async def ensure_root_unclaimed(db: AsyncSession, root_path: str, user_id: str) -> None:
+    """409 if `root_path` equals, is inside or contains another owner's project root.
+
+    Call after flushing the new row: on SQLite that write lock serializes concurrent creates;
+    Postgres takes a transaction advisory lock. Both are held until commit or rollback.
+    """
+    if is_postgres():
+        # two-key form: its own keyspace, so it cannot collide with project_lock's hashtext(id)
+        await db.execute(text("SELECT pg_advisory_xact_lock(:ns, 0)"), {"ns": _ROOTS_LOCK_NS})
+    others = await db.scalars(
+        select(Project.root_path).where(Project.owner_id.is_distinct_from(user_id))
+    )
+    loop = asyncio.get_running_loop()
+    if await loop.run_in_executor(None, _overlaps_any, root_path, others.all()):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "root_path overlaps a project registered by another user"
+        )
+
+
+def _borrows_objects(objects: Path) -> bool:
+    """True if a git object store reads anything outside itself: a symlink or an alternate."""
+
+    def fail(exc: OSError) -> None:
+        raise exc  # unlistable directories could still be traversed by git
+
+    if objects.is_symlink():
+        return True
+    try:
+        for dirpath, dirs, files in os.walk(objects, onerror=fail, followlinks=False):
+            if any(os.path.islink(os.path.join(dirpath, n)) for n in (*dirs, *files)):
+                return True
+        return any(
+            p.is_file() and p.stat().st_size > 0
+            for p in (objects / "info" / n for n in ("alternates", "http-alternates"))
+        )
+    except OSError:
+        return True
+
+
+def confine_repository(root: Path, allowed_roots: list[Path] | None) -> GitRepo:
+    """The repository behind `root`; RuntimeError unless its data is its own (blocking).
+
+    `root` is the stored project root: resolved when registered, so anything that resolves
+    elsewhere now is a link put in its place.
+
+    `.git` is just a file or directory the owner controls and could point at another user's
+    repository, so with allowed roots configured it must belong to `root` or one of its
+    parents, be that directory's own work tree (`core.worktree` may not widen it), lie inside an
+    allowed root, and borrow no objects from elsewhere. Run later git calls
+    under `pinned_repo` with the result, so that they read what was checked here.
+    """
+    repo = find_repository(root)
+    if allowed_roots is None:
+        return repo
+    common = repo.common_dir
+    if (
+        root.resolve() != root
+        or common.parent not in (root, *root.parents)
+        or repo.work_tree != common.parent
+        or not _within(common, allowed_roots)
+        or not _within(repo.git_dir, allowed_roots)
+        or _borrows_objects(common / "objects")
+    ):
+        raise RuntimeError(f"git directory {common} is not the project's own")
+    return repo

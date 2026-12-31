@@ -9,7 +9,7 @@ import { LiveSocket } from "./live";
 import { currentProjectId, setProjectId, withProject } from "./project";
 import { PatchFixes } from "./providers/PatchFixes";
 import { RiskDecorations } from "./providers/RiskDecorations";
-import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, insightsUrl, isInside, normalizePath, parseChangedFiles, pytestCommand, runAllMessage, SOURCE_GLOB, type Move } from "./util";
+import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, impactWithFallback, insightsUrl, isInside, normalizePath, pytestCommand, runAllMessage, SOURCE_GLOB, workingTreeChanges, type Move } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
 const SUPPORTED = ["python", "javascript", "javascriptreact", "typescript", "typescriptreact", "go", "c", "cpp", "java", "rust"];
@@ -92,14 +92,14 @@ async function testsForChanges(context: vscode.ExtensionContext): Promise<void> 
     return;
   }
   try {
-    const { stdout } = await execFileP("git", ["diff", "--name-only", "--relative", "HEAD"], { cwd: root });
-    const files = parseChangedFiles(stdout);
+    const files = await workingTreeChanges(async (...args) => (await execFileP("git", args, { cwd: root })).stdout);
     if (files.length === 0) {
       void vscode.window.showInformationMessage("AXIOM: no changes against HEAD.");
       return;
     }
     if (!(await backendOrWarn())) return;
-    const r = await client.getImpact(currentProjectId(context), files);
+    const projectId = currentProjectId(context);
+    const r = await impactWithFallback((base) => client.getImpact(projectId, files, base), "HEAD");
     if (r.run_all) {
       void vscode.window.showWarningMessage(`AXIOM: ${runAllMessage(r)}`);
       return;
@@ -244,6 +244,7 @@ export function activate(context: vscode.ExtensionContext): void {
     client,
     () => (void refreshDecorations(context), void refreshStatus(context), void refreshDeadCode(context), void riskView.refresh()),
     (error) => void vscode.window.showWarningMessage(`AXIOM analysis failed: ${error}`),
+    (message) => void vscode.window.showWarningMessage(message),
   );
   const saves = debounceByKey((_file: string, run: () => Promise<void>) => void run(), 500);
   const schedule = (key: string, run: () => Promise<void>) => saves.call(normalizePath(key), run);

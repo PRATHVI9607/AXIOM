@@ -216,9 +216,8 @@ def test_base_ignores_diff_relative(tmp_path, capsys, sub) -> None:
         ["check", str(root), "--base", "HEAD~1", "--format", "json", "--no-cache", "--threshold=0"]
     )
     assert "ok" in {f["function"] for f in json.loads(capsys.readouterr().out)["findings"]}
-    assert cli._changed_files(tmp_path / "other", "HEAD~1")[0] == {
-        (tmp_path / "pkg/a.py").resolve()
-    }
+    records = cli._diff_records(tmp_path / "other", "HEAD~1")[0]
+    assert [new for *_, new in records] == ["pkg/a.py"]
 
 
 def test_changed_hunks_runs_no_command_from_the_repo_config(tmp_path) -> None:

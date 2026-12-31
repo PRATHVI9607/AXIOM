@@ -1230,12 +1230,29 @@ def clones(
 
 
 # ───────────────────────── test impact ─────────────────────────
-def _is_test_fn(fn: ParsedFunction, is_test: Callable[[str], bool]) -> bool:
+def is_test_fn(fn: ParsedFunction, is_test: Callable[[str], bool]) -> bool:
+    """True if `fn` is itself a test."""
     if not is_test(fn.file_path):
         return False
     if fn.language in _JS or fn.language == "java":
         return True
     return fn.function_name.startswith(("test", "Test"))
+
+
+# JS and Java test functions have no naming rule, so there the file name must say it is a test
+_NAMED_TEST_FILE = re.compile(r"(\.(test|spec)\.[cm]?[jt]sx?|Tests?\.java)$")
+
+
+def files_with_tests(
+    functions: list[ParsedFunction], is_test: Callable[[str], bool]
+) -> dict[str, list[ParsedFunction]]:
+    """Test functions per file, for files that hold tests (not mere test-support files)."""
+    out: dict[str, list[ParsedFunction]] = defaultdict(list)
+    for f in functions:
+        named = f.language != "java" and f.language not in _JS
+        if (named or _NAMED_TEST_FILE.search(f.file_path)) and is_test_fn(f, is_test):
+            out[f.file_path].append(f)
+    return out
 
 
 def _node_id(fn: ParsedFunction) -> str:
@@ -1255,14 +1272,19 @@ def test_impact(
     *,
     is_test: Callable[[str], bool],
 ) -> dict[str, Any]:
-    """Tests that (transitively) call any changed function; unmapped changes force run_all."""
+    """Tests that (transitively) call any changed function.
+
+    A changed function no test reaches is `unmapped` and forces `run_all`: the call graph misses
+    indirect calls (callbacks, dynamic dispatch), so some test may still exercise it. A helper or
+    fixture in a file that has tests of its own selects those tests instead.
+    """
     by_id = {f.id: f for f in functions}
     callers: dict[str, list[str]] = defaultdict(list)
     for e in graph.call_edges():
         callers[e.target].append(e.source)
+    own_tests = files_with_tests(functions, is_test)
     hit: dict[str, ParsedFunction] = {}
     unmapped: list[str] = []
-    covered_files: set[str] = set()
     for cid in sorted(changed_ids):
         seen = {cid}
         dq = deque([cid])
@@ -1270,21 +1292,20 @@ def test_impact(
         while dq:
             cur = dq.popleft()
             fn = by_id.get(cur)
-            if fn is not None and _is_test_fn(fn, is_test):
+            if fn is not None and is_test_fn(fn, is_test):
                 hit[cur] = fn
                 found = True
             for c in callers.get(cur, ()):
                 if c not in seen:
                     seen.add(c)
                     dq.append(c)
-        cfn = by_id.get(cid)
-        if found and cfn is not None:
-            covered_files.add(cfn.file_path)
-        elif not found:
+        changed = by_id.get(cid)
+        if found:
+            continue
+        if changed is not None and changed.file_path in own_tests:
+            hit.update({f.id: f for f in own_tests[changed.file_path]})
+        else:
             unmapped.append(cid)
-    run_all = any(
-        (by_id[u].file_path not in covered_files) if u in by_id else True for u in unmapped
-    )
     tests = [
         {
             "function_id": i,
@@ -1294,7 +1315,7 @@ def test_impact(
         }
         for i, f in sorted(hit.items(), key=lambda kv: (_node_id(kv[1]), kv[0]))
     ]
-    return {"tests": tests, "unmapped": unmapped, "run_all": run_all}
+    return {"tests": tests, "unmapped": unmapped, "run_all": bool(unmapped)}
 
 
 # ───────────────────────── summary ─────────────────────────

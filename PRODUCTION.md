@@ -32,6 +32,20 @@ With auth on, the dashboard uses the GitHub OAuth flow and CI uses API keys
 ### Access restrictions
 
 - `AXIOM_ALLOWED_ROOTS`: required when exposed beyond loopback with auth on; projects must live under these directories.
+  Use `{user}` (for example `/srv/repos/{user}`) to confine each user to their own subtree. It
+  expands to the user's id (`id` in `GET /api/v1/auth/me`), not the username, so create the
+  directory under that name. Roots are re-checked on every access: a project outside its owner's
+  current roots (registered before the setting, or with no owner) answers 403 and can only be
+  deleted. A shared root without `{user}` is first-come: whoever registers a directory first owns
+  it, and others get 409 for it, its parents and its sub-directories (admins included).
+- **Multi-tenant deployments need Landlock** (Linux 5.13+, `landlock` in
+  `/sys/kernel/security/lsm`; container seccomp profiles must allow its system calls). With auth
+  on, `POST /insights/{id}/impact` with `base` runs git and parses the repository in a sandbox
+  that can read only the project directory, its git directory, the `.gitignore` and `.gitattributes`
+  files of the directories above it, and system code; it writes nothing and opens no connection, so links swapped in during a request lead nowhere. It answers 501 to `base`
+  when Landlock or `AXIOM_ALLOWED_ROOTS` is missing, on any bind address.
+- Server-side git ignores `GIT_*` variables. If it reports "dubious ownership", set
+  `safe.directory` in `/etc/gitconfig` or the server user's `~/.gitconfig`.
 - `AXIOM_ALLOWED_HOSTS`: accepted Host headers.
 - `AXIOM_GITHUB_ALLOWED_USERS` / `AXIOM_GITHUB_ALLOWED_ORGS`: who may sign in via GitHub (empty = anyone with a GitHub account).
 - `AXIOM_EBPF_TOKEN`: shared secret for the tracer daemon; set the same value on both sides. With Helm GitOps (ArgoCD, `helm template`) set `secrets.values.ebpfToken` explicitly; otherwise every render generates a new token.

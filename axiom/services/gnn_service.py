@@ -13,6 +13,7 @@ import itertools
 import logging
 import re
 import tokenize
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -31,6 +32,8 @@ from axiom.services.module_paths import (
 from axiom.services.scope_scan import Scope, scan_scope
 from axiom.services.taint import (
     CONSTANT_FACTOR,
+    DOM_XSS_RX,
+    INNER_HTML_RX,
     SINKS,
     Helper,
     analyze,
@@ -214,13 +217,13 @@ _SIGNAL_DEFS: list[tuple[str, float, tuple[str, ...], str]] = [
         "js_inner_html",
         0.60,
         _JS,
-        r"\.(?:innerHTML|outerHTML)\s*=(?!=)|\bdocument\.write\s*\(|\bdangerouslySetInnerHTML\b",
+        INNER_HTML_RX,
     ),
     (  # browser data (location, referrer, window.name) written as HTML: DOM XSS
         "dom_xss",
         0.75,
         _JS,
-        r"\.(?:innerHTML|outerHTML)\s*=(?!=)|\b(?:document\.write(?:ln)?|insertAdjacentHTML)\s*\(",
+        DOM_XSS_RX,
     ),
     ("go_exec_command", 0.50, ("go",), r"\bexec\.Command\s*\("),
     ("c_unsafe_string", 0.75, ("cpp", "c"), r"(?<![\w.])(?:strcpy|strcat|sprintf|gets)\s*\("),
@@ -1546,7 +1549,7 @@ class GNNEngine:
                     break
         if fn.sql_consts:
             GNNEngine._const_sql_hits(fn.sql_consts, code, nocomment, seen, hits)
-        if (h := hits.get("js_inner_html")) and constant_html_writes(h[0]):
+        if "js_inner_html" in hits and constant_html_writes(nocomment):
             del seen["js_inner_html"]  # fixed markup: no data reaches the DOM
         sinks = [n for n in seen if n in SINKS]
         taint = (
@@ -1588,10 +1591,16 @@ class GNNEngine:
         helper_id: dict[tuple[str, str], str] = {}
         for path, idxs in by_file.items():
             helpers: dict[str, Helper] = {}
+            # a sanitizer's name is trusted only when it can mean nothing else in the file
+            defined = Counter(functions[i].function_name for i in idxs)
             clean = frozenset(
-                functions[i].function_name
+                name
                 for i in idxs
-                if "isalnum" in (src := functions[i].source_text or "") and is_char_filter(src)
+                if "isalnum" in (src := functions[i].source_text or "")
+                and (name := functions[i].function_name) == functions[i].qualified_name
+                and defined[name] == 1
+                and name not in functions[i].imports
+                and is_char_filter(src)
             )
             for i in idxs:
                 fn = functions[i]

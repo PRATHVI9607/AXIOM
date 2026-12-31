@@ -23,6 +23,8 @@ real, the attacker is the developer running the task. The corpus does not label 
 
 ## Held-out set
 
+Reproduce with `eval/cve_detect/heldout/`: `python -I .../fetch.py DIR`, then `python -I .../score.py DIR`.
+
 Not used to design the fixes: the pre-fix files of 282 CVE fix commits (OSV, injection-type CWEs,
 at most 40 per class, chosen by hash) plus click, requests and flask. A CVE counts as found when a
 finding of its class overlaps a line the fix changed.
@@ -34,8 +36,11 @@ finding of its class overlaps a line the fix changed.
 | Findings overlapping a fixed hunk | 186 | 180 |
 | Findings on click / requests / flask | 0 / 0 / 3 | 0 / 0 / 3 |
 
-The 18 findings that went away are all `js_inner_html` on literal-only writes; each CVE they sat in
-is still found, or was not found before. Recall on real CVEs is low, far below the corpus figure:
+The 18 findings that went away are all `js_inner_html` on literal-only writes. The CVEs found are
+the same set before and after. Six of the 18 overlapped a fixed hunk, all in `zenitram/malla`:
+`chat.js` `resetChat`:636, `node-picker.js` `showLoading`:345 and :742, `showNoResults`:355 and :752,
+`relay_node_analysis.js` `showNoDataMessage`:139. In each, the changed line writes a literal with no
+interpolation, so no data can reach it: the fix commit swept these lines up, they were not the hole. Recall on real CVEs is low, far below the corpus figure:
 `ssrf` 1/32, `path_traversal` 4/36, `xss` 10/39, `open_redirect` 4/27, `verify_disabled` 0/10.
 The three flask findings (`exec`/`eval` of user-chosen config files, `open` in the test client)
 are unchanged.

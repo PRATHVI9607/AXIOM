@@ -21,6 +21,14 @@ SINKS = REQUEST_SINKS | {
     "js_child_process", "c_system", "java_exec", "go_exec_command", "rust_command",
     "js_deserialize", "shell_c", "template_write",
 }  # fmt: skip
+# The one definition of the DOM HTML sinks: the signal regexes and `constant_html_writes`
+# are both built from these names, so the literal-only proof never knows fewer sinks.
+_HTML_PROPS = r"innerHTML|outerHTML"
+_HTML_CALLS = r"document\.write(?:ln)?|insertAdjacentHTML"
+_HTML_JSX = "dangerouslySetInnerHTML"
+_HTML_PROP_WRITE = rf"\.(?:{_HTML_PROPS})\s*=(?!=)"
+INNER_HTML_RX = rf"{_HTML_PROP_WRITE}|\bdocument\.write\s*\(|\b{_HTML_JSX}\b"
+DOM_XSS_RX = rf"{_HTML_PROP_WRITE}|\b(?:{_HTML_CALLS})\s*\("
 # Sinks whose regex is only a pre-filter: no qualifying call in the AST means no finding.
 _AST_CONFIRMED = frozenset({"shell_c", "template_write"})
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
@@ -848,24 +856,33 @@ def _has_data(raw: str) -> bool:
 _JS_LIT = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|\$(?!\{)|[^`\\$])*`)"""
 _JS_CONCAT = rf"{_JS_LIT}(?:\s*\+\s*{_JS_LIT})*"
 # after `innerHTML =`: the statement must end there (a next line may not continue it)
-_CONST_ASSIGN = re.compile(rf"\s*{_JS_CONCAT}[ \t\r]*(?:[;}}]|\Z|\n(?!\s*[-+*/%<>=?.,(\[|&^`]))")
+_CONST_ASSIGN = re.compile(
+    rf"\s*{_JS_CONCAT}[ \t\r]*(?:[;}}]|\Z|\n(?!\s*(?:[-+*/%<>=?.,(\[|&^`]|in(?:stanceof)?\b)))"
+)
 _CONST_ARGS = re.compile(rf"\s*{_JS_CONCAT}(?:\s*,\s*{_JS_CONCAT})*\s*,?\s*\)")
 
 
-# every way to write markup, wider than the signal regex: `+=` appends must be constant too
-_HTML_WRITE = re.compile(
-    r"\.(?:innerHTML|outerHTML)\s*\+?=(?!=)|\b(?:document\.write(?:ln)?|insertAdjacentHTML)\s*\("
-    r"|\bdangerouslySetInnerHTML\b"
+# Every HTML-writing name the family knows, detected or not. Any mention that is not a proven
+# literal write (`||=`, `['innerHTML']`, `Object.assign`, `$(el).html(x)`) keeps the finding.
+_HTML_NAMES = re.compile(
+    rf"\b(?:{_HTML_PROPS}|{_HTML_CALLS}|{_HTML_JSX}|srcdoc|setHTMLUnsafe|createContextualFragment)\b"
+    r"|\.\s*html\b(?=\s*\()"
 )
+_ASSIGN_OP = re.compile(r"\s*(?:\+|\|\||&&|\?\?)?=(?!=)")
+_CALL_OPEN = re.compile(r"\s*\(")
 
 
 def constant_html_writes(text: str) -> bool:
-    """Is every HTML write in ``text`` a fixed literal (`el.innerHTML = ''`)?"""
-    sites = list(_HTML_WRITE.finditer(text))
+    """Is every HTML sink in ``text`` (comments blanked) written with fixed literals only?"""
+    sites = list(_HTML_NAMES.finditer(text))
     for site in sites:
-        end = site.group().rstrip()[-1:]
-        rx = _CONST_ASSIGN if end == "=" else _CONST_ARGS if end == "(" else None
-        if rx is None or not rx.match(text, site.end()):  # JSX prop or a data write
+        if op := _ASSIGN_OP.match(text, site.end()):
+            proven = _CONST_ASSIGN.match(text, op.end())
+        elif paren := _CALL_OPEN.match(text, site.end()):
+            proven = _CONST_ARGS.match(text, paren.end())
+        else:
+            proven = None
+        if not proven:
             return False
     return bool(sites)  # no write recognised: nothing proven
 

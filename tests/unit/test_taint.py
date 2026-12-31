@@ -560,6 +560,21 @@ _APPEND_DATA = """function timeChanged(cue) {
     ("src", "hit"),
     [
         (_APPEND_DATA, True),
+        # review twins: logical assignment and every other route to the same sink
+        *(
+            (_CLEAR_LIST.replace("= '';", f"= '';\n    {write}"), True)
+            for write in (
+                "labList.innerHTML ||= listData.html;",
+                "labList.innerHTML ??= listData.html;",
+                "labList.innerHTML &&= listData.html;",
+                "labList['innerHTML'] = listData.html;",
+                "Object.assign(labList, {innerHTML: listData.html});",
+                "labList.setHTMLUnsafe(listData.html);",
+                "$(labList).html(listData.html);",
+                "frame.srcdoc = listData.html;",
+                "labList.append(range.createContextualFragment(listData.html));",
+            )
+        ),
         (_APPEND_DATA.replace("+= c;", "+= '<hr>';"), False),
         (_CLEAR_LIST, False),
         (_ONE_LINE_DATA, True),
@@ -602,6 +617,16 @@ def start_lab(request, lab_image_name):
         (_LOCK_VIEWS.replace('ch in "-_"', 'ch in "-_./"'), True),  # lets `../` through
         (_LOCK_VIEWS.replace("if ch.isalnum() or ch in", "if ch.isprintable() or ch in"), True),
         (_LOCK_VIEWS.replace("{_sanitize_username(username)}", "{username}"), True),
+        # the name is redefined, or only a nested function is the filter
+        (_LOCK_VIEWS + "\ndef _sanitize_username(username):\n    return username\n", True),
+        (
+            _LOCK_VIEWS.replace(
+                "def _sanitize_username(username: str) -> str:\n",
+                "def _sanitize_username(username):\n    return username\n\n"
+                "def _other():\n    def _sanitize_username(username):\n    ",
+            ),
+            True,
+        ),
     ],
 )
 def test_char_allowlist_helper_cuts_taint(src: str, hit: bool) -> None:

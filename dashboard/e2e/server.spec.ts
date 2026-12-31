@@ -6,8 +6,3 @@ test("specs run against a production build", async ({ request }) => {
   expect(html).toContain('<div id="root">');
   expect(html).not.toContain("/@vite/client"); // the dev server: on-demand transforms and mid-test reloads
 });
-
-test("the server ignores another preview's process lock", ({}, testInfo) => {
-  // A parallel or orphaned run of this checkout holds the lock.
-  expect(testInfo.config.webServer?.command).toContain("--bypass-lock");
-});

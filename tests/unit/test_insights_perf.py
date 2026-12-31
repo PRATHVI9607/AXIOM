@@ -1,12 +1,11 @@
 # Generous CI-safe performance limits (3x the targets) for insights on a 10k-function graph.
 from __future__ import annotations
 
-import os
 import random
-import subprocess
 import sys
 import time
-from pathlib import Path
+
+import numpy as np
 
 from axiom.services import insights as ins
 from axiom.services.ast_service import ParsedFunction, function_id
@@ -72,12 +71,8 @@ def test_insights_perf_10k_functions_30k_edges():
     print(f"insights summary result: {s['dead']} cycles={s['cycles']} clones={s['clones']}")
 
 
-def family_cost() -> tuple[float, int]:
-    """(time of clones on 6000 near clones / time on 6000 identical ones, bodies grouped).
-
-    Identical bodies only cost the per-function work, so the ratio is the price of comparing them
-    and does not depend on how fast or loaded the machine is.
-    """
+def family() -> list[ParsedFunction]:
+    """6000 near clones of one body."""
     shapes = [
         "x = a.f(b, 1)", "if a > 1: b = c", "for q in a: q()", "y = [i for i in a if i]",
         "z = {1: a, 2: -b}", "with a as w: w.x += 1", "v = not a or b and c", "del a.b[c]",
@@ -85,46 +80,54 @@ def family_cost() -> tuple[float, int]:
     ]  # fmt: skip
     rnd = random.Random(1)
     base = ["    " + rnd.choice(shapes) for _ in range(30)]
-    near, same = [], []
+    near = []
     for i in range(6000):
         body = list(base)
         body[rnd.randrange(30)] = "    " + " ".join(rnd.choice("+-*/.,") for _ in range(9))
-        for out, lines in ((near, body), (same, base)):
-            src = f"def fn{i}(a, b, c):\n" + "\n".join(lines)
-            out.append(ParsedFunction(str(i), f"m{i}.py", "python", f"fn{i}", 1, 31, src))
-    t0 = time.process_time()
-    ins.clones(same)
-    t1 = time.process_time()
-    groups = ins.clones(near)
-    ratio = (time.process_time() - t1) / (t1 - t0)
-    return ratio, sum(len(g["members"]) for g in groups)
+        src = f"def fn{i}(a, b, c):\n" + "\n".join(body)
+        near.append(ParsedFunction(str(i), f"m{i}.py", "python", f"fn{i}", 1, 31, src))
+    return near
 
 
-def in_subprocess(code: str) -> str:
-    """Run `code` in a plain interpreter (coverage tracing skews ratios); its stdout."""
-    root = Path(__file__).parents[2]
-    return subprocess.run(
-        [sys.executable, "-c", code],
-        cwd=root,
-        env={**os.environ, "PYTHONPATH": str(root)},
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=600,
-    ).stdout
+def count_comparisons(fns: list[ParsedFunction]) -> tuple[int, int, list]:  # type: ignore[type-arg]
+    """(exact comparisons, distinct LSH candidate pairs of the leaders, clone groups).
+
+    Watches the `jaccard` closure inside clones() and fails if any pair reaches it twice.
+    """
+    pairs: list[np.ndarray] = []
+    candidates = 0
+
+    def watch(frame, event, arg):  # type: ignore[no-untyped-def]
+        nonlocal candidates
+        code = frame.f_code
+        if event != "call" or code.co_name != "jaccard" or code.co_filename != ins.__file__:
+            return
+        i, others = frame.f_locals["i"], frame.f_locals["others"]
+        mine = np.unique(np.concatenate(frame.f_back.f_locals["shared"][i]))
+        assert np.isin(others, mine).all()
+        candidates += len(mine) - 1  # without the leader itself
+        pairs.append(np.minimum(others, i) * len(fns) + np.maximum(others, i))
+
+    previous = sys.getprofile()
+    sys.setprofile(watch)
+    try:
+        groups = ins.clones(fns)
+    finally:
+        sys.setprofile(previous)
+    seen = np.concatenate(pairs)  # empty list raises: jaccard was renamed, fix the watcher
+    assert len(np.unique(seen)) == len(seen), "a pair was compared more than once"
+    return len(seen), candidates, groups
 
 
 def test_clones_perf_large_near_clone_family() -> None:
-    # A plain subprocess: coverage tracing slows the two halves very differently.
-    code = "from tests.unit.test_insights_perf import family_cost; print(*family_cost())"
-    ratio, grouped = in_subprocess(code).split()
-    print(f"insights clones(family): {float(ratio):.1f}x the identical-bodies cost (limit 4)")
-    assert float(ratio) < 4  # ~2 now; ~7 when each pair was re-examined per LSH band
-    assert int(grouped) > 5000  # no bucket cap: (nearly) every body finds a group
+    count, candidates, groups = count_comparisons(family())
+    print(f"insights clones(family): {count} comparisons of {candidates} candidate pairs")
+    assert count <= candidates
+    assert sum(len(g["members"]) for g in groups) > 5000  # no bucket cap: (nearly) all grouped
 
 
-def star_cost() -> float:
-    """CPU seconds of clones on 6000 loose variants of one body over the time on 6000 copies.
+def star() -> list[ParsedFunction]:
+    """6000 loose variants of one body.
 
     Most variants are alike enough to be LSH candidates but not clones, the worst case for the
     exact comparison.
@@ -133,19 +136,14 @@ def star_cost() -> float:
     ops = list("+-*/%&|^<>=~!.,:;?@") + [*words.split(), "yield", "lambda"]
     rnd = random.Random(1)
     template = [rnd.choice(ops) + " x " for _ in range(300)]
-    loose, same = [], []
+    loose = []
     for k in range(6000):
         toks = [t if rnd.random() > 0.03 else rnd.choice(ops) + " x " for t in template]
-        for out, body in ((loose, toks), (same, template)):
-            src = "def f():\n" + "".join(
-                "    " + "".join(body[i : i + 10]) + "\n" for i in range(0, 300, 10)
-            )
-            out.append(ParsedFunction(str(k), f"m{k}.py", "python", f"f{k}", 1, 31, src))
-    t0 = time.process_time()
-    ins.clones(same)
-    t1 = time.process_time()
-    ins.clones(loose)
-    return (time.process_time() - t1) / (t1 - t0)
+        src = "def f():\n" + "".join(
+            "    " + "".join(toks[i : i + 10]) + "\n" for i in range(0, 300, 10)
+        )
+        loose.append(ParsedFunction(str(k), f"m{k}.py", "python", f"f{k}", 1, 31, src))
+    return loose
 
 
 def test_cycles_perf_40k_node_component() -> None:
@@ -159,7 +157,7 @@ def test_cycles_perf_40k_node_component() -> None:
 
 
 def test_clones_perf_loose_variants() -> None:
-    code = "from tests.unit.test_insights_perf import star_cost; print(star_cost())"
-    ratio = float(in_subprocess(code))
-    print(f"insights clones(star): {ratio:.1f}x the identical-bodies cost (limit 6)")
-    assert ratio < 6  # ~3 now; ~10 when every LSH candidate got the exact comparison
+    count, candidates, _ = count_comparisons(star())
+    print(f"insights clones(star): {count} comparisons of {candidates} candidate pairs")
+    assert count <= candidates
+    assert count < 30_000  # ~11k now; ~480k when every LSH candidate got the exact comparison

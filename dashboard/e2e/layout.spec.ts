@@ -26,7 +26,7 @@ test("mobile: sidebar becomes a top drawer", async ({ page }) => {
   await page.getByRole("button", { name: "Menu" }).click();
   await expect(page.locator("#sidebar")).toBeVisible();
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Graph" }).click();
-  await expect(page).toHaveURL(/\/graph$/);
+  await expect(page).toHaveURL(/\/graph(\?|$)/);
   await expect(page.locator("#sidebar")).toBeHidden();
 });
 
@@ -57,7 +57,7 @@ test("a second project can be added from the switcher", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Switch project" }).click();
   await page.getByRole("link", { name: "+ Add project" }).click();
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(/\/settings(\?|$)/);
   await expect(page.getByRole("form", { name: "Add project" })).toBeVisible();
   await expect(page.getByRole("button", { name: /browse/i })).toBeVisible();
 });

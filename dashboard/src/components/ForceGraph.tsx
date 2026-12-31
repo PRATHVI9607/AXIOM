@@ -1,4 +1,4 @@
-// ForceGraph.tsx — canvas intent graph (Obsidian-style: neutral nodes sized by degree, risk colour only where it matters, hover focus, labels).
+// ForceGraph.tsx — canvas intent graph (neutral nodes sized by degree, risk colour only where it matters, hover focus, labels).
 // The simulation is built only when nodes/edges change; selection and highlight are read from refs so they never restart it.
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { MinusIcon, PlusIcon, CornersOutIcon } from "@phosphor-icons/react";
@@ -37,6 +37,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
   const view = useRef<View>({ k: 1, tx: 0, ty: 0 });
   const drawRef = useRef<() => void>(() => undefined);
   const fitRef = useRef<() => void>(() => undefined);
+  const positions = useRef(new Map<string, readonly [number, number]>()); // survives expand-on-click
 
   const model = useMemo(() => {
     const index = new Map(nodes.map((n, i) => [n.id, i]));
@@ -79,7 +80,9 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     if (!canvas || !wrap || !ctx) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const sim = new Simulation(nodes.length, model.links);
-    movedRef.current = false;
+    sim.restore((i) => positions.current.get(nodes[i].id));
+    const kept = nodes.some((n) => positions.current.has(n.id));
+    if (!kept) movedRef.current = false; // a different graph: frame it again
     let grid: HitGrid | null = null;
     let gridVersion = -1;
     let hover = -1;
@@ -87,7 +90,8 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     let w = 1;
     let h = 1;
     let dpr = 1;
-    let fitted = false;
+    let fitted = kept;
+    let disposed = false;
 
     const radius = (i: number) => 2.5 + Math.sqrt(model.deg[i]) * 1.5;
     const near = new Uint8Array(nodes.length);
@@ -155,16 +159,6 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
         const color = NODE_COLOR[band];
         const risky = band !== "low";
         ctx.fillStyle = color;
-        ctx.globalAlpha = alpha * (risky ? 0.1 : 0.07);
-        ctx.beginPath();
-        ctx.arc(px, py, r * (risky ? 2.8 : 1.9), 0, Math.PI * 2);
-        ctx.fill();
-        if (risky) {
-          ctx.globalAlpha = alpha * 0.18;
-          ctx.beginPath();
-          ctx.arc(px, py, r * 1.7, 0, Math.PI * 2);
-          ctx.fill();
-        }
         ctx.globalAlpha = alpha * (risky ? 1 : 0.85);
         ctx.beginPath();
         ctx.arc(px, py, r, 0, Math.PI * 2);
@@ -256,29 +250,29 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     ro.observe(wrap);
     resize();
 
+    // Layout runs in ~10 ms slices so it never blocks input; reduced motion only draws the result.
     const loop = () => {
+      if (disposed) return;
       const t0 = performance.now();
       let active = true;
-      // Spend at most ~10 ms per frame stepping so large graphs stay responsive.
       do active = sim.tick();
       while (active && performance.now() - t0 < 10);
-      if (!fitted && sim.alpha < 0.5) {
-        fit();
-        fitted = true;
+      if (!reduced) {
+        if (!fitted && sim.alpha < 0.5) {
+          fit();
+          fitted = true;
+        }
+        draw();
       }
-      draw();
       if (active) requestAnimationFrame(loop);
-      else if (!movedRef.current) fit(); // final layout: re-frame unless the user panned/zoomed
-      fitted = true;
+      else {
+        if (!movedRef.current) fit(); // final layout: re-frame unless the user panned/zoomed
+        fitted = true;
+        wrap.dataset.layout = "done";
+      }
     };
-    if (reduced) {
-      while (sim.tick());
-      fit();
-      fitted = true;
-      schedule();
-    } else {
-      requestAnimationFrame(loop);
-    }
+    wrap.dataset.layout = "running";
+    requestAnimationFrame(loop);
 
     const pick = (clientX: number, clientY: number): number => {
       const rect = canvas.getBoundingClientRect();
@@ -339,7 +333,8 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     canvas.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       cancelAnimationFrame(raf);
-      sim.alpha = 0; // stops any pending loop iteration from stepping
+      disposed = true; // stops any pending loop iteration
+      positions.current = new Map(nodes.map((n, i) => [n.id, [sim.x[i], sim.y[i]] as const]));
       ro.disconnect();
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointermove", onMove);
@@ -362,7 +357,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
   }, []);
 
   return (
-    <div ref={wrapRef} className="relative h-[640px] overflow-hidden rounded-xl border border-line bg-ink-900 bg-[radial-gradient(circle,#232937_1px,transparent_1px)] bg-[length:24px_24px]">
+    <div ref={wrapRef} className="relative h-[640px] overflow-hidden rounded-xl border border-line bg-ink-900">
       <canvas
         ref={canvasRef}
         data-testid="graph-canvas"
@@ -370,7 +365,6 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
         aria-label={`Intent graph with ${nodes.length} functions. Use the list in the side panel to select a function by keyboard.`}
         className="block h-full w-full cursor-grab touch-none"
       />
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_55%,rgba(10,12,16,0.75))]" />
       <ul aria-label="Graph legend" className="absolute bottom-3 left-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-ink-950/80 px-3 py-1.5 text-[11px] text-slate-300">
         {[
           ["Low", "bg-[#a5a8c6]"],
@@ -383,6 +377,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
           </li>
         ))}
         <li className="text-slate-400">size = connections</li>
+        <li className="text-slate-400">dashed = guessed call</li>
       </ul>
       <div className="absolute right-3 top-3 flex flex-col gap-1">
         {[

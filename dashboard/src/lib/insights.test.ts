@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeCycles, type ModuleNode } from "../api";
 import { unifiedDiff } from "./diff";
-import { cycleEdges, instabilityColor, matrixCells, orderFiles, scoreParts } from "./insights";
+import { cycleEdges, instabilityColor, matrixCells, orderFiles } from "./insights";
 
 const n = (file: string, instability = 0): ModuleNode => ({ file, functions: 1, fan_in: 0, fan_out: 0, instability, avg_risk: 0 });
 
@@ -34,14 +34,6 @@ describe("cycleEdges", () => {
   });
 });
 
-describe("scoreParts", () => {
-  it("weights 0.4/0.3/0.3 with column-max normalisation", () => {
-    const [p, q] = scoreParts([{ pagerank: 2, betweenness: 0, risk_score: 1 }, { pagerank: 1, betweenness: 0, risk_score: 0 }]);
-    expect(p).toEqual({ pagerank: 0.4, betweenness: 0, risk: 0.3 });
-    expect(q.pagerank).toBeCloseTo(0.2);
-  });
-});
-
 describe("unifiedDiff", () => {
   it("is empty for identical text and marks changes otherwise", () => {
     expect(unifiedDiff("a\nb", "a\nb")).toBe("");
@@ -50,9 +42,9 @@ describe("unifiedDiff", () => {
 });
 
 describe("normalizeCycles", () => {
-  it("sorts by size and tolerates alternative suggestion keys", () => {
+  it("keeps the server order (the server sorts) and tolerates alternative suggestion keys", () => {
     const c = normalizeCycles({ cycles: [{ nodes: ["a", "b"], size: 2, example_path: ["a", "b"] }, { nodes: ["x", "y", "z"], example_path: ["x", "y", "z"], break_suggestions: [{ from: "z", to: "x", reason: "invert" }] }] });
-    expect(c[0].size).toBe(3);
-    expect(c[0].suggestions).toEqual([{ source: "z", target: "x", hint: "invert" }]);
+    expect(c.map((x) => x.size)).toEqual([2, 3]);
+    expect(c[1].suggestions).toEqual([{ source: "z", target: "x", hint: "invert" }]);
   });
 });

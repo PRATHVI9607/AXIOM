@@ -14,6 +14,11 @@ export default function ModuleMatrix({ nodes, edges }: { nodes: ModuleNode[]; ed
   const cell = Math.max(2, Math.floor(MAX_PX / Math.max(1, order.length)));
   const size = cell * order.length;
   const maxW = Math.max(1, ...cells.map((c) => c.weight));
+  const dependsOn = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const e of edges) m.set(e.source, [...(m.get(e.source) ?? []), `${e.target} (${e.weight})`]);
+    return m;
+  }, [edges]);
 
   useEffect(() => {
     const ctx = ref.current?.getContext("2d");
@@ -75,7 +80,7 @@ export default function ModuleMatrix({ nodes, edges }: { nodes: ModuleNode[]; ed
                   <td className="px-3 py-1.5">{n.fan_out}</td>
                   <td className="px-3 py-1.5 font-mono">{n.instability.toFixed(2)}</td>
                   <td className="px-3 py-1.5 font-mono text-slate-300">
-                    {edges.filter((e) => e.source === n.file).map((e) => `${e.target} (${e.weight})`).join(", ") || "none"}
+                    {dependsOn.get(n.file)?.join(", ") || "none"}
                   </td>
                 </tr>
               ))}

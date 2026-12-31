@@ -26,7 +26,7 @@ _CONF_ORDER = {"high": 0, "medium": 1, "low": 2}
 _JS = {"javascript", "typescript", "tsx", "jsx"}
 _WORD = re.compile(r"[A-Za-z_$][\w$]*")
 _MAX_FILE_BYTES = 2_000_000
-_MAX_IMPORT_FILES = 2000
+MAX_IMPORT_FILES = 2000
 
 
 # ───────────────────────── shared helpers ─────────────────────────
@@ -366,27 +366,37 @@ def unused_imports(code: str, language: str, file_path: str) -> list[dict[str, A
     """Python-only unused import detection; conservative around __all__, re-exports, strings."""
     if language != "python" or os.path.basename(file_path) == "__init__.py":
         return []
+    if "import" not in code:
+        return []
     try:
         tree = ast.parse(code)
     except (SyntaxError, ValueError, RecursionError):
         return []
     used: set[str] = set()
-    for node in ast.walk(tree):
+    imports: list[ast.Import | ast.ImportFrom] = []
+    tries: list[ast.Try] = []
+    nodes: list[ast.AST] = [tree]
+    for node in nodes:  # ast.walk order, without its per-node generators; grows as it goes
+        for name in node._fields:
+            value = getattr(node, name, None)
+            if isinstance(value, list):
+                nodes.extend(v for v in value if isinstance(v, ast.AST))
+            elif isinstance(value, ast.AST) and not isinstance(value, ast.expr_context):
+                nodes.append(value)
         if isinstance(node, ast.Name):
             used.add(node.id)
-        elif (
-            isinstance(node, ast.Constant) and isinstance(node.value, str) and len(node.value) < 300
-        ):
-            # string annotations, __all__ entries, getattr/registry names
-            used.update(_WORD.findall(node.value))
+        elif isinstance(node, ast.Constant):
+            if isinstance(node.value, str) and len(node.value) < 300:
+                # string annotations, __all__ entries, getattr/registry names
+                used.update(_WORD.findall(node.value))
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            imports.append(node)
+        elif isinstance(node, ast.Try):
+            tries.append(node)
     lines = code.splitlines()
-    in_try = {
-        id(c) for n in ast.walk(tree) if isinstance(n, ast.Try) for b in n.body for c in ast.walk(b)
-    }
+    in_try: set[int] | None = None
     out: list[dict[str, Any]] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Import | ast.ImportFrom):
-            continue
+    for node in imports:
         if isinstance(node, ast.ImportFrom) and node.module == "__future__":
             continue
         if 0 < node.lineno <= len(lines) and "noqa" in lines[node.lineno - 1]:
@@ -402,6 +412,8 @@ def unused_imports(code: str, language: str, file_path: str) -> list[dict[str, A
                 if isinstance(node, ast.Import)
                 else "." * node.level + (node.module or "") + "." + a.name
             )
+            if in_try is None:
+                in_try = {id(c) for t in tries for b in t.body for c in ast.walk(b)}
             out.append(
                 {
                     "file_path": file_path,
@@ -1042,6 +1054,10 @@ def _delegates(f: ParsedFunction) -> bool:
     logic already lives in the helper, so repeated wrappers (e.g. one per route) aren't clones."""
     if f.language != "python":
         return False
+    text = f.source_text.rstrip()
+    # A function ending in a call ends in ")" (or ";"), unless a comment follows: skip the parse.
+    if not text.endswith((")", ";")) and "#" not in text[text.rfind("\n") + 1 :]:
+        return False
     try:
         tree = ast.parse(textwrap.dedent(f.source_text))
     except (SyntaxError, ValueError, RecursionError):
@@ -1340,16 +1356,35 @@ def summary(
     dead = dead_code(graph, functions, root=root, _files=files)
     n_unused = 0
     for path in sorted({f.file_path for f in functions if f.language == "python"})[
-        :_MAX_IMPORT_FILES
+        :MAX_IMPORT_FILES
     ]:
         text = files.text(path)
         if text:
             n_unused += len(unused_imports(text, "python", path))
-    cyc = cycles(graph, level="file", include_guessed=include_guessed)
-    cl = clones(functions)
     hs = hotspots(graph, top=1, include_guessed=include_guessed)
-    mods = modules(graph, root=root, functions=functions)
-    live = [m for m in mods["nodes"] if m["ca"] > 0]
+    return summary_of(
+        dead,
+        unused=n_unused,
+        dead_files=len(dead_files(graph, functions, dead, root=root)),
+        cycles=cycles(graph, level="file", include_guessed=include_guessed),
+        clones=clones(functions),
+        top_hotspot={**hs[0], "file_path": files.rel(hs[0]["file_path"])} if hs else None,
+        modules=modules(graph, root=root, functions=functions),
+    )
+
+
+def summary_of(
+    dead: list[dict[str, Any]],
+    *,
+    unused: int,
+    dead_files: int,
+    cycles: list[dict[str, Any]],
+    clones: list[dict[str, Any]],
+    top_hotspot: dict[str, Any] | None,
+    modules: dict[str, Any],
+) -> dict[str, Any]:
+    """`summary` from results already computed (`top_hotspot` with a root-relative path)."""
+    live = [m for m in modules["nodes"] if m["ca"] > 0]
     unstable = max(live, key=lambda m: (m["instability"], m["ce"], m["file"]), default=None)
     return {
         "dead": {
@@ -1358,19 +1393,19 @@ def summary(
             "low": sum(d["confidence"] == "low" for d in dead),
             "total": len(dead),
         },
-        "unused_imports": n_unused,
-        "dead_files": len(dead_files(graph, functions, dead, root=root)),
-        "cycles": len(cyc),
-        "largest_cycle": max((c["size"] for c in cyc), default=0),
+        "unused_imports": unused,
+        "dead_files": dead_files,
+        "cycles": len(cycles),
+        "largest_cycle": max((c["size"] for c in cycles), default=0),
         "clones": {
-            "groups": len(cl),
+            "groups": len(clones),
             "duplicated_lines": sum(
-                m["end_line"] - m["start_line"] + 1 for g in cl for m in g["members"][1:]
+                m["end_line"] - m["start_line"] + 1 for g in clones for m in g["members"][1:]
             ),
         },
-        "top_hotspot": {**hs[0], "file_path": files.rel(hs[0]["file_path"])} if hs else None,
+        "top_hotspot": top_hotspot,
         "modules": {
-            "count": len(mods["nodes"]),
+            "count": len(modules["nodes"]),
             "most_unstable": (
                 {"file": unstable["file"], "instability": unstable["instability"]}
                 if unstable

@@ -1,21 +1,16 @@
-// App.tsx — routes wrapped in the shared Layout shell.
+// App.tsx — lazily loaded routes wrapped in the shared Layout shell.
+import type { ReactNode } from "react";
 import { Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
-import Dashboard from "./pages/Dashboard";
-import GraphExplorer from "./pages/GraphExplorer";
-import Insights from "./pages/Insights";
-import Security from "./pages/Security";
-import Settings from "./pages/Settings";
+import { PAGES } from "./pages";
 
-export default function App() {
+export default function App({ search }: { search?: ReactNode }) {
   return (
-    <Layout>
+    <Layout search={search}>
       <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/graph" element={<GraphExplorer />} />
-        <Route path="/insights" element={<Insights />} />
-        <Route path="/security" element={<Security />} />
-        <Route path="/settings" element={<Settings />} />
+        {Object.entries(PAGES).map(([path, Page]) => (
+          <Route key={path} path={path} element={<Page />} />
+        ))}
       </Routes>
     </Layout>
   );

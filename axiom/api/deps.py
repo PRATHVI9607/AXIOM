@@ -7,7 +7,7 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Query, status
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,7 @@ from axiom.core.database import get_db, is_postgres
 from axiom.core.security import CurrentUser, get_current_user, require_role
 from axiom.models.db_models import Project
 from axiom.services.ast_service import EXT_TO_LANG
+from axiom.services.paging import ListQuery
 
 __all__ = [
     "confine_repository",
@@ -29,6 +30,16 @@ __all__ = [
 ]
 
 _ROOTS_LOCK_NS = 0x41584D  # advisory-lock namespace of project-root registration
+
+
+def list_query(
+    limit: int | None = Query(None, ge=1, le=1000),
+    offset: int = Query(0, ge=0, le=10_000_000),
+    q: str = Query("", max_length=200),
+    order: str = Query("", pattern="^(asc|desc)?$"),
+) -> ListQuery:
+    """Shared list parameters; each route validates its own `sort`."""
+    return ListQuery(limit=limit, offset=offset, q=q, order=order)
 
 
 def _within(root: Path, allowed_roots: list[Path] | None) -> bool:

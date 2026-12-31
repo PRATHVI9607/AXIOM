@@ -1,4 +1,4 @@
-// insights.ts — pure helpers for the Insights page: matrix ordering, instability colour scale, cycle-edge highlighting, score parts.
+// insights.ts — pure helpers for the Insights page: matrix ordering, instability colour scale, cycle-edge highlighting.
 import type { CycleSuggestion, ModuleEdge, ModuleNode } from "../api";
 
 export const packageOf = (file: string): string => {
@@ -59,21 +59,4 @@ export function cycleEdges(path: readonly string[], suggestions: readonly CycleS
     const s = suggestions.find((x) => x.source === from && x.target === to);
     return { from, to, cut: !!s, hint: s?.hint };
   });
-}
-
-export interface ScoreParts {
-  pagerank: number;
-  betweenness: number;
-  risk: number;
-}
-
-/** Weighted shares of the hotspot score (0.4 pr, 0.3 btw, 0.3 risk) with pr/btw normalised by the column max. */
-export function scoreParts(rows: readonly { pagerank: number; betweenness: number; risk_score: number }[]): ScoreParts[] {
-  const maxPr = Math.max(0, ...rows.map((r) => r.pagerank));
-  const maxBt = Math.max(0, ...rows.map((r) => r.betweenness));
-  return rows.map((r) => ({
-    pagerank: maxPr > 0 ? (0.4 * r.pagerank) / maxPr : 0,
-    betweenness: maxBt > 0 ? (0.3 * r.betweenness) / maxBt : 0,
-    risk: 0.3 * r.risk_score,
-  }));
 }

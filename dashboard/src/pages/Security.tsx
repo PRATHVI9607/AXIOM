@@ -1,46 +1,33 @@
-// Security.tsx — per-file security findings: scan a file for AST-verified patches, see what each fixes and its diff.
-import { useCallback, useEffect, useMemo, useState } from "react";
+// Security.tsx — per-file security findings, server-paged: scan a file for AST-verified patches, see what each fixes and its diff.
+import { useCallback, useState } from "react";
 import { ShieldCheckIcon } from "@phosphor-icons/react";
 import AddProject from "../components/AddProject";
-import { api, describeError, isNoGraph, type GraphResponse, type PatchOut } from "../api";
+import { api, describeError, type FileFinding, type Page, type PatchOut } from "../api";
 import PatchCard from "../components/PatchCard";
-import { Card, EmptyState, ErrorState, Explainer, PageHeader, RiskBadge, Skeleton } from "../components/ui";
+import Pager, { PAGE_SIZES } from "../components/Pager";
+import QueryView from "../components/QueryView";
+import { Card, EmptyState, ErrorState, Explainer, PageHeader, RiskBadge } from "../components/ui";
 import { useApp } from "../context";
+import { useQuery } from "../hooks/useQuery";
+import { useSearchText, useUrlParams } from "../hooks/useUrlParams";
+import { intParam } from "../lib/urlState";
 
-type FileRow = { path: string; risk: number; fns: number; signals: string[]; top?: { name: string; risk: number; signals: string[] } };
 type FileState = { busy?: boolean; error?: string; patches?: PatchOut[] };
 const SCAN_TOP = 5;
 
 export default function Security() {
-  const { projectId, socket } = useApp();
-  const [graph, setGraph] = useState<GraphResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { projectId, openFunction } = useApp();
+  const [params, patch] = useUrlParams();
   const [state, setState] = useState<Record<string, FileState>>({});
+  const page = intParam(params, "page", 1);
+  const size = intParam(params, "size", PAGE_SIZES[0], 1, 100);
+  const flagged = params.get("flagged") === "1";
+  const [text, setText, urlQ] = useSearchText((q) => patch({ q, page: null }));
 
-  const load = useCallback(async () => {
-    if (!projectId) return;
-    setError(null);
-    try {
-      setGraph(await api.graph(projectId));
-    } catch (e) {
-      if (isNoGraph(e)) setGraph({ nodes: [], edges: [], total_nodes: 0, page: 1 });
-      else setError(describeError(e));
-    }
-  }, [projectId]);
-  useEffect(() => {
-    void load();
-  }, [load, socket.version]);
-
-  const files = useMemo(() => {
-    const m = new Map<string, FileRow>();
-    for (const n of graph?.nodes ?? []) {
-      const f = m.get(n.file_path) ?? { path: n.file_path, risk: 0, fns: 0, signals: [] };
-      const sigs = n.signals ?? n.features?.signals ?? [];
-      const top = n.risk_score > f.risk || !f.top ? { name: n.label, risk: n.risk_score, signals: sigs } : f.top;
-      m.set(n.file_path, { path: f.path, risk: Math.max(f.risk, n.risk_score), fns: f.fns + 1, signals: [...new Set([...f.signals, ...sigs])], top });
-    }
-    return [...m.values()].sort((a, b) => b.risk - a.risk);
-  }, [graph]);
+  const files = useQuery<Page<FileFinding>>(`files|${page}|${size}|${flagged}|${urlQ}`, (pid) =>
+    api.files(pid, { limit: size, offset: (page - 1) * size, q: urlQ, flagged }),
+  );
+  const items = files.data?.items ?? [];
 
   const scan = useCallback(
     async (path: string) => {
@@ -56,7 +43,7 @@ export default function Security() {
     [projectId],
   );
   const scanTop = async () => {
-    for (const f of files.slice(0, SCAN_TOP)) await scan(f.path);
+    for (const f of items.slice(0, SCAN_TOP)) await scan(f.file_path);
   };
 
   const anyBusy = Object.values(state).some((s) => s.busy);
@@ -67,9 +54,9 @@ export default function Security() {
         title="Security"
         description="Dangerous patterns found per file, each with a verified fix you can review."
         actions={
-          files.length > 0 && (
+          items.length > 0 && (
             <button type="button" disabled={anyBusy} onClick={() => void scanTop()} className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-fg disabled:opacity-60">
-              {anyBusy ? "Scanning..." : `Scan ${Math.min(SCAN_TOP, files.length)} riskiest files`}
+              {anyBusy ? "Scanning..." : `Scan ${Math.min(SCAN_TOP, items.length)} riskiest files`}
             </button>
           )
         }
@@ -80,7 +67,6 @@ export default function Security() {
           matters="Each one is a way for outside input to run code or read data."
           todo="Scan a file, read what the fix does, then apply the diff. Verified means the fix compiles and the pattern is gone."
         />
-        {error && <ErrorState message={error} onRetry={() => void load()} />}
         {!projectId ? (
           <EmptyState
             icon={<ShieldCheckIcon size={40} weight="thin" />}
@@ -88,54 +74,82 @@ export default function Security() {
             hint="Give AXIOM a folder on the machine running the server. Files with risky code are listed here. Or use VS Code: AXIOM: Scan workspace."
             action={<AddProject />}
           />
-        ) : !graph && !error ? (
-          <Skeleton className="h-40" />
-        ) : graph && files.length === 0 ? (
-          <EmptyState icon={<ShieldCheckIcon size={40} weight="thin" />} title="Nothing analyzed yet" hint="Scan the project from VS Code (AXIOM: Scan workspace), then scan files for fixes here." />
         ) : (
-          <ul className="space-y-6">
-            {files.map((f) => {
-              const st = state[f.path] ?? {};
-              return (
-                <li key={f.path}>
-                  <Card
-                    title={f.path}
-                    subtitle={`${f.fns} ${f.fns === 1 ? "function" : "functions"}. Risk shown is the riskiest one.`}
-                    testId="security-file"
-                    actions={
-                      <span className="flex shrink-0 items-center gap-3">
-                        <RiskBadge score={f.risk} />
-                        <button type="button" disabled={st.busy} onClick={() => void scan(f.path)} className="rounded-md border border-line px-3 py-1.5 text-xs text-slate-100 transition-colors hover:border-slate-400 disabled:opacity-60">
-                          {st.busy ? "Scanning..." : st.patches ? "Scan again" : "Scan for fixes"}
-                        </button>
-                      </span>
-                    }
-                  >
-                    <p data-testid="file-findings" className="mb-3 text-sm text-slate-300">
-                      {f.signals.length > 0 ? (
-                        <>
-                          Detected: <span className="font-mono text-risk-med">{f.signals.join(", ")}</span>
-                          {f.top && f.top.signals.length > 0 && <> (top finding: <span className="font-mono">{f.top.name}</span>, risk {f.top.risk.toFixed(2)})</>}
-                        </>
-                      ) : (
-                        "No risky patterns detected."
-                      )}
-                    </p>
-                    {st.error && <ErrorState message={st.error} />}
-                    {st.patches && st.patches.length === 0 && <p className="text-sm text-slate-400">No patchable risk patterns found in this file.</p>}
-                    {st.patches && st.patches.length > 0 && (
-                      <div className="space-y-3">
-                        {st.patches.map((p) => (
-                          <PatchCard key={p.patch_id} patch={p} />
-                        ))}
-                      </div>
-                    )}
-                    {!st.patches && !st.error && <p className="text-sm text-slate-400">Not scanned yet. Scan to look for fixable patterns.</p>}
-                  </Card>
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            <div className="flex flex-wrap items-center gap-4">
+              <input type="search" aria-label="Filter files" placeholder="Filter by path" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-64 rounded-md border border-line bg-ink-850 px-3 text-sm text-slate-200 placeholder:text-slate-500" />
+              <label className="flex items-center gap-2 text-sm text-slate-300">
+                <input type="checkbox" checked={flagged} onChange={(e) => patch({ flagged: e.target.checked ? "1" : null, page: null })} className="h-4 w-4 accent-sky-400" />
+                Only files with findings
+              </label>
+            </div>
+            <QueryView
+              q={files}
+              icon={<ShieldCheckIcon size={40} weight="thin" />}
+              notAnalyzed={{ title: "Nothing analyzed yet", hint: "Scan the project from VS Code (AXIOM: Scan workspace), then scan files for fixes here." }}
+              empty={(d) => d.total === 0}
+              emptyTitle={urlQ || flagged ? "No files match" : "Nothing analyzed yet"}
+              emptyHint={urlQ || flagged ? "Clear the filter to see every file." : "Scan the project from VS Code (AXIOM: Scan workspace), then scan files for fixes here."}
+            >
+              {(d) => (
+                <div className="space-y-6">
+                  <ul className="space-y-4">
+                    {d.items.map((f) => {
+                      const st = state[f.file_path] ?? {};
+                      return (
+                        <li key={f.file_path}>
+                          <Card
+                            title={f.file_path}
+                            subtitle={`${f.functions} ${f.functions === 1 ? "function" : "functions"}. Risk shown is the riskiest one.`}
+                            testId="security-file"
+                            actions={
+                              <span className="flex shrink-0 items-center gap-3">
+                                <RiskBadge score={f.risk_score} />
+                                <button type="button" disabled={st.busy} onClick={() => void scan(f.file_path)} className="rounded-md border border-line px-3 py-1.5 text-xs text-slate-100 transition-colors hover:border-slate-400 disabled:opacity-60">
+                                  {st.busy ? "Scanning..." : st.patches ? "Scan again" : "Scan for fixes"}
+                                </button>
+                              </span>
+                            }
+                          >
+                            <p data-testid="file-findings" className="mb-3 text-sm text-slate-300">
+                              {f.signals.length > 0 ? (
+                                <>
+                                  Detected: <span className="font-mono text-risk-med">{f.signals.join(", ")}</span>
+                                  {f.top_signals.length > 0 && (
+                                    <>
+                                      {" "}
+                                      (top finding:{" "}
+                                      <button type="button" onClick={() => openFunction(f.top_id)} className="font-mono text-accent hover:underline">
+                                        {f.top_name}
+                                      </button>
+                                      , risk {f.risk_score.toFixed(2)})
+                                    </>
+                                  )}
+                                </>
+                              ) : (
+                                "No risky patterns detected."
+                              )}
+                            </p>
+                            {st.error && <ErrorState message={st.error} />}
+                            {st.patches && st.patches.length === 0 && <p className="text-sm text-slate-400">No patchable risk patterns found in this file.</p>}
+                            {st.patches && st.patches.length > 0 && (
+                              <div className="space-y-3">
+                                {st.patches.map((p) => (
+                                  <PatchCard key={p.patch_id} patch={p} />
+                                ))}
+                              </div>
+                            )}
+                            {!st.patches && !st.error && <p className="text-sm text-slate-400">Not scanned yet. Scan to look for fixable patterns.</p>}
+                          </Card>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <Pager total={d.total} page={page} size={size} label="Files" onChange={patch} />
+                </div>
+              )}
+            </QueryView>
+          </>
         )}
       </div>
     </>

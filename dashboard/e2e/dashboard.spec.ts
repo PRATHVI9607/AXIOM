@@ -39,8 +39,10 @@ test("graph explorer: load, search, select, blast radius, patches", async ({ pag
   await expect(page.getByTestId("graph-canvas")).toBeVisible();
 
   await page.getByPlaceholder("Search functions").fill("pay");
-  await expect(page.getByTestId("graph-summary")).toContainText("1 of 6 functions");
-  expect(mock.graphRequests.some((s) => s.includes("q=pay") && s.includes("page_size=2000"))).toBe(true);
+  await expect(page.getByTestId("graph-summary")).toContainText("1 of 1 functions");
+  await expect(page).toHaveURL(/q=pay/);
+  expect(mock.graphRequests.some((s) => s.includes("q=pay"))).toBe(true);
+  expect(mock.requests.filter((s) => /\/graph\/[^/]+\?/.test(s))).toEqual([]); // the whole graph is never loaded
   await page.getByPlaceholder("Search functions").fill("");
   await expect(page.getByTestId("graph-summary")).toContainText("6 of 6");
 

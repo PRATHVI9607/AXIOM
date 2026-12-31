@@ -14,6 +14,7 @@ import os
 import posixpath
 import re
 import stat
+import threading
 import time
 from bisect import bisect_left, bisect_right
 from collections.abc import Collection
@@ -358,25 +359,26 @@ class ASTParser:
     """Parses source files into `ParsedFunction` units (tree-sitter)."""
 
     def __init__(self) -> None:
-        self._parsers: dict[str, Any] = {}
-        self._queries: dict[tuple[int, str], Any] = {}
+        self._local = threading.local()  # a tree-sitter Parser serves one thread at a time
+        self._queries: dict[tuple[Any, str], Any] = {}
 
     def _parser_for(self, grammar: str) -> Any:
-        """Lazily built tree-sitter Parser for a grammar key."""
-        if grammar not in self._parsers:
+        """This thread's tree-sitter Parser for a grammar key, built on first use."""
+        parsers: dict[str, Any] = self._local.__dict__.setdefault("parsers", {})
+        if grammar not in parsers:
             from tree_sitter import Language, Parser
 
             module_name, fn_name = _GRAMMARS[grammar]
             mod = importlib.import_module(module_name)
-            self._parsers[grammar] = Parser(Language(getattr(mod, fn_name)()))
-        return self._parsers[grammar]
+            parsers[grammar] = Parser(Language(getattr(mod, fn_name)()))
+        return parsers[grammar]
 
     def _query(self, parser: Any, language: str) -> Any:
         """Cached tree-sitter Query selecting function, class, namespace, call and import nodes."""
         from tree_sitter import Query
 
         lang = parser.language
-        key = (id(lang), language)
+        key = (lang, language)
         q = self._queries.get(key)
         if q is None:
             cfg = _CFGS[language]

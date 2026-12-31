@@ -1,204 +1,208 @@
-// Insights.tsx — static-analysis insights: overview, dead code, cycles, hotspots, module matrix, duplicates; refetches on health_update.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
-import { CaretDownIcon, CaretRightIcon, ScissorsIcon, XIcon } from "@phosphor-icons/react";
-import {
-  api,
-  isNoGraph,
-  describeError,
-  type CloneGroup,
-  type Confidence,
-  type Cycle,
-  type DeadCode,
-  type Hotspot,
-  type InsightsSummary,
-} from "../api";
+// Insights.tsx — static-analysis insights: overview, dead code, cycles, hotspots, module matrix, duplicates; server-paged, view state in the URL.
+import { Fragment, useState, type KeyboardEvent } from "react";
+import { Link } from "react-router-dom";
+import { CaretDownIcon, CaretRightIcon, ScissorsIcon } from "@phosphor-icons/react";
+import { api, type Confidence, type DeadFn, type DeadSection } from "../api";
 import { CutsNote } from "../components/CutsNote";
 import AddProject from "../components/AddProject";
 import DiffView from "../components/DiffView";
-import FunctionPanel from "../components/FunctionPanel";
 import ModuleMatrix from "../components/ModuleMatrix";
-import { EmptyState, ErrorState, Explainer, InfoTip, PageHeader, Skeleton, StatTile, Why, WhyButton, WhyDetails } from "../components/ui";
+import Pager, { PAGE_SIZES } from "../components/Pager";
+import QueryView from "../components/QueryView";
+import { EmptyState, Explainer, InfoTip, PageHeader, StatTile, Why, WhyButton, WhyDetails } from "../components/ui";
 import { TIP } from "../lib/glossary";
 import { useApp } from "../context";
-import { useFunctionPanel } from "../hooks/useFunctionPanel";
+import { useQuery } from "../hooks/useQuery";
+import { useSearchText, useUrlParams } from "../hooks/useUrlParams";
 import { unifiedDiff } from "../lib/diff";
-import { cycleEdges, scoreParts } from "../lib/insights";
+import { cycleEdges } from "../lib/insights";
+import { TABS, type TabId } from "../lib/tabs";
+import { intParam, oneOf } from "../lib/urlState";
 
-const TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "dead", label: "Dead code" },
-  { id: "cycles", label: "Cycles" },
-  { id: "hotspots", label: "Hotspots" },
-  { id: "modules", label: "Modules" },
-  { id: "duplicates", label: "Duplicates" },
-] as const;
-type TabId = (typeof TABS)[number]["id"];
 
-/** Fetch for a tab; refetches on live health_update and token entry. */
-function useInsight<T>(fetcher: (pid: string) => Promise<T>) {
-  const { projectId, socket, epoch } = useApp();
-  const [data, setData] = useState<T | null>(null);
-  const [err, setErr] = useState<unknown>(null);
-  const [loading, setLoading] = useState(true);
-  const fetchRef = useRef(fetcher);
-  fetchRef.current = fetcher;
-  const load = useCallback(async () => {
-    if (!projectId) return;
-    setLoading(true);
-    setErr(null);
-    try {
-      setData(await fetchRef.current(projectId));
-    } catch (e) {
-      setErr(e);
-    } finally {
-      setLoading(false);
-    }
-  }, [projectId]);
-  useEffect(() => {
-    void load();
-  }, [load, socket.version, epoch]);
-  return { data, err, loading, reload: () => void load() };
+const ICON = <ScissorsIcon size={40} weight="thin" />;
+const NOT_ANALYZED = { title: "Analyze the project first", hint: "Insights need an analysis graph. Scan the project from VS Code (AXIOM: Scan workspace), then check again." };
+
+/** Page and page size of the current list, from the URL. */
+function usePaging(fallback = PAGE_SIZES[0] as number) {
+  const [params, patch] = useUrlParams();
+  const page = intParam(params, "page", 1);
+  const size = intParam(params, "size", fallback, 1, 200);
+  return { params, patch, page, size, offset: (page - 1) * size };
 }
 
-/** Shared loading / 409 / error / empty handling around a tab body. */
-function Async<T>({ q, empty, children }: { q: ReturnType<typeof useInsight<T>>; empty?: (d: T) => boolean; children: (d: T) => ReactNode }) {
-  if (q.err) {
-    if (isNoGraph(q.err))
-      return (
-        <EmptyState
-          icon={<ScissorsIcon size={40} weight="thin" />}
-          title="Analyze the project first"
-          hint="Insights need an analysis graph. Scan the project from VS Code (AXIOM: Scan workspace), then check again."
-          action={<button type="button" onClick={q.reload} className="rounded-md bg-accent px-3 py-2 text-xs font-medium text-accent-fg">Check again</button>}
-        />
-      );
-    return <ErrorState message={describeError(q.err)} onRetry={q.reload} />;
-  }
-  if (!q.data) return <div aria-busy="true" className="space-y-3"><Skeleton className="h-16" /><Skeleton className="h-40" /></div>;
-  if (empty?.(q.data)) return <EmptyState icon={<ScissorsIcon size={40} weight="thin" />} title="Nothing found" hint="This analysis found no issues of this kind. Nothing to do here." />;
-  return <>{children(q.data)}</>;
+/** Search box bound to the URL's `q`, so a shared link restores it. */
+function Filter({ label }: { label: string }) {
+  const [, patch] = useUrlParams();
+  const [text, setText] = useSearchText((q) => patch({ q, page: null }));
+  return <input type="search" aria-label={label} placeholder={label} value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-64 rounded-md border border-line bg-ink-850 px-3 text-sm text-slate-200 placeholder:text-slate-500" />;
 }
 
 const CONF_CLS: Record<Confidence, string> = { high: "text-risk-crit", medium: "text-risk-med", low: "text-slate-300" };
 
 function Overview() {
-  const q = useInsight<InsightsSummary>(api.insightsSummary);
+  const q = useQuery("summary", api.insightsSummary);
+  const open = (tab: TabId) => `?tab=${tab}`;
   return (
-    <Async q={q}>
+    <QueryView q={q} icon={ICON} notAnalyzed={NOT_ANALYZED}>
       {(s) => (
         <div className="space-y-6">
-        <Explainer finds="A snapshot of structural problems in your code." matters="Counts show how much cleanup is waiting and where coupling is worst." todo="Open a tab above to see each item and how to fix it." />
-        <div className="grid grid-cols-2 gap-6 lg:grid-cols-4" data-testid="overview-tiles">
-          <StatTile label="Dead functions" info={TIP.dead} value={s.dead.high + s.dead.medium + s.dead.low} hint={`${s.dead.high} high, ${s.dead.medium} medium, ${s.dead.low} low`} tone={s.dead.high ? "bad" : "default"} />
-          <StatTile label="Unused imports" info="Imports a file never uses. Safe to delete; fewer is cleaner." value={s.unusedImports} />
-          <StatTile label="Dead files" info="Files nothing imports. Zero is best." value={s.deadFiles} />
-          <StatTile label="Call cycles" info={TIP.cycles} value={s.cycles} hint={s.cycles ? `largest spans ${s.largestCycle} files` : undefined} tone={s.cycles ? "bad" : "good"} />
-          <StatTile label="Duplicate groups" info={TIP.clones} value={s.cloneGroups} hint={`${s.duplicatedLines} duplicated lines`} />
-          <StatTile label="Top hotspot" info={TIP.hotspot} value={<span className="break-all text-sm">{s.topHotspot}</span>} />
-          <StatTile label="Modules" info={TIP.modules} value={s.modules} />
-          <StatTile label="Most unstable file" info={TIP.instability} value={<span className="break-all text-sm">{s.mostUnstable}</span>} />
-        </div>
+          <Explainer finds="A snapshot of structural problems in your code." matters="Counts show how much cleanup is waiting and where coupling is worst." todo="Open a tab above to see each item and how to fix it." />
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" data-testid="overview-tiles">
+            <StatTile label="Dead functions" info={TIP.dead} value={<Link to={open("dead")} className="hover:underline">{s.dead.high + s.dead.medium + s.dead.low}</Link>} hint={`${s.dead.high} high, ${s.dead.medium} medium, ${s.dead.low} low`} tone={s.dead.high ? "bad" : "default"} />
+            <StatTile label="Unused imports" info="Imports a file never uses. Safe to delete; fewer is cleaner." value={s.unusedImports} />
+            <StatTile label="Dead files" info="Files nothing imports. Zero is best." value={s.deadFiles} />
+            <StatTile label="Call cycles" info={TIP.cycles} value={<Link to={open("cycles")} className="hover:underline">{s.cycles}</Link>} hint={s.cycles ? `largest spans ${s.largestCycle} files` : undefined} tone={s.cycles ? "bad" : "good"} />
+            <StatTile label="Duplicate groups" info={TIP.clones} value={<Link to={open("duplicates")} className="hover:underline">{s.cloneGroups}</Link>} hint={`${s.duplicatedLines} duplicated lines`} />
+            <StatTile label="Top hotspot" info={TIP.hotspot} value={<Link to={open("hotspots")} className="break-all text-sm hover:underline">{s.topHotspot}</Link>} />
+            <StatTile label="Modules" info={TIP.modules} value={<Link to={open("modules")} className="hover:underline">{s.modules}</Link>} />
+            <StatTile label="Most unstable file" info={TIP.instability} value={<span className="break-all text-sm">{s.mostUnstable}</span>} />
+          </div>
         </div>
       )}
-    </Async>
+    </QueryView>
   );
 }
 
-function DeadCodeTab({ onOpen }: { onOpen: (id: string) => void }) {
-  const q = useInsight<DeadCode>((p) => api.deadCode(p));
-  const [min, setMin] = useState<Confidence>("medium");
+const SECTIONS: { id: DeadSection; label: string }[] = [
+  { id: "functions", label: "Dead functions" },
+  { id: "unused_imports", label: "Unused imports" },
+  { id: "dead_files", label: "Dead files" },
+];
+const DEAD_SORTS = ["file", "confidence", "name"] as const;
+const chip = (on: boolean) =>
+  `rounded-md border px-3 py-1 text-xs transition-colors ${on ? "border-accent bg-accent-soft text-accent" : "border-line text-slate-300 hover:border-slate-400"}`;
+
+function DeadCodeTab() {
+  const { openFunction } = useApp();
+  const { params, patch, page, size, offset } = usePaging(50);
+  const min = oneOf<Confidence>(params, "conf", ["high", "medium", "low"], "medium");
+  const section = oneOf<DeadSection>(params, "sec", ["functions", "unused_imports", "dead_files"], "functions");
+  const sort = oneOf(params, "sort", DEAD_SORTS, "file");
+  const search = params.get("q") ?? "";
+  const q = useQuery(`dead|${section}|${min}|${sort}|${search}|${page}|${size}`, (p) =>
+    api.deadCode(p, { section, minConfidence: min, sort, order: sort === "confidence" ? "desc" : "asc", q: search, limit: size, offset }),
+  );
   const [closed, setClosed] = useState<Set<string>>(new Set());
-  const rank: Record<Confidence, number> = { high: 3, medium: 2, low: 1 };
-  const groups = useMemo(() => {
-    const m = new Map<string, DeadCode["functions"]>();
-    for (const f of q.data?.functions ?? []) if (rank[f.confidence] >= rank[min]) m.set(f.file_path, [...(m.get(f.file_path) ?? []), f]);
-    return [...m].sort((a, b) => b[1].length - a[1].length);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q.data, min]);
   const toggle = (f: string) => setClosed((s) => (s.has(f) ? new Set([...s].filter((x) => x !== f)) : new Set(s).add(f)));
+
   return (
-    <Async q={q} empty={(d) => !d.functions.length && !d.unusedImports.length && !d.deadFiles.length}>
-      {(d) => (
-        <div className="space-y-6">
-          <Explainer finds="Functions, imports and files that nothing uses." matters="Dead code costs upkeep and hides the logic that matters." todo="Delete high-confidence items; check low ones for dynamic use first." />
-          <div role="group" aria-label="Minimum confidence" className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
-            Show confidence at least
-            <span className="inline-flex items-center gap-2">
-              {(["high", "medium", "low"] as const).map((c) => (
-                <button key={c} type="button" aria-pressed={min === c} onClick={() => setMin(c)} className={`rounded-md border px-3 py-1 text-xs transition-colors ${min === c ? "border-accent bg-accent-soft text-accent" : "border-line text-slate-300 hover:border-slate-400"}`}>
-                  {c}
-                </button>
-              ))}
-              <InfoTip label="confidence">{TIP.confidence}</InfoTip>
-            </span>
-          </div>
-          <section aria-label="Dead functions" className="space-y-3">
-            <h2 className="text-sm font-medium text-slate-100">Dead functions ({groups.reduce((n, g) => n + g[1].length, 0)})</h2>
-            {groups.length === 0 && <div className="text-xs text-slate-400">None at this confidence.</div>}
-            {groups.map(([file, fns]) => (
-              <div key={file} data-testid="dead-group" className="rounded-xl border border-line bg-ink-900">
-                <button type="button" aria-expanded={!closed.has(file)} onClick={() => toggle(file)} className="flex h-10 w-full items-center gap-2 px-4 text-left font-mono text-xs text-slate-200">
-                  {closed.has(file) ? <CaretRightIcon size={12} /> : <CaretDownIcon size={12} />}
-                  {file}
-                  <span className="text-slate-400">({fns.length})</span>
-                </button>
-                {!closed.has(file) && (
-                  <ul className="divide-y divide-line border-t border-line">
-                    {fns.map((f) => (
-                      <li key={f.id || `${f.name}:${f.line}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
-                        <button type="button" onClick={() => onOpen(f.id)} className="flex min-w-0 flex-1 items-baseline gap-3 text-left text-xs">
-                          <span className="font-mono text-slate-100">{f.name}</span>
-                          <span className="tabular-nums text-slate-400">line {f.line}</span>
-                          <span className={`font-medium ${CONF_CLS[f.confidence]}`}>{f.confidence} confidence</span>
-                        </button>
-                        <Why reason={f.reason} confidence={f.confidence} action={f.confidence === "high" ? "Delete this function." : "Search for dynamic use (reflection, plugins, tests), then delete if none."} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
-          </section>
-          <section aria-label="Unused imports" className="space-y-3">
-            <h2 className="text-sm font-medium text-slate-100">Unused imports ({d.unusedImports.length})</h2>
-            <ul className="divide-y divide-line rounded-xl border border-line bg-ink-900 text-xs">
-              {d.unusedImports.slice(0, 200).map((i) => (
-                <li key={`${i.file_path}:${i.line}:${i.name}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
-                  <span className="font-mono text-slate-100">{i.name}</span>
-                  <span className="flex-1 font-mono text-slate-400">{i.file_path}:{i.line}</span>
-                  <Why reason={`${i.name} is imported but never referenced in this file.`} confidence={i.confidence} action="Remove the import line." />
-                </li>
-              ))}
-              {d.unusedImports.length === 0 && <li className="px-4 py-3 text-slate-400">None.</li>}
-            </ul>
-          </section>
-          <section aria-label="Dead files" className="space-y-3">
-            <h2 className="text-sm font-medium text-slate-100">Dead files ({d.deadFiles.length})</h2>
-            <ul className="divide-y divide-line rounded-xl border border-line bg-ink-900 text-xs">
-              {d.deadFiles.map((f) => (
-                <li key={f.file_path} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
-                  <span className="font-mono text-slate-100">{f.file_path}</span>
-                  <span className="flex-1 tabular-nums text-slate-400">{f.functions} functions</span>
-                  <Why reason={f.reason} action="Delete the file, or import it where it is meant to be used." />
-                </li>
-              ))}
-              {d.deadFiles.length === 0 && <li className="px-4 py-3 text-slate-400">None.</li>}
-            </ul>
-          </section>
+    <div className="space-y-4">
+      <Explainer finds="Functions, imports and files that nothing uses." matters="Dead code costs upkeep and hides the logic that matters." todo="Delete high-confidence items; check low ones for dynamic use first." />
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div role="group" aria-label="Kind of dead code" className="flex flex-wrap gap-2">
+          {SECTIONS.map((s) => (
+            <button key={s.id} type="button" aria-pressed={section === s.id} onClick={() => patch({ sec: s.id === "functions" ? null : s.id, page: null })} className={chip(section === s.id)}>
+              {s.label}
+              {q.data && <span className="ml-2 tabular-nums">{q.data.total[s.id]}</span>}
+            </button>
+          ))}
         </div>
-      )}
-    </Async>
+        <div role="group" aria-label="Minimum confidence" className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+          At least
+          <span className="inline-flex items-center gap-2">
+            {(["high", "medium", "low"] as const).map((c) => (
+              <button key={c} type="button" aria-pressed={min === c} onClick={() => patch({ conf: c === "medium" ? null : c, page: null })} className={chip(min === c)}>
+                {c}
+              </button>
+            ))}
+            <InfoTip label="confidence">{TIP.confidence}</InfoTip>
+          </span>
+        </div>
+        <label className="flex items-center gap-2 text-sm text-slate-300">
+          Sort by
+          <select value={sort} onChange={(e) => patch({ sort: e.target.value === "file" ? null : e.target.value, page: null })} className="h-9 rounded-md border border-line bg-ink-850 px-2 text-sm text-slate-200">
+            <option value="file">File</option>
+            <option value="confidence">Confidence</option>
+            <option value="name">Name</option>
+          </select>
+        </label>
+        <Filter label="Filter by name or path" />
+      </div>
+      <QueryView q={q} icon={ICON} notAnalyzed={NOT_ANALYZED}>
+        {(d) => {
+          // consecutive rows of one file share a group, so the server's order is kept
+          const groups: [string, DeadFn[]][] = [];
+          for (const f of d.functions) {
+            const last = groups[groups.length - 1];
+            if (last && last[0] === f.file_path) last[1].push(f);
+            else groups.push([f.file_path, [f]]);
+          }
+          const label = SECTIONS.find((s) => s.id === section)?.label;
+          return (
+            <section aria-label={label} className="space-y-3">
+              <h2 className="text-sm font-medium text-slate-100">
+                {label} ({d.total[section]})
+              </h2>
+              {d.total[section] === 0 && <div className="rounded-xl border border-dashed border-ink-600 px-4 py-6 text-center text-xs text-slate-400">None at this confidence.</div>}
+              {section === "functions" &&
+                groups.map(([file, fns]) => (
+                  <div key={`${file}:${fns[0].line}`} data-testid="dead-group" className="rounded-xl border border-line bg-ink-900">
+                    <button type="button" aria-expanded={!closed.has(file)} onClick={() => toggle(file)} className="flex h-10 w-full items-center gap-2 px-4 text-left font-mono text-xs text-slate-200">
+                      {closed.has(file) ? <CaretRightIcon size={12} /> : <CaretDownIcon size={12} />}
+                      {file}
+                      <span className="text-slate-400">({fns.length})</span>
+                    </button>
+                    {!closed.has(file) && (
+                      <ul className="divide-y divide-line border-t border-line">
+                        {fns.map((f) => (
+                          <li key={f.id || `${f.name}:${f.line}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
+                            <button type="button" onClick={() => openFunction(f.id)} className="flex min-w-0 flex-1 items-baseline gap-3 text-left text-xs">
+                              <span className="font-mono text-slate-100">{f.name}</span>
+                              <span className="tabular-nums text-slate-400">line {f.line}</span>
+                              <span className={`font-medium ${CONF_CLS[f.confidence]}`}>{f.confidence} confidence</span>
+                            </button>
+                            <Why reason={f.reason} confidence={f.confidence} action={f.confidence === "high" ? "Delete this function." : "Search for dynamic use (reflection, plugins, tests), then delete if none."} />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              {section === "unused_imports" && d.unusedImports.length > 0 && (
+                <ul className="divide-y divide-line rounded-xl border border-line bg-ink-900 text-xs">
+                  {d.unusedImports.map((i) => (
+                    <li key={`${i.file_path}:${i.line}:${i.name}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
+                      <span className="font-mono text-slate-100">{i.name}</span>
+                      <span className="flex-1 font-mono text-slate-400">
+                        {i.file_path}:{i.line}
+                      </span>
+                      <Why reason={`${i.name} is imported but never referenced in this file.`} confidence={i.confidence} action="Remove the import line." />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {section === "dead_files" && d.deadFiles.length > 0 && (
+                <ul className="divide-y divide-line rounded-xl border border-line bg-ink-900 text-xs">
+                  {d.deadFiles.map((f) => (
+                    <li key={f.file_path} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
+                      <span className="font-mono text-slate-100">{f.file_path}</span>
+                      <span className="flex-1 tabular-nums text-slate-400">{f.functions} functions</span>
+                      <Why reason={f.reason} action="Delete the file, or import it where it is meant to be used." />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Pager total={d.total[section]} page={page} size={size} label={label ?? "Dead code"} onChange={patch} />
+            </section>
+          );
+        }}
+      </QueryView>
+    </div>
   );
 }
 
 function CyclesTab() {
-  const q = useInsight<Cycle[]>(api.cycles);
-  const [sel, setSel] = useState(0);
+  const { params, patch, page, size, offset } = usePaging();
+  const q = useQuery(`cycles|${page}|${size}`, (p) => api.cycles(p, { limit: size, offset }));
+  const sel = intParam(params, "c", 0, 0);
   return (
-    <Async q={q} empty={(d) => d.length === 0}>
-      {(cycles) => {
-        const c = cycles[Math.min(sel, cycles.length - 1)];
+    <QueryView q={q} icon={ICON} notAnalyzed={NOT_ANALYZED} empty={(d) => d.total === 0}>
+      {(d) => {
+        const cycles = d.items;
+        if (cycles.length === 0) return <Pager total={d.total} page={page} size={size} label="Cycles" onChange={patch} />;
+        const idx = Math.min(sel, cycles.length - 1);
+        const c = cycles[idx];
         const edges = cycleEdges(c.path, c.suggestions);
         return (
           <div className="space-y-6">
@@ -207,7 +211,7 @@ function CyclesTab() {
             <ul aria-label="Cycles" className="space-y-2 lg:col-span-1">
               {cycles.map((x, i) => (
                 <li key={i}>
-                  <button type="button" data-testid="cycle-item" aria-current={i === sel} onClick={() => setSel(i)} className={`w-full rounded-lg border px-3 py-3 text-left text-xs transition-colors ${i === sel ? "border-accent bg-accent-soft" : "border-line hover:border-slate-400"}`}>
+                  <button type="button" data-testid="cycle-item" aria-current={i === idx} onClick={() => patch({ c: i || null })} className={`w-full rounded-lg border px-3 py-3 text-left text-xs transition-colors ${i === idx ? "border-accent bg-accent-soft" : "border-line hover:border-slate-400"}`}>
                     <span className="font-mono tabular-nums text-slate-100">{x.size} nodes</span>
                     <span className="ml-2 tabular-nums text-slate-400">{x.edges} edges</span>
                     <div className="mt-0.5 truncate font-mono text-slate-400">{x.path.slice(0, 3).join(" > ")}</div>
@@ -254,31 +258,32 @@ function CyclesTab() {
               </div>
             </div>
           </div>
+          <Pager total={d.total} page={page} size={size} label="Cycles" onChange={(p) => patch({ ...p, c: null })} />
           </div>
         );
       }}
-    </Async>
+    </QueryView>
   );
 }
 
-type SortKey = "score" | "pagerank" | "betweenness" | "risk_score" | "fan_in" | "fan_out";
+const SORT_KEYS = ["score", "pagerank", "betweenness", "risk_score", "fan_in", "fan_out"] as const;
+type SortKey = (typeof SORT_KEYS)[number];
 const BAR = { pagerank: "bg-accent", betweenness: "bg-risk-med", risk: "bg-risk-crit" } as const;
 
-function HotspotsTab({ onOpen }: { onOpen: (id: string) => void }) {
-  const q = useInsight<Hotspot[]>(api.hotspots);
-  const [key, setKey] = useState<SortKey>("score");
-  const [dir, setDir] = useState<1 | -1>(-1);
+function HotspotsTab() {
+  const { openFunction } = useApp();
+  const { params, patch, page, size, offset } = usePaging();
+  const key = oneOf(params, "sort", SORT_KEYS, "score");
+  const order = oneOf(params, "order", ["asc", "desc"], "desc");
+  const search = params.get("q") ?? "";
+  const q = useQuery(`hotspots|${key}|${order}|${search}|${page}|${size}`, (p) => api.hotspots(p, { sort: key, order, q: search, limit: size, offset }));
   const [why, setWhy] = useState<string | null>(null);
-  const rowId = (h: Hotspot) => h.id || h.name;
-  const rows = useMemo(() => {
-    const data = q.data ?? [];
-    const parts = scoreParts(data);
-    return data.map((h, i) => ({ h, p: parts[i] })).sort((a, b) => dir * (a.h[key] - b.h[key]));
-  }, [q.data, key, dir]);
+  const rowId = (h: { id: string; name: string }) => h.id || h.name;
+  const sortBy = (k: SortKey) => patch({ sort: k === "score" ? null : k, order: key === k && order === "desc" ? "asc" : null, page: null });
   const head = (k: SortKey, label: string, tip: string) => (
-    <th aria-sort={key === k ? (dir === 1 ? "ascending" : "descending") : "none"} className="px-3 py-3 text-right font-normal">
+    <th aria-sort={key === k ? (order === "asc" ? "ascending" : "descending") : "none"} className="px-3 py-3 text-right font-normal">
       <span className="inline-flex items-center justify-end gap-2">
-        <button type="button" onClick={() => (key === k ? setDir((d) => (d === 1 ? -1 : 1)) : (setKey(k), setDir(-1)))} className="transition-colors hover:text-slate-100">
+        <button type="button" onClick={() => sortBy(k)} className="transition-colors hover:text-slate-100">
           {label}
         </button>
         <InfoTip label={label}>{tip}</InfoTip>
@@ -286,10 +291,12 @@ function HotspotsTab({ onOpen }: { onOpen: (id: string) => void }) {
     </th>
   );
   return (
-    <Async q={q} empty={(d) => d.length === 0}>
-      {() => (
-        <div className="space-y-6">
-        <Explainer finds="Functions that many others depend on." matters="A bug in a hotspot spreads far, so these deserve tests and review first." todo="Start at the top of the list; use Why? to see what makes each one a hotspot." />
+    <div className="space-y-4">
+      <Explainer finds="Functions that many others depend on." matters="A bug in a hotspot spreads far, so these deserve tests and review first." todo="Start at the top of the list; use Why? to see what makes each one a hotspot." />
+      <Filter label="Filter by name or path" />
+      <QueryView q={q} icon={ICON} notAnalyzed={NOT_ANALYZED} empty={(d) => d.total === 0 && !search} emptyHint="No function is called often enough to be a hotspot.">
+        {(d) => (
+        <div className="space-y-4">
         <div className="overflow-x-auto rounded-xl border border-line bg-ink-900">
           <div className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line px-4 py-3 text-xs text-slate-300">
             <span className="inline-flex items-center gap-2"><span className={`inline-block h-2 w-2 rounded-full ${BAR.pagerank}`} />Importance (pagerank)</span>
@@ -311,20 +318,25 @@ function HotspotsTab({ onOpen }: { onOpen: (id: string) => void }) {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ h, p }) => (
+              {d.items.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="px-3 py-4 text-slate-400">No hotspot matches this filter.</td>
+                </tr>
+              )}
+              {d.items.map((h) => (
                 <Fragment key={h.id || h.name}>
                 <tr data-testid="hotspot-row" className="border-b border-line/60 align-top">
                   <td className="px-3 py-3">
-                    <button type="button" onClick={() => onOpen(h.id)} className="text-left font-mono text-slate-100 transition-colors hover:text-accent">{h.name}</button>
+                    <button type="button" onClick={() => openFunction(h.id)} className="text-left font-mono text-slate-100 transition-colors hover:text-accent">{h.name}</button>
                     <div className="font-mono text-[11px] text-slate-400">{h.file_path}</div>
                   </td>
                   <td className="px-3 py-3 text-right font-mono tabular-nums text-slate-100">{h.score.toFixed(2)}</td>
                   <td className="px-3 py-3">
-                    <div role="img" aria-label={`pagerank ${p.pagerank.toFixed(2)}, betweenness ${p.betweenness.toFixed(2)}, risk ${p.risk.toFixed(2)}`} className="flex h-2 w-28 overflow-hidden rounded-sm bg-ink-800">
+                    <div role="img" aria-label={`pagerank ${h.parts.pagerank.toFixed(2)}, betweenness ${h.parts.betweenness.toFixed(2)}, risk ${h.parts.risk.toFixed(2)}`} className="flex h-2 w-28 overflow-hidden rounded-sm bg-ink-800">
                       {/* widths are runtime data */}
-                      <div className={BAR.pagerank} style={{ width: `${p.pagerank * 100}%` }} />
-                      <div className={BAR.betweenness} style={{ width: `${p.betweenness * 100}%` }} />
-                      <div className={BAR.risk} style={{ width: `${p.risk * 100}%` }} />
+                      <div className={BAR.pagerank} style={{ width: `${h.parts.pagerank * 100}%` }} />
+                      <div className={BAR.betweenness} style={{ width: `${h.parts.betweenness * 100}%` }} />
+                      <div className={BAR.risk} style={{ width: `${h.parts.risk * 100}%` }} />
                     </div>
                   </td>
                   <td className="px-3 py-3 text-right font-mono tabular-nums">{h.pagerank.toFixed(4)}</td>
@@ -352,46 +364,60 @@ function HotspotsTab({ onOpen }: { onOpen: (id: string) => void }) {
             </tbody>
           </table>
         </div>
+        <Pager total={d.total} page={page} size={size} label="Hotspots" onChange={patch} />
         </div>
-      )}
-    </Async>
+        )}
+      </QueryView>
+    </div>
   );
 }
 
 function ModulesTab() {
-  const q = useInsight(api.modules);
+  const { params, patch, page, size, offset } = usePaging(100);
+  const search = params.get("q") ?? "";
+  const q = useQuery(`modules|${search}|${page}|${size}`, (p) => api.modules(p, { sort: "coupling", q: search, limit: size, offset }));
   return (
-    <Async q={q} empty={(d) => d.nodes.length === 0}>
-      {(d) => (
-        <div className="space-y-6">
-          <Explainer finds="How files depend on each other, as a grid: each row calls the columns it marks." matters="Dense columns of unstable files are where changes ripple through the project." todo="Split or stabilize files with many incoming marks and high instability." />
-          <ModuleMatrix nodes={d.nodes} edges={d.edges} />
-        </div>
-      )}
-    </Async>
+    <div className="space-y-4">
+      <Explainer finds="How files depend on each other, as a grid: each row calls the columns it marks." matters="Dense columns of unstable files are where changes ripple through the project." todo="Split or stabilize files with many incoming marks and high instability." />
+      <Filter label="Filter by path" />
+      <QueryView q={q} icon={ICON} notAnalyzed={NOT_ANALYZED} empty={(d) => d.total === 0 && !search}>
+        {(d) => (
+          <div className="space-y-4">
+            {d.total > d.nodes.length && <p className="text-xs text-slate-400">Most connected files first. The grid shows dependencies among the files on this page.</p>}
+            <ModuleMatrix nodes={d.nodes} edges={d.edges} />
+            <Pager total={d.total} page={page} size={size} sizes={[50, 100, 200]} label="Modules" onChange={patch} />
+          </div>
+        )}
+      </QueryView>
+    </div>
   );
 }
 
 function DuplicatesTab() {
-  const q = useInsight<CloneGroup[]>(api.clones);
+  const { params, patch, page, size, offset } = usePaging(10);
+  const search = params.get("q") ?? "";
+  const q = useQuery(`clones|${search}|${page}|${size}`, (p) => api.clones(p, { q: search, limit: size, offset }));
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   return (
-    <Async q={q} empty={(d) => d.length === 0}>
-      {(groups) => (
-        <div className="space-y-6">
-        <Explainer finds="Groups of near-identical functions." matters="A bug fixed in one copy stays broken in the others." todo="Pick two copies to compare, then merge them into one shared function." />
+    <div className="space-y-4">
+      <Explainer finds="Groups of near-identical functions." matters="A bug fixed in one copy stays broken in the others." todo="Pick two copies to compare, then merge them into one shared function." />
+      <Filter label="Filter by name or path" />
+      <QueryView q={q} icon={ICON} notAnalyzed={NOT_ANALYZED} empty={(d) => d.total === 0 && !search}>
+      {(d) => (
+        <div className="space-y-4">
         <ul className="space-y-6">
-          {groups.map((g) => {
+          {d.items.map((g) => {
             const sel = picked[g.id] ?? [];
             const [a, b] = sel.map((id) => g.members.find((m) => (m.id || `${m.file_path}:${m.start_line}`) === id));
             const mid = (m: (typeof g.members)[number]) => m.id || `${m.file_path}:${m.start_line}`;
             return (
               <li key={g.id} data-testid="clone-group" className="rounded-xl border border-line bg-ink-900 p-5">
                 <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-300">
-                  <span className="font-medium text-slate-100">{g.members.length} copies</span>
+                  <span className="font-medium text-slate-100">{g.memberCount} copies</span>
+                  {g.memberCount > g.members.length && <span className="text-slate-400">first {g.members.length} listed</span>}
                   <span className="tabular-nums">{(g.similarity * 100).toFixed(0)}% similar, {g.tokens} tokens ({g.kind} clone). Pick two to compare.</span>
                   <span className="flex-1" />
-                  <Why reason={`These ${g.members.length} functions share ${(g.similarity * 100).toFixed(0)}% of their code (${g.kind} clone).`} confidence={`${(g.similarity * 100).toFixed(0)}% similarity`} action="Extract the shared logic into one function and call it from each place." />
+                  <Why reason={`These ${g.memberCount} functions share ${(g.similarity * 100).toFixed(0)}% of their code (${g.kind} clone).`} confidence={`${(g.similarity * 100).toFixed(0)}% similarity`} action="Extract the shared logic into one function and call it from each place." />
                 </div>
                 <ul className="space-y-2">
                   {g.members.map((m) => (
@@ -428,55 +454,54 @@ function DuplicatesTab() {
             );
           })}
         </ul>
+        <Pager total={d.total} page={page} size={size} sizes={[10, 25, 50]} label="Duplicate groups" onChange={patch} />
         </div>
       )}
-    </Async>
+      </QueryView>
+    </div>
   );
 }
 
 export default function Insights() {
   const { projectId } = useApp();
-  const { id: fid, detail, analysis, error: panelError, open, close } = useFunctionPanel(projectId);
-  const [params, setParams] = useSearchParams();
-  const tab: TabId = TABS.find((t) => t.id === params.get("tab"))?.id ?? "overview";
-  const setTab = (id: TabId) => setParams(id === "overview" ? {} : { tab: id }, { replace: true });
+  const [params, patch] = useUrlParams();
+  const tab = oneOf<TabId>(params, "tab", TABS.map((t) => t.id), "overview");
+  // each tab has its own filters and paging: a new tab starts clean
+  const setTab = (id: TabId) =>
+    patch({ tab: id === "overview" ? null : id, page: null, size: null, q: null, sort: null, order: null, sec: null, conf: null, c: null });
+  const onArrows = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    // From the focused tab, not `tab`: a fast second press lands before the URL change renders.
+    const from = TABS.findIndex((t) => `tab-${t.id}` === (e.target as HTMLElement).id);
+    const next = TABS[(from + step + TABS.length) % TABS.length].id;
+    setTab(next);
+    document.getElementById(`tab-${next}`)?.focus();
+  };
 
   return (
     <>
       <PageHeader title="Insights" description="Structural problems in your code, what they mean and how to fix them." />
       {!projectId ? (
-        <EmptyState
-          icon={<ScissorsIcon size={40} weight="thin" />}
-          title="Add your first project"
-          hint="Give AXIOM a folder on the machine running the server. Insights appear here. Or use VS Code: AXIOM: Scan workspace."
-          action={<AddProject />}
-        />
+        <EmptyState icon={ICON} title="Add your first project" hint="Give AXIOM a folder on the machine running the server. Insights appear here. Or use VS Code: AXIOM: Scan workspace." action={<AddProject />} />
       ) : (
         <div className="space-y-6">
-          <div role="tablist" aria-label="Insight categories" className="flex gap-1 overflow-x-auto border-b border-line">
+          <div role="tablist" aria-label="Insight categories" onKeyDown={onArrows} className="flex gap-1 overflow-x-auto border-b border-line">
             {TABS.map((t) => (
-              <button key={t.id} role="tab" type="button" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={`-mb-px h-10 shrink-0 border-b-2 px-4 text-sm transition-colors ${tab === t.id ? "border-accent text-slate-100" : "border-transparent text-slate-300 hover:text-slate-100"}`}>
+              <button key={t.id} id={`tab-${t.id}`} role="tab" type="button" aria-selected={tab === t.id} aria-controls="insight-panel" tabIndex={tab === t.id ? 0 : -1} onClick={() => setTab(t.id)} className={`-mb-px h-10 shrink-0 border-b-2 px-4 text-sm transition-colors ${tab === t.id ? "border-accent text-slate-100" : "border-transparent text-slate-300 hover:text-slate-100"}`}>
                 {t.label}
               </button>
             ))}
           </div>
-          <div role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label}>
+          <div id="insight-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
             {tab === "overview" && <Overview />}
-            {tab === "dead" && <DeadCodeTab onOpen={(id) => void open(id)} />}
+            {tab === "dead" && <DeadCodeTab />}
             {tab === "cycles" && <CyclesTab />}
-            {tab === "hotspots" && <HotspotsTab onOpen={(id) => void open(id)} />}
+            {tab === "hotspots" && <HotspotsTab />}
             {tab === "modules" && <ModulesTab />}
             {tab === "duplicates" && <DuplicatesTab />}
           </div>
         </div>
-      )}
-      {fid && projectId && (
-        <aside aria-label="Function details" className="fixed inset-y-0 right-0 z-40 w-[420px] max-w-full overflow-y-auto border-l border-line bg-ink-900 p-4 shadow-lg">
-          <button type="button" aria-label="Close details" onClick={close} className="mb-3 grid h-8 w-8 place-items-center rounded-md text-slate-300 transition-colors hover:bg-ink-800">
-            <XIcon size={14} weight="bold" />
-          </button>
-          <FunctionPanel key={fid} projectId={projectId} detail={detail} analysis={analysis} error={panelError} onSelect={(id) => void open(id)} />
-        </aside>
       )}
     </>
   );

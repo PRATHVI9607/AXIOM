@@ -34,12 +34,12 @@ export const INSIGHTS: Record<string, unknown> = {
     dead_files: [{ file_path: "src/legacy.py", functions: 2, reason: "nothing imports it" }],
   },
   "/cycles": [
-    { nodes: ["a.py", "b.py"], size: 2, edges: 2, example_path: ["a.py", "b.py", "a.py"], break_suggestions: [] },
     { nodes: ["src/pay.py", "src/api.py", "src/ui.py"], size: 3, edges: 3, example_path: ["src/pay.py", "src/api.py", "src/ui.py", "src/pay.py"], break_suggestions: [{ source: "src/ui.py", target: "src/pay.py", hint: "Move the shared helper into a new module" }] },
+    { nodes: ["a.py", "b.py"], size: 2, edges: 2, example_path: ["a.py", "b.py", "a.py"], break_suggestions: [] },
   ],
   "/hotspots": [
-    { function_id: "f6", name: "handler", file_path: "src/api.py", pagerank: 0.2, betweenness: 0.5, fan_in: 1, fan_out: 2, risk_score: 0.55, score: 0.61 },
-    { function_id: "f1", name: "process_payment", file_path: "src/pay.py", pagerank: 0.4, betweenness: 0.1, fan_in: 1, fan_out: 2, risk_score: 0.91, score: 0.7 },
+    { function_id: "f6", name: "handler", file_path: "src/api.py", pagerank: 0.2, betweenness: 0.5, fan_in: 1, fan_out: 2, risk_score: 0.55, score: 0.61, parts: { pagerank: 0.2, betweenness: 0.3, risk: 0.17 } },
+    { function_id: "f1", name: "process_payment", file_path: "src/pay.py", pagerank: 0.4, betweenness: 0.1, fan_in: 1, fan_out: 2, risk_score: 0.91, score: 0.7, parts: { pagerank: 0.4, betweenness: 0.06, risk: 0.27 } },
   ],
   "/modules": {
     nodes: ["src/api.py", "src/io.py", "src/pay.py", "src/ui.py"].map((file, i) => ({ file, functions: 2, fan_in: i, fan_out: 3 - i, ca: i, ce: 3 - i, instability: i / 3, avg_risk: 0.3 })),
@@ -55,17 +55,29 @@ export const INSIGHTS: Record<string, unknown> = {
 
 export interface Mock {
   graphRequests: string[];
+  requests: string[];
   posts: string[];
   authHeaders: (string | undefined)[];
-  state: { down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean; similar?: "none" | "error"; runtime?: "on" | "error" };
+  state: { many?: number; down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean; similar?: "none" | "error"; runtime?: "on" | "error" };
   ws: () => WebSocketRoute | null;
 }
 
-const json = (route: Route, body: unknown, status = 200) =>
-  route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+const json = (route: Route, body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  route.fulfill({ status, contentType: "application/json", headers, body: JSON.stringify(body) });
+
+type Row = Record<string, unknown>;
+
+/** What the server does with sort/order/limit/offset; `name` sorts as text, anything else as a number. */
+function pageOf(rows: Row[], p: URLSearchParams): Row[] {
+  const sort = p.get("sort");
+  const sign = p.get("order") === "asc" ? 1 : -1;
+  const sorted = sort && rows[0]?.[sort] !== undefined ? [...rows].sort((a, b) => sign * (Number(a[sort]) - Number(b[sort]) || String(a[sort]).localeCompare(String(b[sort])))) : rows;
+  const offset = Number(p.get("offset") ?? 0);
+  return sorted.slice(offset, offset + Number(p.get("limit") ?? sorted.length));
+}
 
 export async function mockBackend(page: Page): Promise<Mock> {
-  const mock: Mock = { graphRequests: [], posts: [], authHeaders: [], state: { down: false, needAuth: false }, ws: () => null };
+  const mock: Mock = { graphRequests: [], requests: [], posts: [], authHeaders: [], state: { down: false, needAuth: false }, ws: () => null };
   let socket: WebSocketRoute | null = null;
   mock.ws = () => socket;
 
@@ -78,12 +90,36 @@ export async function mockBackend(page: Page): Promise<Mock> {
     mock.authHeaders.push(route.request().headers()["authorization"]);
     if (mock.state.needAuth && !route.request().headers()["authorization"]) return json(route, { detail: "Not authenticated" }, 401);
     const p = url.pathname;
+    mock.requests.push(p + url.search);
+    const sp = url.searchParams;
     if (p === "/health")
       return json(route, { status: "ok", version: "1.2.3", database: true, ebpf_available: false, embed_provider: "local", air_gapped: false });
     if (p.startsWith(`/api/v1/insights/${PID}`)) {
       if (mock.state.noGraph) return json(route, { detail: "No graph" }, 409);
-      const body = INSIGHTS[p.slice(`/api/v1/insights/${PID}`.length)];
-      return body === undefined ? json(route, { detail: "unmocked" }, 404) : json(route, body);
+      const tail = p.slice(`/api/v1/insights/${PID}`.length);
+      let body = INSIGHTS[tail];
+      if (body === undefined) return json(route, { detail: "unmocked" }, 404);
+      if (tail === "/deadcode") {
+        const all = body as Record<"functions" | "unused_imports" | "dead_files", Row[]>;
+        const rank: Record<string, number> = { low: 0, medium: 1, high: 2 };
+        const min = rank[sp.get("min_confidence") ?? "low"];
+        const rows = {
+          functions: all.functions.filter((r) => rank[String(r.confidence)] >= min),
+          unused_imports: all.unused_imports.filter((r) => rank[String(r.confidence)] >= min),
+          dead_files: all.dead_files,
+        };
+        const section = sp.get("section") ?? "all";
+        const out: Record<string, unknown> = { total: Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, v.length])) };
+        for (const [k, v] of Object.entries(rows)) out[k] = section === "all" || section === k ? pageOf(v, sp) : [];
+        return json(route, out);
+      }
+      if (Array.isArray(body)) {
+        let rows = body as Row[];
+        if (tail === "/hotspots" && mock.state.many)
+          rows = Array.from({ length: mock.state.many }, (_, i) => ({ ...rows[0], function_id: `h${i}`, name: `hot_${i}`, score: 1 - i / 1000 }));
+        return json(route, pageOf(rows, sp), 200, { "x-total-count": String(rows.length) });
+      }
+      return json(route, body);
     }
     if (p === "/api/v1/projects" && route.request().method() === "POST") {
       mock.posts.push(route.request().postData() ?? "");
@@ -114,21 +150,38 @@ export async function mockBackend(page: Page): Promise<Mock> {
       const traced = { function_id: "f1", label: "process_payment", file_path: "/src/pay.py", syscall_count: 42, categories: { file: 30, net: 12 }, file_access_count: 30, net_connect_count: 12, spawn_count: 0, priv_esc_count: 0, top_paths: ["/etc/payment.conf"] };
       return json(route, { tracer: { enabled: true, connected: on }, functions: on && (!fid || fid === "f1") ? [traced] : [] });
     }
-    if (p === `/api/v1/graph/${PID}/health`)
-      return json(route, { current_score: 0.62, trend_7d: 0.04, trend_30d: -0.03, history: mock.state.noHistory ? [] : [0.6, 0.58, 0.61, 0.62].map((score, i) => ({ version: i + 1, score, created_at: "2026-11-0" + (i + 1) + "T00:00:00Z" })), ...(mock.state.noRisks ? { high_risk_count: 0, medium_risk_count: 0, low_risk_count: 6 } : { high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 }) });
-    if (p === `/api/v1/graph/${PID}`) {
-      mock.graphRequests.push(url.search);
-      const q = (url.searchParams.get("q") ?? "").toLowerCase();
-      const nodes = NODES.filter((n) => n.label.includes(q)).map((n) => ({
+    const health = () => ({ current_score: 0.62, trend_7d: 0.04, trend_30d: -0.03, history: mock.state.noHistory ? [] : [0.6, 0.58, 0.61, 0.62].map((score, i) => ({ version: i + 1, score, created_at: "2026-11-0" + (i + 1) + "T00:00:00Z" })), ...(mock.state.noRisks ? { high_risk_count: 0, medium_risk_count: 0, low_risk_count: 6 } : { high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 }) });
+    if (p === `/api/v1/graph/${PID}/health`) return json(route, health());
+    const listed = () =>
+      NODES.filter((n) => n.label.includes((sp.get("q") ?? "").toLowerCase())).map((n) => ({
         ...n,
         risk_score: mock.state.noRisks ? 0.15 : n.risk_score,
-        features: { signals: mock.state.noRisks ? [] : (SIGNALS[n.id] ?? []) },
+        signals: mock.state.noRisks ? [] : (SIGNALS[n.id] ?? []),
       }));
+    const byRisk = () => listed().sort((a, b) => b.risk_score - a.risk_score || b.end_line - b.start_line - (a.end_line - a.start_line));
+    if (p === `/api/v1/graph/${PID}/overview`) {
+      const top = byRisk().slice(0, 5).map((n) => ({ ...n, loc: n.end_line - n.start_line + 1, branches: 4 }));
+      return json(route, { health: health(), top, total: NODES.length, insights: INSIGHTS[""] });
+    }
+    if (p === `/api/v1/graph/${PID}/functions`) {
+      const items = byRisk();
+      return json(route, { items: pageOf(items, new URLSearchParams({ limit: sp.get("limit") ?? "100", offset: sp.get("offset") ?? "0" })), total: items.length, limit: 25, offset: 0 });
+    }
+    if (p === `/api/v1/graph/${PID}/files`) {
+      const files = [...new Set(byRisk().map((n) => n.file_path))].map((file_path) => {
+        const fns = byRisk().filter((n) => n.file_path === file_path);
+        return { file_path, risk_score: fns[0].risk_score, functions: fns.length, signals: fns.flatMap((n) => n.signals), top_id: fns[0].id, top_name: fns[0].label, top_signals: fns[0].signals };
+      });
+      return json(route, { items: files, total: files.length, limit: 25, offset: 0 });
+    }
+    if (p === `/api/v1/graph/${PID}/subgraph`) {
+      mock.graphRequests.push(url.search);
+      const nodes = listed();
       const ids = new Set(nodes.map((n) => n.id));
       return json(route, {
         nodes,
         edges: EDGES.filter((e) => ids.has(e.source) && ids.has(e.target)),
-        total_nodes: NODES.length,
+        total_nodes: nodes.length,
         page: 1,
         version: mock.graphRequests.length,
         truncated: false,

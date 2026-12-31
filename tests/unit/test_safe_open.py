@@ -9,11 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from axiom.api import insights as insights_api
 from axiom.api.deps import resolve_in_project
 from axiom.core import safe_open
 from axiom.core.safe_open import ProjectDir, read_beneath
-from axiom.services import ast_service, insights
+from axiom.services import ast_service, insight_cache, insights
 from axiom.services.ast_service import MAX_FILE_BYTES, collect_source_files
 from axiom.workers.analysis_worker import AnalysisWorker
 
@@ -179,14 +178,12 @@ def test_insight_reader_refuses_a_swapped_file(tree, rooted):
 
 def test_unused_imports_refuses_a_file_swapped_after_the_path_check(tree, monkeypatch):
     tree.victim.write_text("import other_tenant_secret_module\n")
-    real = insights_api.resolve_in_project
+    real = insight_cache.read_beneath
 
-    def check_then_swap(*args, **kwargs):
-        path = real(*args, **kwargs)
-        _swap(path, tree.victim)
-        return path
+    def swap_then_read(*args, **kwargs):
+        _swap(tree.root / "a.py", tree.victim)
+        return real(*args, **kwargs)
 
-    monkeypatch.setattr(insights_api, "resolve_in_project", check_then_swap)
-    project = SimpleNamespace(root_path=str(tree.root))
+    monkeypatch.setattr(insight_cache, "read_beneath", swap_then_read)
     fn = SimpleNamespace(file_path=str(tree.root / "a.py"), language="python")
-    assert insights_api._unused_imports(project, [fn]) == []  # type: ignore[arg-type,list-item]
+    assert insight_cache._unused_imports(str(tree.root), [fn]) == []  # type: ignore[list-item]

@@ -63,6 +63,27 @@ export class Simulation {
     }
   }
 
+  /** Start from known positions (kept across a graph change); a new node starts beside a known neighbour. */
+  restore(known: (i: number) => readonly [number, number] | undefined): void {
+    const placed = new Uint8Array(this.count);
+    for (let i = 0; i < this.count; i++) {
+      const p = known(i);
+      if (!p) continue;
+      [this.x[i], this.y[i]] = p;
+      placed[i] = 1;
+    }
+    let any = false;
+    for (const [s, t] of this.links) {
+      if (placed[s] === placed[t]) continue;
+      const [from, to] = placed[s] ? [s, t] : [t, s];
+      this.x[to] = this.x[from] + Math.random() * 40 - 20;
+      this.y[to] = this.y[from] + Math.random() * 40 - 20;
+      placed[to] = 1;
+      any = true;
+    }
+    if (any || placed.some(Boolean)) this.alpha = 0.3; // settle gently instead of reshuffling
+  }
+
   get active(): boolean {
     return this.alpha > this.minAlpha;
   }

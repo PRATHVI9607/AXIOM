@@ -1,5 +1,6 @@
-// context.ts — app-wide context: current project, live socket state, and a refetch epoch bumped after token entry.
+// context.ts — app-wide context: current project, live socket state, a refetch epoch and the function panel.
 import { createContext, useContext } from "react";
+import type { FunctionPanelState } from "./hooks/useFunctionPanel";
 import type { SocketState } from "./hooks/useProjectSocket";
 
 export interface AppCtx {
@@ -9,6 +10,10 @@ export interface AppCtx {
   epoch: number;
   /** Re-run every page fetch (after a token change). */
   refresh: () => void;
+  /** The function selected in the URL (`fn`). */
+  panel: FunctionPanelState;
+  openFunction: (id: string) => void;
+  closeFunction: () => void;
 }
 
 export const AppContext = createContext<AppCtx | null>(null);

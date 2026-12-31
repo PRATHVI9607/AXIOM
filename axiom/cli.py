@@ -101,7 +101,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     """Validate configuration, migrate, and start the FastAPI backend with uvicorn."""
     import uvicorn
 
-    from axiom.core.config import get_settings
+    from axiom.core.config import configure_logging, get_settings
     from axiom.core.security import validate_startup
 
     settings = get_settings()
@@ -113,6 +113,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
+    configure_logging(settings.log_level, force=True)  # over main()'s warnings-only setup
     print(f"AXIOM {__version__} serving on http://{host}:{port}  (docs at /docs)")
     uvicorn.run(
         "axiom.main:app",

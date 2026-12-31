@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- **Fixed:** `axiom serve` dropped every INFO log line and ignored `AXIOM_LOG_LEVEL` (a lowercase value crashed
+  `--reload`). `/impact` no longer keeps a parser and a compiled query per request thread.
+- **Fixed:** server analysis of larger projects dropped files at random ("the parser is already in use"); each parse
+  thread now has its own tree-sitter parser. Re-run a workspace analysis after upgrading.
+- **API:** `limit`/`offset`/`q`/`sort`/`order` on the insight lists (`X-Total-Count` header, `total` for dead code),
+  new `GET /graph/{id}/functions`, `/files` and `/subgraph`, `refs_limit` on function detail. Defaults are unchanged.
+- **Dashboard:** server-paged tables, neighbourhood graph with click to expand, deep links, breadcrumbs, keyboard
+  shortcuts (`?`), code-split pages fetched on nav hover. See `dashboard/PERF.md`.
+- **Insights:** computed once per graph version and prepared right after an analysis; all tabs and the summary share
+  the results. New `GET /graph/{id}/overview` serves the overview page in one request.
 
 - **Test selection from coverage:** `axiom impact` and the impact endpoint add tests from
   `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`

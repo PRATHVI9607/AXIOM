@@ -672,6 +672,11 @@ def start_lab(request, lab_image_name):
                 "patch(_sanitize_username)",
                 "HOOK = '_sanitize_username'",
                 "locals()[HOOK] = str",
+                "sys._getframe().f_locals[HOOK] = str",
+                "getattr(importlib.import_module(__name__), '__dict__')[HOOK] = str",
+                "s = setattr\ns(mod, HOOK, str)",
+                "apply(getattr)",
+                "f.__globals__[HOOK] = str",
                 "sys._getframe().f_globals[HOOK] = str",
             )
         ),
@@ -693,5 +698,31 @@ def test_char_allowlist_helper_cuts_taint(src: str, hit: bool) -> None:
     graph, fns = build(
         {"challenge/views.py": src.replace("request.user.username", "request.GET['u']")}
     )
+    start = next(f for f in fns if f.function_name == "start_lab")
+    assert ("file_inclusion" in graph.nodes[start.id].features["signals"]) is hit
+
+
+# PyGoat's lock helper again: a filtered value only stays filtered if it reaches `open` as it is
+_USE = "{_sanitize_username(username)}"
+_PATH = f'os.path.join(tempfile.gettempdir(), f"pygoat-lab-{_USE}.lock")'
+
+
+@pytest.mark.parametrize(
+    ("path", "hit"),
+    [
+        (_PATH, False),
+        ("'/tmp/' + _sanitize_username(username)", False),
+        ("_sanitize_username(username).replace('-', '/')", True),
+        ("os.path.join('/tmp', _sanitize_username(username).replace('-', '/'))", True),
+        (f"{_PATH}.replace('-', '/')", True),
+        ("base64.urlsafe_b64decode(_sanitize_username(username))", True),
+        ("bytes.fromhex(_sanitize_username(username))", True),
+        ("_sanitize_username(username)[::-1]", True),
+    ],
+)
+def test_char_filter_only_cuts_taint_when_value_is_unchanged(path: str, hit: bool) -> None:
+    assert _PATH in _LOCK_VIEWS
+    src = _LOCK_VIEWS.replace(_PATH, path).replace("request.user.username", "request.GET['u']")
+    graph, fns = build({"challenge/views.py": src})
     start = next(f for f in fns if f.function_name == "start_lab")
     assert ("file_inclusion" in graph.nodes[start.id].features["signals"]) is hit

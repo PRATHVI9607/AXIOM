@@ -524,6 +524,12 @@ def _is_char_filter(f: ast.FunctionDef) -> bool:
     return False
 
 
+# attributes (or their names as strings) that open a namespace or a function for rewriting
+_NAMESPACE_WORDS = frozenset(
+    {"__dict__", "__setattr__", "__code__", "__globals__", "f_locals", "f_globals"}
+)
+
+
 def _rebinds_dynamically(node: ast.AST) -> bool:
     """Can ``node`` rebind a module name without spelling it anywhere?"""
     match node:
@@ -531,9 +537,9 @@ def _rebinds_dynamically(node: ast.AST) -> bool:
             id="globals" | "locals" | "vars" | "exec" | "eval" | "builtins" | "__builtins__"
         ):
             return True
-        case ast.Attribute(attr="__dict__" | "f_globals" | "__setattr__") | ast.Attribute(
-            value=ast.Name(id="sys"), attr="modules"
-        ):
+        case ast.Attribute(attr=word) | ast.Constant(value=str(word)) if word in _NAMESPACE_WORDS:
+            return True
+        case ast.Attribute(value=ast.Name(id="sys"), attr="modules"):
             return True
         case ast.alias(name="builtins") | ast.ImportFrom(module="builtins"):
             return True
@@ -584,6 +590,12 @@ def char_filters(source: str) -> frozenset[str]:
     for node in nodes:
         if _rebinds_dynamically(node):
             return frozenset()
+        if (  # `s = setattr`: whatever `s` is later called on, we would not see it
+            isinstance(node, ast.Name)
+            and node.id in ("setattr", "delattr", "getattr")
+            and id(node) not in allowed
+        ):
+            return frozenset()
         if id(node) not in allowed:
             escaped.update(_words(node))
     return frozenset(defs) - escaped
@@ -606,15 +618,70 @@ def _keeps_safe_chars(test: ast.expr, char: str) -> bool:
     return False
 
 
-class _DropCalls(ast.NodeTransformer):
-    """Replace calls to the named sanitizers with a constant: their result carries no taint."""
+# calls that use a path or URL as it is: a filtered value passed straight in stays filtered
+_AS_IS_SINKS = frozenset({"open", "send_file", "send_from_directory"})
 
-    def __init__(self, names: frozenset[str]) -> None:
-        self.names = names
+
+def _unchanged_uses(tree: ast.AST, names: frozenset[str]) -> set[ast.AST]:
+    """Calls to the sanitizers ``names`` whose value reaches a sink as it is.
+
+    An allowlist of contexts: f-string field, `+`, `os.path.join`, a sink argument, or a
+    plain variable whose every read is again one of these. Anything else (`.replace()`, a
+    decoder, a subscript, `return`) can turn safe text back into an attack.
+    """
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    reads: dict[str, list[ast.AST]] = {}
+    shared: set[str] = set()  # `global` / `nonlocal`: read where we cannot see
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            reads.setdefault(node.id, []).append(node)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            shared.update(node.names)
+
+    def kept(node: ast.AST, seen: set[str]) -> bool:
+        match parents.get(node):
+            case (
+                ast.FormattedValue(conversion=-1, format_spec=None)
+                | ast.JoinedStr()
+                | ast.BinOp(op=ast.Add())
+                | ast.keyword()
+            ) as outer:
+                return kept(outer, seen)
+            case ast.Call(func=func) as call if node is not func:
+                name = _dotted(func)
+                if name == "os.path.join":
+                    return kept(call, seen)
+                return name.rsplit(".", 1)[-1] in _AS_IS_SINKS
+            case (
+                ast.Assign(targets=[ast.Name(id=var)])
+                | ast.AnnAssign(target=ast.Name(id=var))
+                | ast.AugAssign(target=ast.Name(id=var), op=ast.Add())
+            ):
+                if var in seen:
+                    return True
+                seen.add(var)
+                return var not in shared and all(kept(r, seen) for r in reads.get(var, []))
+        return False
+
+    return {
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id in names
+        and kept(node, set())
+    }
+
+
+class _DropCalls(ast.NodeTransformer):
+    """Replace the given sanitizer calls with a constant: their result carries no taint."""
+
+    def __init__(self, calls: set[ast.AST]) -> None:
+        self.calls = calls
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
-        """Swap a sanitizer call for `""`, else recurse."""
-        if isinstance(node.func, ast.Name) and node.func.id in self.names:
+        """Swap a listed call for `""`, else recurse."""
+        if node in self.calls:
             return ast.copy_location(ast.Constant(""), node)
         return self.generic_visit(node)
 
@@ -627,12 +694,13 @@ def wrapper_sinks(
     Covers `def fetch(u): return urlopen(u)` and `FETCH = lambda u: urlopen(u)` (also inside a
     tuple assignment). A bare `lambda` text is the parsed module-level helper ``name``. Callers
     that pass request data in one of those parameters reach the sink themselves.
-    ``clean`` names same-file sanitizers (``char_filters``) whose calls cut the flow.
+    ``clean`` names same-file sanitizers (``char_filters``) whose calls cut the flow where the
+    value reaches a sink unchanged.
     """
     try:
         tree = ast.parse(textwrap.dedent(text))
         if clean:
-            tree = _DropCalls(clean).visit(tree)
+            tree = _DropCalls(_unchanged_uses(tree, clean)).visit(tree)
     except (SyntaxError, ValueError, RecursionError):
         return {}
     helpers: list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda]] = []

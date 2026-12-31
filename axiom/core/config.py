@@ -81,7 +81,6 @@ class Settings(BaseSettings):
         return (init_settings, env_settings, dotenv_safe, file_secret_settings)
 
     # Optional analysis extensions, all off by default so scores stay byte-identical.
-    semantic_edges: bool = Field(default=False, alias="AXIOM_SEMANTIC_EDGES")
     cross_file_taint: bool = Field(default=False, alias="AXIOM_CROSS_FILE_TAINT")
     llm_patches: bool = Field(default=False, alias="AXIOM_LLM_PATCHES")
     llm_patch_model: str = Field(default="qwen2.5-coder:7b", alias="AXIOM_LLM_PATCH_MODEL")

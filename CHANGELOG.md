@@ -31,14 +31,16 @@
 - **Embedding model:** the default is now `qwen3-embedding:0.6b` (was `nomic-embed-text`). Run
   `ollama pull qwen3-embedding:0.6b` (640 MB), or set `AXIOM_OLLAMA_MODEL=nomic-embed-text` to keep the old one.
   Docstring-to-function MRR@10 rose from 0.48 to 0.68 at about 1.5x the embedding time (`eval/embed/README.md`).
-  The `SEMANTICALLY_SIMILAR` (opt-in) cut-off is now calibrated per model instead of a fixed 0.9;
-  an uncalibrated model keeps each function's 3 nearest neighbours and logs a warning.
 - **Embedding cache:** vectors are cached in `$XDG_CACHE_HOME/axiom/embed` (or `$AXIOM_CACHE_DIR/embed`), shared by
   the server and `axiom search`, capped at 200 MB. A model that is not pulled is named in the log, the search
   response (`hint`), the CLI and the dashboard.
 - **Fix:** a model that is not pulled no longer makes the client treat Ollama as pre-0.3.4 for the rest of the process.
 - **Background indexing:** after a model switch the graph and health are published first; missing vectors are filled
   in afterwards without holding the project lock.
+- **Removed: `SEMANTICALLY_SIMILAR` edges** and `AXIOM_SEMANTIC_EDGES` (now ignored). Against near-clone pairs they
+  reached precision 0.17 (recall 0.22) with the default model on source text and 0.12 on descriptors, and no cut-off
+  got to 0.9: embeddings do not separate near-copies from merely related code. Stored graphs still load; the edges
+  are dropped. Code search and the similar-functions list are unchanged.
 - **Upgrade note (embeddings):** vector collections are now named by provider, model and document prefix, so vectors of
   two models are never compared, and nomic-embed-text, qwen3-embedding and embeddinggemma now get their documented
   query/document prefixes. Vectors stored by earlier versions are not read: **re-run the workspace analysis once per

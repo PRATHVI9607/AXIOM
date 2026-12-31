@@ -657,14 +657,14 @@ REF = "REF"
 EXACT, IMPORT, GUESS = "exact", "import", "guess"
 _CONFIDENCE_RANK = {GUESS: 0, IMPORT: 1, EXACT: 2}
 # Relation types beyond calls; the call-graph analyses ignore them (see IntentGraph.call_edges).
-SEMANTICALLY_SIMILAR = "SEMANTICALLY_SIMILAR"
 TOUCHES_SAME_FILE = "TOUCHES_SAME_FILE"
 SHARES_SYSCALL_PATTERN = "SHARES_SYSCALL_PATTERN"
 DATA_FLOWS_TO = "DATA_FLOWS_TO"
+# Removed relation (embedding similarity); stored snapshots may still hold such edges.
+_DROPPED_EDGES = frozenset({"SEMANTICALLY_SIMILAR"})
 EDGE_TYPES = (
     CALLS,
     REF,
-    SEMANTICALLY_SIMILAR,
     TOUCHES_SAME_FILE,
     SHARES_SYSCALL_PATTERN,
     DATA_FLOWS_TO,
@@ -832,36 +832,9 @@ class IntentGraph:
             # snapshots from before edge confidence: a fractional call weight was a guess
             kind = e.get("type", CALLS)
             confidence = e.get("confidence") or (GUESS if kind == CALLS and weight < 1 else EXACT)
-            g.edges.append(GraphEdge(e["source"], e["target"], kind, weight, confidence))
+            if kind not in _DROPPED_EDGES:
+                g.edges.append(GraphEdge(e["source"], e["target"], kind, weight, confidence))
         return g
-
-
-def semantic_edges(
-    ids: list[str], vecs: np.ndarray, threshold: float | None, top_k: int = 3
-) -> list[GraphEdge]:
-    """SEMANTICALLY_SIMILAR edges: each node keeps its ``top_k`` neighbours with cosine
-    similarity >= ``threshold`` (all of them when None: a model with no calibrated cut-off);
-    a pair is stored once (smaller id first). Row-blocked, so
-    memory stays bounded for large graphs."""
-    n = len(ids)
-    if n < 2:
-        return []
-    x = np.asarray(vecs, dtype=np.float32)
-    norm = np.linalg.norm(x, axis=1, keepdims=True)
-    x = x / np.where(norm == 0, 1.0, norm)
-    pairs: dict[tuple[str, str], float] = {}
-    step = 512
-    for a in range(0, n, step):
-        sim = x[a : a + step] @ x.T
-        sim[np.arange(sim.shape[0]), np.arange(a, a + sim.shape[0])] = -1.0  # no self-links
-        k = min(top_k, n - 1)
-        top = np.argpartition(-sim, k - 1, axis=1)[:, :k]
-        for r in range(sim.shape[0]):
-            for j in top[r]:
-                if threshold is None or sim[r, j] >= threshold:
-                    u, v = sorted((ids[a + r], ids[int(j)]))
-                    pairs[(u, v)] = round(float(sim[r, j]), 4)
-    return [GraphEdge(u, v, SEMANTICALLY_SIMILAR, w) for (u, v), w in sorted(pairs.items())]
 
 
 def _written_bare(source: str, name: str) -> bool:

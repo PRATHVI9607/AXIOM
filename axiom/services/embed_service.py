@@ -56,29 +56,6 @@ PREFIXES: dict[str, tuple[str, str]] = {
     "embeddinggemma": ("task: code retrieval | query: ", "title: none | text: "),
 }
 
-# Cosine cut-off for SIMILAR edges per (model, input form): best F1 on near-clone pairs, see
-# eval/embed/README.md (`scripts/eval_embed.py --calibrate` writes thresholds.json).
-SIMILAR_THRESHOLDS: dict[tuple[str, str], float] = {
-    ("nomic-embed-text", "source"): 0.99,
-    ("qwen3-embedding:0.6b", "source"): 0.9475,
-    ("embeddinggemma", "source"): 0.97,
-    ("nomic-embed-text", "descriptor"): 0.975,
-    ("qwen3-embedding:0.6b", "descriptor"): 0.95,
-    ("embeddinggemma", "descriptor"): 0.9575,
-}
-
-# Other names of the exact weights the thresholds were measured on. Anything else (another size,
-# version or quantisation) is uncalibrated and gets no cut-off.
-MODEL_ALIASES: dict[str, str] = {
-    "nomic-embed-text:latest": "nomic-embed-text",
-    "nomic-embed-text:v1.5": "nomic-embed-text",
-    "nomic-embed-text:137m-v1.5-fp16": "nomic-embed-text",
-    "embeddinggemma:latest": "embeddinggemma",
-    "embeddinggemma:300m": "embeddinggemma",
-    "embeddinggemma:300m-bf16": "embeddinggemma",
-    "qwen3-embedding:0.6b-q8_0": "qwen3-embedding:0.6b",
-}
-
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
 _CAMEL_RE = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
 _PARAMS_RE = re.compile(r"\(([^)]*)\)")
@@ -196,15 +173,6 @@ class Embedder:
     def degraded(self) -> bool:
         """True while the circuit breaker routes everything to the hashing fallback."""
         return time.monotonic() < self._degraded_until
-
-    @property
-    def similar_threshold(self) -> float | None:
-        """Calibrated SIMILAR-edge cosine for this model and input form; None if there is none."""
-        if self.provider != "ollama":
-            return None
-        model = self.settings.ollama_model
-        model = MODEL_ALIASES.get(model, model)
-        return SIMILAR_THRESHOLDS.get((model, input_form(self.settings)))
 
     def _client_(self) -> httpx.AsyncClient:
         if self._client is None:

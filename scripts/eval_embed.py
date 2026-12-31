@@ -29,10 +29,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from eval_corpus import checkout  # noqa: E402
 
 from axiom.core.config import get_settings  # noqa: E402
-from axiom.services import embed_service, insights  # noqa: E402
+from axiom.services import embed_service  # noqa: E402
 from axiom.services.ast_service import ASTParser, collect_source_files  # noqa: E402
 from axiom.services.embed_service import Embedder, hash_embedding, model_prefixes  # noqa: E402
-from axiom.services.gnn_service import semantic_edges  # noqa: E402
 from axiom.workers.analysis_worker import EMBED_CONCURRENCY  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,8 +50,6 @@ MODES = ("source", "descriptor")
 TIMING_SAMPLE = 300
 BATCH = 8
 BOOTSTRAP = 2000
-# Never used to fit a threshold, only to report it. Not django: it holds most clone pairs.
-HELD_OUT = "click"
 
 
 @dataclass
@@ -319,111 +316,13 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     return result
 
 
-def clone_universe(name: str, cache: Path) -> tuple[list[Any], set[tuple[int, int]]]:
-    """Functions AXIOM's clone detector can label, and the index pairs it calls clones."""
-    path = cache / (f"axiom-{REPOS[name][1]}" if name == "AXIOM" else name)
-    parser = ASTParser()
-    fns: list[Any] = []
-    for file in sorted(collect_source_files(str(path / REPOS[name][2]), ["python"])):
-        for fn in parser.parse_file(file):
-            fn.file_path = str(Path(file).relative_to(path))
-            fns.append(fn)
-    eligible = [  # the detector's own size filter: nothing else can ever be a positive
-        f
-        for f in fns
-        if f.end_line - f.start_line + 1 >= 5
-        and len(insights._tokens(f.source_text)) >= 40
-        and not insights._delegates(f)
-    ]
-    index = {f.id: i for i, f in enumerate(eligible)}
-    positives: set[tuple[int, int]] = set()
-    for group in insights.clones(eligible):
-        members = sorted(index[m["function_id"]] for m in group["members"])
-        positives.update((a, b) for i, a in enumerate(members) for b in members[i + 1 :])
-    return eligible, positives
-
-
-def score(edges: list[tuple[float, bool]], positives: int, threshold: float) -> dict[str, Any]:
-    """Precision, recall and edge count of the edges at or above ``threshold``."""
-    kept = [hit for sim, hit in edges if sim >= threshold]
-    return {
-        "precision": round(sum(kept) / len(kept), 3) if kept else None,
-        "recall": round(sum(kept) / positives, 3) if positives else None,
-        "edges": len(kept),
-        "positives": positives,
-    }
-
-
-def pick_threshold(edges: list[tuple[float, bool]], positives: int) -> dict[str, Any]:
-    """Lowest cosine with precision >= 0.9, else the one with the best F1."""
-    sim = np.array([s for s, _ in edges])
-    hit = np.array([h for _, h in edges])
-    rows = []
-    for t in np.arange(0.5, 0.9996, 0.0025):
-        kept = sim >= t
-        if not kept.any():
-            break
-        precision = float(hit[kept].mean())
-        recall = float(hit[kept].sum() / positives)
-        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-        rows.append(
-            {
-                "threshold": round(float(t), 4),
-                "precision": round(precision, 3),
-                "recall": round(recall, 3),
-                "f1": round(f1, 3),
-                "edges": int(kept.sum()),
-            }
-        )
-    good = [r for r in rows if r["precision"] >= 0.9 and r["edges"] >= 30]
-    best = good[0] if good else max(rows, key=lambda r: r["f1"])
-    return {**best, "rule": "precision>=0.9" if good else "best F1"}
-
-
-async def calibrate(args: argparse.Namespace) -> dict[str, Any]:
-    """Per model and mode, the SIMILAR-edge threshold against MinHash clone pairs."""
-    vectors = args.cache / "embed-vectors"
-    vectors.mkdir(exist_ok=True)
-    universes = {name: clone_universe(name, args.cache) for name in REPOS}
-    positives = sum(len(p) for n, (_, p) in universes.items() if n != HELD_OUT)
-    held = len(universes[HELD_OUT][1])
-    print(
-        "clone pairs: "
-        + ", ".join(f"{n} {len(p)} of {len(f)} functions" for n, (f, p) in universes.items())
-    )
-    result: dict[str, Any] = {"positives": positives, "held_out": HELD_OUT}
-    for mode in ("source", "descriptor"):
-        for model in args.models:
-            embedder = embedder_for(model)
-            writer = embedder_for(model, remote=mode == "descriptor")  # text format only
-            edges: list[tuple[float, bool]] = []
-            unseen: list[tuple[float, bool]] = []
-            for name, (fns, pairs) in universes.items():
-                into = unseen if name == HELD_OUT else edges
-                v = await embed(embedder, [writer.build_input(f) for f in fns], vectors)
-                ids = [f"{i:06d}" for i in range(len(v))]
-                for e in semantic_edges(ids, v, 0.5):  # production's top-3 rule
-                    into.append((e.weight, (int(e.source), int(e.target)) in pairs))
-            await embedder.aclose()
-            best = pick_threshold(edges, positives)
-            best["heldout"] = score(unseen, held, best["threshold"])
-            result.setdefault(mode, {})[model] = best
-            print(mode, model, best, flush=True)
-    return result
-
-
 def main() -> None:
     """Run and write the results file."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "axiom-eval")
     ap.add_argument("--models", nargs="+", default=MODELS)
     ap.add_argument("--out", type=Path, default=ROOT / "eval" / "embed" / "results.json")
-    ap.add_argument("--calibrate", action="store_true", help="SIMILAR-edge thresholds only")
     args = ap.parse_args()
-    if args.calibrate:
-        out = ROOT / "eval" / "embed" / "thresholds.json"
-        out.write_text(json.dumps(asyncio.run(calibrate(args)), indent=1) + "\n")
-        return
     result = asyncio.run(run(args))
     args.out.write_text(json.dumps(result, indent=1) + "\n")
 

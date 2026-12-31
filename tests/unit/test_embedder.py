@@ -326,7 +326,6 @@ def test_model_switch_never_queries_the_old_collection():
     assert [h["function_id"] for h in store.similar("p", "f")] == ["f"]
     store.settings = new
     assert store.similar("p", "f") == [] and store.similar("p", "g") == []
-    assert store.get_many("p", ["f", "g"]) == {}
     assert store.search("p", [1.0, 0.0], 5, vector_tag(new)) == []
     assert store.indexed_ids("p", vector_tag(new)) == set()
     store.delete_project("p")  # cleanup still reaches every collection

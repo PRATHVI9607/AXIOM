@@ -33,7 +33,6 @@ import numpy as np
 
 from axiom.cli import is_test_path
 from axiom.core import database
-from axiom.core.config import get_settings
 from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.core.websocket import manager
 from axiom.services import graph_store, insight_cache
@@ -47,13 +46,10 @@ from axiom.services.ast_service import (
 from axiom.services.ebpf_service import get_tracer, runtime_edges
 from axiom.services.embed_service import FALLBACK_TAG, get_embedder
 from axiom.services.gnn_service import (
-    SEMANTICALLY_SIMILAR,
     GNNEngine,
-    GraphEdge,
     IntentGraph,
     get_gnn,
     prod_nodes,
-    semantic_edges,
 )
 from axiom.services.predict_service import get_predictor
 from axiom.services.scan_cache import rules_hash
@@ -161,7 +157,6 @@ class AnalysisWorker:
         self._latest: dict[str, dict[str, str]] = {}
         self._deleted: set[str] = set()
         self._write_guard = threading.Lock()
-        self._warned_uncalibrated: set[str] = set()
 
     # ── state access ────────────────────────────────────
     def get_graph(self, project_id: str) -> IntentGraph | None:
@@ -404,7 +399,6 @@ class AnalysisWorker:
             self._backfills[project_id] = asyncio.create_task(self._backfill(project_id))
 
     async def _backfill(self, project_id: str) -> None:
-        start = time.perf_counter()
         try:
             st = self._states.get(project_id)
             if st is None or st.dropped:
@@ -414,38 +408,8 @@ class AnalysisWorker:
                 return
             logger.info("Indexing %d functions of %s for search", len(missing), project_id)
             await self._embed_functions(project_id, missing, "", st, progress=False)
-            if get_settings().semantic_edges and self.embedder.tag != FALLBACK_TAG:
-                await self._refresh_similar(project_id, st, {f.id for f in missing}, start)
         except Exception:  # noqa: BLE001 - nothing awaits this task: report, never lose it
             logger.exception("Background indexing failed for %s", project_id)
-
-    async def _refresh_similar(
-        self, project_id: str, st: ProjectState, added: set[str], start: float
-    ) -> None:
-        """Publish a graph version whose SIMILAR edges include the newly indexed functions."""
-        loop = asyncio.get_running_loop()
-        async with st.lock, self._slots, database.project_lock(project_id):
-            await self._refresh(project_id, st)
-            old = st.graph
-            now = await loop.run_in_executor(
-                None, self.store.indexed_ids, project_id, self.embedder.tag
-            )
-            if st.dropped or old is None or not added & now:
-                return
-            similar = await loop.run_in_executor(
-                None, self._semantic_edges, st.functions(), old, project_id
-            )
-            edges = [e for e in old.edges if e.type != SEMANTICALLY_SIMILAR] + similar
-            st.graph = IntentGraph(nodes=old.nodes, edges=edges)
-            st.version += 1
-            st.graph.version = st.version
-            try:
-                await self._persist(project_id, st, st.graph)
-            except graph_store.VersionConflict:
-                logger.info("%s was re-analyzed meanwhile; its edges are newer", project_id)
-                await self._refresh(project_id, st, force=True)
-                return
-            await self._health_update(project_id, st, st.functions(), "", [], start)
 
     async def _persist(self, project_id: str, st: ProjectState, graph: IntentGraph) -> None:
         """Save the snapshot and its health point."""
@@ -668,10 +632,6 @@ class AnalysisWorker:
             graph = await loop.run_in_executor(
                 None, functools.partial(self.gnn.build_graph, functions, mapped, is_test=is_test)
             )
-            if get_settings().semantic_edges:
-                graph.edges += await loop.run_in_executor(
-                    None, self._semantic_edges, functions, graph, project_id
-                )
             graph.edges += runtime_edges(mapped)
             st.files, st.hashes, st.graph = new_files, new_hashes, graph
             st.version += 1
@@ -734,42 +694,6 @@ class AnalysisWorker:
             project_id, {"type": "blast_radius", "target": function_id, "results": blast}
         )
         return result
-
-    def _semantic_edges(
-        self, functions: list[ParsedFunction], graph: IntentGraph, project_id: str = ""
-    ) -> list[GraphEdge]:
-        """SEMANTICALLY_SIMILAR edges, one group per (provider tag, vector size).
-
-        Hash-fallback vectors are skipped (they only reflect shared identifiers). Cache misses
-        are filled from the vector store, so a restart does not drop the edges.
-        """
-        todo = [fn for fn in functions if fn.id in graph.nodes]
-        miss = [fn for fn in todo if fn.content_hash not in self._vec_cache]
-        if miss:
-            stored = self.store.get_many(project_id, [fn.id for fn in miss])
-            for fn in miss:
-                if fn.id in stored and len(self._vec_cache) < VEC_CACHE_MAX:
-                    self._vec_cache[fn.content_hash] = stored[fn.id]
-        groups: dict[tuple[str, int], tuple[list[str], list[np.ndarray]]] = {}
-        for fn in todo:
-            hit = self._vec_cache.get(fn.content_hash)
-            if hit is None or hit[1] == FALLBACK_TAG:
-                continue
-            ids, vecs = groups.setdefault((hit[1], len(hit[0])), ([], []))
-            ids.append(fn.id)
-            vecs.append(hit[0])
-        threshold = self.embedder.similar_threshold
-        if groups and threshold is None and self.embedder.tag not in self._warned_uncalibrated:
-            self._warned_uncalibrated.add(self.embedder.tag)
-            logger.warning(
-                "No calibrated similarity threshold for this embedding model; "
-                "SIMILAR edges are each function's nearest neighbours, however distant"
-            )
-        return [
-            e
-            for ids, vecs in groups.values()
-            for e in semantic_edges(ids, np.stack(vecs), threshold)
-        ]
 
     @staticmethod
     def _map_runtime(

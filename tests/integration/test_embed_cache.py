@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import json
 import logging
-from pathlib import Path
 
 import httpx
-import numpy as np
 import pytest
 
 from axiom import cli
@@ -17,7 +14,7 @@ from axiom.core.config import get_settings
 from axiom.services import embed_cache, embed_service, search
 from axiom.services.ast_service import ASTParser
 from axiom.services.embed_service import Embedder
-from axiom.services.gnn_service import get_gnn, semantic_edges
+from axiom.services.gnn_service import get_gnn
 from axiom.services.vector_store import VectorStore
 from axiom.workers.analysis_worker import AnalysisWorker
 
@@ -205,73 +202,6 @@ def test_cached_probe_does_not_hide_an_outage(repo, ollama, monkeypatch):
     assert hashed == []
 
 
-# ── SIMILAR-edge thresholds ──────────────────────────
-def test_threshold_table_matches_the_calibration():
-    path = Path(__file__).parents[2] / "eval" / "embed" / "thresholds.json"
-    calibrated = json.loads(path.read_text())
-    table = {
-        (model, mode): row["threshold"]
-        for mode in ("source", "descriptor")
-        for model, row in calibrated[mode].items()
-    }
-    assert table == embed_service.SIMILAR_THRESHOLDS
-
-
-@pytest.mark.parametrize(
-    "env,expected",
-    [
-        ({"AXIOM_OLLAMA_MODEL": "nomic-embed-text:latest"}, ("nomic-embed-text", "source")),
-        ({"AXIOM_OLLAMA_URL": "http://gpu.example:11434"}, ("qwen3-embedding:0.6b", "descriptor")),
-        ({"AXIOM_OLLAMA_MODEL": "qwen3-embedding:8b"}, None),
-        ({"AXIOM_EMBED_PROVIDER": "openai"}, None),
-    ],
-)
-def test_threshold_is_per_model_and_input_form(set_env, env, expected):
-    set_env(**{"AXIOM_EMBED_PROVIDER": "ollama", **env})
-    want = embed_service.SIMILAR_THRESHOLDS[expected] if expected else None
-    assert Embedder().similar_threshold == want
-
-
-def test_uncalibrated_model_keeps_nearest_neighbours_and_warns(repo, ollama, set_env, caplog):
-    set_env(AXIOM_OLLAMA_MODEL="other-model", AXIOM_SEMANTIC_EDGES="1")
-    worker = AnalysisWorker()
-    worker.embedder, worker.store = Embedder(), VectorStore(memory_only=True)
-    with caplog.at_level(logging.WARNING, logger="axiom.workers.analysis_worker"):
-        graph, _ = asyncio.run(
-            worker.analyze_paths("unk", [str(repo / "app.py")], root=str(repo), full=True)
-        )
-    assert [e.type for e in graph.edges] == ["SEMANTICALLY_SIMILAR"]
-    assert "No calibrated similarity threshold" in caplog.text
-
-
-@pytest.mark.parametrize("model,linked", [("qwen3-embedding:0.6b", False), ("other-model", True)])
-def test_the_worker_applies_the_model_table(repo, ollama, set_env, monkeypatch, model, linked):
-    """Cosine 0.92 is under qwen3's cut-off; an uncalibrated model has none (top-k bounds it)."""
-    set_env(AXIOM_OLLAMA_MODEL=model, AXIOM_SEMANTIC_EDGES="1")
-    vectors = iter([[1.0, 0.0], [0.92, 0.3919]])
-
-    async def embed(self, texts):
-        return [next(vectors) for _ in texts]
-
-    monkeypatch.setattr(Embedder, "_embed_ollama", embed)
-    worker = AnalysisWorker()
-    worker.embedder, worker.store = Embedder(), VectorStore(memory_only=True)
-    graph, _ = asyncio.run(
-        worker.analyze_paths(model, [str(repo / "app.py")], root=str(repo), full=True)
-    )
-    assert bool([e for e in graph.edges if e.type == "SEMANTICALLY_SIMILAR"]) is linked
-
-
-def test_edges_are_bounded_even_without_a_cut_off():
-    """The cut-off has no default: every caller says which one, and top-k always bounds."""
-    assert (
-        inspect.signature(semantic_edges).parameters["threshold"].default is inspect.Parameter.empty
-    )
-    n = 50
-    edges = semantic_edges([f"{i:02d}" for i in range(n)], np.ones((n, 4)), None)
-    assert 0 < len(edges) <= 3 * n
-
-
 # ── review findings ──────────────────────────────────
 def test_local_and_remote_ollama_never_share_vectors(set_env):
     """Regression: a loopback and a remote Ollama with one model got one tag, so source-form
@@ -325,11 +255,10 @@ def test_a_vector_of_the_wrong_size_counts_as_missing(repo, ollama):
 
 def test_model_switch_does_not_delay_the_health_update(repo, ollama, set_env, monkeypatch):
     """Regression: the whole project was re-embedded under its lock before anything was sent."""
-    set_env(AXIOM_SEMANTIC_EDGES="1")
-    events: list[tuple[str, int]] = []
+    events: list[str] = []
 
     async def broadcast(_project, message):
-        events.append((message["type"], message.get("edges", 0)))
+        events.append(message["type"])
 
     monkeypatch.setattr("axiom.workers.analysis_worker.manager.broadcast", broadcast)
     paths = [str(repo / "app.py")]
@@ -352,13 +281,12 @@ def test_model_switch_does_not_delay_the_health_update(repo, ollama, set_env, mo
         await asyncio.wait_for(
             worker.analyze_paths("slow", paths, root=str(repo), full=True), timeout=10
         )
-        assert [t for t, _ in events].count("health_update") == 1
+        assert events.count("health_update") == 1
         assert not worker._states["slow"].lock.locked()
-        before = worker._states["slow"].version
         release.set()
         await asyncio.gather(*worker._backfills.values())
-        assert worker._states["slow"].version == before + 1  # the edges came back
-        assert events[-1] == ("health_update", 1)
+        ids = set(worker._states["slow"].graph.nodes)
+        assert worker.store.indexed_ids("slow", worker.embedder.tag) == ids
 
     asyncio.run(scenario())
 
@@ -397,36 +325,6 @@ def test_shutdown_cancels_background_indexing(repo, ollama, monkeypatch):
         assert task.cancelled()
 
     asyncio.run(scenario())
-
-
-@pytest.mark.parametrize(
-    "model,measured",
-    [
-        ("embeddinggemma:300m", "embeddinggemma"),
-        ("embeddinggemma:latest", "embeddinggemma"),
-        ("nomic-embed-text:v1.5", "nomic-embed-text"),
-        ("qwen3-embedding:0.6b-q8_0", "qwen3-embedding:0.6b"),
-        ("qwen3-embedding:0.6b-fp16", None),  # other weights: never measured
-        ("qwen3-embedding:latest", None),  # that is the 8b model
-    ],
-)
-def test_threshold_aliases_name_the_measured_weights(set_env, model, measured):
-    set_env(AXIOM_EMBED_PROVIDER="ollama", AXIOM_OLLAMA_MODEL=model)
-    want = embed_service.SIMILAR_THRESHOLDS[(measured, "source")] if measured else None
-    assert Embedder().similar_threshold == want
-
-
-def test_uncalibrated_model_is_warned_about_once(repo, ollama, set_env, caplog):
-    set_env(AXIOM_OLLAMA_MODEL="other-model", AXIOM_SEMANTIC_EDGES="1")
-    worker = _worker()
-
-    async def scenario():
-        await _analyze(worker, "a", [str(repo / "app.py")], root=str(repo), full=True)
-        await _analyze(worker, "b", [str(repo / "app.py")], root=str(repo), full=True)
-
-    with caplog.at_level(logging.WARNING, logger="axiom.workers.analysis_worker"):
-        asyncio.run(scenario())
-    assert caplog.text.count("No calibrated similarity threshold") == 1
 
 
 def test_lexical_index_is_written_in_one_batch(repo, monkeypatch):

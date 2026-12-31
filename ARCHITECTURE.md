@@ -314,11 +314,10 @@ The file name is historical. It holds the graph (`IntentGraph`, `build_graph`) a
 
 **Graph construction.** Nodes are functions. A weighted `CALLS` edge goes from caller to callee when the call resolves by name (receiver-aware; ambiguous names are capped). The build is O(V+E).
 
-**Edge types.** `GraphEdge.type` is one of `CALLS` (default), `SEMANTICALLY_SIMILAR`, `TOUCHES_SAME_FILE`, `SHARES_SYSCALL_PATTERN` and `DATA_FLOWS_TO`. Blast radius, dead code, cycles, hotspots, articulation points, modules, impact, fan-in/out, the graph index and the GNN features read only `CALLS` edges (`IntentGraph.call_edges()`); the other types are relations for exploration and never change a risk score. Snapshots store the type per edge; older snapshots without it load as `CALLS`. `GET /api/v1/graph/{id}?edge_types=CALLS,SEMANTICALLY_SIMILAR` chooses which types the edge list returns (default `CALLS`).
+**Edge types.** `GraphEdge.type` is one of `CALLS` (default), `TOUCHES_SAME_FILE`, `SHARES_SYSCALL_PATTERN` and `DATA_FLOWS_TO`. Blast radius, dead code, cycles, hotspots, articulation points, modules, impact, fan-in/out, the graph index and the GNN features read only `CALLS` edges (`IntentGraph.call_edges()`); the other types are relations for exploration and never change a risk score. Snapshots store the type per edge; older snapshots without it load as `CALLS`. `GET /api/v1/graph/{id}?edge_types=CALLS,DATA_FLOWS_TO` chooses which types the edge list returns (default `CALLS`).
 
 | Setting | Effect |
 |---|---|
-| `AXIOM_SEMANTIC_EDGES=1` | After embedding, links functions whose embeddings have cosine similarity >= 0.9 (top 3 per function, each pair stored once) as `SEMANTICALLY_SIMILAR`. Computed in an executor. |
 | `AXIOM_CROSS_FILE_TAINT=1` | Extends the same-file helper-sink rule to a helper in another Python file reached through `from pkg.mod import helper` (one hop). The caller gets the sink signal as `tainted` unless the helper validates its input, and a `DATA_FLOWS_TO` edge caller -> helper is added. |
 
 With the tracer running, `TOUCHES_SAME_FILE` joins functions mapped to different processes that opened the same path, and `SHARES_SYSCALL_PATTERN` joins those whose syscall-category histograms (file, net, process, privilege, other) have cosine similarity >= 0.8. They need the tracer's `open_paths` and `syscall_hist` fields; without eBPF no such edge exists.

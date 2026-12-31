@@ -295,37 +295,6 @@ class VectorStore:
             except Exception as exc:  # noqa: BLE001
                 self._chroma_failed(exc)
 
-    def get_many(
-        self, project_id: str, function_ids: list[str]
-    ) -> dict[str, tuple[np.ndarray, str]]:
-        """Stored non-fallback vectors as {function_id: (vector, tag)}, configured space only."""
-        out: dict[str, tuple[np.ndarray, str]] = {}
-        keys = [f"{project_id}:{i}" for i in function_ids]
-        for name in self._names():
-            provider = name[len(COLLECTION_PREFIX) + 1 :].rpartition("_")[0]
-            if provider == FALLBACK_TAG:
-                continue
-            found: dict[str, Any] = {}
-            try:
-                col = self._collection(name)
-                if col is not None:
-                    res = col.get(ids=keys, include=["embeddings"])
-                    embs = res.get("embeddings")
-                    found = {
-                        k: e for k, e in zip(res["ids"], [] if embs is None else embs, strict=False)
-                    }
-            except Exception as exc:  # noqa: BLE001
-                self._chroma_failed(exc)
-            if not found:
-                with self._lock:
-                    mem = self._mem.get(name, {})
-                    found = {k: mem[k][0] for k in keys if k in mem}
-            for k, e in found.items():
-                out.setdefault(
-                    k[len(project_id) + 1 :], (np.asarray(e, dtype=np.float32), provider)
-                )
-        return out
-
     def _known_collections(self) -> list[str]:
         client = self._client
         return [

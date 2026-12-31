@@ -1,6 +1,6 @@
 {
  "date": "2026-12-31",
- "axiom_commit": "2e60d35",
+ "axiom_commit": "47f475a",
  "repos": {
   "click": {
    "findings": 0,
@@ -63,11 +63,11 @@
    "false_positives": []
   },
   "PyGoat": {
-   "findings": 23,
+   "findings": 17,
    "gate_findings": 15,
    "expected": 16,
    "matched": 16,
-   "precision": 0.6956521739130435,
+   "precision": 0.9411764705882353,
    "recall": 1.0,
    "misses": [],
    "false_positives": [
@@ -79,84 +79,6 @@
      "risk": 0.87,
      "signals": [
       "file_inclusion"
-     ],
-     "blast_radius": 0,
-     "blast_top": [],
-     "patches": []
-    },
-    {
-     "function": "manageLabs",
-     "file": "introduction/static/js/lab_manager.js",
-     "line": 232,
-     "end_line": 323,
-     "risk": 0.692,
-     "signals": [
-      "js_inner_html"
-     ],
-     "blast_radius": 0,
-     "blast_top": [],
-     "patches": []
-    },
-    {
-     "function": "fetchAndRenderCustomLabs",
-     "file": "introduction/static/js/lab_manager.js",
-     "line": 379,
-     "end_line": 442,
-     "risk": 0.664,
-     "signals": [
-      "js_inner_html"
-     ],
-     "blast_radius": 0,
-     "blast_top": [],
-     "patches": []
-    },
-    {
-     "function": "loadSidebarCustomLabs",
-     "file": "introduction/static/js/lab_manager.js",
-     "line": 499,
-     "end_line": 545,
-     "risk": 0.647,
-     "signals": [
-      "js_inner_html"
-     ],
-     "blast_radius": 0,
-     "blast_top": [],
-     "patches": []
-    },
-    {
-     "function": "stopLab",
-     "file": "introduction/static/js/lab_manager.js",
-     "line": 325,
-     "end_line": 368,
-     "risk": 0.644,
-     "signals": [
-      "js_inner_html"
-     ],
-     "blast_radius": 0,
-     "blast_top": [],
-     "patches": []
-    },
-    {
-     "function": "renderManageLabList",
-     "file": "introduction/static/js/lab_manager.js",
-     "line": 69,
-     "end_line": 101,
-     "risk": 0.633,
-     "signals": [
-      "js_inner_html"
-     ],
-     "blast_radius": 0,
-     "blast_top": [],
-     "patches": []
-    },
-    {
-     "function": "onclick",
-     "file": "introduction/static/js/lab_manager.js",
-     "line": 273,
-     "end_line": 304,
-     "risk": 0.632,
-     "signals": [
-      "js_inner_html"
      ],
      "blast_radius": 0,
      "blast_top": [],
@@ -191,7 +113,7 @@
  },
  "total": {
   "recall": 1.0,
-  "precision": 0.8490566037735849,
+  "precision": 0.9574468085106383,
   "noise": 0
  },
  "failures": [],

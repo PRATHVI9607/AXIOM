@@ -1,49 +1,50 @@
 {
  "date": "2026-12-31",
- "axiom_commit": "2e60d35",
+ "axiom_commit": "47f475a",
  "split": "test",
  "listed": 206,
  "repos": 111,
  "snapshots": 205,
  "functions": 350557,
  "positives": 1127,
+ "positives_per_snapshot": 5.4975609756097565,
  "base_rate": 0.0032148837421589072,
  "roc_auc": {
-  "value": 0.7057806259762223,
-  "lo": 0.673307740837058,
-  "hi": 0.747807899557102
+  "value": 0.7059347862780001,
+  "lo": 0.6734446236662043,
+  "hi": 0.7478609604332306
  },
  "pr_auc": {
-  "value": 0.010057294290788893,
-  "lo": 0.006370672984132972,
-  "hi": 0.017106111881635785
+  "value": 0.010130527041327131,
+  "lo": 0.006381662756850083,
+  "hi": 0.01720392072657949
  },
  "gate_precision": {
-  "value": 0.03063063063063063,
-  "lo": 0.023873873873873873,
-  "hi": 0.03783783783783784,
+  "value": 0.030951297223486572,
+  "lo": 0.013951873385012921,
+  "hi": 0.053177567450209885,
   "k": 68,
-  "n": 2220
+  "n": 2197
  },
  "gate_recall": {
   "value": 0.06033717834960071,
-  "lo": 0.04702750665483585,
-  "hi": 0.07453416149068323,
+  "lo": 0.026084133258046302,
+  "hi": 0.10914332759657701,
   "k": 68,
   "n": 1127
  },
  "cwe_detection": {
   "value": 0.19791666666666666,
-  "lo": 0.125,
-  "hi": 0.28125,
+  "lo": 0.11606437969924813,
+  "hi": 0.2891707014975791,
   "k": 19,
   "n": 96,
   "snapshots_without_covered_cwe": 117,
   "by_class": {
    "code_injection": {
     "value": 0.3333333333333333,
-    "lo": 0.0,
-    "hi": 0.6666666666666666,
+    "lo": 0.09090909090909091,
+    "hi": 0.7142857142857143,
     "k": 3,
     "n": 9,
     "misses": [
@@ -57,8 +58,8 @@
    },
    "command_injection": {
     "value": 0.3333333333333333,
-    "lo": 0.08333333333333333,
-    "hi": 0.5833333333333334,
+    "lo": 0.0,
+    "hi": 0.609382412602386,
     "k": 4,
     "n": 12,
     "misses": [
@@ -75,7 +76,7 @@
    "deserialization": {
     "value": 0.3333333333333333,
     "lo": 0.0,
-    "hi": 0.6666666666666666,
+    "hi": 0.8,
     "k": 2,
     "n": 6,
     "misses": [
@@ -112,8 +113,8 @@
    },
    "path_traversal": {
     "value": 0.15384615384615385,
-    "lo": 0.038461538461538464,
-    "hi": 0.3076923076923077,
+    "lo": 0.034482758620689655,
+    "hi": 0.33531584418313565,
     "k": 4,
     "n": 26,
     "misses": [
@@ -124,13 +125,27 @@
      "copier-org/copier@5413062eb1 copier/_main.py:_external_data",
      "datamodel-code-generator/datamodel-code-generator@5e94b8f420 src/datamodel_code_generator/parser/protobuf.py:__enter__",
      "elyin/gemini-bridge@8f3b85afd0 src/mcp_server.py:_resolve_path",
-     "geddy/geddy@2de63b68b3 lib/app/index.js:handleNoMatchedRoute"
+     "geddy/geddy@2de63b68b3 lib/app/index.js:handleNoMatchedRoute",
+     "gruntjs/grunt@b0ec6e1242 lib/grunt/file.js:copy",
+     "gruntjs/grunt@aad3d4521c lib/grunt/file.js:copy",
+     "icip-cas/pptagent@418491a9a1 pptagent/apis.py:execute_actions",
+     "jarofghosts/glance@8cecfe9028 index.js:Glance",
+     "jarofghosts/glance@8cfd88e44e index.js:Glance$serveRequest",
+     "pypa/pip@10dfb6b900 src/pip/_internal/models/link.py:filename",
+     "secureauthcorp/impacket@99bd29e399 impacket/smbserver.py:computeNTLMv2",
+     "secureauthcorp/impacket@49c643bf66 impacket/smbserver.py:computeNTLMv2",
+     "tensorchord/envd@f576c92c1e envd/api/v0/install.py:python_packages",
+     "tony/django-docutils@274caaf14c src/django_docutils/lib/directives/code.py:run",
+     "tony/django-docutils@57fd751a10 src/django_docutils/lib/directives/code.py:run",
+     "vendure-ecommerce/vendure@e2ee0c4315 packages/asset-server-plugin/src/plugin.ts:generateTransformedImage",
+     "volcengine/openviking@46b3e76e28 openviking/storage/local_fs.py:import_ovpack",
+     "yuda-lyu/w-zip@d7039d034e src/m7z.mjs:unzip"
     ]
    },
    "sql_injection": {
     "value": 0.25,
     "lo": 0.0,
-    "hi": 0.75,
+    "hi": 0.6993639475573634,
     "k": 1,
     "n": 4,
     "misses": [
@@ -151,9 +166,14 @@
      "dahlia/fedify@8be3c2038e src/webfinger/lookup.ts:lookupWebFinger",
      "dahlia/fedify@c641e97608 runtime/docloader.ts:fetchDocumentLoader",
      "dahlia/fedify@e921134dd5 src/webfinger/lookup.ts:lookupWebFinger",
-     "dmunozv04/isponsorblocktv@7d315115f4 src/iSponsorBlockTV/dial_client.py:__init__",
      "davidjurgens/potato@4e6f4d8c4a potato/server_utils/url_guard.py:validate_url",
-     "ethereum/web3.py@b1c57bb0a1 web3/_utils/module_testing/module_testing_utils.py:mock_offchain_lookup_request_response"
+     "dmunozv04/isponsorblocktv@7d315115f4 src/iSponsorBlockTV/dial_client.py:__init__",
+     "ethereum/web3.py@b1c57bb0a1 web3/_utils/module_testing/module_testing_utils.py:mock_offchain_lookup_request_response",
+     "keras-team/keras@61ac8c1e51 keras/src/layers/preprocessing/index_lookup.py:__init__",
+     "kozea/cairosvg@12d31c653c cairosvg/__main__.py:main",
+     "tony/django-docutils@274caaf14c src/django_docutils/lib/directives/code.py:run",
+     "tony/django-docutils@57fd751a10 src/django_docutils/lib/directives/code.py:run",
+     "zcaceres/markdownify-mcp@0284aa8f34 src/server.ts:createServer"
     ]
    },
    "ssti": {
@@ -178,8 +198,8 @@
    },
    "xss": {
     "value": 0.29411764705882354,
-    "lo": 0.11764705882352941,
-    "hi": 0.5294117647058824,
+    "lo": 0.1111111111111111,
+    "hi": 0.5313353332621391,
     "k": 5,
     "n": 17,
     "misses": [
@@ -190,11 +210,155 @@
      "clevertap/clevertap-web-sdk@766f75f0c9 src/modules/notification.js:#handleNotificationRegistration",
      "django-cms/djangocms-attributes-field@fe68d29ab7 djangocms_attributes_field/fields.py:__init__",
      "jarofghosts/glance@cdc68bb68d index.js:Glance$start",
-     "marcbachmann/node-html-pdf@c12d697777 lib/pdf.js:PDF"
+     "marcbachmann/node-html-pdf@c12d697777 lib/pdf.js:PDF",
+     "nextauthjs/next-auth@ae834f1e08 packages/next-auth/src/core/init.ts:init",
+     "roundup-tracker/roundup@860e3c8d07 roundup/cgi/client.py:inner_main",
+     "tony/django-docutils@274caaf14c src/django_docutils/lib/directives/code.py:run",
+     "tony/django-docutils@57fd751a10 src/django_docutils/lib/directives/code.py:run"
     ]
    }
   }
  },
+ "single_function_fixes": {
+  "snapshots": 83,
+  "roc_auc": 0.740388496993154,
+  "cwe_detection": {
+   "value": 0.03333333333333333,
+   "lo": 0.0,
+   "hi": 0.16670751396958874,
+   "k": 1,
+   "n": 30,
+   "snapshots_without_covered_cwe": 54,
+   "by_class": {
+    "code_injection": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.6576280471103807,
+     "k": 0,
+     "n": 2,
+     "misses": [
+      "dchester/jsonpath@b61111f07a lib/handlers.js:evaluate",
+      "dchester/jsonpath@491e2e01de lib/handlers.js:evaluate"
+     ]
+    },
+    "command_injection": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.3903430336530645,
+     "k": 0,
+     "n": 6,
+     "misses": [
+      "anthropics/claude-agent-sdk-python@347a1cb88d src/claude_agent_sdk/_internal/transport/subprocess_cli.py:_build_command",
+      "astropy/astropy@22057d37b1 astropy/coordinates/transformations.py:to_dot_graph",
+      "jonschlinkert/mixin-deep@90ee1fab37 index.js:copy",
+      "kylefarris/clamscan@5f557c9708 index.js:_is_clamav_binary",
+      "rkesters/gnuplot@23671d4d3d src/index.ts:plot",
+      "sebhildebrandt/systeminformation@bad372e654 lib/util.js:sanitizeShellString"
+     ]
+    },
+    "hardcoded_secret": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071,
+     "k": 0,
+     "n": 1,
+     "misses": [
+      "agenticmail/agenticmail@6c70c8254c packages/core/src/mail/sender.ts:constructor"
+     ]
+    },
+    "open_redirect": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.43449149475208104,
+     "k": 0,
+     "n": 5,
+     "misses": [
+      "amannn/next-intl@1c80b668aa packages/next-intl/src/middleware/utils.tsx:sanitizePathname",
+      "medialize/uri.js@88805fd3da src/URI.js:parse",
+      "node-fetch/node-fetch@1ef4b560a1 src/index.js:fetch",
+      "reflex-dev/reflex@ade12549f3 reflex/utils/codespaces.py:redirect_script",
+      "zopefoundation/products.pluggableauthservice@7eead06789 src/Products/PluggableAuthService/plugins/CookieAuthHelper.py:unauthorized"
+     ]
+    },
+    "path_traversal": {
+     "value": 0.16666666666666666,
+     "lo": 0.0,
+     "hi": 0.563509436563646,
+     "k": 1,
+     "n": 6,
+     "misses": [
+      "copier-org/copier@cb80a3ffc9 copier/_main.py:template_copy_root",
+      "geddy/geddy@2de63b68b3 lib/app/index.js:handleNoMatchedRoute",
+      "gruntjs/grunt@aad3d4521c lib/grunt/file.js:copy",
+      "jarofghosts/glance@8cfd88e44e index.js:Glance$serveRequest",
+      "volcengine/openviking@46b3e76e28 openviking/storage/local_fs.py:import_ovpack"
+     ]
+    },
+    "sql_injection": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071,
+     "k": 0,
+     "n": 1,
+     "misses": [
+      "agenticmail/agenticmail@6c70c8254c packages/core/src/mail/sender.ts:constructor"
+     ]
+    },
+    "ssrf": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.5615060804490177,
+     "k": 0,
+     "n": 3,
+     "misses": [
+      "dahlia/fedify@8be3c2038e src/webfinger/lookup.ts:lookupWebFinger",
+      "dahlia/fedify@e921134dd5 src/webfinger/lookup.ts:lookupWebFinger",
+      "zcaceres/markdownify-mcp@0284aa8f34 src/server.ts:createServer"
+     ]
+    },
+    "ssti": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071,
+     "k": 0,
+     "n": 1,
+     "misses": [
+      "pallets/jinja@90457bbf33 src/jinja2/filters.py:do_attr"
+     ]
+    },
+    "verify_disabled": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071,
+     "k": 0,
+     "n": 1,
+     "misses": [
+      "sass/node-sass@0a21792803 scripts/util/downloadoptions.js:exports"
+     ]
+    },
+    "xss": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.48990002040399916,
+     "k": 0,
+     "n": 4,
+     "misses": [
+      "apache/echarts@1e39b00eed src/chart/lines/LinesSeries.ts:formatTooltip",
+      "basecamp/trix@1a5c68a14d src/trix/models/html_parser.js:parseTrixDataAttribute",
+      "marcbachmann/node-html-pdf@c12d697777 lib/pdf.js:PDF",
+      "roundup-tracker/roundup@860e3c8d07 roundup/cgi/client.py:inner_main"
+     ]
+    }
+   }
+  }
+ },
+ "filters": [
+  "snapshots with more than 3000 source files are dropped",
+  "fixes changing more than 20 source files are dropped",
+  "files with a line over 5000 characters (minified) or over MAX_FILE_BYTES are skipped",
+  "tests, vendored directories and *.min.js are skipped; Python, JavaScript, TypeScript only",
+  "a snapshot needs at least one changed function"
+ ],
  "commits": [
   {
    "repo": "abhinavsingh/proxy.py",

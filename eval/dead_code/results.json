@@ -1,25 +1,53 @@
 {
  "date": "2026-12-31",
- "axiom_commit": "2e60d35",
+ "axiom_commit": "1147aff",
  "held_out": [
   "flask",
   "jinja",
   "werkzeug",
   "httpx"
  ],
+ "history_heads": {
+  "click": "fb0a8e1a6283e5267478120a6cc0a01909fff3b0",
+  "requests": "c184a0aa7339f34552864ca8adcd1b9b5191e9ea",
+  "flask": "49943b5a94413a530761350f04e896f76e8d620e",
+  "jinja": "b09c8735acaa4c2672efd24a254c417c161c0ded",
+  "werkzeug": "8c997aa1b7b7ebdf837be46896f26e1ac5d57ef9",
+  "httpx": "e347fb5e93b91f7cf63a575f595f33db8d90fe20"
+ },
+ "test_deps": {
+  "click": [
+   "pytest==9.2.0",
+   "pytest-timeout==2.4.0"
+  ],
+  "requests": [
+   "pytest==9.2.0",
+   "pytest-httpbin==2.1.0",
+   "pytest-mock==3.17.0",
+   "trustme==1.2.1",
+   "PySocks==1.7.1",
+   "chardet==7.8.0"
+  ],
+  "flask": [
+   "pytest==9.2.0",
+   "asgiref==3.14.0",
+   "python-dotenv==1.2.5"
+  ],
+  "coverage": "coverage==7.18.1"
+ },
  "repos": {
   "click": {
-   "tests": "2628 passed, 24 skipped, 31000 deselected, 1 xfailed in 10.89s",
+   "tests": "2628 passed, 24 skipped, 31000 deselected, 1 xfailed in 8.42s",
    "dead_files": {},
    "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44"
   },
   "requests": {
-   "tests": "619 passed, 15 skipped, 1 xfailed, 18 warnings in 84.56s (0:01:24)",
+   "tests": "619 passed, 15 skipped, 1 xfailed, 18 warnings in 83.58s (0:01:23)",
    "dead_files": {},
    "commit": "3c7baaa05ab4aa49cc819ce3a819d260de19c157"
   },
   "flask": {
-   "tests": "494 passed in 9.86s",
+   "tests": "494 passed in 1.69s",
    "dead_files": {},
    "commit": "49943b5a94413a530761350f04e896f76e8d620e"
   }
@@ -81,14 +109,14 @@
    "precision": {
     "value": 0.009433962264150943,
     "lo": 0.0,
-    "hi": 0.02830188679245283,
+    "hi": 0.058823529411764705,
     "k": 1,
     "n": 106
    },
    "precision_strict": {
     "value": 0.008547008547008548,
     "lo": 0.0,
-    "hi": 0.02564102564102564,
+    "hi": 0.04683065397545954,
     "k": 1,
     "n": 117
    },
@@ -105,7 +133,7 @@
    "precision": {
     "value": 0.017857142857142856,
     "lo": 0.0,
-    "hi": 0.044642857142857144,
+    "hi": 0.062781726562021,
     "k": 2,
     "n": 112
    },
@@ -124,59 +152,117 @@
   "dead": 2
  },
  "history": {
-  "all": {
-   "any": {
-    "value": 0.8709677419354839,
-    "lo": 0.7419354838709677,
-    "hi": 0.967741935483871,
-    "k": 27,
-    "n": 31
+  "unreferenced": {
+   "all": {
+    "any": {
+     "value": 0.8461538461538461,
+     "lo": 0.52,
+     "hi": 1.0,
+     "k": 22,
+     "n": 26
+    },
+    "high_medium": {
+     "value": 0.5,
+     "lo": 0.18181818181818182,
+     "hi": 0.8285714285714286,
+     "k": 13,
+     "n": 26
+    }
    },
-   "high_medium": {
-    "value": 0.41935483870967744,
-    "lo": 0.25806451612903225,
-    "hi": 0.5806451612903226,
-    "k": 13,
-    "n": 31
+   "private": {
+    "any": {
+     "value": 1.0,
+     "lo": 0.7846829880728186,
+     "hi": 1.0,
+     "k": 14,
+     "n": 14
+    },
+    "high_medium": {
+     "value": 0.7142857142857143,
+     "lo": 0.16666666666666666,
+     "hi": 0.9259259259259259,
+     "k": 10,
+     "n": 14
+    }
+   },
+   "held_out": {
+    "any": {
+     "value": 0.7894736842105263,
+     "lo": 0.3333333333333333,
+     "hi": 1.0,
+     "k": 15,
+     "n": 19
+    },
+    "high_medium": {
+     "value": 0.631578947368421,
+     "lo": 0.25,
+     "hi": 0.9259259259259259,
+     "k": 12,
+     "n": 19
+    }
+   },
+   "bands": {
+    "high": 10,
+    "low": 9,
+    "medium": 3,
+    "None": 4
    }
   },
-  "private": {
-   "any": {
-    "value": 1.0,
-    "lo": 0.8318156346315496,
-    "hi": 1.0,
-    "k": 19,
-    "n": 19
+  "declared": {
+   "all": {
+    "any": {
+     "value": 0.5789473684210527,
+     "lo": 0.36275551465160105,
+     "hi": 0.7685837960796962,
+     "k": 11,
+     "n": 19
+    },
+    "high_medium": {
+     "value": 0.21052631578947367,
+     "lo": 0.08507538491591576,
+     "hi": 0.7142857142857143,
+     "k": 4,
+     "n": 19
+    }
    },
-   "high_medium": {
-    "value": 0.5263157894736842,
-    "lo": 0.3157894736842105,
-    "hi": 0.7368421052631579,
-    "k": 10,
-    "n": 19
-   }
-  },
-  "held_out": {
-   "any": {
-    "value": 0.8260869565217391,
-    "lo": 0.6521739130434783,
-    "hi": 0.9565217391304348,
-    "k": 19,
-    "n": 23
+   "private": {
+    "any": {
+     "value": 0.42857142857142855,
+     "lo": 0.15821692226262685,
+     "hi": 1.0,
+     "k": 3,
+     "n": 7
+    },
+    "high_medium": {
+     "value": 0.2857142857142857,
+     "lo": 0.0822171657090155,
+     "hi": 1.0,
+     "k": 2,
+     "n": 7
+    }
    },
-   "high_medium": {
-    "value": 0.5217391304347826,
-    "lo": 0.30434782608695654,
-    "hi": 0.7391304347826086,
-    "k": 12,
-    "n": 23
+   "held_out": {
+    "any": {
+     "value": 0.5555555555555556,
+     "lo": 0.2666473457440297,
+     "hi": 1.0,
+     "k": 5,
+     "n": 9
+    },
+    "high_medium": {
+     "value": 0.3333333333333333,
+     "lo": 0.07692307692307693,
+     "hi": 1.0,
+     "k": 3,
+     "n": 9
+    }
+   },
+   "bands": {
+    "low": 7,
+    "None": 8,
+    "high": 2,
+    "medium": 2
    }
-  },
-  "bands": {
-   "high": 10,
-   "low": 14,
-   "medium": 3,
-   "None": 4
   }
  },
  "cases": [
@@ -241,7 +327,7 @@
    "function": "src/click/_termui_impl.py:_PagerWriter.writelines",
    "line": 407,
    "label": "ambiguous",
-   "why": "public API, never executed",
+   "why": "method of a proxy class (__getattr__): it speaks another object's protocol",
    "band": "medium"
   },
   {
@@ -289,7 +375,7 @@
    "function": "src/click/_winconsole.py:_WindowsConsoleReader.readinto",
    "line": 127,
    "label": "ambiguous",
-   "why": "public API, never executed",
+   "why": "overrides io.RawIOBase.readinto",
    "band": "low"
   },
   {
@@ -313,7 +399,7 @@
    "function": "src/click/_winconsole.py:ConsoleStream.writelines",
    "line": 208,
    "label": "ambiguous",
-   "why": "public API, never executed",
+   "why": "method of a proxy class (__getattr__): it speaks another object's protocol",
    "band": "medium"
   },
   {
@@ -473,7 +559,7 @@
    "function": "src/click/testing.py:EchoingStdin.readline",
    "line": 78,
    "label": "ambiguous",
-   "why": "public API, never executed",
+   "why": "method of a proxy class (__getattr__): it speaks another object's protocol",
    "band": "low"
   },
   {
@@ -1296,313 +1382,408 @@
  "history_cases": [
   {
    "repo": "click",
+   "function": "src/click/_compat.py:get_binary_stderr",
+   "commit": "b084f75c41",
+   "subject": "Remove the unused private stream helpers",
+   "sets": [
+    "declared"
+   ],
+   "private": false,
+   "band": "low"
+  },
+  {
+   "repo": "click",
+   "function": "src/click/utils.py:_get_binary_stream",
+   "commit": "b084f75c41",
+   "subject": "Remove the unused private stream helpers",
+   "sets": [
+    "declared"
+   ],
+   "private": true,
+   "band": null
+  },
+  {
+   "repo": "click",
    "function": "click/helpers.py:_isatty",
    "commit": "bf3930d594",
    "subject": "Removed dead code",
+   "sets": [
+    "unreferenced",
+    "declared"
+   ],
    "private": true,
-   "band": "high",
-   "decorators": [],
-   "method": false
+   "band": "high"
   },
   {
    "repo": "click",
    "function": "click/parser.py:Option.get_opt_string",
    "commit": "75aeb7c39f",
    "subject": "Removed more optparse leftovers",
+   "sets": [
+    "unreferenced"
+   ],
    "private": false,
-   "band": "low",
-   "decorators": [],
-   "method": true
+   "band": "low"
+  },
+  {
+   "repo": "click",
+   "function": "click/_optparse.py:OptionContainer._share_option_mappings",
+   "commit": "141a6921eb",
+   "subject": "Removed some dead code in optparse",
+   "sets": [
+    "declared"
+   ],
+   "private": true,
+   "band": null
   },
   {
    "repo": "click",
    "function": "click/_optparse.py:OptionGroup.set_title",
    "commit": "141a6921eb",
    "subject": "Removed some dead code in optparse",
+   "sets": [
+    "unreferenced",
+    "declared"
+   ],
    "private": false,
-   "band": "low",
-   "decorators": [],
-   "method": true
+   "band": "low"
   },
   {
    "repo": "click",
    "function": "click/_optparse.py:OptionParser._get_all_options",
    "commit": "141a6921eb",
    "subject": "Removed some dead code in optparse",
+   "sets": [
+    "unreferenced",
+    "declared"
+   ],
    "private": true,
-   "band": "low",
-   "decorators": [],
-   "method": true
+   "band": "low"
   },
   {
    "repo": "click",
    "function": "click/_optparse.py:OptionParser.add_option_group",
    "commit": "141a6921eb",
    "subject": "Removed some dead code in optparse",
+   "sets": [
+    "unreferenced",
+    "declared"
+   ],
    "private": false,
-   "band": "low",
-   "decorators": [],
-   "method": true
+   "band": "low"
   },
   {
    "repo": "click",
    "function": "click/_optparse.py:OptionParser.get_option_group",
    "commit": "141a6921eb",
    "subject": "Removed some dead code in optparse",
+   "sets": [
+    "unreferenced",
+    "declared"
+   ],
    "private": false,
-   "band": "low",
-   "decorators": [],
-   "method": true
+   "band": "low"
   },
   {
    "repo": "click",
-   "function": "click/formatting.py:TextWrapper._handle_long_word",
-   "commit": "da0a164732",
-   "subject": "Moved textwrap functions into a delayed import to speed up execution time if help is not needed.",
+   "function": "click/core.py:Command._format_extra_help",
+   "commit": "141a6921eb",
+   "subject": "Removed some dead code in optparse",
+   "sets": [
+    "declared"
+   ],
    "private": true,
-   "band": "low",
-   "decorators": [],
-   "method": true
+   "band": null
+  },
+  {
+   "repo": "click",
+   "function": "click/core.py:MultiCommand._format_extra_help",
+   "commit": "141a6921eb",
+   "subject": "Removed some dead code in optparse",
+   "sets": [
+    "declared"
+   ],
+   "private": true,
+   "band": null
   },
   {
    "repo": "requests",
    "function": "requests/packages/urllib3/_collections.py:RecentlyUsedContainer._get_ordered_access_keys",
    "commit": "e02fb2eb6c",
    "subject": "urllib update and junks",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "low",
-   "decorators": [],
-   "method": true
+   "band": "low"
   },
   {
    "repo": "flask",
    "function": "src/flask/config.py:_json_loads",
    "commit": "41aaaf7fa0",
    "subject": "clean up unused function from prefixed_env pr",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "high",
-   "decorators": [],
-   "method": false
+   "band": "high"
   },
   {
    "repo": "flask",
    "function": "flask/app.py:get_http_code",
    "commit": "a6c6cc18f5",
    "subject": "Removed unused http code get function",
+   "sets": [
+    "unreferenced",
+    "declared"
+   ],
    "private": false,
-   "band": "medium",
-   "decorators": [],
-   "method": false
+   "band": "medium"
   },
   {
    "repo": "flask",
    "function": "src/flask/wrappers.py:Response._get_data_for_json",
    "commit": "fdba0d2526",
    "subject": "remove JSONMixin",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "low",
-   "decorators": [],
-   "method": true
-  },
-  {
-   "repo": "flask",
-   "function": "flask/logging.py:create_logger.DebugLogger.getEffectiveLevel",
-   "commit": "66b1b752da",
-   "subject": "simplify logging configuration single default handler and formatter don't remove handlers configure level once using setLevel document logging reorganize logging tests",
-   "private": true,
-   "band": "low",
-   "decorators": [],
-   "method": true
+   "band": "low"
   },
   {
    "repo": "jinja",
    "function": "jinja2/_stringdefs.py:combine",
    "commit": "6295976154",
    "subject": "Reduce unused unicodedata dump. Fixes #666",
+   "sets": [
+    "unreferenced"
+   ],
    "private": false,
-   "band": "low",
-   "decorators": [],
-   "method": false
+   "band": "low"
   },
   {
    "repo": "jinja",
    "function": "jinja2/_stringdefs.py:allexcept",
    "commit": "6295976154",
    "subject": "Reduce unused unicodedata dump. Fixes #666",
+   "sets": [
+    "unreferenced"
+   ],
    "private": false,
-   "band": "medium",
-   "decorators": [],
-   "method": false
+   "band": "medium"
+  },
+  {
+   "repo": "jinja",
+   "function": "jinja2/optimizer.py:ContextStack.push",
+   "commit": "981cbf6ea4",
+   "subject": "removed unused imports",
+   "sets": [
+    "declared"
+   ],
+   "private": false,
+   "band": "low"
+  },
+  {
+   "repo": "jinja",
+   "function": "jinja2/optimizer.py:ContextStack.pop",
+   "commit": "981cbf6ea4",
+   "subject": "removed unused imports",
+   "sets": [
+    "declared"
+   ],
+   "private": false,
+   "band": "low"
+  },
+  {
+   "repo": "jinja",
+   "function": "jinja2/optimizer.py:ContextStack.undef",
+   "commit": "981cbf6ea4",
+   "subject": "removed unused imports",
+   "sets": [
+    "declared"
+   ],
+   "private": false,
+   "band": null
+  },
+  {
+   "repo": "jinja",
+   "function": "jinja2/optimizer.py:ContextStack.blank",
+   "commit": "981cbf6ea4",
+   "subject": "removed unused imports",
+   "sets": [
+    "declared"
+   ],
+   "private": false,
+   "band": null
   },
   {
    "repo": "jinja",
    "function": "jinja2/runtime.py:Context._block",
    "commit": "2f0d659172",
    "subject": "Reverted [73b04625ab54].  The old behavior is the new behavior, the other is not consistenly implementable.",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "low",
-   "decorators": [],
-   "method": true
+   "band": "low"
   },
   {
    "repo": "werkzeug",
    "function": "src/werkzeug/formparser.py:_line_parse",
    "commit": "1f353180ec",
    "subject": "remove unused private function",
+   "sets": [
+    "unreferenced",
+    "declared"
+   ],
    "private": true,
-   "band": "high",
-   "decorators": [],
-   "method": false
+   "band": "high"
   },
   {
    "repo": "werkzeug",
    "function": "src/werkzeug/routing/map.py:_get_wsgi_string",
    "commit": "5cc9af729f",
    "subject": "deprecate `Map.bind_to_environ`",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "high",
-   "decorators": [],
-   "method": false
+   "band": "high"
   },
   {
    "repo": "werkzeug",
    "function": "src/werkzeug/_internal.py:_check_str_tuple",
    "commit": "5ff0a573f4",
    "subject": "remove support for bytes where str is expected",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "high",
-   "decorators": [],
-   "method": false
+   "band": "high"
   },
   {
    "repo": "werkzeug",
    "function": "src/werkzeug/_internal.py:_to_bytes",
    "commit": "5ff0a573f4",
    "subject": "remove support for bytes where str is expected",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "high",
-   "decorators": [],
-   "method": false
+   "band": "high"
   },
   {
    "repo": "werkzeug",
    "function": "src/werkzeug/_internal.py:_to_str",
    "commit": "5ff0a573f4",
    "subject": "remove support for bytes where str is expected",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "high",
-   "decorators": [],
-   "method": false
+   "band": "high"
   },
   {
    "repo": "werkzeug",
    "function": "bench/wzbench.py:compare._error",
    "commit": "ab6150fa49",
    "subject": "apply code style",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "high",
-   "decorators": [],
-   "method": false
+   "band": "high"
   },
   {
    "repo": "werkzeug",
    "function": "werkzeug/serving.py:_reloader_inotify",
    "commit": "6b73e89050",
    "subject": "Various small cleanup in serving",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "high",
-   "decorators": [],
-   "method": false
-  },
-  {
-   "repo": "werkzeug",
-   "function": "werkzeug/serving.py:_SSLConnectionFix._drop",
-   "commit": "f577d288b3",
-   "subject": "Kill ConnectionFix",
-   "private": true,
-   "band": "low",
-   "decorators": [],
-   "method": true
-  },
-  {
-   "repo": "werkzeug",
-   "function": "werkzeug/serving.py:_SSLConnectionFix._reuse",
-   "commit": "f577d288b3",
-   "subject": "Kill ConnectionFix",
-   "private": true,
-   "band": "low",
-   "decorators": [],
-   "method": true
-  },
-  {
-   "repo": "werkzeug",
-   "function": "werkzeug/_internal.py:_ExtendedCookie._BaseCookie__set",
-   "commit": "cf048aad79",
-   "subject": "Rewrote cookie support to not depend on stdlib",
-   "private": true,
-   "band": "low",
-   "decorators": [],
-   "method": true
+   "band": "high"
   },
   {
    "repo": "werkzeug",
    "function": "werkzeug/urls.py:_splitparams",
    "commit": "c006f44b81",
    "subject": "Changed the way url parsing and joining works",
+   "sets": [
+    "unreferenced"
+   ],
    "private": true,
-   "band": "high",
-   "decorators": [],
-   "method": false
+   "band": "high"
   },
   {
    "repo": "httpx",
    "function": "httpx/config.py:SSLConfig.with_overrides",
    "commit": "fe86c0c4b4",
    "subject": "Drop unused SSLConfig.with_overrides (#702)",
+   "sets": [
+    "unreferenced",
+    "declared"
+   ],
    "private": false,
-   "band": "medium",
-   "decorators": [],
-   "method": true
+   "band": "medium"
+  },
+  {
+   "repo": "httpx",
+   "function": "httpx/concurrency/base.py:BaseEvent.is_set",
+   "commit": "869714fbf5",
+   "subject": "Drop unused methods from BaseEvent (#626)",
+   "sets": [
+    "declared"
+   ],
+   "private": false,
+   "band": null
   },
   {
    "repo": "httpx",
    "function": "httpx/concurrency/trio.py:Event.is_set",
    "commit": "869714fbf5",
    "subject": "Drop unused methods from BaseEvent (#626)",
+   "sets": [
+    "unreferenced",
+    "declared"
+   ],
    "private": false,
-   "band": null,
-   "decorators": [],
-   "method": true
+   "band": null
   },
   {
    "repo": "httpx",
    "function": "httpx/concurrency/asyncio.py:AsyncioBackend.create_queue",
    "commit": "5fccc04da4",
    "subject": "Drop Queue from concurrency backends, since it's no longer required (#562)",
+   "sets": [
+    "unreferenced"
+   ],
    "private": false,
-   "band": null,
-   "decorators": [],
-   "method": true
+   "band": null
   },
   {
    "repo": "httpx",
    "function": "httpx/concurrency/base.py:ConcurrencyBackend.create_queue",
    "commit": "5fccc04da4",
    "subject": "Drop Queue from concurrency backends, since it's no longer required (#562)",
+   "sets": [
+    "unreferenced"
+   ],
    "private": false,
-   "band": null,
-   "decorators": [],
-   "method": true
+   "band": null
   },
   {
    "repo": "httpx",
    "function": "httpx/concurrency/trio.py:TrioBackend.create_queue",
    "commit": "5fccc04da4",
    "subject": "Drop Queue from concurrency backends, since it's no longer required (#562)",
+   "sets": [
+    "unreferenced"
+   ],
    "private": false,
-   "band": null,
-   "decorators": [],
-   "method": true
+   "band": null
   }
  ]
 }

@@ -145,9 +145,11 @@ def measure(cache: Path) -> list[dict[str, Any]]:
                         why = (
                             "module level: no function to rewrite"
                             if found is None
-                            else "function already sent once (product sends one call per function)"
-                            if repeat
-                            else "not sent"
+                            else (
+                                "function already sent once (product sends one call per function)"
+                                if repeat
+                                else "not sent"
+                            )
                         )
                 rows.append(
                     {"repo": name, "file": rel, "line": f.line, "pattern": f.pattern,

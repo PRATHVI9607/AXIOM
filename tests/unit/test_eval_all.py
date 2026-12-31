@@ -124,7 +124,7 @@ def test_table_assembly_marks_status_missing_and_pending(tmp_path: Path) -> None
     assert status["LLM patch gated (compiles, finding gone, nothing new)"] == "PASS"
     assert status["corpus"] == status["cve_rules"] == "NOT MEASURED"
     assert status["embed"] == status["gnn"] == "PENDING MERGE"
-    assert "| 0.500 | 0.300-0.700 | 100 | 0.95 | FAIL | f (d) |" in eval_all.render(rows)
+    assert "| 0.500 | 0.300-0.700 | 100 | 0.9 | FAIL | not met | f (d) |" in eval_all.render(rows)
     assert eval_all.load("clones", tmp_path) is None
 
 
@@ -132,10 +132,13 @@ def test_pass_needs_enough_cases_and_an_interval_above_the_target() -> None:
     def status(value: float, n: int, lo: float, hi: float) -> str:
         return str(eval_all.row("g", "m", value, 0.95, lo=lo, hi=hi, n=n)["status"])
 
+    assert eval_all.row("core", "m", 0.95, 0.90, lo=0.92, hi=0.97, n=500)["goal"] == "not met"
+    assert eval_all.row("core", "m", 0.96, 0.90, lo=0.94, hi=0.97, n=500)["goal"] == "met"
     assert status(1.0, 1, 0.2, 1.0) == "INSUFFICIENT"  # 1/1 proves nothing
     assert status(0.96, 100, 0.90, 0.99) == "INSUFFICIENT"  # straddles the target
     assert status(0.99, 1000, 0.98, 1.0) == "PASS"
     assert status(0.50, 100, 0.40, 0.60) == "FAIL"
+    assert eval_all.row("g", "m", 0.99, 0.95, n=1000)["status"] == "INSUFFICIENT"  # no interval
 
 
 def test_wilson_and_repository_clusters() -> None:

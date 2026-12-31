@@ -96,6 +96,11 @@ def is_test_path(rel: str) -> bool:
     )
 
 
+def is_product(rel: str) -> bool:
+    """Shipped code: tests, docs tooling and examples are outside the dead-code question."""
+    return not is_test_path(rel) and not rel.startswith(("docs/", "examples/"))
+
+
 def files_under(root: Path, *suffixes: str) -> list[Path]:
     """Files of the repository, skipping environments and build output."""
     return [
@@ -195,7 +200,7 @@ def scan(root: Path) -> tuple[list[Def], Refs, dict[str, list[Klass]]]:
         add_references(refs, rel, tree)
         for name, found in classes(rel, tree).items():
             table[name] += found
-        if not is_test_path(rel) and not rel.startswith(("docs/", "examples/")):
+        if is_product(rel):
             defs += definitions(rel, tree)
     for path in files_under(root, ".toml", ".cfg", ".ini"):
         for target in re.findall(r"[\w.]+:([A-Za-z_]\w*)", path.read_text(errors="replace")):
@@ -494,7 +499,7 @@ def removed_as_unused(repo: Path, head: str, limit: int) -> list[tuple[str, str,
         gone: list[Def] = []
         changed = git("diff", "--name-only", "--diff-filter=M", f"{sha}^", sha, cwd=repo)
         for rel in changed.splitlines():
-            if not rel.endswith(".py") or is_test_path(rel):
+            if not rel.endswith(".py") or not is_product(rel):
                 continue
             try:
                 before = ast.parse(git("show", f"{sha}^:{rel}", cwd=repo))
@@ -538,10 +543,11 @@ def history_rows(name: str, work: Path, limit: int) -> list[dict[str, Any]]:
         cases = []
         for d in gone:
             cls = owner_class(d)
-            if cls and external_protocol(cls, d.name, table):
-                continue  # may be alive by protocol: not ground truth
+            dispatched = any(d.name.startswith(p) for p in refs.prefixes)
+            if dispatched or (cls and external_protocol(cls, d.name, table)):
+                continue  # may be alive by protocol or getattr dispatch: not ground truth
             sets = []
-            if not is_referenced(d, refs) and not any(d.name.startswith(p) for p in refs.prefixes):
+            if not is_referenced(d, refs):
                 sets.append("unreferenced")
             if declared and d.name not in kept:
                 sets.append("declared")

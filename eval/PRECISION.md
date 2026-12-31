@@ -13,7 +13,7 @@
 
 | Signal | Before | After | Cause of the false positives | Fix |
 |---|---|---|---|---|
-| `js_inner_html` | 0/6 | none reported | `el.innerHTML = ''` and other fixed markup | dropped when every HTML write in the function (`=`, `+=`, `document.write`, `insertAdjacentHTML`) is a literal |
+| `js_inner_html` | 0/6 | none reported | `el.innerHTML = ''` and other fixed markup | dropped when every HTML write the check knows in the function is a literal: `innerHTML`/`outerHTML` (`=`, `+=`, `\|\|=`, `??=`, `&&=`), `document.write`, `insertAdjacentHTML`, jQuery `.html`/`.append`-family and `$(...)`, `DOMParser.parseFromString`, `parseHTMLUnsafe`, `setHTMLUnsafe`, `createContextualFragment`, `srcdoc`, `dangerouslySetInnerHTML`. A `\u` escape in an identifier keeps the finding |
 | `file_inclusion` | 2/3 | 2/3 | a helper opening a file named from a character-filtered username | not fixed, see below |
 | `js_child_process` | 1/2 | 1/2 | not fixed, see below | none |
 

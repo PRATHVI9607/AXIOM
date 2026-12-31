@@ -4,6 +4,12 @@
 Prints wall seconds for four scenarios, once pinned to one CPU (taskset -c 0) and once on all:
   jobs1-cold   --jobs 1 --no-cache      jobs8-cold   --jobs N, empty cache
   jobs8-warm   --jobs N, full cache     warm+touch   --jobs N, cache warm, one file changed
+
+Speed gate against main (django, one CPU, user+sys): jobs8-warm and warm+touch at most +3%;
+a cold run may cost up to +26% (owner's decision, for call-graph recall). The call resolver's
+links are cached per function (`axiom/services/resolve_cache.py`). Known misses of the gate, last
+measured on django: a run after adding or removing a definition resolves everything again (+95%),
+and a cold run costs +39% (+48% when it fills the cache).
 """
 
 from __future__ import annotations

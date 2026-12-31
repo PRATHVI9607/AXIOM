@@ -15,6 +15,7 @@ import tokenize
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -28,6 +29,7 @@ from axiom.services.module_paths import (
     module_match,
     split_target,
 )
+from axiom.services.resolve_cache import ResolveCache
 from axiom.services.scope_scan import Scope, scan_scope
 from axiom.services.sink_models import EXTRA_RULES, Matcher, unalias
 from axiom.services.taint import (
@@ -968,7 +970,9 @@ class _Resolver:
         self._shared: dict[tuple[str, str], int] = {}
         self.edges: dict[tuple[int, int], tuple[str, float, str]] = {}
         self.out: dict[int, dict[int, tuple[str, float, str]]] = {}  # the same, by caller
-        self._overrides: dict[int, list[int]] = {}
+        self._overrides: dict[int, tuple[list[int], set[str]]] = {}  # + files read for them
+        self.reads: dict[str, set[str]] = {}  # dependency graph for `ResolveCache.save`
+        self.log: list[list[Any]] | None = None  # link calls of the function being resolved
         self._subclasses: dict[tuple[str, str], list[tuple[str, str]]] = {}
         self.module_vars = {f.file_path: f.module_vars for f in functions}
         for f in functions:  # classes without methods still take part in every MRO
@@ -1340,6 +1344,8 @@ class _Resolver:
         cands = [j for j in cands if j != i]
         if not cands or len(cands) > MAX_AMBIGUOUS:
             return
+        if self.log is not None:
+            self.log.append([[self.functions[j].id for j in cands], conf, kind, weight])
         if len(cands) > 1:
             conf, weight = GUESS, weight / len(cands)
 
@@ -1353,11 +1359,13 @@ class _Resolver:
             if old is None or new > rank(old[0], old[2], old[1]):
                 self.edges[(i, j)] = self.out.setdefault(i, {})[j] = (kind, weight, conf)
 
-    def overrides(self, j: int) -> list[int]:
-        """Subclass methods that run when abstract method `j` is called: `j` itself has no body."""
+    def overrides(self, j: int) -> tuple[list[int], set[str]]:
+        """Subclass methods that run when abstract method `j` is called (`j` itself has no
+        body), and the files whose bodies say so."""
         if j not in self._overrides:
-            self._overrides[j] = []
             f = self.functions[j]
+            found: list[int] = []
+            read = {f.id}
             if f.language == "python" and f.class_name and _is_stub(f):
                 lang = self.lang[j]
                 if not self._subclasses:
@@ -1369,14 +1377,18 @@ class _Resolver:
                                         (path, cls)
                                     )
                 for path, cls in sorted(self._subclasses.get((f.file_path, f.class_name), [])):
-                    found = self.members(lang, cls, f.function_name, [path])
-                    self._overrides[j] += [k for k in found if not _is_stub(self.functions[k])]
+                    methods = self.members(lang, cls, f.function_name, [path])
+                    read |= {self.functions[k].id for k in methods}
+                    found += [k for k in methods if not _is_stub(self.functions[k])]
+            self._overrides[j] = (found, read)
         return self._overrides[j]
 
     def dispatch(self, i: int, cands: list[int], kind: str = CALLS) -> None:
         """Link what calling an abstract candidate really runs: every override of it."""
         for j in cands:
-            for k in self.visible(i, self.overrides(j)):
+            found, read = self.overrides(j)
+            self.reads.setdefault(f"L{self.functions[i].id}", set()).update(read)
+            for k in self.visible(i, found):
                 self.link(i, [k], IMPORT, kind=kind)
 
     def typed_link(
@@ -1384,6 +1396,9 @@ class _Resolver:
     ) -> None:
         """An edge type propagation proved: the receiver's class is inferred, so never exact."""
         cands = self.visible(i, cands)
+        self.reads.setdefault(f"L{self.functions[i].id}", set()).update(
+            self.functions[j].id for j in cands
+        )
         linked = cands if declared else [j for j in cands if not _is_stub(self.functions[j])]
         self.link(i, linked, IMPORT, kind=kind)
         if virtual:  # not for `Foo()`, which is exactly a Foo
@@ -1464,16 +1479,51 @@ class _Resolver:
                 continue
             self.link(i, cands, conf, kind=REF)
 
-    def resolve(self) -> dict[tuple[int, int], tuple[str, float, str]]:
-        """(caller index, callee index) -> (edge type, weight, confidence)."""
-        for i, f in enumerate(self.functions):
+    def resolve(
+        self, cache_dir: Path | None = None
+    ) -> dict[tuple[int, int], tuple[str, float, str]]:
+        """(caller index, callee index) -> (edge type, weight, confidence). With `cache_dir`,
+        files whose links cannot have changed are replayed instead of resolved."""
+        cache = ResolveCache(cache_dir, self.functions) if cache_dir else None
+        ids = {f.id: i for i, f in enumerate(self.functions)} if cache else {}
+
+        def run(i: int, phase: int, work: Callable[[int], None]) -> None:
+            if cache is None:
+                work(i)
+            elif (links := cache.get(self.functions[i], phase)) is not None:
+                for cands, conf, kind, weight in links:
+                    self.link(i, [ids[c] for c in cands], conf, kind=kind, weight=weight)
+            else:
+                self.log = []
+                work(i)
+                cache.put(self.functions[i], phase, self.log)
+                self.log = None
+
+        def names(i: int) -> None:
+            around, at = set(), i  # closure variables are read from the functions around
+            while (up := self.parent.get(at)) is not None:
+                around.add(self.functions[up].id)
+                at = up
+            if around:
+                self.reads.setdefault(f"L{self.functions[i].id}", set()).update(around)
             self.calls(i)
-            if f.source_text:
+            if self.functions[i].source_text:
                 self.references(i)
-        flow = TypeFlow(self)  # after the name pass: it skips what that already settled
+
+        for i in range(len(self.functions)):
+            run(i, 0, names)
+        flow: TypeFlow | None = None  # after the name pass: it skips what that already settled
+
+        def types(i: int) -> None:
+            nonlocal flow
+            flow = flow or TypeFlow(self)
+            flow.run(i)
+
         for i, f in enumerate(self.functions):
             if f.language == "python" and f.source_text:
-                flow.run(i)
+                run(i, 1, types)
+        if cache:
+            cache.save(self.reads)
         return self.edges
 
 
@@ -1489,6 +1539,7 @@ class GNNEngine:
         functions: list[ParsedFunction],
         runtime: dict[str, dict[str, Any]] | None = None,
         is_test: Callable[[str], bool] | None = None,
+        cache_dir: Path | None = None,
     ) -> IntentGraph:
         """Build nodes + resolved CALLS edges, fill `called_by`, and score risk.
 
@@ -1547,7 +1598,7 @@ class GNNEngine:
             dropped,
             get_settings().cross_file_taint,
         )
-        resolved = _Resolver(functions).resolve()
+        resolved = _Resolver(functions).resolve(cache_dir)
         ids = [f.id for f in functions]
         graph.edges = [
             GraphEdge(ids[s], ids[t], kind, w, conf) for (s, t), (kind, w, conf) in resolved.items()

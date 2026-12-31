@@ -148,6 +148,7 @@ class TypeFlow:
         self.returns: dict[tuple[int, Value | None], Value | None] = {}
         self.attrs: dict[tuple[str, str], dict[str, list[tuple[int, str, Any]]]] = {}
         self.active: set[Any] = set()
+        self.current = ""  # the dependency-graph node being worked for (`self.r.reads`)
         self.known: dict[tuple[Any, ...], Value | None] = {}
         self.modules: dict[tuple[str, str], list[str]] = {}
         self.names: dict[tuple[str, str], Value | None] = {}
@@ -171,8 +172,24 @@ class TypeFlow:
     def is_property(self, j: int) -> bool:
         return any(d.lstrip("@") in _PROPERTY for d in self.functions[j].decorators)
 
+    # ── dependencies ────────────────────────────────────
+    def reading(self, node: str) -> str:
+        """Note that the current node depends on `node` (a function id, or the name of a
+        memoised fact), then work on its behalf; returns the node to restore. Callers enter
+        before looking at a memo, so a hit records the dependency too."""
+        previous = self.current
+        if previous != node:
+            self.r.reads.setdefault(previous, set()).add(node)
+            self.current = node
+        return previous
+
+    def touch(self, i: int) -> None:
+        """Note that the current node depends on the body of function `i`."""
+        self.r.reads.setdefault(self.current, set()).add(self.functions[i].id)
+
     # ── parsing ─────────────────────────────────────────
     def tree(self, i: int) -> _Def | None:
+        self.touch(i)
         if i not in self.trees:
             node: Any = None
             try:
@@ -187,12 +204,14 @@ class TypeFlow:
         return self.trees[i]
 
     def nodes(self, i: int) -> list[ast.AST]:
+        self.touch(i)
         if i not in self.walked:
             node = self.tree(i)
             self.walked[i] = [] if node is None else _walk(node)
         return self.walked[i]
 
     def frame(self, i: int) -> Frame | None:
+        self.touch(i)
         if i not in self.frames:
             node = self.tree(i)
             up = self.r.parent.get(i)
@@ -212,9 +231,11 @@ class TypeFlow:
         """What the module-level `name` of file `path` is."""
         if depth > _MAX_DEPTH:
             return None
+        previous = self.reading(f"n{path}\0{name}")
         if (path, name) not in self.names:
             self.names[(path, name)] = None  # cuts import cycles
             self.names[(path, name)] = self.find(path, name, depth)
+        self.current = previous
         return self.names[(path, name)]
 
     def find(self, path: str, name: str, depth: int) -> Value | None:
@@ -302,6 +323,14 @@ class TypeFlow:
             return Value("inst" if name == "self" else "class", f.file_path, f.class_name)
         if at is None:
             return self.lookup(f.file_path, name)
+        previous = self.reading(f"v{at.fn}\0{name}")
+        found = self.bound(at, name)
+        self.current = previous
+        return found
+
+    def bound(self, at: Frame, name: str) -> Value | None:
+        """What the bindings of `name` in frame `at` agree on."""
+        self.touch(at.fn)
         key = ("name", at.fn, name)
         if key in self.known:
             return self.known[key]
@@ -311,11 +340,14 @@ class TypeFlow:
         try:
             plain: list[tuple[str, Any]] = []
             again: list[tuple[str, Any]] = []  # `url = url.copy_with()`: typed by the others
+            several = len(at.bindings[name]) > 1
             for how, what in at.bindings[name]:
                 if how == "expr" and isinstance(what, ast.Constant) and what.value is None:
                     continue
-                reads = how == "expr" and any(
-                    isinstance(n, ast.Name) and n.id == name for n in ast.walk(what)
+                reads = (
+                    several
+                    and how == "expr"
+                    and any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(what))
                 )
                 (again if reads else plain).append((how, what))
             kinds = {self.binding(at, name, how, what) for how, what in plain}
@@ -475,10 +507,17 @@ class TypeFlow:
         return None
 
     def attributes(self, path: str, cls: str) -> dict[str, list[tuple[int, str, Any]]]:
+        previous = self.reading(f"a{path}\0{cls}")
+        found = self.collect_attributes(path, cls)
+        self.current = previous
+        return found
+
+    def collect_attributes(self, path: str, cls: str) -> dict[str, list[tuple[int, str, Any]]]:
         """`self.x = ...` / `self.x: T` of the class's methods: x -> (method, how, node)."""
         if (path, cls) not in self.attrs:
             out: dict[str, list[tuple[int, str, Any]]] = {}
             for j in self.members_of.get((path, cls), []):
+                self.touch(j)
                 if not _SELF_SET_RE.search(self.functions[j].source_text):
                     continue
                 for n in self.nodes(j):
@@ -495,6 +534,12 @@ class TypeFlow:
         return self.attrs[(path, cls)]
 
     def agreed(self, sites: list[tuple[int, str, Any]]) -> Value | None:
+        previous = self.reading(f"s{id(sites)}")
+        found = self.agree(sites)
+        self.current = previous
+        return found
+
+    def agree(self, sites: list[tuple[int, str, Any]]) -> Value | None:
         key = ("attr", id(sites))
         if key in self.known:
             return self.known[key]
@@ -558,6 +603,12 @@ class TypeFlow:
         return found.pop() if len(found) == 1 else None
 
     def result(self, j: int, owner: Value | None, unwrap: bool = False) -> Value | None:
+        previous = self.reading(self.functions[j].id)
+        found = self.returned(j, owner, unwrap)
+        self.current = previous
+        return found
+
+    def returned(self, j: int, owner: Value | None, unwrap: bool) -> Value | None:
         """What calling function `j` returns: its annotation, else what every `return` agrees
         on. `unwrap` takes the item of a generator (fixtures, context managers)."""
         key = (j, owner)
@@ -630,9 +681,18 @@ class TypeFlow:
             made = self.lookup(path, head)
             for part in rest:
                 made = self.attribute(made, part)
-        if made is None or made.kind != "func" or (node := self.tree(made.name)) is None:
+        if made is None or made.kind != "func":
             return None
-        g = self.functions[made.name]
+        previous = self.reading(self.functions[made.name].id)
+        found = self.declared(made.name, factory)
+        self.current = previous
+        return found
+
+    def declared(self, j: int, factory: bool) -> Value | None:
+        """The class the return annotation of decorator `j` names."""
+        if (node := self.tree(j)) is None:
+            return None
+        g = self.functions[j]
         owner = Value("inst", g.file_path, g.class_name) if g.class_name else None
         parts: list[Any] = [(node.returns, factory)]
         found: set[Value] = set()
@@ -699,6 +759,7 @@ class TypeFlow:
 
     def run(self, i: int) -> None:
         """Link what the types of function `i`'s receivers prove."""
+        self.current = f"L{self.functions[i].id}"
         if not self.wanted(i) or (frame := self.frame(i)) is None:
             return
         called: set[int] = set()

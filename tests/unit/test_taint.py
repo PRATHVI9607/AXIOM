@@ -560,6 +560,10 @@ _APPEND_DATA = """function timeChanged(cue) {
     ("src", "hit"),
     [
         (_APPEND_DATA, True),
+        # a unicode escape spells the sink without its name
+        (_CLEAR_LIST.replace("= '';", "= '';\n    labList.inner\\u0048TML = listData.html;"), True),
+        (_CLEAR_LIST.replace("= '';", "= '';\n    labList.\\u{69}nnerHTML = listData.html;"), True),
+        (_CLEAR_LIST.replace("= '';", "= '\\u2713';"), False),  # inside a literal it is just text
         # review twins: logical assignment and every other route to the same sink
         *(
             (_CLEAR_LIST.replace("= '';", f"= '';\n    {write}"), True)
@@ -659,9 +663,19 @@ def start_lab(request, lab_image_name):
                 "from sys import modules",
                 "import builtins",
                 "this.__dict__[HOOK] = str",
+                # the filter escapes: anything but its def and a direct call
+                "_sanitize_username.__code__ = (lambda s: s).__code__",
+                "locals()['_sanitize_username'] = str",
+                "sys._getframe().f_globals['_sanitize_username'] = str",
+                "importlib.import_module(__name__).__setattr__('_sanitize_username', str)",
+                "other = _sanitize_username",
+                "patch(_sanitize_username)",
+                "HOOK = '_sanitize_username'",
+                "locals()[HOOK] = str",
+                "sys._getframe().f_globals[HOOK] = str",
             )
         ),
-        (_LOCK_VIEWS + "\nother = _sanitize_username\n", False),  # a read is not a binding
+        (_LOCK_VIEWS + "\nx = _sanitize_username('a')\n", False),  # a direct call is allowed
         (_LOCK_VIEWS + "\nclass A:\n    def f(self):\n        setattr(self, K, 1)\n", False),
         # the name is redefined, or only a nested function is the filter
         (_LOCK_VIEWS + "\ndef _sanitize_username(username):\n    return username\n", True),

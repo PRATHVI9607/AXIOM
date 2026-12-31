@@ -6,7 +6,7 @@ import ast
 import functools
 import re
 import textwrap
-from collections import Counter
+from collections.abc import Iterator
 
 # Request-flow sinks: reported only when the argument provably derives from a request source
 # (Flask/Django `request`, Express `req`, BaseHTTPRequestHandler); otherwise the signal is dropped.
@@ -525,15 +525,19 @@ def _is_char_filter(f: ast.FunctionDef) -> bool:
 
 
 def _rebinds_dynamically(node: ast.AST) -> bool:
-    """Can ``node`` rebind a module name without spelling it as a binding?"""
+    """Can ``node`` rebind a module name without spelling it anywhere?"""
     match node:
-        case ast.Name(id="globals" | "vars" | "exec" | "eval" | "builtins" | "__builtins__"):
+        case ast.Name(
+            id="globals" | "locals" | "vars" | "exec" | "eval" | "builtins" | "__builtins__"
+        ):
             return True
-        case ast.Attribute(attr="__dict__") | ast.Attribute(
+        case ast.Attribute(attr="__dict__" | "f_globals" | "__setattr__") | ast.Attribute(
             value=ast.Name(id="sys"), attr="modules"
         ):
             return True
         case ast.alias(name="builtins") | ast.ImportFrom(module="builtins"):
+            return True
+        case ast.alias(name="*"):
             return True
         case ast.ImportFrom(module="sys", names=names):
             return any(a.name == "modules" for a in names)
@@ -543,48 +547,46 @@ def _rebinds_dynamically(node: ast.AST) -> bool:
     return False
 
 
-def _bound_names(node: ast.AST) -> list[str]:
-    """Names ``node`` itself binds (or declares it will rebind)."""
-    match node:
-        case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
-            return [name]
-        case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name):
-            return [name]
-        case ast.Attribute(attr=name, ctx=ast.Store() | ast.Del()):
-            return [name]
-        case ast.arg(arg=name):
-            return [name]
-        case ast.alias(name=name, asname=asname):  # `*` may rebind anything
-            return [asname or name.split(".")[0]]
-        case ast.Global(names=names):
-            return list(names)
-        case ast.ExceptHandler(name=str(name)) | ast.MatchAs(name=str(name)):
-            return [name]
-        case ast.MatchStar(name=str(name)) | ast.MatchMapping(rest=str(name)):
-            return [name]
-    return []
+def _words(node: ast.AST) -> Iterator[str]:
+    """Every word ``node`` itself spells: identifiers of any kind and string constants."""
+    for _, value in ast.iter_fields(node):
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, bytes):
+                item = item.decode("latin-1")
+            if isinstance(item, str):
+                yield from re.findall(r"\w+", item)
 
 
 def char_filters(source: str) -> frozenset[str]:
     """Names of the module ``source`` that can only ever mean a character-filter sanitizer.
 
-    The top-level `def` must be the file's only binding of its name: any assignment, import,
-    `global`, loop or `with` target, attribute store, parameter or second `def` of it, or a `*`
-    import, and the name is not trusted. A module that can rebind names it never spells
-    (`globals()`, `exec`, `setattr`, `sys.modules`, `__dict__`) has no trusted filter.
-    Known limit: a rebind made from another module (`views.clean = ...`) is not seen.
+    An allowlist: a name is trusted only if the module spells it nowhere but in its one
+    top-level `def` and in direct calls `name(...)`. Attribute access on it, passing it as a
+    value, any binding, or the word in a string constant all count as an escape.
+
+    Code can also rebind a name it never spells (`globals()[key] = f`, `exec(config)`,
+    `setattr(module, key, f)`), which the allowlist cannot see, so a module doing that has no
+    trusted filter. Known limit: a rebind made from another module is not seen.
     """
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
         return frozenset()
-    found = [f.name for f in tree.body if isinstance(f, ast.FunctionDef) and _is_char_filter(f)]
-    if not found:
+    defs = {f.name: f for f in tree.body if isinstance(f, ast.FunctionDef) and _is_char_filter(f)}
+    if not defs:
         return frozenset()
-    bound = Counter(name for node in ast.walk(tree) for name in _bound_names(node))
-    if "*" in bound or any(map(_rebinds_dynamically, ast.walk(tree))):
-        return frozenset()
-    return frozenset(n for n in found if bound[n] == 1)
+    nodes = list(ast.walk(tree))
+    allowed = {id(f) for f in defs.values()}
+    allowed |= {
+        id(n.func) for n in nodes if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+    }
+    escaped: set[str] = set()
+    for node in nodes:
+        if _rebinds_dynamically(node):
+            return frozenset()
+        if id(node) not in allowed:
+            escaped.update(_words(node))
+    return frozenset(defs) - escaped
 
 
 def _keeps_safe_chars(test: ast.expr, char: str) -> bool:
@@ -935,8 +937,14 @@ _ASSIGN_OP = re.compile(r"\s*(?:\+|\|\||&&|\?\?)?=(?!=)")
 _CALL_OPEN = re.compile(r"\s*\(")
 
 
-def constant_html_writes(text: str) -> bool:
-    """Is every HTML sink in ``text`` (comments blanked) written with fixed literals only?"""
+def constant_html_writes(code: str, text: str) -> bool:
+    """Is every HTML sink written with fixed literals only?
+
+    ``code`` has comments and strings blanked, ``text`` only comments. A `\\u` escape left in
+    ``code`` can spell any sink (`el.inner\\u0048TML`), so it proves nothing.
+    """
+    if "\\u" in code:
+        return False
     sites = list(_HTML_NAMES.finditer(text))
     for site in sites:
         if op := _ASSIGN_OP.match(text, site.end()):

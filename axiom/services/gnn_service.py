@@ -1547,7 +1547,7 @@ class GNNEngine:
                     break
         if fn.sql_consts:
             GNNEngine._const_sql_hits(fn.sql_consts, code, nocomment, seen, hits)
-        if "js_inner_html" in hits and constant_html_writes(nocomment):
+        if "js_inner_html" in hits and constant_html_writes(code, nocomment):
             del seen["js_inner_html"]  # fixed markup: no data reaches the DOM
         sinks = [n for n in seen if n in SINKS]
         taint = (

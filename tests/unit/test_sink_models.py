@@ -22,10 +22,10 @@ CASES = [
         "js-prefix-dir",
         "a.ts",
         "const checkFs = (h, tarDir) => {\n  const p = h.path\n"
-        "  if (!p.startsWith(tarDir)) return false\n  return true\n}\n",
+        "  if (!p.startsWith(tarDir)) return false\n  return fs.existsSync(p)\n}\n",
         "path_prefix_check",
         "const checkFs = (h, tarDir) => {\n  const p = h.path\n"
-        "  if (!p.startsWith(tarDir + path.sep)) return false\n  return true\n}\n",
+        "  if (!p.startsWith(tarDir + path.sep)) return false\n  return fs.existsSync(p)\n}\n",
     ),
     (  # angular/angular-cli
         "js-prefix-path",

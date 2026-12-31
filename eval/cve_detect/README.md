@@ -34,7 +34,7 @@ Against `c5510e5`. `[..]` is the bootstrap 95% interval.
 
 | Set | Strict before | Strict after | One-hop before | One-hop after |
 | --- | --- | --- | --- | --- |
-| dev (169) | 0.25 [0.20, 0.32] | 0.40 [0.33, 0.47] | 0.29 [0.23, 0.36] | 0.44 [0.37, 0.51] |
+| dev (169) | 0.25 [0.20, 0.32] | 0.39 [0.32, 0.47] | 0.29 [0.23, 0.36] | 0.43 [0.36, 0.51] |
 | test (113) | 0.22 [0.15, 0.30] | 0.27 [0.19, 0.35] | 0.23 [0.16, 0.31] | 0.27 [0.19, 0.35] |
 | fresh (130) | 0.13 [0.08, 0.19] | 0.17 [0.11, 0.23] | 0.13 [0.08, 0.19] | 0.17 [0.11, 0.23] |
 
@@ -46,7 +46,7 @@ gain is about three times the gain on repositories never looked at, so quote `te
 | command_injection | 11 to 13 of 24 | 5 to 5 of 16 | 5 to 6 of 17 |
 | xss | 5 to 7 of 23 | 5 to 5 of 16 | 2 to 3 of 20 |
 | code_injection | 6 to 10 of 23 | 5 to 5 of 16 | 4 to 4 of 20 |
-| path_traversal | 2 to 9 of 22 | 2 to 2 of 14 | 2 to 2 of 20 |
+| path_traversal | 2 to 8 of 22 | 2 to 2 of 14 | 2 to 2 of 20 |
 | ssrf | 1 to 6 of 19 | 0 to 1 of 13 | 1 to 2 of 20 |
 | open_redirect | 1 to 3 of 16 | 3 to 5 of 11 | 0 to 1 of 5 |
 | deserialization | 11 to 11 of 14 | 4 to 4 of 9 | 2 to 2 of 6 |
@@ -85,7 +85,7 @@ lost when the rule is switched off.
 
 | Kept | Hits | Deleted | Why |
 | --- | --- | --- | --- |
-| path-prefix containment | 3 | `tarfile.extractall` | no hit of its own |
+| path-prefix containment | 2 | `tarfile.extractall` | no hit of its own |
 | archive entry names (JS) | 2 | `torch.load` / `numpy.load` / `read_pickle` | 2 hits, fires on yolov5 |
 | expression evaluators | 4 | archive entry names (Python) | no hit |
 | `rejectUnauthorized: false` | 2 | TLS off (Python) | 1 hit, the same code pip vendors |

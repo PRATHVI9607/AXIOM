@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import time
-
 import pytest
 
+from axiom.services import gnn_service
 from axiom.services.ast_service import get_parser
 from axiom.services.gnn_service import DATA_FLOWS_TO, IntentGraph, get_gnn
+from axiom.services.taint import _js_internal_url
 
 
 def _graph(path: str, code: str) -> tuple[IntentGraph, dict[str, str], dict[str, list[str]]]:
@@ -90,12 +90,58 @@ def test_self_method_finding_has_a_flow_edge() -> None:
     )
 
 
-def test_many_js_helper_calls_are_analysed_once_per_caller() -> None:
+def test_many_js_helper_calls_are_analysed_once_per_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     helpers = "".join(f"function h{j}(a, b) {{\n  return fetch(a + b)\n}}\n" for j in range(40))
     body = "\n".join(f"  const v{k} = x{k} + y{k}" for k in range(60))
     calls = "".join(f"  h{j}(p, q)\n" for j in range(40))
     callers = "".join(f"function c{i}(p, q) {{\n{body}\n{calls}}}\n" for i in range(40))
     functions = get_parser().parse_file("a.js", helpers + callers)
-    start = time.process_time()
+    built: list[str] = []
+
+    class Counted(gnn_service.JsCaller):
+        def __init__(self, text: str) -> None:
+            built.append(text)
+            super().__init__(text)
+
+    monkeypatch.setattr(gnn_service, "JsCaller", Counted)
     get_gnn().build_graph(functions)
-    assert time.process_time() - start < 3.0  # per call edge it was well over that
+    assert len(built) == 40  # one per caller, not one per call edge
+
+
+@pytest.mark.parametrize(
+    "target,bound",
+    [("location.origin + n", '"@evil.com"'), ("location.origin + n", "req.query.n")],
+    ids=["literal", "request"],
+)
+def test_origin_concatenation_is_internal_only_with_a_literal_path(target: str, bound: str) -> None:
+    text = f"const n = {bound}\nres.redirect({target})"
+    assert not _js_internal_url(text, target + ")")
+    assert _js_internal_url(text, "location.origin + '/x?n=' + n)")
+
+
+def test_redirect_to_origin_plus_request_data_is_open() -> None:
+    body = "function go(req, res) {\n  res.redirect(location.origin + req.query.n)\n}\n"
+    assert "open_redirect" in _graph("a.js", body)[2]["go"]
+
+
+def test_string_prefix_without_file_access_is_not_a_containment_check() -> None:
+    code = "function f(file, scopeDir) {\n  return file.path.startsWith(scopeDir)\n}\n"
+    assert "path_prefix_check" not in _graph("a.js", code)[2]["f"]
+
+
+@pytest.mark.parametrize(
+    "body,fires",
+    [
+        ("const p = path.join(dir, file.originalname)\n  fs.writeFileSync(p, b)", True),
+        ("fs.writeFileSync(path.join(dir, file.originalname), b)", True),
+        ("const p = path.join(dir, sanitize(file.originalname))\n  fs.writeFileSync(p, b)", False),
+        ("const p = path.join(dir, file.originalname)\n  console.log(p)", False),
+        ("console.log(path.join(dir, file.originalname))", False),
+    ],
+    ids=["bound", "inline", "sanitized", "bound-logged", "inline-logged"],
+)
+def test_archive_name_must_reach_the_file_system(body: str, fires: bool) -> None:
+    code = f"function save(file, dir, b) {{\n  {body}\n}}\n"
+    assert ("archive_slip" in _graph("a.js", code)[2]["save"]) is fires

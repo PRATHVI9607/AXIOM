@@ -1040,7 +1040,7 @@ _STATUS_ARG = re.compile(r"^\s*(?:30\d\s*,\s*)?(?:\{\s*[\"']?[Ll]ocation[\"']?\s
 # `/path..` (never `//host` or `/\\host`), a complete `https://host/`, or the page's own origin
 _FIXED_URL = re.compile(
     r"(?:[\"'`]/[^/\\\"'`$]|[\"'`]https?://[\w.-]+(?::\d+)?[/?#]|[\"'`][?#]"
-    r"|(?:window\.)?location\.origin\s*\+)"
+    r"|(?:window\.)?location\.origin\s*\+\s*[\"'`][/?#])"
 )
 
 

@@ -123,24 +123,38 @@ def _js_prefix_check(text: str, m: re.Match[str]) -> bool:
         return False
     if not (_JS_PATHISH.search(subject) or _JS_PATH_BUILT.search(_js_bound(text, subject))):
         return False
-    return bool(re.search(r"(?i)dir|root|cwd", arg) or _JS_FS.search(text))
+    return bool(_JS_FS.search(text))
 
 
 _JS_ENTRY = re.compile(
     r"\b[\w$]+\.(?:linkname|entryName|originalname)\b|\bheader\.name\b|\bentryName\b"
 )
-_JS_NAME_ONLY = re.compile(r"(?:\b[\w$]+\.)?\b(?:basename|extname)\s*\((?:[^()]|\([^()]*\))*\)")
+_JS_NAME_ONLY = re.compile(
+    r"(?:\b[\w$]+\.)?\b(?:basename|extname|sanitize\w*)\s*\((?:[^()]|\([^()]*\))*\)"
+)
+
+
+# a call that reads or writes the path it is given (`fs.open`, `mkdirp`, `Utils.writeFileTo`)
+_JS_IO = (
+    r"\b(?:write|read|append|unlink|mkdir|makeDir|ensureDir|outputFile|createWriteStream|"
+    r"createReadStream|send[Ff]ile|download|rename|copy|move|symlink|link|chmod|rmdir|rm|open|"
+    r"extract)[\w$]*\s*\("
+)
 
 
 def _js_slip(text: str, m: re.Match[str]) -> bool:
-    """An archive or upload entry name joined into a path, and the result never contained."""
+    """An archive or upload entry name joined into a path that is read or written and never
+    contained."""
     args = re.compile(_JS_ARGS).match(text, m.end())
     if not args or not _JS_ENTRY.search(_JS_NAME_ONLY.sub("0", args[1])):
         return False
     target = re.search(r"([\w$]+)\s*=\s*$", text[max(0, m.start() - 60) : m.start()])
-    if not target:
-        return True
+    if not target:  # joined in place: inside a file system call
+        before = text[max(0, m.start() - 120) : m.start()]
+        return bool(re.search(_JS_IO + r"[^;\n]*$", before))
     name = re.escape(target[1])
+    if not re.search(_JS_IO + rf"\s*[^;\n]{{0,120}}?(?<![\w$.]){name}\b", text):
+        return False
     return not re.search(
         rf"\.relative\s*\([^;\n]*\b{name}\b|\b{name}\b\s*\.startsWith\s*\([^;\n]*(?:sep|\+)",
         text,

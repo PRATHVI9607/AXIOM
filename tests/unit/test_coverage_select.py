@@ -7,8 +7,10 @@ import os
 import shutil
 import sqlite3
 import sys
+import threading
 import time
 import tracemalloc
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -356,3 +358,44 @@ def test_a_damaged_database_is_refused(recorded, damage):
         data[(root - 1) * size : root * size] = b"\xa5" * size
     with pytest.raises(cov.CoverageUnusable, match="damaged|cannot be read"):
         cov.load(bytes(data), _sidecar(bytes(data)))
+
+
+def test_many_lines_and_contexts_stay_compact(tmp_path):
+    """1M lines run by 4 tests each, under every cap, once took half a GiB per request."""
+    from coverage.sqldata import SCHEMA
+
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript(SCHEMA)
+        db.execute("insert into file values (1, 'm.py')")
+        for c in range(1, 5):
+            db.execute("insert into context values (?, ?)", (c, f"t.py::test_{c}|run"))
+            db.execute("insert into line_bits values (1, ?, ?)", (c, b"\xff" * 125_000))
+        db.commit()
+        data = db.serialize()
+    tracemalloc.start()
+    try:
+        loaded = cov.load(data, _sidecar(data))
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert len(loaded.lines["m.py"]) == 999_999  # line 0 does not exist
+    assert peak < 220 * 1024 * 1024
+
+
+def test_only_two_loads_hold_data_at_once(monkeypatch):
+    monkeypatch.setattr(cov, "LOAD_WAIT_SECONDS", 30.0)
+    lock, running, most = threading.Lock(), [0], [0]
+
+    def use() -> None:
+        with cov.slot() as free:
+            assert free
+            with lock:
+                running[0] += 1
+                most[0] = max(most[0], running[0])
+            time.sleep(0.05)
+            with lock:
+                running[0] -= 1
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: use(), range(8)))
+    assert most[0] == 2

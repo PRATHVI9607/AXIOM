@@ -120,3 +120,34 @@ def test_data_swapped_for_a_link_during_the_request_is_never_read(project, monke
     assert swapped == [".coverage"]
     assert body["coverage"]["used"] is False and body["tests"] == []
     assert "victim" not in body["coverage"]["reason"]
+
+
+def test_a_request_without_a_free_slot_gets_the_static_selection(project, monkeypatch):
+    _, post = project
+    monkeypatch.setattr(cov, "LOAD_WAIT_SECONDS", 0.05)
+    loaded: list[int] = []
+    load = cov.load
+    monkeypatch.setattr(cov, "load", lambda d, s: (loaded.append(1), load(d, s))[1])
+    with cov.slot() as one, cov.slot() as two:
+        assert one and two
+        r = post(BODY)
+    assert r.status_code == 200 and not loaded
+    assert r.json()["coverage"] == {"used": False, "reason": "coverage busy"}
+    assert r.json()["run_all"] is True
+    assert post(BODY).json()["coverage"]["used"] is True  # places are given back
+
+
+def test_the_slot_is_held_until_the_data_has_been_used(project, monkeypatch):
+    _, post = project
+    monkeypatch.setattr(cov, "LOAD_WAIT_SECONDS", 0.05)
+    free_during_use: list[tuple[bool, bool]] = []
+    apply = cov.apply
+
+    def spy(*args, **kwargs):
+        with cov.slot() as one, cov.slot() as two:
+            free_during_use.append((one, two))
+        return apply(*args, **kwargs)
+
+    monkeypatch.setattr(cov, "apply", spy)
+    assert post(BODY).json()["coverage"]["used"] is True
+    assert free_during_use == [(True, False)]

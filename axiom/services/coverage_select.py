@@ -21,9 +21,11 @@ import json
 import re
 import sqlite3
 import sys
+import threading
+from array import array
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import closing
-from dataclasses import dataclass
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -46,6 +48,10 @@ MAX_LINES = 1_000_000  # distinct (file, line): each costs a few hundred bytes
 MAX_NAMES = 200_000  # test contexts, and files
 _SET_BYTE = re.compile(rb"[^\x00]")
 TOO_LARGE = "coverage file too large"
+BUSY = "coverage busy"
+# a loaded file can take a few hundred MiB, and requests run in parallel
+LOAD_WAIT_SECONDS = 2.0
+_SLOTS = threading.BoundedSemaphore(2)
 _PHASES = ("setup", "run", "teardown")
 _PLAIN = re.compile(r"[\w.]+")  # a test or doctest name; ids reach command lines
 
@@ -54,13 +60,28 @@ class CoverageUnusable(Exception):
     """The coverage data cannot be trusted for this change; the message says why."""
 
 
+@contextmanager
+def slot() -> Iterator[bool]:
+    """Hold one of the two places for loaded coverage data; False if none came free in time.
+
+    Keep it until the loaded data is dropped, so that it bounds memory and not only parsing.
+    """
+    free = _SLOTS.acquire(timeout=LOAD_WAIT_SECONDS)
+    try:
+        yield free
+    finally:
+        if free:
+            _SLOTS.release()
+
+
 @dataclass(frozen=True)
 class Recorded:
-    """Per-test coverage of one commit: root-relative file -> line -> contexts."""
+    """Per-test coverage of one commit: root-relative file -> line -> indexes into `contexts`."""
 
     commit: str
-    lines: dict[str, dict[int, list[str]]]
+    lines: dict[str, dict[int, array[int]]]  # an index may repeat
     tests: frozenset[str]  # pytest node ids, parameters removed
+    contexts: list[str] = field(default_factory=list)
 
 
 def sidecar_text(commit: str, data: bytes, root: str) -> str:
@@ -112,10 +133,14 @@ def _set_bits(blob: bytes) -> Iterator[int]:
 
 
 def _line_hits(
-    db: sqlite3.Connection, contexts: Mapping[int, str]
-) -> dict[int, dict[int, set[str]]]:
-    """file id -> line -> contexts, from line or branch data, within the limits above."""
-    found: dict[int, dict[int, set[str]]] = {}
+    db: sqlite3.Connection, index: Mapping[int, int]
+) -> dict[int, dict[int, array[int]]]:
+    """file id -> line -> context indexes, from line or branch data, within the limits above.
+
+    `index` maps the database's context ids to positions in `Recorded.contexts`. Arrays, not
+    sets of names: a set per line costs several times as much.
+    """
+    found: dict[int, dict[int, array[int]]] = {}
     hits = distinct = 0
 
     def add(file: int, context: int, count: int, numbers: Iterable[int]) -> None:
@@ -124,15 +149,17 @@ def _line_hits(
         if hits > MAX_LINE_HITS:  # before `numbers` is expanded
             raise CoverageUnusable(TOO_LARGE)
         lines = found.setdefault(file, {})
-        name = contexts.get(context, "")
+        at = index.get(context)
         for n in numbers:
-            if n > 0:  # arcs use negative numbers for entering and leaving code
-                if n not in lines:
+            if n > 0 and at is not None:  # arcs use negative numbers to enter and leave code
+                held = lines.get(n)
+                if held is None:
                     distinct += 1
                     if distinct > MAX_LINES:
                         raise CoverageUnusable(TOO_LARGE)
-                    lines[n] = set()
-                lines[n].add(name)
+                    lines[n] = array("I", (at,))
+                elif held[-1] != at:
+                    held.append(at)
 
     for file, context, blob in db.execute("select file_id, context_id, numbits from line_bits"):
         add(file, context, int.from_bytes(blob, "little").bit_count(), _set_bits(blob))
@@ -170,25 +197,26 @@ def load(data: bytes, sidecar: bytes) -> Recorded:
     if hashlib.sha256(data).hexdigest() != digest:
         raise CoverageUnusable("the data changed after it was recorded; record it again")
     prefix = root.rstrip("/\\").replace("\\", "/") + "/"
-    lines: dict[str, dict[int, list[str]]] = {}
+    lines: dict[str, dict[int, array[int]]] = {}
     try:
         with closing(sqlite3.connect(":memory:")) as db:
             _open(db, data)
-            contexts = _names(db, "select id, context from context")
-            hits = _line_hits(db, contexts)
+            named = _names(db, "select id, context from context")
+            contexts = list(named.values())
+            hits = _line_hits(db, {key: at for at, key in enumerate(named)})
             for file, name in _names(db, "select id, path from file").items():
                 path = name.replace("\\", "/")
                 if Path(name).is_absolute():
                     if not path.startswith(prefix):
                         continue  # installed packages and other code outside the project
                     path = path.removeprefix(prefix)
-                lines[path] = {n: sorted(c) for n, c in hits.get(file, {}).items()}
-            tests = frozenset(n for c in contexts.values() if (n := _node_of(c)) is not None)
+                lines[path] = hits.get(file, {})
+            tests = frozenset(n for c in contexts if (n := _node_of(c)) is not None)
     except (sqlite3.Error, ValueError, TypeError, AttributeError, OverflowError) as exc:
         raise CoverageUnusable("the data file cannot be read") from exc
     if not tests:
         raise CoverageUnusable("no per-test contexts; run `pytest --cov --cov-context=test`")
-    return Recorded(commit, lines, tests)
+    return Recorded(commit, lines, tests, contexts)
 
 
 def _tests_in(contexts: Iterable[str]) -> set[str]:
@@ -283,10 +311,11 @@ def select(
                 o for o in old(file) if fn.class_name and o.class_name == fn.class_name
             ]
         if near:
-            hit |= _tests_in(c for o in near for n in range(o.start_line, o.end_line + 1)
-                             for c in covered.get(n, ()))  # fmt: skip
+            spans = [n for o in near for n in range(o.start_line, o.end_line + 1)]
+            ran = {at for n in spans for at in covered.get(n, ())}
         else:  # module-level change, removed function: anything that ran the file
-            hit |= _tests_in(c for contexts in covered.values() for c in contexts)
+            ran = {at for held in covered.values() for at in held}
+        hit |= _tests_in(recorded.contexts[at] for at in ran)
 
     if changed:
         hit |= _unrecorded(recorded.tests, files_with_tests(functions, is_test), rel)

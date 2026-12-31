@@ -8,6 +8,7 @@ import logging
 import os
 from collections import OrderedDict
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
@@ -324,15 +325,16 @@ async def post_impact(
         )
         res = present_impact(insights.test_impact(graph, functions, ids, is_test=is_test), root)
         recorded: coverage_select.Recorded | str | None = None
-        if body.coverage:  # parsed here: inside the sandbox whenever there is one
-            recorded = (
-                _recorded_coverage(root)
-                if body.base is not None
-                else "coverage needs `base` to tell which commit changed"
+        wanted = body.coverage and body.base is not None
+        if body.coverage and not wanted:
+            recorded = "coverage needs `base` to tell which commit changed"
+        with coverage_select.slot() if wanted else nullcontext(False) as free:
+            if wanted:  # parsed here: inside the sandbox whenever there is one
+                recorded = _recorded_coverage(root) if free else coverage_select.BUSY
+            res = coverage_select.apply(
+                res, recorded, commit, functions, ids, before or {}, root=root, is_test=is_test
             )
-        res = coverage_select.apply(
-            res, recorded, commit, functions, ids, before or {}, root=root, is_test=is_test
-        )
+            recorded = None  # the loaded data must be gone before the place is given up
         res["reason"] = None
         if body.base is None and any(
             Path(f).suffix.lower() in EXT_TO_LANG for f in body.changed_files

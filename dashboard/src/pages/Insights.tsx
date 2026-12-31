@@ -472,7 +472,9 @@ export default function Insights() {
   const onArrows = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (!step) return;
-    const next = TABS[(TABS.findIndex((t) => t.id === tab) + step + TABS.length) % TABS.length].id;
+    // From the focused tab, not `tab`: a fast second press lands before the URL change renders.
+    const from = TABS.findIndex((t) => `tab-${t.id}` === (e.target as HTMLElement).id);
+    const next = TABS[(from + step + TABS.length) % TABS.length].id;
     setTab(next);
     document.getElementById(`tab-${next}`)?.focus();
   };

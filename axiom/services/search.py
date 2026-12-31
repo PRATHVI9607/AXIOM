@@ -91,25 +91,23 @@ async def search_functions(
         vector, tag = await embedder.embed_query(query)
     by_id = {f.id: f for f in functions}
 
+    def by_words(indexed: int, hint: str | None) -> SearchResult:
+        found = bm25(functions, query)[:k]
+        top = found[0][1] if found else 1.0
+        hits = [(by_id[i], score / top) for i, score in found]
+        return SearchResult(False, indexed, len(by_id), hits, hint)
+
     def lookup() -> SearchResult:
         if tag == FALLBACK_TAG:
-            found = bm25(functions, query)[:k]
-            top = found[0][1] if found else 1.0
-            return SearchResult(
-                semantic=False,
-                indexed=len(by_id),
-                total=len(by_id),
-                hits=[(by_id[i], score / top) for i, score in found],
-                hint=embedder.hint,
-            )
+            return by_words(len(by_id), embedder.hint)
         current = {i: f.content_hash for i, f in by_id.items()}
         fresh = by_id.keys() & store.indexed_ids(project_id, tag, len(vector), current)
-        ranked: list[tuple[str, float]] = []
-        if fresh:  # ask for enough to still have a full pool once outdated vectors are left out
-            outdated = len(store.indexed_ids(project_id, tag, len(vector)) - fresh)
-            hits = store.search(project_id, vector, max(k, POOL) + outdated, tag)
-            dense = [i for i, _ in hits if i in fresh]
-            ranked = fuse(dense, [i for i, _ in bm25(functions, query)])
+        if not fresh:  # still indexing
+            return by_words(0, "embeddings are not ready yet")
+        # ask for enough to still have a full pool once outdated vectors are left out
+        outdated = len(store.indexed_ids(project_id, tag, len(vector)) - fresh)
+        hits = store.search(project_id, vector, max(k, POOL) + outdated, tag)
+        ranked = fuse([i for i, _ in hits if i in fresh], [i for i, _ in bm25(functions, query)])
         return SearchResult(
             semantic=True,
             indexed=len(fresh),

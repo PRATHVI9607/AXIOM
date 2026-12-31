@@ -59,8 +59,9 @@ def test_search_semantic_uses_indexed_vectors(
     _ollama(monkeypatch, set_env)
     pid, headers = _project(client, make_user, make_project, worker)
     url = f"/api/v1/search/{pid}?q=who sends email"
-    empty = client.get(url, headers=headers).json()
-    assert empty == {"semantic": True, "hint": None, "indexed": 0, "total": 2, "results": []}
+    early = client.get(url, headers=headers).json()  # backfill not there yet: match words
+    assert early["semantic"] is False and early["indexed"] == 0 and early["hint"]
+    assert [r["label"] for r in early["results"]] == ["send_invoice_email"]
     first = worker.functions[pid][0]
     meta = {"content_hash": first.content_hash}
     worker.store.upsert(pid, first.id, [1.0, 0.0], meta, worker.embedder.tag)

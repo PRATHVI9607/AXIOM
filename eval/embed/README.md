@@ -52,11 +52,11 @@ What search does now (`axiom/services/search.py`), source mode, same 3,070 pairs
 | **qwen3 + BM25, fused below the best hit** | 0.678 [0.663, 0.692] | 0.563 | 0.891 [0.879, 0.902] |
 | **BM25, no model** (before: hash vectors, 0.143 / 0.264) | 0.386 [0.371, 0.401] | 0.289 | 0.604 [0.588, 0.621] |
 
-The gain over qwen3 alone is small: paired MRR +0.002 [0.0006, 0.0034], R@10 +0.004 [0.0003, 0.008],
-R@1 unchanged. **R@10 does not reach 0.90 at the lower bound.** Fusion constants were picked on these
-pairs; picking them with one repository held out each time gave nearly the same ones for every
-repository. Plain rank fusion (BM25 free to take the first place) lost 0.009 R@1, so the best embedding
-hit stays first; that rule too was chosen on these pairs.
+The gain over qwen3 alone is small. **R@10 does not reach 0.90 at the lower bound.** Held out
+(`scripts/eval_fusion.py` picks `k`, the BM25 weight and the best-hit rule by MRR on the other three
+repositories), every fold picks the shipped constants: MRR +0.0020 [0.0005, 0.0034], R@1 +0.0000,
+R@10 +0.0039 [0.0000, 0.0081]. The best-hit rule was thought of after plain rank fusion lost 0.009 R@1
+on these pairs, so the grid itself is not independent of them.
 
 Without a model, BM25 costs 0.08 s (p95 0.14 s) per search over 9,645 django functions on one CPU
 core, plus 0.9 s to tokenise on the first search.

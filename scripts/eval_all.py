@@ -1,0 +1,423 @@
+# One table of every AXIOM accuracy metric: value, 95% interval, target, pass/fail, source.
+"""Reads the result file of each benchmark (cached; expensive ones are never re-run here) and
+writes eval/SUMMARY.md and eval/summary.json. `eval/GAPS.md`, the hand-written backlog, is
+appended to the summary.
+
+    python scripts/eval_all.py [--run corpus callgraph]   # --run refreshes the cheap two first
+    python scripts/eval_all.py --check                    # fail if the tracked summary is stale
+
+PASS needs at least 30 cases and a 95% interval wholly at or above the target. The other
+benchmarks are produced by eval_dead_code.py, eval_clones.py, eval_cve_rules.py,
+eval_llm_patch.py and eval_test_selection.py; a benchmark whose branch has not merged is listed
+as pending, without numbers.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
+
+from evalcommon import CACHE, ROOT, clustered, git, proportion, write_result  # noqa: E402
+
+CORE, AI, CVE_TARGET = 0.90, 0.90, 0.85  # CVE: the weak area
+GOAL = 0.93  # stretch goal of the core and AI metrics
+MIN_N = 30
+SOURCES = {
+    "corpus": "eval/corpus_results/results.json",
+    "callgraph": "eval/callgraph/results.json",
+    "test_selection": "eval/test_selection/results.json",
+    "dead_code": "eval/dead_code/results.json",
+    "clones": "eval/clones/results.json",
+    "embed": "eval/embed/results.json",
+    "similar_edges": "eval/embed/thresholds.json",
+    "llm_patch": "eval/llm_patch/results.json",
+    "gnn": "eval/cve/manifest.json",
+    "cve_rules": "eval/cve_rules/results.json",
+}
+Loaded = tuple[dict[str, Any], str, str]  # payload, source label, date
+Row = dict[str, Any]
+
+
+PENDING = {"embed", "similar_edges"}  # produced by branches that have not merged
+
+
+def load(name: str, root: Path = ROOT) -> Loaded | None:
+    """A benchmark's result file; None when it does not exist."""
+    path = SOURCES[name]
+    try:
+        data = json.loads((root / path).read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    date = data.get("date", "")
+    if not date:
+        try:
+            date = git("log", "-1", "--format=%cs", "--", path, cwd=root)
+        except (OSError, subprocess.CalledProcessError):
+            date = ""
+    return data, path, date
+
+
+def row(
+    group: str, metric: str, value: float | None, target: float | None, *,
+    lo: float | None = None, hi: float | None = None, n: int | None = None, note: str = "",
+) -> Row:  # fmt: skip
+    """One table line. PASS: n >= MIN_N and the whole interval reaches the target; FAIL: it lies
+    below the target; INSUFFICIENT: too few cases, or an interval that straddles the target."""
+    if value is None:
+        status = "NOT MEASURED"
+    elif target is None:
+        status = "info"
+    elif hi is not None and hi < target:
+        status = "FAIL"  # even the best plausible value misses, however few the cases
+    elif n is not None and n < MIN_N:
+        status = "INSUFFICIENT"
+    elif lo is not None and lo >= target:
+        status = "PASS"
+    elif hi is None and value < target:
+        status = "FAIL"
+    else:
+        status = "INSUFFICIENT"
+    goal = None
+    if group in ("core", "ai") and target is not None and value is not None:
+        met = lo is not None and lo >= GOAL and (n is None or n >= MIN_N)
+        goal = "met" if met else "not met"
+    return {"group": group, "metric": metric, "value": value, "lo": lo, "hi": hi, "n": n,
+            "target": target, "status": status, "goal": goal, "note": note}  # fmt: skip
+
+
+def prop(group: str, metric: str, p: dict[str, Any], target: float | None, note: str = "") -> Row:
+    """A row from an evalcommon.proportion dict."""
+    measured = p["value"] is not None
+    return row(group, metric, p["value"], target, lo=p["lo"] if measured else None,
+               hi=p["hi"] if measured else None, n=p["n"], note=note)  # fmt: skip
+
+
+def corpus_rows(d: dict[str, Any]) -> list[Row]:
+    repos = d["repos"]
+    vuln = [r for n, r in repos.items() if n not in d["clean"]]
+
+    def pooled(k: Any, n: Any) -> dict[str, Any]:
+        pairs = [(k(r), n(r)) for r in vuln]
+        return proportion(sum(a for a, _ in pairs), sum(b for _, b in pairs), pairs)
+
+    return [
+        prop("core", "vulnerability precision (corpus)",
+             pooled(lambda r: r["findings"] - len(r["false_positives"]), lambda r: r["findings"]),
+             CORE, "tuning repos (not held-out)"),
+        prop("core", "vulnerability recall (corpus)",
+             pooled(lambda r: r["matched"], lambda r: r["expected"]), CORE,
+             "tuning repos (not held-out); see the CVE rows"),
+        row("core", "security findings on clean repos",
+            float(sum(r["findings"] for n, r in repos.items() if n in d["clean"])), None),
+    ]  # fmt: skip
+
+
+def callgraph_rows(d: dict[str, Any]) -> list[Row]:
+    out = []
+    note = "vs jedi; tuning repos (not held-out)"
+    for kind, label in (("exact", "exact CALLS"), ("default", "default CALLS"), ("ref", "REF")):
+        per_repo = [r[kind] for r in d["repos"].values()]
+        found = [(r["tp"], r["edges"]) for r in per_repo]
+        truth = [(r["tp"], round(r["tp"] / r["recall"]) if r["recall"] else 0) for r in per_repo]
+        for name, pairs in (("precision", found), ("recall", truth)):
+            if kind == "exact" and name == "recall":
+                continue
+            p = proportion(sum(k for k, _ in pairs), sum(n for _, n in pairs), pairs)
+            out.append(prop("core", f"call graph {label} {name}", p, CORE, note))
+    return out
+
+
+def selection_rows(d: dict[str, Any]) -> list[Row]:
+    """Share of commits for which every affected test was selected (a mean recall would hide
+    the commits that miss some)."""
+    out = []
+    repos = {k: v for k, v in d.items() if isinstance(v, dict) and "commits" in v}
+    for key, label in (
+        ("static", "static, fail-safe"),
+        ("union", "coverage+static, fail-safe"),
+        ("union_listed", "coverage+static, listed only"),
+    ):
+        commits = [
+            {"repo": name, "recall": c[key]["recall"], "selected": c[key]["selected"]}
+            for name, r in repos.items()
+            for c in r["commits"]
+            if key in c
+        ]
+        if not commits:
+            continue
+        mean = sum(c["recall"] for c in commits) / len(commits)
+        picked = sum(c["selected"] for c in commits) / len(commits)
+        out.append(prop("core", f"test selection: commits with no missed test ({label})",
+                        clustered(commits, lambda c: c["recall"] >= 1.0), CORE,
+                        f"mean recall {mean:.3f}; selects {picked:.0%} of the suite"))  # fmt: skip
+    return out
+
+
+def dead_rows(d: dict[str, Any]) -> list[Row]:
+    out = []
+    snap = d["snapshot"]
+    for band in ("high", "medium", "low"):
+        b = snap[band]
+        strict = b["precision_strict"]["value"]
+        note = f"{b['flagged']} flagged, {b['ambiguous']} ambiguous"
+        if strict is not None:
+            note += f"; {strict:.2f} if ambiguous counts as wrong"
+        out.append(prop("core", f"dead code precision, {band}", b["precision"], CORE, note))
+    out.append(prop("core", "dead code recall, pinned repos (all bands)", snap["all"]["recall"],
+                    CORE, "click, requests, flask: coverage + reference oracle"))  # fmt: skip
+    truths = {
+        "unreferenced": ("recall on directly-unreferenced deletions",
+                         "truth filtered to names nothing mentions, AXIOM's own signal"),
+        "declared": ("recall on declared dead-code removals",
+                     "commit message says unused/dead; no reference filter"),
+    }  # fmt: skip
+    for key, (label, note) in truths.items():
+        past = d["history"][key]
+        out.append(prop("core", f"dead code {label} (high+medium)", past["all"]["high_medium"],
+                        CORE, note))  # fmt: skip
+        out.append(prop("core", f"dead code {label} (high+medium), held-out repos",
+                        past["held_out"]["high_medium"], CORE, note))  # fmt: skip
+        out.append(prop("core", f"dead code {label}, any band", past["all"]["any"], None,
+                        "information only: low-band precision is near 0"))  # fmt: skip
+    files = [ran for r in d["repos"].values() for ran in r["dead_files"].values()]
+    out.append(prop("core", "dead files precision (never executed)",
+                    proportion(sum(not x for x in files), len(files)), CORE))  # fmt: skip
+    return out
+
+
+def clone_rows(d: dict[str, Any]) -> list[Row]:
+    spec = "the oracle re-implements AXIOM's definition with an independent tokenizer"
+    out = [prop("core", "clone spec conformance, precision", d["precision"], CORE, spec)]
+    for name, s in d["strata"].items():
+        out.append(prop("core", f"clone spec conformance, precision, {name}", s["precision"],
+                        CORE, f"{s['reported']} pairs reported"))  # fmt: skip
+    for key, label in (("recall", "recall"), ("recall_type12", "recall, type 1/2"),
+                       ("recall_type3", "recall, type 3 (J >= 0.85)")):  # fmt: skip
+        out.append(prop("core", f"clone spec conformance, {label}", d[key], CORE, spec))
+    out.append(prop("core", "clone recall vs jscpd", d["recall_jscpd"], CORE,
+                    "independent detector"))  # fmt: skip
+    labelled = d.get("labelled")
+    if labelled:
+        who = f"labelled by {labelled['labelled_by']}"
+        for metric in ("precision", "recall"):
+            got = prop("core", f"clone {metric}, hand labels", labelled[metric], CORE, who)
+            if not labelled.get("blind_human"):
+                got |= {"status": "UNREVIEWED (not independent)", "goal": None}
+            out.append(got)
+    else:
+        out.append(row("core", "clone precision/recall, hand labels", None, CORE))
+    return out
+
+
+def embed_rows(d: dict[str, Any]) -> list[Row]:
+    name = "qwen3-embedding:0.6b"
+    best = d["modes"]["source"][name]["all"]
+    lo, hi = best["mrr10_ci95"]
+    note = f"{name}; docstring-as-query proxy"
+    return [
+        prop("ai", "code search R@10", proportion(round(best["r10"] * best["pairs"]), best["pairs"]),
+             AI, note),
+        row("ai", "code search MRR@10", best["mrr10"], AI, lo=lo, hi=hi, n=best["pairs"],
+            note=note),
+    ]  # fmt: skip
+
+
+def similar_rows(d: dict[str, Any]) -> list[Row]:
+    best = d["source"]["qwen3-embedding:0.6b"]
+    note = (f"qwen3 at {best['threshold']}; truth = AXIOM's own clone groups ({d['positives']} "
+            "pairs), so not an independent oracle")  # fmt: skip
+    return [
+        row("ai", "embedding SIMILAR edges precision", best["precision"], AI, n=best["edges"],
+            note=note),
+        row("ai", "embedding SIMILAR edges recall", best["recall"], AI, n=d["positives"],
+            note=note),
+    ]  # fmt: skip
+
+
+def llm_rows(d: dict[str, Any]) -> list[Row]:
+    causes = "; ".join(f"{n} {why}" for why, n in sorted(d["not_asked"].items())) or "none"
+    verified = d["verified"]
+    return [
+        prop("ai", "LLM patch verified acceptance", verified, AI,
+             "property check cannot run on any of these functions: not measurable"
+             if verified["value"] is None else f"{d['model']}, checkable functions only"),
+        prop("ai", "LLM patch gated (compiles, finding gone, nothing new)", d["gated"], AI,
+             f"{d['model']}, not behaviour-checked; of {d['findings']} findings not sent: {causes}"),
+        prop("ai", "LLM answers within the product's 120 s limit", d["within_product_timeout"],
+             None, "depends on hardware and load"),
+    ]  # fmt: skip
+
+
+def gnn_rows(d: dict[str, Any]) -> list[Row]:
+    res = d["results"]
+    out = []
+    for name, label in (("gnn", "GNN"), ("logreg+nbrs", "logistic regression")):
+        r = res["test"][name]
+        interval = res.get("test_ci95", res.get("ci95", {})).get(name, {})
+        lo, hi = interval.get("roc_auc", (None, None))
+        out.append(row("ai", f"{label} ROC-AUC, CVE functions", r["roc_auc"], AI, lo=lo, hi=hi,
+                       note="held-out repos; the GNN was removed, a record of its last run"))  # fmt: skip
+    return out
+
+
+def cve_rows(d: dict[str, Any]) -> list[Row]:
+    roc, pr, cwe = d["roc_auc"], d["pr_auc"], d["cwe_detection"]
+    n = d["snapshots"]
+    out = [
+        row("cve", "rule risk ROC-AUC, CVE functions", roc["value"], CVE_TARGET, lo=roc["lo"],
+            hi=roc["hi"], n=n, note="published function-level detectors: about 0.7-0.8"),
+        row("cve", "rule risk PR-AUC, CVE functions", pr["value"], None, lo=pr["lo"], hi=pr["hi"],
+            n=n, note=f"base rate {d['base_rate']:.4f}"),
+        prop("cve", "rule gate (risk >= 0.7) precision", d["gate_precision"], None,
+             "unchanged functions are not proven safe"),
+        prop("cve", "rule gate (risk >= 0.7) recall", d["gate_recall"], None),
+        prop("cve", "CVE function detected, covered CWE classes", cwe, CVE_TARGET,
+             f"{cwe['snapshots_without_covered_cwe']} of {n} snapshots have no covered CWE"),
+    ]  # fmt: skip
+    out += [prop("cve", f"  detected: {c}", p, CVE_TARGET) for c, p in cwe["by_class"].items()]
+    one = d["single_function_fixes"]
+    roc1 = one["roc_auc"]
+    out.append(row("cve", "rule risk ROC-AUC, single-function fixes", roc1["value"], CVE_TARGET,
+                   lo=roc1["lo"], hi=roc1["hi"], n=one["snapshots"],
+                   note="less label noise"))  # fmt: skip
+    out.append(prop("cve", "CVE function detected, single-function fixes",
+                    one["cwe_detection"], CVE_TARGET, "less label noise"))  # fmt: skip
+    return out
+
+
+BUILDERS = {
+    "corpus": corpus_rows, "callgraph": callgraph_rows, "test_selection": selection_rows,
+    "dead_code": dead_rows, "clones": clone_rows, "embed": embed_rows, "similar_edges": similar_rows, "llm_patch": llm_rows,
+    "gnn": gnn_rows, "cve_rules": cve_rows,
+}  # fmt: skip
+
+
+def assemble(loaded: dict[str, Loaded | None]) -> list[Row]:
+    """Every row of every benchmark; a missing one yields a single NOT MEASURED line."""
+    rows: list[Row] = []
+    for name, build in BUILDERS.items():
+        got = loaded.get(name)
+        if got is None:
+            missing = row("-", name, None, None, note=f"no {SOURCES[name]} here")
+            if name in PENDING:
+                missing |= {"status": "PENDING MERGE", "note": "its branch has not merged"}
+            rows.append(missing)
+            continue
+        data, source, date = got
+        rows += [{**r, "source": source, "date": date} for r in build(data)]
+    return rows
+
+
+def render(rows: list[Row]) -> str:
+    """The Markdown table."""
+
+    def num(x: float | None) -> str:
+        return "-" if x is None else f"{x:.0f}" if x > 1 else f"{x:.3f}"
+
+    lines = [
+        "| Group | Metric | Value | 95% CI | n | Target | Status | Goal 0.93 | Source (date) | Note |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        span = "-" if r["lo"] is None else f"{r['lo']:.3f}-{r['hi']:.3f}"
+        source = f"{r['source']} ({r['date']})" if r.get("source") else "-"
+        lines.append(
+            f"| {r['group']} | {r['metric']} | {num(r['value'])} | {span} | "
+            f"{'-' if r['n'] is None else r['n']} | "
+            f"{'-' if r['target'] is None else r['target']} | {r['status']} | {r['goal'] or '-'} | {source} | "
+            f"{r['note']} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def run_corpus() -> None:
+    """Refresh the vulnerability benchmark (eval_corpus itself is unchanged)."""
+    import yaml
+
+    out = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "eval_corpus.py"), "--json", "--cache", str(CACHE)],
+        capture_output=True, text=True, cwd=ROOT,
+    )  # fmt: skip
+    data = json.loads(out.stdout)
+    spec = yaml.safe_load((ROOT / "eval" / "corpus.yaml").read_text())["repos"]
+    data["clean"] = [n for n, r in spec.items() if r.get("clean")]
+    write_result(ROOT / SOURCES["corpus"], data)
+
+
+def run_callgraph() -> None:
+    """Refresh the call-graph benchmark."""
+    import yaml
+    from eval_callgraph import EXTERNAL, measure
+    from eval_corpus import checkout
+
+    specs = yaml.safe_load((ROOT / "eval" / "corpus.yaml").read_text())["repos"]
+    repos = {"axiom": ROOT} | {n: checkout(n, specs[n], CACHE) for n in EXTERNAL}
+    out = {}
+    for name, path in repos.items():
+        result, sites, errors = measure(path.resolve())
+        out[name] = {
+            kind: {"edges": n, "tp": tp, "precision": p, "recall": r}
+            for kind, (n, tp, p, r) in result.items()
+        } | {"jedi_sites": sites, "jedi_errors": errors}
+    write_result(ROOT / SOURCES["callgraph"], {"repos": out})
+
+
+def summary(rows: list[Row], loaded: dict[str, Loaded | None], gaps: str) -> str:
+    """eval/SUMMARY.md."""
+    text = (
+        "<!-- Generated by scripts/eval_all.py; edit eval/GAPS.md for the backlog. -->\n"
+        "# AXIOM accuracy\n\nTargets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. "
+        "PASS needs n >= 30 and a 95% interval wholly at or above the target; "
+        "INSUFFICIENT means too few cases or a straddling interval. Proportions use Wilson "
+        "intervals, widened by a repository-cluster bootstrap.\n\n" + render(rows)
+    )
+    if cve := loaded.get("cve_rules"):
+        text += "\nCVE dataset filters:\n\n" + "".join(f"- {x}\n" for x in cve[0]["filters"])
+    return text + (f"\n{gaps}" if gaps else "")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--run", nargs="*", choices=("corpus", "callgraph"), default=[])
+    mode.add_argument("--check", action="store_true", help="diff, write nothing")
+    a = ap.parse_args(argv)
+    for name in a.run or []:
+        {"corpus": run_corpus, "callgraph": run_callgraph}[name]()
+    loaded = {n: load(n) for n in SOURCES}
+    rows = assemble(loaded)
+    gaps = ROOT / "eval" / "GAPS.md"
+    wanted = {
+        ROOT
+        / "eval"
+        / "SUMMARY.md": summary(
+            rows, loaded, gaps.read_text(encoding="utf-8") if gaps.exists() else ""
+        ),
+        ROOT / "eval" / "summary.json": json.dumps(rows, indent=1) + "\n",
+    }
+    if a.check:
+        stale = False
+        for path, text in wanted.items():
+            old = path.read_text(encoding="utf-8") if path.exists() else ""
+            diff = difflib.unified_diff(
+                old.splitlines(), text.splitlines(), str(path), "regenerated", lineterm=""
+            )
+            for line in diff:
+                stale = True
+                print(line)
+        return int(stale)
+    for path, text in wanted.items():
+        path.write_text(text, encoding="utf-8")
+    print(render(rows))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

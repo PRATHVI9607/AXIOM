@@ -1480,12 +1480,56 @@ def _apply(code: str, edits: list[Edit]) -> tuple[str, list[tuple[int, int, str]
 # ── Verification ──────────────────────────────────────────
 
 
-def _top_function(ctx: _Ctx, line: int) -> ast.FunctionDef | None:
-    """Top-level (sync) function whose span contains ``line``."""
-    for n in ctx.tree.body:
-        if isinstance(n, ast.FunctionDef) and n.lineno <= line <= (n.end_lineno or n.lineno):
-            return n
-    return None
+_AnyFunction = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+def _enclosing_function(ctx: _Ctx, line: int) -> tuple[_AnyFunction, str] | None:
+    """Innermost (async) function whose span contains ``line``, with its dotted name."""
+    found: tuple[_AnyFunction, str] | None = None
+    scope: list[str] = []
+    todo: list[ast.AST] = list(ctx.tree.body)
+    while todo:
+        n = todo.pop()
+        if not isinstance(n, ast.stmt | ast.excepthandler | ast.match_case):
+            continue
+        first, last = getattr(n, "lineno", None), getattr(n, "end_lineno", None)
+        if first is not None and not first <= line <= (last or first):
+            continue  # nothing under a statement that does not hold the line can hold it
+        if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            scope.append(n.name)
+            if not isinstance(n, ast.ClassDef):
+                found = n, ".".join(scope)
+        todo.extend(ast.iter_child_nodes(n))
+    return found
+
+
+def _string_lines(code: str) -> set[int]:
+    """1-based lines that continue a multi-line string: their indentation is part of the value."""
+    return {
+        line
+        for n in ast.walk(ast.parse(code))
+        if isinstance(n, ast.JoinedStr)
+        or (isinstance(n, ast.Constant) and isinstance(n.value, str | bytes))
+        for line in range(n.lineno + 1, (n.end_lineno or n.lineno) + 1)
+    }
+
+
+def _dedented(source: str, indent: str) -> str:
+    """A method or nested function moved to column zero, string contents untouched."""
+    lines = source.split("\n")
+    # parse under a dummy block: the indented source alone is not valid Python
+    keep = {n - 1 for n in _string_lines("if 1:\n" + source)} if indent else set()
+    return "\n".join(
+        x if i + 1 in keep else x.removeprefix(indent) for i, x in enumerate(lines, start=0)
+    )
+
+
+def _indented(source: str, indent: str) -> str:
+    """Inverse of :func:`_dedented`."""
+    keep = _string_lines(source) if indent else set()
+    return "\n".join(
+        x if i in keep or not x else indent + x for i, x in enumerate(source.split("\n"), start=1)
+    )
 
 
 def _top_ranges(ctx: _Ctx, body: list[ast.stmt] | None = None) -> list[tuple[int, int]]:
@@ -1896,7 +1940,7 @@ class PatchGenerator:
             if ctx is not None and f.edits:
                 self._attach_patch(ctx, f, cand, counts[f.pattern], (a, b))
             if ctx is not None and not cand.verified:
-                alt = self._llm_candidate(ctx, f, cand, counts[f.pattern], (a, b), llm)
+                alt, _ = self._llm_candidate(ctx, f, cand, counts[f.pattern], (a, b), llm)
                 if alt is not None:
                     cand = alt
             out.append(cand)
@@ -1937,10 +1981,12 @@ class PatchGenerator:
         """Opt-in differential check of a verified patch; a behaviour change un-verifies it."""
         if not cand.verified or not get_settings().property_checks or cand.test_results is None:
             return
-        fn = _top_function(ctx, f.line)
+        found = _enclosing_function(ctx, f.line)
         # Hash, eval, deserializer and secret fixes change behaviour on purpose: nothing to compare.
         same = f.pattern in _BEHAVIOUR_PRESERVING
-        result = property_check.check(ctx.code, patched, fn.name) if fn and same else "skipped"
+        # The dotted name: a method must never be judged by a module function of the same name
+        # (property_check skips what it cannot import and run, methods and coroutines included).
+        result = property_check.check(ctx.code, patched, found[1]) if found and same else "skipped"
         cand.test_results["property_check"] = result
         if result == "failed":
             cand.verified = False
@@ -1954,30 +2000,40 @@ class PatchGenerator:
         before: int,
         region: tuple[int, int],
         llm: _LlmState,
-    ) -> PatchCandidate | None:
+    ) -> tuple[PatchCandidate | None, str]:
         """Local-LLM rewrite of the enclosing function.
 
         Rejected unless it is one function with the original name and signature, compiles, drops
         the finding and adds no finding of any pattern. It is ``verified`` only when the opt-in
         property check also passed; otherwise it stays an unverified suggestion.
+        The second value says why there is no candidate ("" when there is one).
         """
-        fn = _top_function(ctx, f.line)
-        if fn is None or not llm_patch.enabled():
-            return None
+        found = _enclosing_function(ctx, f.line)
+        if found is None:
+            return None, "module level: no function to rewrite"
+        if not llm_patch.enabled():
+            return None, "LLM patches disabled"
+        fn = found[0]
         remaining = llm.deadline - time.monotonic()
-        if id(fn) in llm.tried or remaining <= 0:  # one call per function, bounded per file
-            return None
+        if id(fn) in llm.tried:  # one call per function
+            return None, "function already sent once (one call per function)"
+        if remaining <= 0:  # bounded per file
+            return None, "out of time for this file"
         llm.tried.add(id(fn))
         s, e = _top_ranges(ctx, [fn])[0]
-        new = llm_patch.suggest(f.pattern, f.description, ctx.code[s:e], timeout=remaining)
+        indent = ctx.code[s : s + fn.col_offset]
+        if indent.strip():  # `class A: def f(self): ...` on one line: no block to replace
+            return None, "one-line class definition"
+        source = _dedented(ctx.code[s:e], indent)
+        new = llm_patch.suggest(f.pattern, f.description, source, timeout=remaining)
         if new is None:
-            return None
+            return None, "no reply (error or timeout)"
         try:
             body = ast.parse(new).body
         except (SyntaxError, ValueError, RecursionError, MemoryError):
-            return None
+            return None, "reply is not Python"
         if len(body) != 1 or not _same_signature(fn, body[0]):
-            return None
+            return None, "not one function with the same name, signature and decorators"
         cand = PatchCandidate(**{**base.__dict__, "source": "llm"})
         fin = _Finding(
             f.pattern,
@@ -1985,18 +2041,21 @@ class PatchGenerator:
             f.end_line,
             f.confidence,
             f.description,
-            [Edit(s, e, new.rstrip("\n"))],
+            [Edit(s, e, _indented(new.rstrip("\n"), indent))],
         )
         self._attach_patch(ctx, fin, cand, before, region)
         checks = cand.test_results or {}
-        if not cand.patched_file or not all(checks.get(k) for k in _GATE_KEYS):
-            return None
-        if checks.get("property_check") == "failed" or _new_findings(ctx, cand.patched_file):
-            return None
+        failed = next((k for k in _GATE_KEYS if not checks.get(k)), None)
+        if failed or not cand.patched_file:
+            return None, f"gate {failed}" if failed else "edit did not apply"
+        if checks.get("property_check") == "failed":
+            return None, "property check failed"
+        if _new_findings(ctx, cand.patched_file):
+            return None, "introduces new finding"
         cand.verified = checks.get("property_check") == "passed"
         if not cand.verified:
             cand.description += " LLM suggestion: needs review (not verified)."
-        return cand
+        return cand, ""
 
     def apply_all(self, code: str, candidates: list[PatchCandidate]) -> str:
         """Apply every verified, non-overlapping candidate to ``code``; the result always compiles."""

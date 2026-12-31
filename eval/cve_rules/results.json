@@ -1,0 +1,1862 @@
+{
+ "date": "2026-12-31",
+ "axiom_commit": "45835d0",
+ "split": "test",
+ "listed": 206,
+ "repos": 111,
+ "snapshots": 205,
+ "functions": 350557,
+ "positives": 1127,
+ "positives_per_snapshot": 5.4975609756097565,
+ "base_rate": 0.0032148837421589072,
+ "roc_auc": {
+  "value": 0.7059347862780001,
+  "lo": 0.6734446236662043,
+  "hi": 0.7478609604332306
+ },
+ "pr_auc": {
+  "value": 0.010130527041327131,
+  "lo": 0.006381662756850083,
+  "hi": 0.01720392072657949
+ },
+ "gate_precision": {
+  "value": 0.030951297223486572,
+  "lo": 0.01417812766540578,
+  "hi": 0.05263157894736842,
+  "k": 68,
+  "n": 2197
+ },
+ "gate_recall": {
+  "value": 0.06033717834960071,
+  "lo": 0.026115069636544,
+  "hi": 0.10706737099171801,
+  "k": 68,
+  "n": 1127
+ },
+ "cwe_detection": {
+  "value": 0.19791666666666666,
+  "lo": 0.11578947368421053,
+  "hi": 0.2929430171277998,
+  "k": 19,
+  "n": 96,
+  "snapshots_without_covered_cwe": 117,
+  "by_class": {
+   "code_injection": {
+    "value": 0.3333333333333333,
+    "lo": 0.09090909090909091,
+    "hi": 0.7142857142857143,
+    "k": 3,
+    "n": 9,
+    "misses": [
+     "antonk52/lilconfig@2c68a1ab87 src/index.js:getOptions",
+     "dchester/jsonpath@b61111f07a lib/handlers.js:evaluate",
+     "dchester/jsonpath@491e2e01de lib/handlers.js:evaluate",
+     "mauriciopoppe/math-codegen@bf7de97c79 lib/CodeGenerator.js:getProperty",
+     "qwed-ai/qwed-verification@6066b68c0c src/qwed_new/api/main.py:verify_math",
+     "qwed-ai/qwed-verification@dc9d4db72c src/qwed_new/api/main.py:verify_math"
+    ]
+   },
+   "command_injection": {
+    "value": 0.3333333333333333,
+    "lo": 0.0,
+    "hi": 0.609382412602386,
+    "k": 4,
+    "n": 12,
+    "misses": [
+     "anthropics/claude-agent-sdk-python@347a1cb88d src/claude_agent_sdk/_internal/transport/subprocess_cli.py:_build_command",
+     "astropy/astropy@22057d37b1 astropy/coordinates/transformations.py:to_dot_graph",
+     "jonschlinkert/mixin-deep@90ee1fab37 index.js:copy",
+     "jonschlinkert/mixin-deep@8f464c8ce9 index.js:mixinDeep",
+     "kylefarris/clamscan@5f557c9708 index.js:_is_clamav_binary",
+     "rkesters/gnuplot@23671d4d3d src/index.ts:plot",
+     "sebhildebrandt/systeminformation@bad372e654 lib/util.js:sanitizeShellString",
+     "zcaceres/markdownify-mcp@a31204de05 src/Markdownify.ts:_markitdown"
+    ]
+   },
+   "deserialization": {
+    "value": 0.3333333333333333,
+    "lo": 0.0,
+    "hi": 0.8,
+    "k": 2,
+    "n": 6,
+    "misses": [
+     "keras-team/keras@61ac8c1e51 keras/src/layers/preprocessing/index_lookup.py:__init__",
+     "keras-team/keras@713172ab56 keras/src/legacy/saving/legacy_h5_format.py:load_model_from_hdf5",
+     "modelscope/ms-swift@cc47463bcd swift/llm/model/patcher.py:patch_mp_ddp",
+     "pytorch/pytorch@8d4b8a920a torch/serialization.py:load"
+    ]
+   },
+   "hardcoded_secret": {
+    "value": 0.0,
+    "lo": 0.0,
+    "hi": 0.6576280471103807,
+    "k": 0,
+    "n": 2,
+    "misses": [
+     "agenticmail/agenticmail@234b811e42 packages/api/src/routes/accounts.ts:GET /accounts/inactive",
+     "agenticmail/agenticmail@6c70c8254c packages/core/src/mail/sender.ts:constructor"
+    ]
+   },
+   "open_redirect": {
+    "value": 0.0,
+    "lo": 0.0,
+    "hi": 0.43449149475208104,
+    "k": 0,
+    "n": 5,
+    "misses": [
+     "amannn/next-intl@1c80b668aa packages/next-intl/src/middleware/utils.tsx:sanitizePathname",
+     "medialize/uri.js@88805fd3da src/URI.js:parse",
+     "node-fetch/node-fetch@1ef4b560a1 src/index.js:fetch",
+     "reflex-dev/reflex@ade12549f3 reflex/utils/codespaces.py:redirect_script",
+     "zopefoundation/products.pluggableauthservice@7eead06789 src/Products/PluggableAuthService/plugins/CookieAuthHelper.py:unauthorized"
+    ]
+   },
+   "path_traversal": {
+    "value": 0.15384615384615385,
+    "lo": 0.034482758620689655,
+    "hi": 0.33531584418313565,
+    "k": 4,
+    "n": 26,
+    "misses": [
+     "anthraxx/diffoscope@632a40828a diffoscope/comparators/utils/libarchive.py:get_member_names",
+     "codingjoe/django-s3file@68ccd2c621 s3file/forms.py:build_attrs",
+     "copier-org/copier@cb80a3ffc9 copier/_main.py:template_copy_root",
+     "copier-org/copier@3feea3b3ff copier/_main.py:_render_context",
+     "copier-org/copier@5413062eb1 copier/_main.py:_external_data",
+     "datamodel-code-generator/datamodel-code-generator@5e94b8f420 src/datamodel_code_generator/parser/protobuf.py:__enter__",
+     "elyin/gemini-bridge@8f3b85afd0 src/mcp_server.py:_resolve_path",
+     "geddy/geddy@2de63b68b3 lib/app/index.js:handleNoMatchedRoute",
+     "gruntjs/grunt@b0ec6e1242 lib/grunt/file.js:copy",
+     "gruntjs/grunt@aad3d4521c lib/grunt/file.js:copy",
+     "icip-cas/pptagent@418491a9a1 pptagent/apis.py:execute_actions",
+     "jarofghosts/glance@8cecfe9028 index.js:Glance",
+     "jarofghosts/glance@8cfd88e44e index.js:Glance$serveRequest",
+     "pypa/pip@10dfb6b900 src/pip/_internal/models/link.py:filename",
+     "secureauthcorp/impacket@99bd29e399 impacket/smbserver.py:computeNTLMv2",
+     "secureauthcorp/impacket@49c643bf66 impacket/smbserver.py:computeNTLMv2",
+     "tensorchord/envd@f576c92c1e envd/api/v0/install.py:python_packages",
+     "tony/django-docutils@274caaf14c src/django_docutils/lib/directives/code.py:run",
+     "tony/django-docutils@57fd751a10 src/django_docutils/lib/directives/code.py:run",
+     "vendure-ecommerce/vendure@e2ee0c4315 packages/asset-server-plugin/src/plugin.ts:generateTransformedImage",
+     "volcengine/openviking@46b3e76e28 openviking/storage/local_fs.py:import_ovpack",
+     "yuda-lyu/w-zip@d7039d034e src/m7z.mjs:unzip"
+    ]
+   },
+   "sql_injection": {
+    "value": 0.25,
+    "lo": 0.0,
+    "hi": 0.6993639475573634,
+    "k": 1,
+    "n": 4,
+    "misses": [
+     "agenticmail/agenticmail@6c70c8254c packages/core/src/mail/sender.ts:constructor",
+     "alerta/alerta@aeba85a37a alerta/database/backends/mongodb/utils.py:from_params",
+     "alerta/alerta@fdd52cd1ab alerta/database/backends/postgres/queryparser.py:parse"
+    ]
+   },
+   "ssrf": {
+    "value": 0.0,
+    "lo": 0.0,
+    "hi": 0.22810184305529166,
+    "k": 0,
+    "n": 13,
+    "misses": [
+     "contentful/contentful-mcp-server@fa7477ee48 packages/mcp-server/src/tools/register.ts:registerAllTools",
+     "dahlia/fedify@30f9cf4a17 runtime/docloader.ts:fetchDocumentLoader",
+     "dahlia/fedify@8be3c2038e src/webfinger/lookup.ts:lookupWebFinger",
+     "dahlia/fedify@c641e97608 runtime/docloader.ts:fetchDocumentLoader",
+     "dahlia/fedify@e921134dd5 src/webfinger/lookup.ts:lookupWebFinger",
+     "davidjurgens/potato@4e6f4d8c4a potato/server_utils/url_guard.py:validate_url",
+     "dmunozv04/isponsorblocktv@7d315115f4 src/iSponsorBlockTV/dial_client.py:__init__",
+     "ethereum/web3.py@b1c57bb0a1 web3/_utils/module_testing/module_testing_utils.py:mock_offchain_lookup_request_response",
+     "kozea/cairosvg@12d31c653c cairosvg/__main__.py:main",
+     "keras-team/keras@61ac8c1e51 keras/src/layers/preprocessing/index_lookup.py:__init__",
+     "tony/django-docutils@274caaf14c src/django_docutils/lib/directives/code.py:run",
+     "tony/django-docutils@57fd751a10 src/django_docutils/lib/directives/code.py:run",
+     "zcaceres/markdownify-mcp@0284aa8f34 src/server.ts:createServer"
+    ]
+   },
+   "ssti": {
+    "value": 0.0,
+    "lo": 0.0,
+    "hi": 0.7934567085261071,
+    "k": 0,
+    "n": 1,
+    "misses": [
+     "pallets/jinja@90457bbf33 src/jinja2/filters.py:do_attr"
+    ]
+   },
+   "verify_disabled": {
+    "value": 0.0,
+    "lo": 0.0,
+    "hi": 0.7934567085261071,
+    "k": 0,
+    "n": 1,
+    "misses": [
+     "sass/node-sass@0a21792803 scripts/util/downloadoptions.js:exports"
+    ]
+   },
+   "xss": {
+    "value": 0.29411764705882354,
+    "lo": 0.1111111111111111,
+    "hi": 0.5313353332621391,
+    "k": 5,
+    "n": 17,
+    "misses": [
+     "archivebox/archivebox@a6548df8d0 archivebox/core/host_utils.py:get_admin_host",
+     "apache/echarts@1e39b00eed src/chart/lines/LinesSeries.ts:formatTooltip",
+     "basecamp/trix@1a5c68a14d src/trix/models/html_parser.js:parseTrixDataAttribute",
+     "clevertap/clevertap-web-sdk@84695b726a src/modules/notification.js:#handleNotificationRegistration",
+     "clevertap/clevertap-web-sdk@766f75f0c9 src/modules/notification.js:#handleNotificationRegistration",
+     "django-cms/djangocms-attributes-field@fe68d29ab7 djangocms_attributes_field/fields.py:__init__",
+     "jarofghosts/glance@cdc68bb68d index.js:Glance$start",
+     "marcbachmann/node-html-pdf@c12d697777 lib/pdf.js:PDF",
+     "nextauthjs/next-auth@ae834f1e08 packages/next-auth/src/core/init.ts:init",
+     "roundup-tracker/roundup@860e3c8d07 roundup/cgi/client.py:inner_main",
+     "tony/django-docutils@274caaf14c src/django_docutils/lib/directives/code.py:run",
+     "tony/django-docutils@57fd751a10 src/django_docutils/lib/directives/code.py:run"
+    ]
+   }
+  }
+ },
+ "single_function_fixes": {
+  "snapshots": 83,
+  "roc_auc": {
+   "value": 0.740388496993154,
+   "lo": 0.6742021782391237,
+   "hi": 0.7971415118768845
+  },
+  "cwe_detection": {
+   "value": 0.03333333333333333,
+   "lo": 0.0,
+   "hi": 0.16670751396958874,
+   "k": 1,
+   "n": 30,
+   "snapshots_without_covered_cwe": 54,
+   "by_class": {
+    "code_injection": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.6576280471103807,
+     "k": 0,
+     "n": 2,
+     "misses": [
+      "dchester/jsonpath@b61111f07a lib/handlers.js:evaluate",
+      "dchester/jsonpath@491e2e01de lib/handlers.js:evaluate"
+     ]
+    },
+    "command_injection": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.3903430336530645,
+     "k": 0,
+     "n": 6,
+     "misses": [
+      "anthropics/claude-agent-sdk-python@347a1cb88d src/claude_agent_sdk/_internal/transport/subprocess_cli.py:_build_command",
+      "astropy/astropy@22057d37b1 astropy/coordinates/transformations.py:to_dot_graph",
+      "jonschlinkert/mixin-deep@90ee1fab37 index.js:copy",
+      "kylefarris/clamscan@5f557c9708 index.js:_is_clamav_binary",
+      "rkesters/gnuplot@23671d4d3d src/index.ts:plot",
+      "sebhildebrandt/systeminformation@bad372e654 lib/util.js:sanitizeShellString"
+     ]
+    },
+    "hardcoded_secret": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071,
+     "k": 0,
+     "n": 1,
+     "misses": [
+      "agenticmail/agenticmail@6c70c8254c packages/core/src/mail/sender.ts:constructor"
+     ]
+    },
+    "open_redirect": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.43449149475208104,
+     "k": 0,
+     "n": 5,
+     "misses": [
+      "amannn/next-intl@1c80b668aa packages/next-intl/src/middleware/utils.tsx:sanitizePathname",
+      "medialize/uri.js@88805fd3da src/URI.js:parse",
+      "node-fetch/node-fetch@1ef4b560a1 src/index.js:fetch",
+      "reflex-dev/reflex@ade12549f3 reflex/utils/codespaces.py:redirect_script",
+      "zopefoundation/products.pluggableauthservice@7eead06789 src/Products/PluggableAuthService/plugins/CookieAuthHelper.py:unauthorized"
+     ]
+    },
+    "path_traversal": {
+     "value": 0.16666666666666666,
+     "lo": 0.0,
+     "hi": 0.563509436563646,
+     "k": 1,
+     "n": 6,
+     "misses": [
+      "copier-org/copier@cb80a3ffc9 copier/_main.py:template_copy_root",
+      "geddy/geddy@2de63b68b3 lib/app/index.js:handleNoMatchedRoute",
+      "gruntjs/grunt@aad3d4521c lib/grunt/file.js:copy",
+      "jarofghosts/glance@8cfd88e44e index.js:Glance$serveRequest",
+      "volcengine/openviking@46b3e76e28 openviking/storage/local_fs.py:import_ovpack"
+     ]
+    },
+    "sql_injection": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071,
+     "k": 0,
+     "n": 1,
+     "misses": [
+      "agenticmail/agenticmail@6c70c8254c packages/core/src/mail/sender.ts:constructor"
+     ]
+    },
+    "ssrf": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.5615060804490177,
+     "k": 0,
+     "n": 3,
+     "misses": [
+      "dahlia/fedify@8be3c2038e src/webfinger/lookup.ts:lookupWebFinger",
+      "dahlia/fedify@e921134dd5 src/webfinger/lookup.ts:lookupWebFinger",
+      "zcaceres/markdownify-mcp@0284aa8f34 src/server.ts:createServer"
+     ]
+    },
+    "ssti": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071,
+     "k": 0,
+     "n": 1,
+     "misses": [
+      "pallets/jinja@90457bbf33 src/jinja2/filters.py:do_attr"
+     ]
+    },
+    "verify_disabled": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071,
+     "k": 0,
+     "n": 1,
+     "misses": [
+      "sass/node-sass@0a21792803 scripts/util/downloadoptions.js:exports"
+     ]
+    },
+    "xss": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.48990002040399916,
+     "k": 0,
+     "n": 4,
+     "misses": [
+      "apache/echarts@1e39b00eed src/chart/lines/LinesSeries.ts:formatTooltip",
+      "basecamp/trix@1a5c68a14d src/trix/models/html_parser.js:parseTrixDataAttribute",
+      "marcbachmann/node-html-pdf@c12d697777 lib/pdf.js:PDF",
+      "roundup-tracker/roundup@860e3c8d07 roundup/cgi/client.py:inner_main"
+     ]
+    }
+   }
+  }
+ },
+ "filters": [
+  "snapshots with more than 3000 source files are dropped",
+  "fixes changing more than 20 source files are dropped",
+  "files with a line over 5000 characters (minified) or over MAX_FILE_BYTES are skipped",
+  "tests, vendored directories and *.min.js are skipped; Python, JavaScript, TypeScript only",
+  "a snapshot needs at least one changed function"
+ ],
+ "commits": [
+  {
+   "repo": "abhinavsingh/proxy.py",
+   "commit": "bff171ec26d826ae1d22d2466eaf9d8bdbf059d3",
+   "cwe": [
+    "CWE-287",
+    "CWE-480",
+    "CWE-697"
+   ]
+  },
+  {
+   "repo": "actualbudget/actual",
+   "commit": "9966c024cb75f57943193cac8e42f401efed9d08",
+   "cwe": [
+    "CWE-862"
+   ]
+  },
+  {
+   "repo": "actualbudget/actual",
+   "commit": "18072e1d8b5281db43ded8b21433ee177bae9dfa",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "actualbudget/actual",
+   "commit": "97482a082d502887ef22514b93e35e4c67f4f30f",
+   "cwe": [
+    "CWE-209",
+    "CWE-215",
+    "CWE-219"
+   ]
+  },
+  {
+   "repo": "agenticmail/agenticmail",
+   "commit": "234b811e426a0743170f3b10bc43419d64330155",
+   "cwe": [
+    "CWE-20",
+    "CWE-284",
+    "CWE-319",
+    "CWE-798",
+    "CWE-89"
+   ]
+  },
+  {
+   "repo": "agenticmail/agenticmail",
+   "commit": "7d1791da7c8c8bd4e70d7081db48e18ab55f6736",
+   "cwe": [
+    "CWE-306"
+   ]
+  },
+  {
+   "repo": "agenticmail/agenticmail",
+   "commit": "6c70c8254c906f823392d7f5ccee88a5481e7731",
+   "cwe": [
+    "CWE-20",
+    "CWE-284",
+    "CWE-319",
+    "CWE-798",
+    "CWE-89"
+   ]
+  },
+  {
+   "repo": "akshudev/pheonixappapi",
+   "commit": "0937419e323f5ea9013d43dc1b82fef9d7e05044",
+   "cwe": [
+    "CWE-323"
+   ]
+  },
+  {
+   "repo": "alerta/alerta",
+   "commit": "2bfa31779a4c9df2fa68fa4d0c5c909698c5ef65",
+   "cwe": [
+    "CWE-287"
+   ]
+  },
+  {
+   "repo": "alerta/alerta",
+   "commit": "aeba85a37a09e5769a7a2da56481aa979ff99a00",
+   "cwe": [
+    "CWE-89"
+   ]
+  },
+  {
+   "repo": "alerta/alerta",
+   "commit": "fdd52cd1abad8d02d1dfb8ecdcdbb43b6af3b883",
+   "cwe": [
+    "CWE-89"
+   ]
+  },
+  {
+   "repo": "algorythm-dylan/httpserv",
+   "commit": "bcfe9d4316c2b59aab3a64a38905376026888735",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "alvarotrigo/fullpage.js",
+   "commit": "bf62492a22e5d296e63c3ed918a42fc5645a0d48",
+   "cwe": [
+    "CWE-1321"
+   ]
+  },
+  {
+   "repo": "alvarotrigo/fullpage.js",
+   "commit": "e7a5db42711700c8a584e61b5e532a64039fe92b",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "amannn/next-intl",
+   "commit": "1c80b668aa6d853f470319eec10a3f61e78a70e6",
+   "cwe": [
+    "CWE-601"
+   ]
+  },
+  {
+   "repo": "amiable-dev/llm-council",
+   "commit": "64188d47c4238819a33f2f5c5d9addba264b1d1d",
+   "cwe": [
+    "CWE-200"
+   ]
+  },
+  {
+   "repo": "amiable-dev/llm-council",
+   "commit": "548d5f0b70175c8e1250e35bf8e5f29693bc3536",
+   "cwe": [
+    "CWE-200"
+   ]
+  },
+  {
+   "repo": "anthraxx/diffoscope",
+   "commit": "632a40828a54b399787c25e7fa243f732aef7e05",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "anthropics/claude-agent-sdk-python",
+   "commit": "347a1cb88d7652199399db1b7f914e0a459a6662",
+   "cwe": [
+    "CWE-20",
+    "CWE-78",
+    "CWE-88"
+   ]
+  },
+  {
+   "repo": "antonk52/lilconfig",
+   "commit": "2c68a1ab8764fc74acc46771e1ad39ab07a9b0a7",
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "repo": "apache/echarts",
+   "commit": "1e39b00eedda0e4a0b048e099c0e13ce7149d90f",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "apache/fory",
+   "commit": "379b948ecae5c3b849e5bdb3997978c9a163e40b",
+   "cwe": [
+    "CWE-502"
+   ]
+  },
+  {
+   "repo": "archivebox/archivebox",
+   "commit": "a6548df8d0aae1d3d326deb1191b128232708166",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "arjunsharda/passeo",
+   "commit": "8caa798b6bc4647dca59b2376204b6dc6176361a",
+   "cwe": [
+    "CWE-338"
+   ]
+  },
+  {
+   "repo": "armurox/loggingredactor",
+   "commit": "361a528e56437b9c269e69f3863de4b3e568391b",
+   "cwe": [
+    "CWE-532"
+   ]
+  },
+  {
+   "repo": "astropy/astropy",
+   "commit": "22057d37b1313f5f5a9b5783df0a091d978dccb5",
+   "cwe": [
+    "CWE-74",
+    "CWE-77"
+   ]
+  },
+  {
+   "repo": "avwo/whistle",
+   "commit": "d1b8ca275dc4e453bd2efed392c0fd4b92f73cdf",
+   "cwe": [
+    "CWE-352"
+   ]
+  },
+  {
+   "repo": "avwo/whistle",
+   "commit": "777bcf69bae2972aa7138a158c91619185653cf5",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "basecamp/trix",
+   "commit": "1a5c68a14d48421fc368e30026f4a7918028b7ad",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "basecamp/trix",
+   "commit": "7656f578af0d03141a72a9d27cb3692e6947dae6",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "bbangert/beaker",
+   "commit": "91becae76101cf87ce8cbfabe3af2622fc328fe5",
+   "cwe": [
+    "CWE-326"
+   ]
+  },
+  {
+   "repo": "benhmoore/knwl",
+   "commit": "88aa966b1415a167c7c91b70053b72c7762c1cc0",
+   "cwe": [
+    "CWE-1333"
+   ]
+  },
+  {
+   "repo": "blakeembrey/js-template",
+   "commit": "b8d9aa999e464816c6cfb14acd1ad0f5d1e335aa",
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "repo": "chofstede/ansible_jailexec",
+   "commit": "6e80eecb2db7aebd1258fded6ae5c3aba1dd4123",
+   "cwe": [
+    "CWE-59"
+   ]
+  },
+  {
+   "repo": "clevertap/clevertap-web-sdk",
+   "commit": "84695b726a751614ddc3a4f71382c239c5833e03",
+   "cwe": [
+    "CWE-346",
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "clevertap/clevertap-web-sdk",
+   "commit": "766f75f0c9082a27eb0b59c9fa4b0d9b19ba3d10",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "codingjoe/django-s3file",
+   "commit": "68ccd2c621a40eb66fdd6af2be9d5fcc9c373318",
+   "cwe": [
+    "CWE-22",
+    "CWE-96"
+   ]
+  },
+  {
+   "repo": "contentful/contentful-mcp-server",
+   "commit": "fa7477ee48515f4248bc91a025eab0ca83423fe0",
+   "cwe": [
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "copier-org/copier",
+   "commit": "cb80a3ffc9c3787de3ed837e04ca29a0ff8ca3df",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "copier-org/copier",
+   "commit": "3feea3b3ff3c20d80cbb16a2f3b9567ffc5606d1",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "copier-org/copier",
+   "commit": "b3a7b3772d17cf0e7a4481978188c9f536c8d8f6",
+   "cwe": [
+    "CWE-61"
+   ]
+  },
+  {
+   "repo": "copier-org/copier",
+   "commit": "5413062eb17b73dc885f5e645cdc161e69ef641b",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "dahlia/fedify",
+   "commit": "30f9cf4a175704a04c874f3ea88414c5f1e00b28",
+   "cwe": [
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "dahlia/fedify",
+   "commit": "8be3c2038eebf4ae12481683a1e809b314be3151",
+   "cwe": [
+    "CWE-835",
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "dahlia/fedify",
+   "commit": "c641e976089dd913f649889c1bfb016df04e86ba",
+   "cwe": [
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "dahlia/fedify",
+   "commit": "e921134dd5097586e4563ea80b9e8d1b5460a645",
+   "cwe": [
+    "CWE-835",
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "damianvtran/local-operator",
+   "commit": "29fc4c68a3ed1d238b8abf6b6a6136a3361416a5",
+   "cwe": [
+    "CWE-200",
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "datamodel-code-generator/datamodel-code-generator",
+   "commit": "5e94b8f4203198798ec66b8e48217f70af69a0dc",
+   "cwe": [
+    "CWE-22",
+    "CWE-73"
+   ]
+  },
+  {
+   "repo": "davidjurgens/potato",
+   "commit": "4e6f4d8c4a2160cdea6cafe0c0ec58badc4ce18d",
+   "cwe": [
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "dchester/jsonpath",
+   "commit": "9631412641b7095f86840a7a45b5b3afc68b0fcb",
+   "cwe": [
+    "CWE-1321"
+   ]
+  },
+  {
+   "repo": "dchester/jsonpath",
+   "commit": "b61111f07ac1a8d0f3133b5fc51438ecb76a6c39",
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "repo": "dchester/jsonpath",
+   "commit": "491e2e01de2ff13f7d95e87eb2be726edbf4225f",
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "repo": "deepstreamio/deepstream.io",
+   "commit": "54b8e2958a98df444b5b5d9a66e22872afd84e44",
+   "cwe": [
+    "CWE-1321"
+   ]
+  },
+  {
+   "repo": "designcomputer/mysql_mcp_server",
+   "commit": "a96549f4a4d65443fd6e9c7f2324fba9a5c80a82",
+   "cwe": [
+    "CWE-122"
+   ]
+  },
+  {
+   "repo": "designcomputer/mysql_mcp_server",
+   "commit": "080bef9a96d625ce0dfbde573a08b93497871981",
+   "cwe": [
+    "CWE-74"
+   ]
+  },
+  {
+   "repo": "diegohaz/bodymen",
+   "commit": "5d52e8cf360410ee697afd90937e6042c3a8653b",
+   "cwe": [
+    "CWE-74"
+   ]
+  },
+  {
+   "repo": "django-cms/djangocms-attributes-field",
+   "commit": "fe68d29ab78db5885bc31b67cf0537f1f02b33ad",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "dmunozv04/isponsorblocktv",
+   "commit": "7d315115f41523632588fb0b22d46d85807172b7",
+   "cwe": [
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "eflexsystems/node-samba-client",
+   "commit": "5bc3bbad9b8d02243bc861a11ec73f788fbb1235",
+   "cwe": [
+    "CWE-74",
+    "CWE-77",
+    "CWE-78"
+   ]
+  },
+  {
+   "repo": "element-hq/synapse",
+   "commit": "7069636c2d6d1ef2022287addf3ed8b919ef2740",
+   "cwe": [
+    "CWE-1287"
+   ]
+  },
+  {
+   "repo": "element-hq/synapse",
+   "commit": "55b0aa847a61774b6a3acdc4b177a20dc019f01a",
+   "cwe": [
+    "CWE-770"
+   ]
+  },
+  {
+   "repo": "element-hq/synapse",
+   "commit": "2277df2a1eb685f85040ef98fa21d41aa4cdd389",
+   "cwe": [
+    "CWE-20"
+   ]
+  },
+  {
+   "repo": "element-hq/synapse",
+   "commit": "26aaaf9e48fff80cf67a20c691c75d670034b3c1",
+   "cwe": [
+    "CWE-1287"
+   ]
+  },
+  {
+   "repo": "elyin/gemini-bridge",
+   "commit": "8f3b85afd02b692c4bc974b5176e12fb277ea801",
+   "cwe": [
+    "CWE-200",
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "ethereum/web3.py",
+   "commit": "b1c57bb0a124359c9902daaefab4d8af7c3c4c1e",
+   "cwe": [
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "fb55/domutils",
+   "commit": "2c13c4f8db7838447659608e876099a8d1a28181",
+   "cwe": [
+    "CWE-407"
+   ]
+  },
+  {
+   "repo": "fb55/domutils",
+   "commit": "2c9cac0f3f6905cd91277b82493f1b13d921a1eb",
+   "cwe": [
+    "CWE-407"
+   ]
+  },
+  {
+   "repo": "fb55/domutils",
+   "commit": "687bf59247f6929ee3ec86fac95dd26dcb28a017",
+   "cwe": [
+    "CWE-674"
+   ]
+  },
+  {
+   "repo": "fb55/domutils",
+   "commit": "ac3ba78ab40b6d7627e3d33fc684ab9719626782",
+   "cwe": [
+    "CWE-674"
+   ]
+  },
+  {
+   "repo": "flitto/express-param",
+   "commit": "db94f7391ad0a16dcfcba8b9be1af385b25c42db",
+   "cwe": [
+    "CWE-235"
+   ]
+  },
+  {
+   "repo": "geddy/geddy",
+   "commit": "2de63b68b3aa6c08848f261ace550a37959ef231",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "gruntjs/grunt",
+   "commit": "e350cea1724eb3476464561a380fb6a64e61e4e7",
+   "cwe": [
+    "CWE-1188"
+   ]
+  },
+  {
+   "repo": "gruntjs/grunt",
+   "commit": "58016ffac5ed9338b63ecc2a63710f5027362bae",
+   "cwe": [
+    "CWE-367"
+   ]
+  },
+  {
+   "repo": "gruntjs/grunt",
+   "commit": "b0ec6e12426fc8d5720dee1702f6a67455c5986c",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "gruntjs/grunt",
+   "commit": "aad3d4521c3098fb255fb2db8f2e1d691a033665",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "honojs/middleware",
+   "commit": "b37765f40b7bddb1d8fce39573b085222dea58c1",
+   "cwe": [
+    "CWE-1275",
+    "CWE-352"
+   ]
+  },
+  {
+   "repo": "icip-cas/pptagent",
+   "commit": "418491a9a1c02d9d93194b5973bb58df35cf9d00",
+   "cwe": [
+    "CWE-22",
+    "CWE-95"
+   ]
+  },
+  {
+   "repo": "jamesturk/django-markupfield",
+   "commit": "b45734ea1d206abc1ed2a90bdc779708066d49f3",
+   "cwe": [
+    "CWE-200"
+   ]
+  },
+  {
+   "repo": "jarofghosts/glance",
+   "commit": "cdc68bb68d785343ddb829f1adc130cdd6169533",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "jarofghosts/glance",
+   "commit": "8cecfe90286e0c45a5494067f1b592d0ccfeabac",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "jarofghosts/glance",
+   "commit": "8cfd88e44ebd3f07e3a2eaf376a3e758b6c4ca19",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "jonschlinkert/mixin-deep",
+   "commit": "90ee1fab375fccfd9b926df718243339b4976d50",
+   "cwe": [
+    "CWE-88"
+   ]
+  },
+  {
+   "repo": "jonschlinkert/mixin-deep",
+   "commit": "8f464c8ce9761a8c9c2b3457eaeee9d404fa7af9",
+   "cwe": [
+    "CWE-88"
+   ]
+  },
+  {
+   "repo": "jonschlinkert/mixin-deep",
+   "commit": "578b0bc5e74e14de9ef4975f504dc698796bdf9c",
+   "cwe": [
+    "CWE-20",
+    "CWE-471"
+   ]
+  },
+  {
+   "repo": "jupyterhub/oauthenticator",
+   "commit": "5246b09675501b09fb6ed64022099b7644812f60",
+   "cwe": [
+    "CWE-285"
+   ]
+  },
+  {
+   "repo": "jupyterhub/oauthenticator",
+   "commit": "5cd2d1816f90dc5c946e6e38fd2d0ba535624c5c",
+   "cwe": [
+    "CWE-639"
+   ]
+  },
+  {
+   "repo": "jupyterhub/oauthenticator",
+   "commit": "d1aea05fa89f2beae15ab0fa0b0d071030f79654",
+   "cwe": [
+    "CWE-863"
+   ]
+  },
+  {
+   "repo": "keras-team/keras",
+   "commit": "61ac8c1e51862c471dee7b49029c356f55531487",
+   "cwe": [
+    "CWE-502",
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "keras-team/keras",
+   "commit": "8a37f9dadd8e23fa4ee3f537eeb6413e75d12553",
+   "cwe": [
+    "CWE-200",
+    "CWE-73"
+   ]
+  },
+  {
+   "repo": "keras-team/keras",
+   "commit": "713172ab56b864e59e2aa79b1a51b0e728bba858",
+   "cwe": [
+    "CWE-502"
+   ]
+  },
+  {
+   "repo": "keras-team/keras",
+   "commit": "d5a88bdb137c0d3039b8f4bbbe8c7099925cc10c",
+   "cwe": [
+    "CWE-73"
+   ]
+  },
+  {
+   "repo": "kobezzza/collection",
+   "commit": "d3d937645f62f37d3115d6aa90bb510fd856e6a2",
+   "cwe": [
+    "CWE-1321"
+   ]
+  },
+  {
+   "repo": "kotti/kotti",
+   "commit": "69d3c8a5d7203ddaec5ced5901acf87baddd76be",
+   "cwe": [
+    "CWE-352"
+   ]
+  },
+  {
+   "repo": "kozea/cairosvg",
+   "commit": "cfc9175e590531d90384aa88845052de53d94bf3",
+   "cwe": [
+    "CWE-400"
+   ]
+  },
+  {
+   "repo": "kozea/cairosvg",
+   "commit": "6dde8685ed3f19837767bce7a13a5491e3d0e0bf",
+   "cwe": [
+    "CWE-400"
+   ]
+  },
+  {
+   "repo": "kozea/cairosvg",
+   "commit": "12d31c653c0254fa9d9853f66b04ea46e7397255",
+   "cwe": [
+    "CWE-20",
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "kozea/cairosvg",
+   "commit": "a4d585eb374724b79676e9cceaa9e9a1a4358565",
+   "cwe": [
+    "CWE-407"
+   ]
+  },
+  {
+   "repo": "kylefarris/clamscan",
+   "commit": "5f557c970817fe8c578ec3f7ad3bcbcef4cf5538",
+   "cwe": [
+    "CWE-74",
+    "CWE-78"
+   ]
+  },
+  {
+   "repo": "latchset/jwcrypto",
+   "commit": "90477a3b6e73da69740e00b8161f53fea19b831f",
+   "cwe": [
+    "CWE-770"
+   ]
+  },
+  {
+   "repo": "latchset/jwcrypto",
+   "commit": "d2655d370586cb830e49acfb450f87598da60be8",
+   "cwe": [
+    "CWE-400"
+   ]
+  },
+  {
+   "repo": "latchset/jwcrypto",
+   "commit": "f4e912f83cb578e2cd47f8a9398bf15f680bf558",
+   "cwe": []
+  },
+  {
+   "repo": "legrandin/pycryptodome",
+   "commit": "0deea1bfe1489e8c80d2053bbb06a1aa0b181ebd",
+   "cwe": [
+    "CWE-203"
+   ]
+  },
+  {
+   "repo": "locize/locize",
+   "commit": "d006b75fadb8e8ab77b023e462850fc6e9170735",
+   "cwe": [
+    "CWE-346",
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "mafintosh/dns-packet",
+   "commit": "25f15dd0fedc53688b25fd053ebbdffe3d5c1c56",
+   "cwe": [
+    "CWE-200",
+    "CWE-908"
+   ]
+  },
+  {
+   "repo": "mafintosh/dns-packet",
+   "commit": "0d0d593f8df4e2712c43957a6c62e95047f12b2d",
+   "cwe": [
+    "CWE-200",
+    "CWE-908"
+   ]
+  },
+  {
+   "repo": "marcbachmann/node-html-pdf",
+   "commit": "c12d6977778014139183c9f8da7579fd7ac65362",
+   "cwe": [
+    "CWE-200",
+    "CWE-668",
+    "CWE-73",
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "mauriciopoppe/math-codegen",
+   "commit": "bf7de97c7983306c0da7c2241a291526a7b25dec",
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "repo": "mauriciopoppe/math-codegen",
+   "commit": "4bb52d3030683362b3559ee8dd91350555a05f6b",
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "repo": "medialize/uri.js",
+   "commit": "b02bf037c99ac9316b77ff8bfd840e90becf1155",
+   "cwe": [
+    "CWE-20"
+   ]
+  },
+  {
+   "repo": "medialize/uri.js",
+   "commit": "88805fd3da03bd7a5e60947adb49d182011f1277",
+   "cwe": [
+    "CWE-115",
+    "CWE-601"
+   ]
+  },
+  {
+   "repo": "medialize/uri.js",
+   "commit": "b0c9796aa1a95a85f40924fb18b1e5da3dc8ffae",
+   "cwe": [
+    "CWE-20"
+   ]
+  },
+  {
+   "repo": "medialize/uri.js",
+   "commit": "6ea641cc8648b025ed5f30b090c2abd4d1a5249f",
+   "cwe": [
+    "CWE-639"
+   ]
+  },
+  {
+   "repo": "modelscope/ms-swift",
+   "commit": "27426a6431759a82e2a1c98344b425f90be17e07",
+   "cwe": [
+    "CWE-327"
+   ]
+  },
+  {
+   "repo": "modelscope/ms-swift",
+   "commit": "cc47463bcd25a8720437cf945130f43052eec5e4",
+   "cwe": [
+    "CWE-502"
+   ]
+  },
+  {
+   "repo": "modelscope/ms-swift",
+   "commit": "32f09e9b0a44f19d44210e2b5b47c58ab01740e1",
+   "cwe": [
+    "CWE-117"
+   ]
+  },
+  {
+   "repo": "mondeja/mkdocs-include-markdown-plugin",
+   "commit": "7466d67aa0de8ffbc427204ad2475fed07678915",
+   "cwe": [
+    "CWE-20"
+   ]
+  },
+  {
+   "repo": "nextauthjs/next-auth",
+   "commit": "d008b9b764bf4b322a87e1822d1dda7789258d8f",
+   "cwe": [
+    "CWE-285",
+    "CWE-636"
+   ]
+  },
+  {
+   "repo": "nextauthjs/next-auth",
+   "commit": "a63eee12a1a20cb35209e44195b097868517b9a0",
+   "cwe": [
+    "CWE-180"
+   ]
+  },
+  {
+   "repo": "nextauthjs/next-auth",
+   "commit": "5bca2399a79ba8d116ca5179b4b1ebcd152e7f05",
+   "cwe": [
+    "CWE-20",
+    "CWE-345",
+    "CWE-346",
+    "CWE-940"
+   ]
+  },
+  {
+   "repo": "nextauthjs/next-auth",
+   "commit": "ae834f1e08a4a9915665eecb9479c74c6b039c9c",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "nfrasser/linkifyjs",
+   "commit": "931d3e28b68951b8f898ea4d6504696346b485b0",
+   "cwe": [
+    "CWE-1321"
+   ]
+  },
+  {
+   "repo": "nicolas-van/modern-async",
+   "commit": "0010d28de1b15d51db3976080e26357fa7144436",
+   "cwe": [
+    "CWE-400",
+    "CWE-770"
+   ]
+  },
+  {
+   "repo": "node-fetch/node-fetch",
+   "commit": "eaff0094c4dfdd5b78711a8c4f1b61e33d282072",
+   "cwe": [
+    "CWE-20",
+    "CWE-770"
+   ]
+  },
+  {
+   "repo": "node-fetch/node-fetch",
+   "commit": "1ef4b560a17e644a02a3bfdea7631ffeee578b35",
+   "cwe": [
+    "CWE-173",
+    "CWE-200",
+    "CWE-601"
+   ]
+  },
+  {
+   "repo": "node-fetch/node-fetch",
+   "commit": "28802387292baee467e042e168d92597b5bbbe3d",
+   "cwe": [
+    "CWE-1333",
+    "CWE-400"
+   ]
+  },
+  {
+   "repo": "nodeca/probe-image-size",
+   "commit": "60cc96ac0b671e79e328213d0a8e831312b09e84",
+   "cwe": [
+    "CWE-1333",
+    "CWE-400"
+   ]
+  },
+  {
+   "repo": "nodeca/probe-image-size",
+   "commit": "c032aefabdecf5cb50548ab9ba175db56353078f",
+   "cwe": [
+    "CWE-1333",
+    "CWE-400"
+   ]
+  },
+  {
+   "repo": "nodeca/probe-image-size",
+   "commit": "2d37c88f56c2fa3948f383beb16c67c95ef09eee",
+   "cwe": [
+    "CWE-770"
+   ]
+  },
+  {
+   "repo": "octokit/plugin-paginate-rest.js",
+   "commit": "bb6c4f945d8023902cf387391d2b2209261044ab",
+   "cwe": [
+    "CWE-1333"
+   ]
+  },
+  {
+   "repo": "openstack/glance",
+   "commit": "eb99e45829a1b4c93db5692bdbf636a86faa56c4",
+   "cwe": [
+    "CWE-200"
+   ]
+  },
+  {
+   "repo": "openstack/glance",
+   "commit": "e96273112b5b5da58d970796b7cfce04c5030a89",
+   "cwe": [
+    "CWE-200"
+   ]
+  },
+  {
+   "repo": "openstack/glance",
+   "commit": "efd7e75b1f419a52c7103c7840e24af8e5deb29d",
+   "cwe": []
+  },
+  {
+   "repo": "openstack/glance",
+   "commit": "31a4d1852a0c27bac5757c192f300f051229a312",
+   "cwe": []
+  },
+  {
+   "repo": "pallets/jinja",
+   "commit": "48b0687e05a5466a91cd5812d604fa37ad0943b4",
+   "cwe": [
+    "CWE-693"
+   ]
+  },
+  {
+   "repo": "pallets/jinja",
+   "commit": "90457bbf33b8662926ae65cdde4c4c32e756e403",
+   "cwe": [
+    "CWE-1336"
+   ]
+  },
+  {
+   "repo": "pallets/jinja",
+   "commit": "15ef8f09b659f9100610583938005a7a10472d4d",
+   "cwe": [
+    "CWE-400"
+   ]
+  },
+  {
+   "repo": "pallets/jinja",
+   "commit": "767b23617628419ae3709ccfb02f9602ae9fe51f",
+   "cwe": [
+    "CWE-150"
+   ]
+  },
+  {
+   "repo": "plone/plone.app.event",
+   "commit": "1e3c83c15a24d1a789cdb012593505bc5620e28e",
+   "cwe": [
+    "CWE-400"
+   ]
+  },
+  {
+   "repo": "plone/plone.app.event",
+   "commit": "4de5eb3ea9e4f7f1781622e6d64fc086629d1437",
+   "cwe": [
+    "CWE-400"
+   ]
+  },
+  {
+   "repo": "pyca/pyopenssl",
+   "commit": "e73818600065821d588af475b024f4eb518c3509",
+   "cwe": [
+    "CWE-401",
+    "CWE-404",
+    "CWE-416"
+   ]
+  },
+  {
+   "repo": "pyca/pyopenssl",
+   "commit": "57f09bb4bb051d3bc2a1abd36e9525313d5cd408",
+   "cwe": [
+    "CWE-120"
+   ]
+  },
+  {
+   "repo": "pyca/pyopenssl",
+   "commit": "d41a814759a9fb49584ca8ab3f7295de49a85aa0",
+   "cwe": [
+    "CWE-636"
+   ]
+  },
+  {
+   "repo": "pypa/pip",
+   "commit": "10dfb6b9005484578b386f64b9f36982e3dc6679",
+   "cwe": [
+    "CWE-36"
+   ]
+  },
+  {
+   "repo": "pypa/pip",
+   "commit": "043fe9f5700315d97f83609c1f59deece8f1b901",
+   "cwe": []
+  },
+  {
+   "repo": "pypa/pip",
+   "commit": "e46bdda9711392fec0c45c1175bae6db847cb30b",
+   "cwe": [
+    "CWE-20"
+   ]
+  },
+  {
+   "repo": "pypa/pip",
+   "commit": "f2b92314da012b9fffa36b3f3e67748a37ef464a",
+   "cwe": [
+    "CWE-59"
+   ]
+  },
+  {
+   "repo": "python-imaging/pillow",
+   "commit": "4e9f367dfd3f04c8f5d23f7f759ec12782e10ee7",
+   "cwe": [
+    "CWE-200",
+    "CWE-59"
+   ]
+  },
+  {
+   "repo": "python-pillow/pillow",
+   "commit": "3bf614e4b8615d0ce1d5039efaf6db447fe7c468",
+   "cwe": [
+    "CWE-835"
+   ]
+  },
+  {
+   "repo": "python-pillow/pillow",
+   "commit": "a9ffc42bedf4fc0a7ef8d6486e7f9e81e3397721",
+   "cwe": [
+    "CWE-787"
+   ]
+  },
+  {
+   "repo": "python-rope/rope",
+   "commit": "b01da7aab5cd02129941d2a900e6e5e3b5f7d4fb",
+   "cwe": [
+    "CWE-502"
+   ]
+  },
+  {
+   "repo": "pytorch/pytorch",
+   "commit": "8d4b8a920a2172523deb95bf20e8e52d50649c04",
+   "cwe": [
+    "CWE-502"
+   ]
+  },
+  {
+   "repo": "pytorch/pytorch",
+   "commit": "767f6aa49fe20a2766b9843d01e3b7f7793df6a3",
+   "cwe": [
+    "CWE-77"
+   ]
+  },
+  {
+   "repo": "qwed-ai/qwed-verification",
+   "commit": "6066b68c0c4f4cc2c3771824822aaa864d082ef8",
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "repo": "qwed-ai/qwed-verification",
+   "commit": "dc9d4db72ca4b4ae3f96d0e6a0c27a9e38a06f61",
+   "cwe": [
+    "CWE-94"
+   ]
+  },
+  {
+   "repo": "reflex-dev/reflex",
+   "commit": "ade12549f3c0ddab3d7382c581bc04a3c1f989ec",
+   "cwe": [
+    "CWE-601"
+   ]
+  },
+  {
+   "repo": "rkesters/gnuplot",
+   "commit": "23671d4d3d28570fb19a936a6328bfac742410de",
+   "cwe": [
+    "CWE-77",
+    "CWE-78"
+   ]
+  },
+  {
+   "repo": "robinbuschmann/sequelize-typescript",
+   "commit": "5ce8afdd1671b08c774ce106b000605ba8fccf78",
+   "cwe": [
+    "CWE-1321"
+   ]
+  },
+  {
+   "repo": "roundup-tracker/roundup",
+   "commit": "dcef024bae8f63d290454250767a377eb0e1647b",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "roundup-tracker/roundup",
+   "commit": "860e3c8d07b05b77c6cdf5d0b6e7dbfe51b11631",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "sass/node-sass",
+   "commit": "0a21792803639851b480fbd8cbcb5540ef974387",
+   "cwe": [
+    "CWE-295"
+   ]
+  },
+  {
+   "repo": "sasstools/scss-tokenizer",
+   "commit": "a53b6f233e648cc01acbdd89c58786cf8ba56e35",
+   "cwe": [
+    "CWE-1333"
+   ]
+  },
+  {
+   "repo": "scandipwa/create-magento-app",
+   "commit": "89115db7031e181eb8fb4ec2822bc6cab88e7071",
+   "cwe": [
+    "CWE-670"
+   ]
+  },
+  {
+   "repo": "sebhildebrandt/systeminformation",
+   "commit": "b67d3715eec881038ccbaace2f2711419ac3e107",
+   "cwe": [
+    "CWE-78"
+   ]
+  },
+  {
+   "repo": "sebhildebrandt/systeminformation",
+   "commit": "11103a447ab9550c25f1fbec7e6d903720b3fea8",
+   "cwe": [
+    "CWE-78"
+   ]
+  },
+  {
+   "repo": "sebhildebrandt/systeminformation",
+   "commit": "07daa05fb06f24f96297abaa30c2ace8bfd8b525",
+   "cwe": [
+    "CWE-78"
+   ]
+  },
+  {
+   "repo": "sebhildebrandt/systeminformation",
+   "commit": "bad372e654cdd549e7d786acbba0035ded54c607",
+   "cwe": [
+    "CWE-78"
+   ]
+  },
+  {
+   "repo": "secureauthcorp/impacket",
+   "commit": "99bd29e3995c254e2d6f6c2e3454e4271665955a",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "secureauthcorp/impacket",
+   "commit": "49c643bf66620646884ed141c94e5fdd85bcdd2f",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "simonrob/email-oauth2-proxy",
+   "commit": "eaaa1a2e7a132bf0958dd2f99a749ad98e3212aa",
+   "cwe": [
+    "CWE-620"
+   ]
+  },
+  {
+   "repo": "simonrob/email-oauth2-proxy",
+   "commit": "8c874c2ff3d503ac20c7d32f46e08547fcb9e23f",
+   "cwe": [
+    "CWE-620"
+   ]
+  },
+  {
+   "repo": "supertokens/supertokens-python",
+   "commit": "b27d1f8d92eea78c1b94e2049dd961c0d57a20b9",
+   "cwe": []
+  },
+  {
+   "repo": "supertokens/supertokens-python",
+   "commit": "633ccae0baa6dc52032b3a3c7d08e04fb9afb835",
+   "cwe": []
+  },
+  {
+   "repo": "supertokens/supertokens-python",
+   "commit": "c14a0c545a7580ee440822e3003f71cc97d5c868",
+   "cwe": []
+  },
+  {
+   "repo": "tensorchord/envd",
+   "commit": "f576c92c1e6dcb9b00b60995534aeb2a83b0b407",
+   "cwe": [
+    "CWE-22",
+    "CWE-367"
+   ]
+  },
+  {
+   "repo": "the-40-thieves/obsidian-tc",
+   "commit": "6428bfe6fdfd43aa7b4b369be3aecd6a268fb928",
+   "cwe": [
+    "CWE-1385",
+    "CWE-346"
+   ]
+  },
+  {
+   "repo": "the-40-thieves/obsidian-tc",
+   "commit": "c81d1687e2cfec98a0d8bc5038c029f41ea9c920",
+   "cwe": [
+    "CWE-59",
+    "CWE-863"
+   ]
+  },
+  {
+   "repo": "the-40-thieves/obsidian-tc",
+   "commit": "101c91c656e2c2b88bcf3696a5da035f8c032c71",
+   "cwe": [
+    "CWE-285",
+    "CWE-863"
+   ]
+  },
+  {
+   "repo": "the-40-thieves/obsidian-tc",
+   "commit": "38b4992e87dc2715564236e1a42d005ab05a0194",
+   "cwe": [
+    "CWE-639",
+    "CWE-863"
+   ]
+  },
+  {
+   "repo": "thlorenz/parse-link-header",
+   "commit": "72f05c717b3f129c5331a07bf300ed8886eb8ae1",
+   "cwe": [
+    "CWE-400"
+   ]
+  },
+  {
+   "repo": "tinytag/tinytag",
+   "commit": "4d649b9c314ada8ff8a74e0469e9aadb3acb252a",
+   "cwe": [
+    "CWE-835"
+   ]
+  },
+  {
+   "repo": "tinytag/tinytag",
+   "commit": "9ada221ba44990cb02cd9002d992186e037b515e",
+   "cwe": [
+    "CWE-835"
+   ]
+  },
+  {
+   "repo": "tinytag/tinytag",
+   "commit": "44e496310f7ced8077e9087e3774acbaa324b18a",
+   "cwe": [
+    "CWE-835"
+   ]
+  },
+  {
+   "repo": "tinytag/tinytag",
+   "commit": "5cd321521ff097e41724b601d7e3d7adc7e53402",
+   "cwe": [
+    "CWE-835"
+   ]
+  },
+  {
+   "repo": "tmatens/compose-lint",
+   "commit": "c9d453a6a69c076788fe1db05cb54684a616d1de",
+   "cwe": [
+    "CWE-193"
+   ]
+  },
+  {
+   "repo": "tmatens/compose-lint",
+   "commit": "cbbf886d91347dea9c51b584eb50088e70007d0d",
+   "cwe": [
+    "CWE-193"
+   ]
+  },
+  {
+   "repo": "tony/django-docutils",
+   "commit": "274caaf14c2368fafeb45f178094a34ba538f067",
+   "cwe": [
+    "CWE-200",
+    "CWE-22",
+    "CWE-79",
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "tony/django-docutils",
+   "commit": "57fd751a10ce2969e4ca2bde6a9094fa2e2ba0dd",
+   "cwe": [
+    "CWE-200",
+    "CWE-22",
+    "CWE-79",
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "topoteretes/cognee",
+   "commit": "10971db1b0bd97e88f96bd2a9ffb3edb7b22bcd0",
+   "cwe": [
+    "CWE-306"
+   ]
+  },
+  {
+   "repo": "topoteretes/cognee",
+   "commit": "d10b1b77e2157c6238fd4d1acb1923a048991699",
+   "cwe": [
+    "CWE-306"
+   ]
+  },
+  {
+   "repo": "topoteretes/cognee",
+   "commit": "ebcf82412d0954f5c5018444f7eee8d96fee5113",
+   "cwe": [
+    "CWE-306"
+   ]
+  },
+  {
+   "repo": "unclechu/node-deep-extend",
+   "commit": "9423fae877e2ab6b4aecc4db79a0ed63039d4703",
+   "cwe": [
+    "CWE-20"
+   ]
+  },
+  {
+   "repo": "vatesfr/xen-orchestra",
+   "commit": "50166fe3a49c02069d35ba9046ca4a1f77f4e11d",
+   "cwe": [
+    "CWE-1287",
+    "CWE-287"
+   ]
+  },
+  {
+   "repo": "vendure-ecommerce/vendure",
+   "commit": "0cdc92b241e6fd4017ddfc9fbdca189fc7c1ada0",
+   "cwe": [
+    "CWE-79"
+   ]
+  },
+  {
+   "repo": "vendure-ecommerce/vendure",
+   "commit": "e2ee0c43159b3d13b51b78654481094fdd4850c5",
+   "cwe": [
+    "CWE-20",
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "vercel/ms",
+   "commit": "caae2988ba2a37765d055c4eee63d383320ee662",
+   "cwe": [
+    "CWE-1333"
+   ]
+  },
+  {
+   "repo": "vercel/satori",
+   "commit": "26a52affc031216fee5882b6e965c8dbc7ac1782",
+   "cwe": [
+    "CWE-116"
+   ]
+  },
+  {
+   "repo": "vercel/workflow",
+   "commit": "30e24d441e735635ffa4522198e6905d0e51e175",
+   "cwe": [
+    "CWE-287"
+   ]
+  },
+  {
+   "repo": "volcengine/openviking",
+   "commit": "8c1c3f3608364ee0bb0e45f73478771a68aebdf5",
+   "cwe": [
+    "CWE-862"
+   ]
+  },
+  {
+   "repo": "volcengine/openviking",
+   "commit": "c7bb1676f4d037609f041bf39e4e2bd52e8f9820",
+   "cwe": [
+    "CWE-636"
+   ]
+  },
+  {
+   "repo": "volcengine/openviking",
+   "commit": "46b3e76e28b9b3eee73693720c9ec48820228b72",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "yarnpkg/yarn",
+   "commit": "0474b8c66a8ea298f5e4dedc67b2de464297ad1c",
+   "cwe": [
+    "CWE-367"
+   ]
+  },
+  {
+   "repo": "yuda-lyu/w-zip",
+   "commit": "d7039d034e02fa358e6656565157cedf5fa83288",
+   "cwe": [
+    "CWE-22"
+   ]
+  },
+  {
+   "repo": "zcaceres/markdownify-mcp",
+   "commit": "0284aa8f34d32c65e20d8cda2d429b7943c9af03",
+   "cwe": [
+    "CWE-918"
+   ]
+  },
+  {
+   "repo": "zcaceres/markdownify-mcp",
+   "commit": "a31204de058b22a47e1dcc24508993cfe97e5bb3",
+   "cwe": [
+    "CWE-77"
+   ]
+  },
+  {
+   "repo": "zcaceres/markdownify-mcp",
+   "commit": "3a6b202d088ef7acb8be84bc09515f41a2b1a9df",
+   "cwe": [
+    "CWE-552"
+   ]
+  },
+  {
+   "repo": "zopefoundation/products.pluggableauthservice",
+   "commit": "7eead067898852ebd3e0f143bc51295928528dfa",
+   "cwe": [
+    "CWE-601"
+   ]
+  }
+ ]
+}

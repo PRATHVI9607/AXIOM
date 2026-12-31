@@ -1,0 +1,796 @@
+{
+ "date": "2026-12-31",
+ "axiom_commit": "45835d0",
+ "repos": {
+  "click": {
+   "commit": "08b803cf32ceb2ae6a772c62d5da42757a897d44",
+   "functions": 943
+  },
+  "requests": {
+   "commit": "3c7baaa05ab4aa49cc819ce3a819d260de19c157",
+   "functions": 380
+  },
+  "flask": {
+   "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+   "functions": 592
+  }
+ },
+ "jscpd": "4.3.1 sha512-+ccPLqZumt5wNSrCr3jQX+VX7cAK1NMgFKnEDcJkp7vscp9gbiRDtYPub051tCLLv4s3nEEt3LD/nQ9zwKNu9Q==",
+ "precision": {
+  "value": 0.9846153846153847,
+  "lo": 0.9456404572030683,
+  "hi": 1.0,
+  "k": 128,
+  "n": 130
+ },
+ "strata": {
+  "exact": {
+   "reported": 76,
+   "precision": {
+    "value": 0.9736842105263158,
+    "lo": 0.9090320424906206,
+    "hi": 1.0,
+    "k": 74,
+    "n": 76
+   }
+  },
+  "near 0.85-0.90": {
+   "reported": 28,
+   "precision": {
+    "value": 1.0,
+    "lo": 0.8793527963418923,
+    "hi": 1.0,
+    "k": 28,
+    "n": 28
+   }
+  },
+  "near 0.90-0.95": {
+   "reported": 14,
+   "precision": {
+    "value": 1.0,
+    "lo": 0.7846829880728186,
+    "hi": 1.0,
+    "k": 14,
+    "n": 14
+   }
+  },
+  "near 0.95-1.00": {
+   "reported": 12,
+   "precision": {
+    "value": 1.0,
+    "lo": 0.7574992425007574,
+    "hi": 1.0,
+    "k": 12,
+    "n": 12
+   }
+  }
+ },
+ "recall": {
+  "value": 0.7784431137724551,
+  "lo": 0.6923076923076923,
+  "hi": 0.8870967741935484,
+  "k": 130,
+  "n": 167
+ },
+ "recall_type12": {
+  "value": 0.8850574712643678,
+  "lo": 0.6,
+  "hi": 0.9761904761904762,
+  "k": 77,
+  "n": 87
+ },
+ "recall_type3": {
+  "value": 0.6625,
+  "lo": 0.5535631838362329,
+  "hi": 1.0,
+  "k": 53,
+  "n": 80
+ },
+ "recall_jscpd": {
+  "value": 0.631578947368421,
+  "lo": 0.0,
+  "hi": 0.8085072762372616,
+  "k": 12,
+  "n": 19
+ },
+ "labelled": {
+  "labelled_by": "Claude, an AI agent, reading both functions; no human has reviewed them",
+  "blind_human": false,
+  "unsure": 0,
+  "precision": {
+   "value": 0.925,
+   "lo": 0.8,
+   "hi": 1.0,
+   "k": 37,
+   "n": 40
+  },
+  "recall": {
+   "value": 0.3392857142857143,
+   "lo": 0.1935483870967742,
+   "hi": 0.7333333333333333,
+   "k": 19,
+   "n": 56
+  },
+  "misses": [
+   {
+    "repo": "requests",
+    "a": "src/requests/api.py:117",
+    "b": "src/requests/api.py:154",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:459",
+    "b": "tests/test_templating.py:227",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:653",
+    "b": "tests/test_templating.py:318",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "click",
+    "a": "tests/test_formatting.py:222",
+    "b": "tests/test_formatting.py:237",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:426",
+    "b": "tests/test_templating.py:187",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:459",
+    "b": "tests/test_templating.py:214",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "requests",
+    "a": "tests/test_requests.py:2039",
+    "b": "tests/test_requests.py:2082",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:426",
+    "b": "tests/test_templating.py:214",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "click",
+    "a": "tests/test_shell_completion.py:516",
+    "b": "tests/test_shell_completion.py:562",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_helpers.py:229",
+    "b": "tests/test_helpers.py:275",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:413",
+    "b": "tests/test_templating.py:167",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:493",
+    "b": "tests/test_templating.py:214",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:400",
+    "b": "tests/test_templating.py:177",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "click",
+    "a": "src/click/termui.py:139",
+    "b": "src/click/termui.py:154",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_basic.py:1803",
+    "b": "tests/test_basic.py:1816",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:400",
+    "b": "tests/test_templating.py:167",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:586",
+    "b": "tests/test_templating.py:305",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_templating.py:318",
+    "b": "tests/test_templating.py:332",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:426",
+    "b": "tests/test_blueprints.py:443",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "click",
+    "a": "src/click/core.py:1487",
+    "b": "src/click/core.py:1497",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "requests",
+    "a": "src/requests/api.py:117",
+    "b": "src/requests/api.py:137",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:619",
+    "b": "tests/test_templating.py:332",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "requests",
+    "a": "tests/test_requests.py:1316",
+    "b": "tests/test_requests.py:1336",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:586",
+    "b": "tests/test_templating.py:345",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "src/flask/templating.py:151",
+    "b": "src/flask/templating.py:200",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_templating.py:200",
+    "b": "tests/test_templating.py:227",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:413",
+    "b": "tests/test_templating.py:177",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:636",
+    "b": "tests/test_templating.py:318",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:459",
+    "b": "tests/test_templating.py:200",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "requests",
+    "a": "src/requests/api.py:137",
+    "b": "src/requests/api.py:154",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "requests",
+    "a": "tests/test_requests.py:617",
+    "b": "tests/test_requests.py:624",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:426",
+    "b": "tests/test_blueprints.py:459",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "requests",
+    "a": "tests/test_requests.py:2059",
+    "b": "tests/test_requests.py:2082",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_templating.py:214",
+    "b": "tests/test_templating.py:227",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "requests",
+    "a": "tests/test_requests.py:2959",
+    "b": "tests/test_requests.py:2992",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_blueprints.py:636",
+    "b": "tests/test_templating.py:305",
+    "found": false,
+    "reported": false
+   },
+   {
+    "repo": "flask",
+    "a": "tests/test_templating.py:332",
+    "b": "tests/test_templating.py:345",
+    "found": false,
+    "reported": false
+   }
+  ]
+ },
+ "false_positives": [
+  {
+   "repo": "click",
+   "stratum": "exact",
+   "a": "tests/test_basic.py:220",
+   "b": "tests/test_basic.py:271",
+   "identical": false,
+   "jaccard": 0.84,
+   "true": false
+  },
+  {
+   "repo": "click",
+   "stratum": "exact",
+   "a": "tests/test_basic.py:197",
+   "b": "tests/test_basic.py:220",
+   "identical": false,
+   "jaccard": 0.84,
+   "true": false
+  }
+ ],
+ "misses": [
+  {
+   "repo": "click",
+   "a": "src/click/_compat.py:116",
+   "b": "src/click/_compat.py:128",
+   "identical": false,
+   "jaccard": 0.866,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "src/click/_compat.py:287",
+   "b": "src/click/_compat.py:303",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "delegating wrapper, skipped on purpose"
+  },
+  {
+   "repo": "click",
+   "a": "src/click/types.py:613",
+   "b": "src/click/types.py:925",
+   "identical": false,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it below 0.75"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_arguments.py:405",
+   "b": "tests/test_options.py:911",
+   "identical": false,
+   "jaccard": 0.877,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_arguments.py:678",
+   "b": "tests/test_arguments.py:784",
+   "identical": false,
+   "jaccard": 0.928,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_arguments.py:691",
+   "b": "tests/test_arguments.py:727",
+   "identical": false,
+   "jaccard": 0.865,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it below 0.75"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_arguments.py:691",
+   "b": "tests/test_arguments.py:747",
+   "identical": false,
+   "jaccard": 0.891,
+   "found": false,
+   "cause": "eligible and similar in AXIOM's tokens: lost in grouping"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_arguments.py:998",
+   "b": "tests/test_options.py:1929",
+   "identical": false,
+   "jaccard": 0.87,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it below 0.75"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_basic.py:819",
+   "b": "tests/test_formatting.py:386",
+   "identical": false,
+   "jaccard": 0.864,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_context.py:334",
+   "b": "tests/test_context.py:355",
+   "identical": false,
+   "jaccard": 0.863,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:799",
+   "b": "tests/test_options.py:1724",
+   "identical": false,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:1136",
+   "b": "tests/test_options.py:1160",
+   "identical": false,
+   "jaccard": 0.875,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:1672",
+   "b": "tests/test_termui.py:1447",
+   "identical": false,
+   "jaccard": 0.864,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:2687",
+   "b": "tests/test_options.py:2744",
+   "identical": false,
+   "jaccard": 0.86,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:3215",
+   "b": "tests/test_options.py:3613",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:3215",
+   "b": "tests/test_options.py:3812",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_options.py:3279",
+   "b": "tests/test_options.py:3749",
+   "identical": false,
+   "jaccard": 0.898,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_shell_completion.py:599",
+   "b": "tests/test_shell_completion.py:607",
+   "identical": false,
+   "jaccard": 0.875,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_stream_lifecycle.py:66",
+   "b": "tests/test_stream_lifecycle.py:77",
+   "identical": false,
+   "jaccard": 0.875,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_stream_lifecycle.py:77",
+   "b": "tests/test_stream_lifecycle.py:89",
+   "identical": false,
+   "jaccard": 0.86,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_stream_lifecycle.py:246",
+   "b": "tests/test_stream_lifecycle.py:267",
+   "identical": false,
+   "jaccard": 0.916,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_stream_lifecycle.py:413",
+   "b": "tests/test_testing.py:402",
+   "identical": false,
+   "jaccard": 0.922,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_termui.py:90",
+   "b": "tests/test_termui.py:101",
+   "identical": false,
+   "jaccard": 0.925,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_testing.py:293",
+   "b": "tests/test_testing.py:451",
+   "identical": false,
+   "jaccard": 0.877,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it below 0.75"
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/api.py:74",
+   "b": "src/requests/api.py:137",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "delegating wrapper, skipped on purpose"
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/api.py:74",
+   "b": "src/requests/api.py:154",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "delegating wrapper, skipped on purpose"
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/api.py:137",
+   "b": "src/requests/api.py:154",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "delegating wrapper, skipped on purpose"
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/auth.py:100",
+   "b": "src/requests/auth.py:345",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "delegating wrapper, skipped on purpose"
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/sessions.py:714",
+   "b": "src/requests/sessions.py:728",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "delegating wrapper, skipped on purpose"
+  },
+  {
+   "repo": "requests",
+   "a": "tests/test_utils.py:165",
+   "b": "tests/test_utils.py:173",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "flask",
+   "a": "src/flask/app.py:363",
+   "b": "src/flask/blueprints.py:55",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_blueprints.py:459",
+   "b": "tests/test_blueprints.py:476",
+   "identical": false,
+   "jaccard": 0.88,
+   "found": false,
+   "cause": "eligible and similar in AXIOM's tokens: lost in grouping"
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_blueprints.py:476",
+   "b": "tests/test_blueprints.py:493",
+   "identical": false,
+   "jaccard": 0.869,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_blueprints.py:586",
+   "b": "tests/test_blueprints.py:636",
+   "identical": false,
+   "jaccard": 0.947,
+   "found": false,
+   "cause": "eligible and similar in AXIOM's tokens: lost in grouping"
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_blueprints.py:1022",
+   "b": "tests/test_blueprints.py:1041",
+   "identical": false,
+   "jaccard": 0.901,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_templating.py:200",
+   "b": "tests/test_templating.py:227",
+   "identical": false,
+   "jaccard": 0.867,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_templating.py:318",
+   "b": "tests/test_templating.py:345",
+   "identical": false,
+   "jaccard": 0.861,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  }
+ ],
+ "jscpd_misses": [
+  {
+   "repo": "click",
+   "a": "tests/test_formatting.py:150",
+   "b": "tests/test_formatting.py:237",
+   "identical": false,
+   "jaccard": 0.81,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_testing.py:16",
+   "b": "tests/test_testing.py:36",
+   "identical": false,
+   "jaccard": 0.563,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it below 0.75"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_testing.py:16",
+   "b": "tests/test_testing.py:138",
+   "identical": false,
+   "jaccard": 0.563,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it below 0.75"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_testing.py:18",
+   "b": "tests/test_testing.py:34",
+   "identical": false,
+   "jaccard": 0.557,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it below 0.75"
+  },
+  {
+   "repo": "click",
+   "a": "tests/test_utils/test_KeepOpenFile.py:4",
+   "b": "tests/test_utils/test_LazyFile.py:4",
+   "identical": false,
+   "jaccard": 0.779,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it 0.75-0.85"
+  },
+  {
+   "repo": "requests",
+   "a": "src/requests/auth.py:100",
+   "b": "src/requests/auth.py:345",
+   "identical": true,
+   "jaccard": 1.0,
+   "found": false,
+   "cause": "delegating wrapper, skipped on purpose"
+  },
+  {
+   "repo": "flask",
+   "a": "tests/test_testing.py:304",
+   "b": "tests/test_testing.py:323",
+   "identical": false,
+   "jaccard": 0.681,
+   "found": false,
+   "cause": "AXIOM's tokenizer scores it below 0.75"
+  }
+ ]
+}

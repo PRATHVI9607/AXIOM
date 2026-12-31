@@ -6,7 +6,9 @@
 - **API:** `limit`/`offset`/`q`/`sort`/`order` on the insight lists (`X-Total-Count` header, `total` for dead code),
   new `GET /graph/{id}/functions`, `/files` and `/subgraph`, `refs_limit` on function detail. Defaults are unchanged.
 - **Dashboard:** server-paged tables, neighbourhood graph with click to expand, deep links, breadcrumbs, keyboard
-  shortcuts (`?`), lazy-loaded pages. See `dashboard/PERF.md`.
+  shortcuts (`?`), code-split pages fetched on nav hover. See `dashboard/PERF.md`.
+- **Insights:** computed once per graph version and prepared right after an analysis; all tabs and the summary share
+  the results. New `GET /graph/{id}/overview` serves the overview page in one request.
 
 - **Test selection from coverage:** `axiom impact` and the impact endpoint add tests from
   `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`

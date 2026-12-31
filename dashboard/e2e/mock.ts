@@ -150,8 +150,8 @@ export async function mockBackend(page: Page): Promise<Mock> {
       const traced = { function_id: "f1", label: "process_payment", file_path: "/src/pay.py", syscall_count: 42, categories: { file: 30, net: 12 }, file_access_count: 30, net_connect_count: 12, spawn_count: 0, priv_esc_count: 0, top_paths: ["/etc/payment.conf"] };
       return json(route, { tracer: { enabled: true, connected: on }, functions: on && (!fid || fid === "f1") ? [traced] : [] });
     }
-    if (p === `/api/v1/graph/${PID}/health`)
-      return json(route, { current_score: 0.62, trend_7d: 0.04, trend_30d: -0.03, history: mock.state.noHistory ? [] : [0.6, 0.58, 0.61, 0.62].map((score, i) => ({ version: i + 1, score, created_at: "2026-11-0" + (i + 1) + "T00:00:00Z" })), ...(mock.state.noRisks ? { high_risk_count: 0, medium_risk_count: 0, low_risk_count: 6 } : { high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 }) });
+    const health = () => ({ current_score: 0.62, trend_7d: 0.04, trend_30d: -0.03, history: mock.state.noHistory ? [] : [0.6, 0.58, 0.61, 0.62].map((score, i) => ({ version: i + 1, score, created_at: "2026-11-0" + (i + 1) + "T00:00:00Z" })), ...(mock.state.noRisks ? { high_risk_count: 0, medium_risk_count: 0, low_risk_count: 6 } : { high_risk_count: 2, medium_risk_count: 2, low_risk_count: 2 }) });
+    if (p === `/api/v1/graph/${PID}/health`) return json(route, health());
     const listed = () =>
       NODES.filter((n) => n.label.includes((sp.get("q") ?? "").toLowerCase())).map((n) => ({
         ...n,
@@ -159,6 +159,10 @@ export async function mockBackend(page: Page): Promise<Mock> {
         signals: mock.state.noRisks ? [] : (SIGNALS[n.id] ?? []),
       }));
     const byRisk = () => listed().sort((a, b) => b.risk_score - a.risk_score || b.end_line - b.start_line - (a.end_line - a.start_line));
+    if (p === `/api/v1/graph/${PID}/overview`) {
+      const top = byRisk().slice(0, 5).map((n) => ({ ...n, loc: n.end_line - n.start_line + 1, branches: 4 }));
+      return json(route, { health: health(), top, total: NODES.length, insights: INSIGHTS[""] });
+    }
     if (p === `/api/v1/graph/${PID}/functions`) {
       const items = byRisk();
       return json(route, { items: pageOf(items, new URLSearchParams({ limit: sp.get("limit") ?? "100", offset: sp.get("offset") ?? "0" })), total: items.length, limit: 25, offset: 0 });

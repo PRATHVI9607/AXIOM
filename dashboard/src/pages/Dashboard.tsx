@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { CaretRightIcon, GraphIcon } from "@phosphor-icons/react";
 import AddProject from "../components/AddProject";
 import { TrendBlock } from "../components/TrendBlock";
-import { api, describeError, isNoGraph, type GraphNode, type Page, type HealthResponse, type HealthScore, type InsightsSummary } from "../api";
+import { api, describeError, isNoGraph, type GraphNode, type Overview, type HealthResponse, type HealthScore, type InsightsSummary } from "../api";
 import { BAND_BG, BAND_TEXT, Card, EmptyState, ErrorState, Gauge, InfoTip, PageHeader, RiskBadge, Skeleton } from "../components/ui";
 import { useApp } from "../context";
 import { functionReason } from "../lib/explain";
@@ -20,9 +20,8 @@ export default function Dashboard() {
   const { projectId, socket, openFunction } = useApp();
   const [sys, setSys] = useState<HealthResponse | null>(null);
   const [score, setScore] = useState<HealthScore | null>(null);
-  const [ranked, setRanked] = useState<Page<GraphNode> | null>(null);
+  const [first, setFirst] = useState<Overview | null>(null);
   const [summary, setSummary] = useState<InsightsSummary | null>(null);
-  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notAnalyzed, setNotAnalyzed] = useState(false);
@@ -32,24 +31,16 @@ export default function Dashboard() {
     setError(null);
     setNotAnalyzed(false);
     try {
-      setSys(await api.health());
+      const system = api.health().then(setSys);
       if (projectId) {
-        // the server ranks by risk, then size, so equal scores keep the list meaningful
-        const [s, g] = await Promise.all([api.healthScore(projectId), api.functions(projectId, { limit: 5 })]);
-        setScore(s);
-        setRanked(g);
-        // Secondary data: a failure (e.g. 409 before the first analysis) only hides that card's numbers.
-        api.insightsSummary(projectId).then(setSummary, () => setSummary(null));
-        const top = g.items;
-        const details = await Promise.allSettled(top.map((n) => api.functionDetail(projectId, n.id)));
-        const next: Record<string, string> = {};
-        details.forEach((d, i) => {
-          if (d.status !== "fulfilled") return;
-          const m = d.value.metrics;
-          next[top[i].id] = functionReason(d.value.signals, m.loc ?? lineSpan(top[i]), m.branches);
-        });
-        setReasons(next);
+        const o = await api.overview(projectId);
+        setFirst(o);
+        setScore(o.health);
+        setSummary(o.insights);
+        // Still computing on the server: a failure here only hides the insight counts.
+        if (!o.insights) api.insightsSummary(projectId).then(setSummary, () => setSummary(null));
       }
+      await system;
     } catch (e) {
       if (isNoGraph(e)) setNotAnalyzed(true);
       else setError(describeError(e));
@@ -62,7 +53,7 @@ export default function Dashboard() {
     void load();
   }, [load, socket.version]);
 
-  const topRisk = ranked?.items ?? [];
+  const topRisk = first?.top ?? [];
   const dist: [RiskBand, string, number][] = [
     ["high", "0.70 and up", score?.high_risk_count ?? 0],
     ["med", RISK_RANGE.med, score?.medium_risk_count ?? 0],
@@ -91,7 +82,7 @@ export default function Dashboard() {
       hint="Give AXIOM a folder on the machine running the server. It scans the code and this page fills in live. Or use VS Code: AXIOM: Scan workspace."
       action={<AddProject />}
     />
-  ) : notAnalyzed || ranked?.total === 0 ? (
+  ) : notAnalyzed || first?.total === 0 ? (
     <EmptyState
       icon={<GraphIcon size={40} weight="thin" />}
       title="Nothing analyzed yet"
@@ -119,7 +110,7 @@ export default function Dashboard() {
       {error && <ErrorState message={error} onRetry={() => void load()} />}
       {empty ? (
         empty
-      ) : error ? null : loading && !ranked ? (
+      ) : error ? null : loading && !first ? (
         <div className="grid gap-6 lg:grid-cols-3">
           <Skeleton className="h-72" />
           <Skeleton className="h-72" />
@@ -197,7 +188,7 @@ export default function Dashboard() {
                     <span className="min-w-0">
                       <span className="block truncate font-mono text-sm text-slate-100">{n.label}</span>
                       <span className="block truncate text-xs text-slate-400">
-                        {reasons[n.id] ?? functionReason(n.signals ?? n.features?.signals ?? [], lineSpan(n))} · {n.file_path.replace(/\\/g, "/").split("/").pop()}:{n.start_line}
+                        {functionReason(n.signals ?? [], n.loc ?? lineSpan(n), n.branches ?? undefined)} · {n.file_path.replace(/\\/g, "/").split("/").pop()}:{n.start_line}
                       </span>
                     </span>
                     <RiskBadge score={n.risk_score} />

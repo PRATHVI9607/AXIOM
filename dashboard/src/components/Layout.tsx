@@ -20,6 +20,7 @@ import { useProjectSocket } from "../hooks/useProjectSocket";
 import { useUrlParams } from "../hooks/useUrlParams";
 import { clearCache } from "../lib/queryCache";
 import { TABS } from "../lib/tabs";
+import { preloadPage } from "../pages";
 import { clearProject, getProject, setProject, setToken } from "../lib/session";
 import FunctionPanel from "./FunctionPanel";
 import Shortcuts from "./Shortcuts";
@@ -255,6 +256,8 @@ export default function Layout({ children, search }: { children: ReactNode; sear
                 <NavLink
                   to={to}
                   end={end}
+                  onPointerEnter={() => void preloadPage(to)}
+                  onFocus={() => void preloadPage(to)}
                   aria-label={label}
                   className={({ isActive }) =>
                     `flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors ${

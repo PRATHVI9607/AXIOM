@@ -562,6 +562,14 @@ export interface FileFinding {
   top_signals: string[];
 }
 
+export interface Overview {
+  health: HealthScore;
+  top: (GraphNode & { loc: number | null; branches: number | null })[];
+  total: number;
+  /** Null while the server is still computing insights. */
+  insights: InsightsSummary | null;
+}
+
 export type DeadSection = "functions" | "unused_imports" | "dead_files";
 export type DeadPage = DeadCode & { total: Record<DeadSection, number> };
 
@@ -587,7 +595,10 @@ export const api = {
     request<Page<FileFinding>>(`/graph/${enc(pid)}/files${queryString({ ...listQuery(params), flagged: params.flagged })}`, {}, SLOW_MS),
   subgraph: (pid: string, { q, minRisk, includeTests, focus, include }: GraphFilters & { focus: readonly string[]; include: readonly string[] }) =>
     request<GraphResponse>(`/graph/${enc(pid)}/subgraph${queryString({ q, min_risk: minRisk, include_tests: includeTests, focus, include })}`, {}, SLOW_MS),
-  healthScore: (pid: string) => request<HealthScore>(`/graph/${enc(pid)}/health`, {}, SLOW_MS),
+  overview: async (pid: string): Promise<Overview> => {
+    const raw = await request<Omit<Overview, "insights"> & { insights: Rec | null }>(`/graph/${enc(pid)}/overview`, {}, SLOW_MS);
+    return { ...raw, insights: raw.insights ? normalizeSummary(raw.insights) : null };
+  },
   functionDetail: async (pid: string, fid: string) =>
     normalizeDetail(await request<Record<string, unknown>>(`/graph/${enc(pid)}/function/${enc(fid)}?refs_limit=200`, {}, SLOW_MS)),
   similarFunctions: async (pid: string, fid: string) =>

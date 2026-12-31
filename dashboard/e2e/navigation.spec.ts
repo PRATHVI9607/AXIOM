@@ -84,8 +84,10 @@ test("tabs move with the arrow keys", async ({ page }) => {
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Dead code" })).toBeFocused();
   await expect(page).toHaveURL(/tab=dead/);
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
+  // two presses with no render in between, as with a fast key repeat
+  await page.evaluate(() => {
+    for (let i = 0; i < 2; i++) document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+  });
   await expect(page).toHaveURL(/tab=hotspots/);
   // changing the URL must not reload app-level data
   expect(mock.requests.filter((r) => r === "/api/v1/projects").length).toBeLessThanOrEqual(2); // the first load, plus adopting the project
@@ -101,4 +103,18 @@ test("the search box follows the URL (regression: it re-applied the old text)", 
   await expect(box).toHaveValue("");
   await page.waitForTimeout(400);
   await expect(page).not.toHaveURL(/q=pay/);
+});
+
+test("the overview needs one data request and hovering a nav link fetches its page", async ({ page }) => {
+  const mock = await mockBackend(page);
+  const scripts: string[] = [];
+  page.on("request", (r) => r.resourceType() === "script" && scripts.push(r.url()));
+  await page.goto("/");
+  await expect(page.getByTestId("top-risk")).toHaveCount(5);
+  await expect(page.getByRole("link", { name: /Call cycles/ })).toContainText("2");
+  const data = mock.requests.filter((r) => /\/(graph|insights)\//.test(r));
+  expect(data).toEqual([`/api/v1/graph/${PID}/overview`]);
+  expect(scripts.some((s) => s.includes("Security"))).toBe(false);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Security" }).hover();
+  await expect.poll(() => scripts.some((s) => s.includes("Security"))).toBe(true);
 });

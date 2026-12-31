@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 import tempfile
 import uuid
@@ -85,6 +86,11 @@ def _create_schema() -> Iterator[None]:
     Base.metadata.create_all(eng)
     eng.dispose()
     yield
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """Remove the throwaway DB directory; /tmp is often RAM-backed and runs add up."""
+    shutil.rmtree(_tmp, ignore_errors=True)
 
 
 def _pg_sql(query: str, params: tuple[Any, ...]) -> list[tuple[Any, ...]]:

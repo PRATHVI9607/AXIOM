@@ -1249,6 +1249,32 @@ def _node_id(fn: ParsedFunction) -> str:
     return fn.file_path
 
 
+def _test_entry(fid: str, f: ParsedFunction) -> dict[str, Any]:
+    return {
+        "function_id": fid,
+        "name": f.function_name,
+        "file_path": f.file_path,
+        "node_id": _node_id(f),
+    }
+
+
+def direct_impact(
+    graph: IntentGraph,
+    functions: list[ParsedFunction],
+    changed_ids: set[str],
+    *,
+    is_test: Callable[[str], bool],
+) -> dict[str, Any]:
+    """Only the tests that changed or call a changed function themselves. Not safe on its own:
+    it is the static part of fast mode, which gets the rest from a coverage recording."""
+    by_id = {f.id: f for f in functions}
+    near = set(changed_ids)
+    near.update(e.source for e in graph.call_edges() if e.target in changed_ids)
+    tests = [_test_entry(i, by_id[i]) for i in near if i in by_id and is_test_fn(by_id[i], is_test)]
+    tests.sort(key=lambda t: (t["node_id"], t["function_id"]))
+    return {"tests": tests, "unmapped": [], "run_all": False, "reason": None}
+
+
 def test_impact(
     graph: IntentGraph,
     functions: list[ParsedFunction],
@@ -1362,15 +1388,7 @@ def test_impact(
 
         reach.walk([*starts, *reach.computed(starts)], stop=collect)
     selected = {functions[i].id: functions[i] for i in hit}
-    tests = [
-        {
-            "function_id": fid,
-            "name": f.function_name,
-            "file_path": f.file_path,
-            "node_id": _node_id(f),
-        }
-        for fid, f in selected.items()
-    ]
+    tests = [_test_entry(fid, f) for fid, f in selected.items()]
     for fid, f in selected.items():  # inherited tests also run under each subclass
         if f.language != "python" or not f.class_name:
             continue

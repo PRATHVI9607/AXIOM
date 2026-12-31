@@ -118,6 +118,9 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
 
     static = impact(repo, parent, "--coverage", os.devnull + ".none")
     union = impact(repo, parent)
+    fast = impact(repo, parent, "--mode", "fast")
+    if fast["mode"] != "fast":
+        raise RuntimeError(f"{commit}: fast mode unused: {fast['mode_note']}")
     if not union["coverage"]["used"]:
         raise RuntimeError(f"{commit}: coverage unused: {union['coverage']['reason']}")
     broken = universe - run_suite(repo, python, src)
@@ -136,6 +139,7 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
         "static": ids(static),
         "coverage": ids(union, "coverage"),
         "union": ids(union),
+        "fast": ids(fast),
         # without --fail-safe the CLI prints only the listed tests, whatever run_all says
         "static_listed": ids(static, "static"),
         "union_listed": ids({**union, "run_all": False}),
@@ -146,7 +150,7 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
         "tests": len(universe),
         "affected": len(truth),
         "faults": faults,
-        "run_all": {"static": static["run_all"], "union": union["run_all"]},
+        "run_all": {k: r["run_all"] for k, r in zip(RUNS, (static, fast, union), strict=True)},
         "dropped_from_static": sorted((selections["static"] & truth) - selections["union"]),
     }
     for name, chosen in selections.items():
@@ -158,7 +162,8 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
     return row
 
 
-SELECTORS = ("static", "coverage", "union", "static_listed", "union_listed")
+RUNS = ("static", "fast", "union")
+SELECTORS = ("static", "fast", "coverage", "union", "static_listed", "union_listed")
 
 
 def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -170,7 +175,7 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
             for key in ("recall", "selected")
         }
         out[name]["commits_missing_tests"] = sum(r[name]["recall"] < 1 for r in rows)
-    out["run_all"] = {k: sum(r["run_all"][k] for r in rows) for k in ("static", "union")}
+    out["run_all"] = {k: sum(r["run_all"][k] for r in rows) for k in RUNS}
     out["gate_passed"] = all(
         r["union"]["recall"] >= r["static"]["recall"]
         and r["union_listed"]["recall"] >= r["static_listed"]["recall"]

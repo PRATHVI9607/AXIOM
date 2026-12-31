@@ -346,6 +346,7 @@ class ImpactRequest(BaseModel):
     changed_files: list[_NoNul] = Field(default_factory=list, max_length=5000)
     changed_function_ids: list[str] = Field(default_factory=list, max_length=20000)
     coverage: bool = False  # also use the recorded `.coverage` of the project; needs `base`
+    mode: Literal["safe", "fast"] = "safe"  # fast narrows with coverage and can miss tests
 
 
 class FsDir(BaseModel):

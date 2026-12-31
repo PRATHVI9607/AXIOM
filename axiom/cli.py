@@ -2160,11 +2160,25 @@ def cmd_impact(args: argparse.Namespace) -> int:
         return is_test_path(rel(path))
 
     changed = changed_ids(functions, files, set(), r, is_test=is_test, base=before)
-    res = present_impact(ins.test_impact(graph, functions, changed, is_test=is_test, root=r), r)
     recorded = _read_coverage(root, args.coverage)
-    res = coverage_select.apply(
-        res, recorded, commit, functions, changed, before, root=r, is_test=is_test
-    )
+    res, mode, note = None, "safe", None
+    if args.mode == "fast":
+        direct = present_impact(ins.direct_impact(graph, functions, changed, is_test=is_test), r)
+        picked = coverage_select.fast(
+            direct, recorded, commit, functions, changed, before, root=r, is_test=is_test
+        )
+        if isinstance(picked, str):
+            note = f"{picked}: using safe mode"
+        else:
+            res, mode, note = picked, "fast", coverage_select.FAST_NOTE
+    if res is None:
+        res = present_impact(ins.test_impact(graph, functions, changed, is_test=is_test, root=r), r)
+        res = coverage_select.apply(
+            res, recorded, commit, functions, changed, before, root=r, is_test=is_test
+        )
+    res["mode"], res["mode_note"] = mode, note
+    if note:
+        print(note, file=sys.stderr)
     if res["coverage"]["reason"]:
         print(f"coverage not used: {res['coverage']['reason']}", file=sys.stderr)
     names = {f.id: f"{f.function_name} in {rel(f.file_path)}:{f.start_line}" for f in functions}
@@ -2297,6 +2311,12 @@ def main(argv: list[str] | None = None) -> int:
     p_imp.add_argument("--format", choices=["text", "json", "pytest", "list"], default="text")
     p_imp.add_argument(
         "--fail-safe", action="store_true", help="Print ALL when a change has no test"
+    )
+    p_imp.add_argument(
+        "--mode",
+        choices=["safe", "fast"],
+        default="safe",
+        help="safe (default): never drop an affected test. fast: narrow with recorded coverage",
     )
     p_imp.set_defaults(func=cmd_impact)
 

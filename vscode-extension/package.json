@@ -104,6 +104,16 @@
           "default": "http://localhost:8000",
           "description": "AXIOM backend URL. Point at a hosted server to skip the local backend (set a token via 'AXIOM: Set API Token')."
         },
+        "axiom.impactMode": {
+          "type": "string",
+          "enum": ["safe", "fast"],
+          "default": "safe",
+          "enumDescriptions": [
+            "Never drop an affected test.",
+            "Narrow with recorded coverage (axiom impact --record-coverage). Can miss affected tests."
+          ],
+          "description": "How 'AXIOM: tests for current changes' selects tests."
+        },
         "axiom.autoStartBackend": {
           "type": "boolean",
           "default": true,

@@ -99,7 +99,10 @@ async function testsForChanges(context: vscode.ExtensionContext): Promise<void> 
     }
     if (!(await backendOrWarn())) return;
     const projectId = currentProjectId(context);
-    const r = await impactWithFallback((base) => client.getImpact(projectId, files, base), "HEAD");
+    const mode = cfg().get<"safe" | "fast">("impactMode", "safe");
+    const r = await impactWithFallback((base) => client.getImpact(projectId, files, base, mode), "HEAD");
+    // what fast mode cannot see, or why it fell back to safe
+    if (r.mode_note) void vscode.window.showWarningMessage(`AXIOM: ${r.mode_note}`);
     if (r.run_all) {
       void vscode.window.showWarningMessage(`AXIOM: ${runAllMessage(r)}`);
       return;
@@ -111,7 +114,7 @@ async function testsForChanges(context: vscode.ExtensionContext): Promise<void> 
     const copy = "$(copy) Copy as pytest command";
     const pick = await vscode.window.showQuickPick(
       [{ label: copy, description: `${r.tests.length} tests` }, ...r.tests.map((t) => ({ label: t.node_id, description: t.name, detail: t.file_path }))],
-      { title: "Tests affected by current changes", matchOnDescription: true },
+      { title: `Tests affected by current changes (${r.mode ?? "safe"} mode)`, matchOnDescription: true },
     );
     if (!pick) return;
     if (pick.label === copy) {

@@ -193,8 +193,8 @@ export class AxiomClient {
   }
 
   /** `base` is the git ref `changedFiles` are compared with; without it the server says run all. */
-  getImpact(projectId: string, changedFiles: string[], base?: string): Promise<ImpactResult> {
-    return this.request(`/api/v1/insights/${enc(projectId)}/impact`, { method: "POST", body: JSON.stringify({ changed_files: changedFiles, base, coverage: base !== undefined }) }, T_ANALYZE);
+  getImpact(projectId: string, changedFiles: string[], base?: string, mode: "safe" | "fast" = "safe"): Promise<ImpactResult> {
+    return this.request(`/api/v1/insights/${enc(projectId)}/impact`, { method: "POST", body: JSON.stringify({ changed_files: changedFiles, base, coverage: base !== undefined, mode }) }, T_ANALYZE);
   }
 
   /** Detect and patch risks in one file; long timeout because opt-in LLM patches are slow. */

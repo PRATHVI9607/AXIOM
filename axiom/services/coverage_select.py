@@ -10,6 +10,9 @@ and never lifts `run_all`, because a recording cannot show every dependency (val
 earlier test or a session fixture, subprocesses, code imported before coverage started, another
 test order).
 
+`fast` is the exception the user has to ask for: it narrows the selection to what the recording
+ran plus the direct callers, and may lift `run_all`, so it can miss tests (see `FAST_NOTE`).
+
 No other language has a standard per-test coverage format, so their changes stay with the call
 graph.
 """
@@ -47,6 +50,11 @@ MAX_LINE_HITS = 5_000_000  # rows plus (line, test) pairs
 MAX_LINES = 1_000_000  # distinct (file, line): each costs a few hundred bytes
 MAX_NAMES = 200_000  # test contexts, and files
 _SET_BYTE = re.compile(rb"[^\x00]")
+FAST_NOTE = (
+    "fast mode can miss affected tests. Blind spots: state cached across tests, session and "
+    "module fixtures, subprocesses, code run at import (plugins included), test order."
+)
+FAST_NEEDS_RECORDING = "fast mode needs a coverage recording"
 TOO_LARGE = "coverage file too large"
 BUSY = "coverage busy"
 # a loaded file can take a few hundred MiB, and requests run in parallel
@@ -382,3 +390,35 @@ def apply(
             reason = str(exc)
     tests = [{**t, "sources": ["static"]} for t in result["tests"]]
     return {**result, "tests": tests, "coverage": {"used": False, "reason": reason}}
+
+
+def fast(
+    direct: dict[str, Any],
+    recorded: Recorded | str | None,
+    commit: str | None,
+    functions: list[ParsedFunction],
+    changed: set[str],
+    before: Mapping[str, str | None],
+    *,
+    root: str,
+    is_test: Callable[[str], bool],
+) -> dict[str, Any] | str:
+    """`direct` (the changed tests and direct callers) united with the recorded tests that ran the
+    change, or why fast mode cannot be used (the caller then selects the safe way).
+
+    `run_all` is kept only for changes the recording cannot speak about: other languages and files
+    no recorded test ran.
+    """
+    result = apply(direct, recorded, commit, functions, changed, before, root=root, is_test=is_test)
+    if not result["coverage"]["used"]:
+        why = result["coverage"]["reason"]
+        return f"{FAST_NEEDS_RECORDING} ({why})" if why else FAST_NEEDS_RECORDING
+    assert isinstance(recorded, Recorded)
+    prefix = root.rstrip("/") + "/"
+    paths = {f.id: f.file_path for f in functions}
+    for item in sorted(changed):
+        file = paths.get(item, item).removeprefix(prefix)
+        if not file.endswith((".py", ".pyi")) or file not in recorded.lines:
+            result["run_all"], result["reason"] = True, f"no recorded test ran {file}"
+            break
+    return result

@@ -25,7 +25,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-FAULT = 'raise type("AxiomFault", (BaseException,), {})()'
+# an Exception: a BaseException skips `finally`-style resets and leaks state into later tests
+FAULT = 'raise type("AxiomFault", (Exception,), {})()'
 _OUTCOME = re.compile(r"^(PASSED|FAILED|ERROR) ([^\[ ]+)")
 _HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 
@@ -175,6 +176,15 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
             for key in ("recall", "selected")
         }
         out[name]["commits_missing_tests"] = sum(r[name]["recall"] < 1 for r in rows)
+    for name in SELECTORS:  # recall says nothing about a commit whose whole suite was selected
+        narrow = [r for r in rows if r[name]["selected"] < 1]
+        out[name]["narrowed"] = {
+            "commits": len(narrow),
+            "recall": (
+                round(sum(r[name]["recall"] for r in narrow) / len(narrow), 4) if narrow else None
+            ),
+            "worst": min((r[name]["recall"] for r in narrow), default=None),
+        }
     out["run_all"] = {k: sum(r["run_all"][k] for r in rows) for k in RUNS}
     out["gate_passed"] = all(
         r["union"]["recall"] >= r["static"]["recall"]
@@ -192,12 +202,17 @@ def main() -> int:
     parser.add_argument("--python", required=True)
     parser.add_argument("--src", default="src", help="Directory of the code under test")
     parser.add_argument("-n", type=int, default=15, help="Commits with ground truth wanted")
+    parser.add_argument(
+        "--skip", type=int, default=0, help="Commits with ground truth to pass over"
+    )
+    parser.add_argument("--label", default="", help="Suffix of the results entry, e.g. held-out")
     parser.add_argument("--out", type=Path, default=Path("eval/test_selection/results.json"))
     args = parser.parse_args()
     name = args.repo.resolve().name
     # the interpreter's path as given: resolving a venv's symlink would leave the venv
     python = os.path.abspath(args.python)
     rows: list[dict[str, Any]] = []
+    skipped = 0
     with tempfile.TemporaryDirectory(prefix="axiom-select-") as tmp:
         clone = Path(tmp) / name
         git(Path(tmp), "clone", "-q", str(args.repo.resolve()), str(clone))
@@ -215,7 +230,9 @@ def main() -> int:
             except (subprocess.CalledProcessError, SyntaxError) as exc:
                 print(f"{commit[:10]} skipped: {exc}", file=sys.stderr)
                 continue
-            if row is not None:
+            if row is not None and skipped < args.skip:
+                skipped += 1
+            elif row is not None:
                 rows.append(row)
                 print(
                     f"{row['commit']} affected={row['affected']:4d} "
@@ -228,6 +245,7 @@ def main() -> int:
         print("no commit gave ground truth", file=sys.stderr)
         return 1
     results = json.loads(args.out.read_text()) if args.out.is_file() else {}
+    name = f"{name} ({args.label})" if args.label else name
     results[name] = {"head": head, "summary": summarise(rows), "commits": rows}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(results, indent=2) + "\n")

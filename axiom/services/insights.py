@@ -11,7 +11,7 @@ import sys
 import textwrap
 import zlib
 from collections import Counter, defaultdict, deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from graphlib import TopologicalSorter
 from itertools import groupby
 from pathlib import Path, PurePosixPath
@@ -23,7 +23,7 @@ from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.services.ast_service import ParsedFunction, collect_source_files
 from axiom.services.gc_pause import gc_paused
 from axiom.services.gnn_service import IntentGraph
-from axiom.services.static_select import MayReach, facts_cache
+from axiom.services.static_select import MayReach
 from axiom.services.static_select import tarjan as _tarjan
 
 _CONF_ORDER = {"high": 0, "medium": 1, "low": 2}
@@ -1282,6 +1282,7 @@ def test_impact(
     *,
     is_test: Callable[[str], bool],
     root: str | None = None,
+    facts: Mapping[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Tests that could (transitively) run any changed function.
 
@@ -1296,14 +1297,18 @@ def test_impact(
     names that come from data files, the environment or input, or that reach `getattr` through a
     data structure filled elsewhere; reflection other than the above (`inspect`, `gc`); modules
     loaded by name from unscanned files (env vars, packaging metadata); non-test files collected
-    by pytest itself (doctest-modules); source that is not scanned. A helper or fixture in a file
+    by pytest itself (doctest-modules); source that is not scanned; state shared across tests
+    (a registry or cache one test fills and another reads); classes built with `type()`. A helper
+    or fixture in a file
     that has tests of its own selects those tests when nothing refers to it.
     """
     index = {f.id: i for i, f in enumerate(functions)}
     files = _Files(root)
     paths = {f.file_path for f in functions}
-    sources = {p: t for p in paths if (t := files.text(p)) is not None}
-    sources.update(files.bare_sources(paths))
+    scanned = facts or {}  # files the scan already covered need not be read again
+    sources = {p: t for p in paths - set(scanned) if (t := files.text(p)) is not None}
+    if not scanned:
+        sources.update(files.bare_sources(paths))
     for name in ("pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml") if root else ():
         if (text := files.text(os.path.join(root or "", name))) is not None:
             sources[os.path.join(root or "", name)] = text
@@ -1313,7 +1318,7 @@ def test_impact(
             ((e.source, e.target) for e in graph.call_edges()),
             sources,
             is_test,
-            facts_cache(root) if root else None,
+            scanned,
         )
     own_tests = files_with_tests(functions, is_test)
     tests_at = {index[f.id] for fns in own_tests.values() for f in fns}
@@ -1355,24 +1360,31 @@ def test_impact(
     unmapped: list[str] = []
     reason: str | None = None
     starts: list[int] = []
+    # a Python file id stands for its module code: whoever imports the file depends on it.
+    # conftest.py is not: its hooks act on the whole session, not on importers
+    modules = {
+        files.rel(m.path): len(functions) + k
+        for k, m in enumerate(reach.modules)
+        if m.language == "python" and PurePosixPath(m.path).name != "conftest.py"
+    }
+    own: set[int] = set()  # apart from `hit`: these say nothing about what the walks reach
     for cid in sorted(changed_ids):
-        i = index.get(cid)
+        i = index.get(cid, modules.get(cid))
         if i is None:
             unmapped.append(cid)
             continue
         starts.append(i)
         seen = reach.walk([i], stop=lambda u: runs_tests(u) != ())
         if all(runs_tests(u) == () for u in seen):
-            path = functions[i].file_path
+            path = reach.path_of(i)
             if path in own_tests:
-                hit.update(index[f.id] for f in own_tests[path])
+                own.update(index[f.id] for f in own_tests[path])
             else:
                 unmapped.append(cid)
     if starts:
-        # code that computes names may run any change
         added: dict[int, Sequence[int]] = {}  # many modules share one list; kept alive for id()
         # once every test is in, only non-Python module code could still say "run all"
-        python = all(functions[i].language == "python" for i in starts)
+        python = all(reach.language(i) == "python" for i in starts)
         everything = sum(functions[i].language == "python" for i in tests_at)
 
         def collect(u: int) -> bool:
@@ -1386,7 +1398,21 @@ def test_impact(
                 hit.update(found)
             return python and len(hit) >= everything
 
-        reach.walk([*starts, *reach.computed(starts)], stop=collect)
+        # code computing names may run any change, so what reaches it does not depend on the
+        # change: when that is already every test, the walk from the change cannot add one
+        computed = reach.computed(starts)
+        seen = reach.walk(computed, stop=collect) if computed else set()
+        if python and everything and len(hit) >= everything:
+            named = sorted(u for u in seen if u in reach.unbounded)[:3]
+            where = ", ".join(
+                f"{files.rel(functions[u].file_path)}:{functions[u].function_name} "
+                f"(`{reach.unbounded[u]}`)"
+                for u in named
+            )
+            reason = f"every test reaches code that computes names at run time: {where}"
+        else:
+            reach.walk(starts, stop=collect)
+    hit |= own
     selected = {functions[i].id: functions[i] for i in hit}
     tests = [_test_entry(fid, f) for fid, f in selected.items()]
     for fid, f in selected.items():  # inherited tests also run under each subclass

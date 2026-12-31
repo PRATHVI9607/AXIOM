@@ -335,6 +335,7 @@ async def post_impact(
         before: dict[str, str | None] | None = None
         failed: list[tuple[str, str]] = []
         commit: str | None = None
+        facts: dict[str, dict[str, Any]] = {}
         if snapshot is None:
             assert body.base is not None and repo is not None
             try:
@@ -344,7 +345,9 @@ async def post_impact(
             except RuntimeError as exc:
                 raise _unusable(body.base, exc) from exc
             with untrusted_repo():  # not pinned: discovery visits submodules too
-                functions, graph = load_project(Path(root), failed=failed, canonical_root=True)
+                functions, graph = load_project(
+                    Path(root), failed=failed, canonical_root=True, facts=facts
+                )
         else:
             graph, functions = snapshot
             changes = dict.fromkeys(body.changed_files)  # names only: no lines, no old source
@@ -390,7 +393,10 @@ async def post_impact(
                     res, mode, note = picked, "fast", coverage_select.FAST_NOTE
             if res is None:
                 res = present_impact(
-                    insights.test_impact(graph, functions, ids, is_test=is_test, root=root), root
+                    insights.test_impact(
+                        graph, functions, ids, is_test=is_test, root=root, facts=facts
+                    ),
+                    root,
                 )
                 res = coverage_select.apply(
                     res, recorded, commit, functions, ids, before or {}, root=root, is_test=is_test

@@ -8,25 +8,18 @@
 from __future__ import annotations
 
 import ast
+import builtins
 import functools
-import hashlib
-import json
-import logging
-import os
 import re
 import sys
-import zlib
 from collections import defaultdict, deque
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import Any
 
 from axiom.services.ast_service import EXT_TO_LANG, ParsedFunction
 from axiom.services.module_paths import ModuleIndex
-from axiom.services.scan_cache import rules_hash
-
-logger = logging.getLogger(__name__)
 
 _LEX = re.compile(
     r"""(?P<comment>\#[^\n]*|//[^\n]*|/\*.*?\*/)"""
@@ -140,66 +133,29 @@ def _base(name: str) -> str:
 
 
 Mention = tuple[str, str, str]
-_FACTS: dict[str, dict[str, Any]] = {}  # cache file -> {path: [key, facts]}, newest last
-_FACTS_KEPT = 4
 
 
-@functools.cache
-def _rules() -> str:
-    return hashlib.sha256(Path(__file__).read_bytes() + rules_hash().encode()).hexdigest()
-
-
-def _read_cache(cache: Path) -> dict[str, Any]:
-    if (held := _FACTS.get(str(cache))) is None:
-        try:
-            held = json.loads(zlib.decompress(cache.read_bytes()))
-        except (OSError, zlib.error, ValueError):
-            held = {}
-    return held if isinstance(held, dict) else {}
+def file_facts(path: str, text: str, functions: list[ParsedFunction]) -> dict[str, Any]:
+    """Everything `path` contributes to the may-reach relation (JSON-safe, path-local)."""
+    return _FileScan(path, text, functions).facts()
 
 
 def _scan(
-    functions: list[ParsedFunction], sources: dict[str, str], cache: Path | None
+    functions: list[ParsedFunction],
+    sources: dict[str, str],
+    scanned: Mapping[str, dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
-    """Facts of every file, reusing the cached ones of files whose text did not change."""
-    by_file: dict[str, list[ParsedFunction]] = {p: [] for p in sources}
+    """Facts of every file: the ones the scan already made, else made here from `sources`."""
+    by_file: dict[str, list[ParsedFunction]] = {p: [] for p in (*sources, *scanned)}
     for f in functions:
         by_file.setdefault(f.file_path, []).append(f)
-    held = _read_cache(cache) if cache else {}
-    out: dict[str, Any] = {}
-    changed = len(held) != len(by_file)
+    out: dict[str, dict[str, Any]] = {}
     for path, fns in by_file.items():
-        text = sources.get(path, "")
-        parts = (_rules(), path, str(len(fns)), text)
-        key = hashlib.sha256("\0".join(parts).encode("utf-8", "replace")).hexdigest()
-        entry = held.get(path)
-        if not entry or entry[0] != key:
-            entry, changed = [key, _FileScan(path, text, fns).facts()], True
-        out[path] = entry
-    if cache:
-        _FACTS.pop(str(cache), None)
-        _FACTS[str(cache)] = out
-        for old in list(_FACTS)[:-_FACTS_KEPT]:
-            del _FACTS[old]
-        if changed:
-            _write_cache(cache, out)
-    return {path: entry[1] for path, entry in out.items()}
-
-
-def _write_cache(cache: Path, facts: dict[str, Any]) -> None:
-    tmp = cache.with_name(f"{cache.name}.{os.getpid()}.tmp")
-    try:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_bytes(zlib.compress(json.dumps(facts).encode(), 1))
-        os.replace(tmp, cache)
-    except OSError as exc:  # a read-only home only costs speed
-        logger.debug("selection cache not written: %s", exc)
-
-
-def facts_cache(root: str) -> Path:
-    """Where `root`'s facts are kept: outside the project, so a repository cannot forge them."""
-    name = hashlib.sha256(os.path.abspath(root).encode("utf-8", "replace")).hexdigest()[:32]
-    return Path.home() / ".cache" / "axiom" / "select" / name
+        facts = scanned.get(path)
+        if facts is None or len(facts["units"]) != len(fns):
+            facts = file_facts(path, sources.get(path, ""), fns)
+        out[path] = facts
+    return out
 
 
 class _FileScan:
@@ -220,6 +176,20 @@ class _FileScan:
         if root in sys.stdlib_module_names:
             return None
         return root if target and not target.startswith(".") else ""
+
+    def _plain_decorator(self, head: ast.expr) -> bool:
+        """A builtin, stdlib or pytest decorator: it keeps no registry this module has to model
+        (pytest's fixtures and marks are modelled on their own)."""
+        root = head
+        while isinstance(root, ast.Attribute):
+            root = root.value
+        if not isinstance(root, ast.Name):
+            return False
+        target = self.imports.get(root.id, "")
+        if not target:
+            return isinstance(head, ast.Name) and hasattr(builtins, head.id)
+        top = target.split(".")[0]
+        return top in sys.stdlib_module_names or top == "pytest"
 
     def mentions(self, code: str, language: str) -> Iterator[Mention]:
         """(receiver, name, external root) of every name in `code`; receiver "" bare, "." unknown,
@@ -268,7 +238,7 @@ class _FileScan:
             for mention in self.mentions(text, f.language)
             if mention[1] != "__super__" and (mention[0] or mention[1] not in local)
         }
-        computed = False
+        computed = ""  # the construct that builds names at run time
         prefixes: list[str] = []
         if "getattr" in code:
             for match in _GETATTR.finditer(code):
@@ -280,13 +250,14 @@ class _FileScan:
                     or (name in params and f.function_name not in _FORWARDERS)
                     or _composed(name, self.text or code)
                 ):
-                    computed = True
+                    computed = "getattr"
         spawns = 0
         if _SPAWNS.search(code):  # 2: runs Python whoever calls it, 1: only matters in a test
             spawns = 2 if _RUNS_PYTHON.search(code) else 1
-        computed = computed or bool(_UNBOUNDED.search(code))
-        if _link_lang(f.language) == "javascript":
-            computed = computed or bool(_JS_UNBOUNDED.search(code))
+        if not computed and (found_name := _UNBOUNDED.search(code)):
+            computed = found_name[0].strip(" ([.")
+        if not computed and _link_lang(f.language) == "javascript" and _JS_UNBOUNDED.search(code):
+            computed = "obj[name]()"
         aliases = [
             named[1]
             for line in f.decorators
@@ -308,8 +279,12 @@ class _FileScan:
                 binds.add((source, target, ext))
 
         def register(decorator: ast.expr, bound: str) -> None:
-            """A decorator may keep `bound` somewhere: on its object or in a global it uses."""
+            """A decorator may keep `bound` somewhere: on its object, in a global it uses or in a
+            registry of its own module. So importing this module counts as handing `bound` over,
+            like `register(bound)` does, unless the decorator is a builtin or stdlib one."""
             head = decorator.func if isinstance(decorator, ast.Call) else decorator
+            if not self._plain_decorator(head):
+                called.update((("", bound, ""), (".", bound, "")))
             if isinstance(head, ast.Attribute):
                 owner = ast.unparse(head.value).split(".")[0]
                 ext = self._external(owner)
@@ -445,7 +420,7 @@ class MayReach:
         edges: Iterable[tuple[str, str]],
         sources: dict[str, str],
         is_test: Callable[[str], bool],
-        cache: Path | None = None,
+        scanned: Mapping[str, dict[str, Any]] | None = None,
     ) -> None:
         self.is_test = is_test
         self.functions = functions
@@ -462,14 +437,14 @@ class MayReach:
         self.prefixes: dict[tuple[str, str], set[int]] = defaultdict(set)
         # name -> (what it is bound as, in which file; "" = visible everywhere)
         self.alias: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
-        self.unbounded: set[int] = set()
+        self.unbounded: dict[int, str] = {}  # unit -> what makes it compute names
         self.test_classes: dict[str, set[tuple[str, str]]] = defaultdict(set)  # base -> (file, cls)
+        facts = _scan(functions, sources, scanned or {})
         self._parts = {
             part
-            for path in {f.file_path for f in functions} | set(sources)
+            for path in facts
             for part in (*PurePosixPath(path).parts, PurePosixPath(path).stem)
         }
-        facts = _scan(functions, sources, cache)
         self._declared: dict[str, set[str]] = defaultdict(set)  # class -> files
         self._subclass_tests: dict[str, list[tuple[str, str]]] = {}
         self._hierarchy(facts)
@@ -480,7 +455,7 @@ class MayReach:
         self.importers = self._import_graph(facts)
         self._visibility(sorted(facts))
         self.enclosing = _enclosing(functions)
-        for path in sources:
+        for path in facts:
             self._module(path, facts[path])
         self._units_of: dict[str, list[int]] = defaultdict(list)  # file -> its units
         for u in range(len(functions) + len(self.modules)):
@@ -634,7 +609,7 @@ class MayReach:
         for prefix in prefixes:
             self.prefixes[(lang, prefix)].add(i)
         if computed or spawns == 2 or (spawns == 1 and self.is_test(f.file_path)):
-            self.unbounded.add(i)
+            self.unbounded[i] = computed or "a spawned process"
         for alias in aliases:
             self.alias[(lang, f.function_name)].add((alias, ""))
 
@@ -679,10 +654,16 @@ class MayReach:
             and not self.importers.get(path, set()) - {path}
         )
 
+    def language(self, i: int) -> str:
+        """Link language of unit `i`."""
+        if i < len(self.functions):
+            return _link_lang(self.functions[i].language)
+        return _link_lang(self.modules[i - len(self.functions)].language)
+
     def computed(self, starts: Iterable[int]) -> list[int]:
         """Units computing names at run time that could run one of the functions `starts`: the
         same language, and (for Python) code that a test, conftest or test config can import."""
-        langs = {_link_lang(self.functions[i].language) for i in starts}
+        langs = {self.language(i) for i in starts}
         return [
             i
             for i in self.unbounded

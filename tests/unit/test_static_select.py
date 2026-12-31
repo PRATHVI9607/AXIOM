@@ -251,6 +251,82 @@ def test_cached_facts_follow_the_file_content(tmp_path):
     assert again == {"test_unrelated", "test_later"}
 
 
+def test_an_imported_registry_decorator_hands_the_function_over(tmp_path):
+    files = {
+        "tests/test_core.py": TESTS,
+        "registry.py": "_H = []\n\n\ndef register(fn):\n    _H.append(fn)\n    return fn\n\n\n"
+        "def run_all():\n    return [h() for h in _H]\n",
+        "plugins.py": "from registry import register\n\n\n@register\ndef f():\n    return 2\n",
+        "test_reg.py": "import plugins\nfrom registry import run_all\n\n\n"
+        "def test_all():\n    assert run_all()\n",
+    }
+    assert "test_all" in selected(tmp_path, files, "f")[0]
+
+
+def test_every_test_reaching_computed_names_is_said_so(tmp_path):
+    body = "\n\ndef load(name):\n    return __import__(name)\n\n\n"
+    tests = TESTS.replace("def test_direct():", "def test_direct():\n    load('a')").replace(
+        "def test_unrelated():", "def test_unrelated():\n    load('a')"
+    )
+    got, res = selected(tmp_path, {"tests/test_core.py": tests + body}, "Option.step")
+    assert got == {"test_direct", "test_unrelated"}
+    assert res["run_all"] and "load (`__import__`)" in res["reason"]
+
+
+def test_concurrent_selections_over_many_projects(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    loaded = []
+    for k in range(8):
+        root = tmp_path / str(k)
+        for rel, text in {"pkg/__init__.py": "", "pkg/core.py": CORE, "test_m.py": TESTS}.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text)
+        loaded.append((root, *load_project(root)))
+
+    def run(case):
+        root, functions, graph = case
+        ids = {f.id for f in functions if f.function_name == "lonely"}
+        res = select(graph, functions, ids, is_test=lambda p: "test_" in p, root=str(root))
+        return [t["name"] for t in res["tests"]]
+
+    with ThreadPoolExecutor(8) as pool:
+        assert all(r == ["test_unrelated"] for r in pool.map(run, loaded * 40))
+
+
+def test_facts_come_from_the_scan_and_are_cached_privately(tmp_path):
+    for rel, text in {"pkg/__init__.py": "", "pkg/core.py": CORE, "test_m.py": TESTS}.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    for _ in range(2):  # computed, then read back from the cache
+        facts: dict = {}
+        functions, graph = load_project(tmp_path, use_cache=True, facts=facts)
+        assert str(tmp_path / "pkg/core.py") in facts
+    entries = list((tmp_path / ".axiom/cache").rglob("*/*/*"))
+    assert entries and all(e.stat().st_mode & 0o077 == 0 for e in entries)
+    assert (tmp_path / ".axiom/cache/v1").stat().st_mode & 0o077 == 0
+
+
+def test_a_change_outside_every_function_takes_the_importers_tests(tmp_path):
+    files = {
+        "tests/test_core.py": TESTS,
+        "pkg/other.py": "class P:\n    @property\n    def x(self):\n        return 1\n",
+        "tests/test_other.py": "from pkg.other import P\n\n\ndef test_p():\n    assert P().x\n",
+    }
+    for rel, text in {"pkg/__init__.py": "", "pkg/core.py": CORE, **files}.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    functions, graph = load_project(tmp_path)
+    res = select(
+        graph,
+        functions,
+        {"pkg/other.py"},
+        is_test=lambda p: "test_" in p,
+        root=str(tmp_path),
+    )
+    assert [t["name"] for t in res["tests"]] == ["test_p"] and not res["run_all"]
+
+
 def test_javascript_module_code_runs_all(tmp_path):
     files = {
         "src/a.js": "export function lonely(x) { return x }\n",

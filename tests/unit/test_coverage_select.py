@@ -96,6 +96,7 @@ def test_import_time_code_still_runs_all(repo, capsys):
     edit(repo, "return 1", "return 2")
     res = against_main(repo, capsys)
     assert set(chosen(res)) == {DIRECT, DISPATCH, AGAIN}
+    assert res["run_all"] is True and "import/collection" in res["reason"]
 
 
 def test_a_value_cached_by_an_earlier_test_still_runs_all(tmp_path, capsys):
@@ -446,3 +447,34 @@ def test_fast_mode_misses_a_cached_value_and_safe_mode_does_not(tmp_path, capsys
     edit(root, "value = 1", "value = 2")
     assert set(chosen(against_main(root, capsys, "--mode", "fast"))) == {"test_m.py::test_a"}
     assert set(chosen(against_main(root, capsys))) == {"test_m.py::test_a", "test_m.py::test_b"}
+
+
+def test_fast_mode_runs_all_for_a_collection_hook(tmp_path, capsys):
+    """The hook runs outside every test context: no list of tests covers it."""
+    files = {
+        "conftest.py": "def pytest_collection_modifyitems(items):\n    for item in items:\n"
+        "        item.name\n",
+        "m.py": "def helper(x):\n    return x + 1\n",
+        "test_m.py": "from m import helper\n\n\ndef test_a():\n    assert helper(1)\n",
+        ".gitignore": "__pycache__/\n",
+    }
+    root = make_repo(tmp_path, files)
+    edit(root, "item.name", "raise RuntimeError", "conftest.py")
+    res = against_main(root, capsys, "--mode", "fast")
+    assert res["mode"] == "fast" and res["run_all"] is True
+    assert "import/collection" in res["reason"]
+
+
+def test_fast_mode_selects_test_files_that_no_longer_collect(tmp_path, capsys):
+    files = {
+        "m.py": "def helper(x):\n    return x + 1\n\n\ndef other():\n    return 1\n",
+        "test_m.py": "from m import helper, other\n\n\ndef test_a():\n    assert helper(1)\n\n\n"
+        "def test_b():\n    assert True\n",
+        ".gitignore": "__pycache__/\n",
+    }
+    root = make_repo(tmp_path, files)
+    edit(root, "\n\ndef other():\n    return 1\n", "")
+    assert set(chosen(against_main(root, capsys, "--mode", "fast"))) >= {
+        "test_m.py::test_a",
+        "test_m.py::test_b",
+    }

@@ -1,0 +1,125 @@
+{
+ "date": "2026-12-31",
+ "axiom_commit": "45835d0",
+ "repos": {
+  "click": {
+   "findings": 0,
+   "gate_findings": 0,
+   "expected": 0,
+   "matched": 0,
+   "precision": 1.0,
+   "recall": 1.0,
+   "misses": [],
+   "false_positives": []
+  },
+  "requests": {
+   "findings": 0,
+   "gate_findings": 0,
+   "expected": 0,
+   "matched": 0,
+   "precision": 1.0,
+   "recall": 1.0,
+   "misses": [],
+   "false_positives": []
+  },
+  "express": {
+   "findings": 0,
+   "gate_findings": 0,
+   "expected": 0,
+   "matched": 0,
+   "precision": 1.0,
+   "recall": 1.0,
+   "misses": [],
+   "false_positives": []
+  },
+  "DSVW": {
+   "findings": 1,
+   "gate_findings": 1,
+   "expected": 15,
+   "matched": 15,
+   "precision": 1.0,
+   "recall": 1.0,
+   "misses": [],
+   "false_positives": []
+  },
+  "dvna": {
+   "findings": 8,
+   "gate_findings": 7,
+   "expected": 8,
+   "matched": 8,
+   "precision": 1.0,
+   "recall": 1.0,
+   "misses": [],
+   "false_positives": []
+  },
+  "Vulnerable-Flask-App": {
+   "findings": 8,
+   "gate_findings": 7,
+   "expected": 7,
+   "matched": 7,
+   "precision": 1.0,
+   "recall": 1.0,
+   "misses": [],
+   "false_positives": []
+  },
+  "PyGoat": {
+   "findings": 17,
+   "gate_findings": 15,
+   "expected": 16,
+   "matched": 16,
+   "precision": 0.9411764705882353,
+   "recall": 1.0,
+   "misses": [],
+   "false_positives": [
+    {
+     "function": "start_lab",
+     "file": "challenge/views.py",
+     "line": 349,
+     "end_line": 408,
+     "risk": 0.87,
+     "signals": [
+      "file_inclusion"
+     ],
+     "blast_radius": 0,
+     "blast_top": [],
+     "patches": []
+    }
+   ]
+  },
+  "NodeGoat": {
+   "findings": 13,
+   "gate_findings": 11,
+   "expected": 7,
+   "matched": 7,
+   "precision": 0.9230769230769231,
+   "recall": 1.0,
+   "misses": [],
+   "false_positives": [
+    {
+     "function": "exports",
+     "file": "Gruntfile.js",
+     "line": 14,
+     "end_line": 194,
+     "risk": 0.9455,
+     "signals": [
+      "js_child_process"
+     ],
+     "blast_radius": 0,
+     "blast_top": [],
+     "patches": []
+    }
+   ]
+  }
+ },
+ "total": {
+  "recall": 1.0,
+  "precision": 0.9574468085106383,
+  "noise": 0
+ },
+ "failures": [],
+ "clean": [
+  "click",
+  "requests",
+  "express"
+ ]
+}

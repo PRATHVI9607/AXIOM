@@ -1,0 +1,747 @@
+{
+ "about": "Edges added over main that neither jedi nor a runtime trace confirms. label: 'plausible' = sampled, judged from the call line only, no error seen; 'unjudged' = not reviewed.",
+ "repos": {
+  "flask": {
+   "commit": "22d924701a6ae2e4cd01e9a15bbaf3946094af65",
+   "edges": [
+    {
+     "caller": "examples/celery/src/task_app/__init__.py:celery_init_app.FlaskTask.__call__",
+     "callee": "src/flask/ctx.py:AppContext.__enter__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/celery/src/task_app/__init__.py:celery_init_app.FlaskTask.__call__",
+     "callee": "src/flask/ctx.py:AppContext.__exit__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/conftest.py:app",
+     "callee": "src/flask/ctx.py:AppContext.__enter__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/conftest.py:app",
+     "callee": "src/flask/ctx.py:AppContext.__exit__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/conftest.py:client",
+     "callee": "src/flask/app.py:Flask.test_client",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/conftest.py:runner",
+     "callee": "src/flask/app.py:Flask.test_cli_runner",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_login",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.login",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_login",
+     "callee": "src/flask/testing.py:FlaskClient.__enter__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_login",
+     "callee": "src/flask/testing.py:FlaskClient.__exit__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_login_validate_input",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.login",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_logout",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.login",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_logout",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.logout",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_logout",
+     "callee": "src/flask/testing.py:FlaskClient.__enter__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_logout",
+     "callee": "src/flask/testing.py:FlaskClient.__exit__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_register",
+     "callee": "src/flask/app.py:Flask.app_context",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_register",
+     "callee": "src/flask/ctx.py:AppContext.__enter__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_auth.py:test_register",
+     "callee": "src/flask/ctx.py:AppContext.__exit__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_author_required",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.login",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_author_required",
+     "callee": "src/flask/app.py:Flask.app_context",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_author_required",
+     "callee": "src/flask/ctx.py:AppContext.__enter__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_author_required",
+     "callee": "src/flask/ctx.py:AppContext.__exit__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_create",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.login",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_create",
+     "callee": "src/flask/app.py:Flask.app_context",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_create",
+     "callee": "src/flask/ctx.py:AppContext.__enter__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_create",
+     "callee": "src/flask/ctx.py:AppContext.__exit__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_create_update_validate",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.login",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_delete",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.login",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_delete",
+     "callee": "src/flask/app.py:Flask.app_context",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_delete",
+     "callee": "src/flask/ctx.py:AppContext.__enter__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_delete",
+     "callee": "src/flask/ctx.py:AppContext.__exit__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_exists_required",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.login",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_index",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.login",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_update",
+     "callee": "examples/tutorial/tests/conftest.py:AuthActions.login",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_update",
+     "callee": "src/flask/app.py:Flask.app_context",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_update",
+     "callee": "src/flask/ctx.py:AppContext.__enter__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_blog.py:test_update",
+     "callee": "src/flask/ctx.py:AppContext.__exit__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_db.py:test_get_close_db",
+     "callee": "src/flask/app.py:Flask.app_context",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_db.py:test_get_close_db",
+     "callee": "src/flask/ctx.py:AppContext.__enter__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_db.py:test_get_close_db",
+     "callee": "src/flask/ctx.py:AppContext.__exit__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/tutorial/tests/test_db.py:test_init_db_command",
+     "callee": "src/flask/testing.py:FlaskCliRunner.invoke",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/flask/app.py:Flask.create_jinja_environment",
+     "callee": "src/flask/json/provider.py:DefaultJSONProvider.dumps",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/flask/json/provider.py:JSONProvider.response",
+     "callee": "src/flask/json/provider.py:DefaultJSONProvider.dumps",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/flask/json/tag.py:JSONTag.tag",
+     "callee": "src/flask/json/tag.py:PassDict.to_json",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/flask/json/tag.py:JSONTag.tag",
+     "callee": "src/flask/json/tag.py:PassList.to_json",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/flask/views.py:View.as_view.view",
+     "callee": "src/flask/views.py:MethodView.dispatch_request",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/flask/views.py:View.as_view.view",
+     "callee": "tests/test_async.py:AsyncView.dispatch_request",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/flask/views.py:View.as_view.view",
+     "callee": "tests/type_check/typing_route.py:RenderTemplateView.dispatch_request",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_basic.py:test_build_error_handler",
+     "callee": "src/flask/sansio/app.py:App.handle_url_build_error",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_basic.py:test_json_dump_dataclass",
+     "callee": "src/flask/json/provider.py:JSONProvider.dumps",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_basic.py:test_json_dump_dataclass",
+     "callee": "src/flask/json/provider.py:JSONProvider.loads",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_basic.py:test_jsonify_no_prettyprint",
+     "callee": "src/flask/json/provider.py:JSONProvider.response",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_basic.py:test_session_using_application_root",
+     "callee": "src/flask/app.py:Flask.wsgi_app",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_blueprints.py:test_add_template_filter",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_blueprints.py:test_add_template_filter_with_name",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_blueprints.py:test_add_template_test",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_blueprints.py:test_add_template_test_with_name",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_blueprints.py:test_template_filter",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_blueprints.py:test_template_filter_with_name",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_blueprints.py:test_template_global",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_blueprints.py:test_template_test",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_blueprints.py:test_template_test_with_name",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_json.py:test_json_as_unicode",
+     "callee": "src/flask/json/provider.py:JSONProvider.dumps",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_logging.py:test_existing_handler",
+     "callee": "src/flask/sansio/app.py:App.logger",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_logging.py:test_logger",
+     "callee": "src/flask/sansio/app.py:App.logger",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_logging.py:test_logger_debug",
+     "callee": "src/flask/sansio/app.py:App.logger",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_logging.py:test_wsgi_errors_stream.index",
+     "callee": "src/flask/sansio/app.py:App.logger",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_reqctx.py:TestGreenletContextCopying.test_greenlet_context_copying",
+     "callee": "src/flask/sansio/scaffold.py:Scaffold.route",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_reqctx.py:TestGreenletContextCopying.test_greenlet_context_copying_api",
+     "callee": "src/flask/sansio/scaffold.py:Scaffold.route",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_templating.py:test_add_template_filter",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_templating.py:test_add_template_filter_with_name",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_templating.py:test_add_template_global",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_templating.py:test_add_template_test",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_templating.py:test_add_template_test_with_name",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_templating.py:test_template_filter",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_templating.py:test_template_filter_with_name",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_templating.py:test_template_test",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_templating.py:test_template_test_with_name",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "tests/test_templating.py:test_templates_auto_reload_debug_run",
+     "callee": "src/flask/sansio/app.py:App.jinja_env",
+     "type": "REF",
+     "label": "plausible"
+    }
+   ]
+  },
+  "werkzeug": {
+   "commit": "6604c3b8784ecc7cf5ac0b7412d916989b4c7d45",
+   "edges": [
+    {
+     "caller": "examples/couchy/views.py:display",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/couchy/views.py:link",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/couchy/views.py:list",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/cupoftee/pages.py:Server.process",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/httpbasicauth.py:Application.__call__",
+     "callee": "src/werkzeug/wrappers/response.py:Response.__call__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/i18nurls/application.py:Application.__call__",
+     "callee": "examples/i18nurls/views.py:page_not_found",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/i18nurls/application.py:Application.__call__",
+     "callee": "src/werkzeug/wrappers/response.py:Response.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/i18nurls/views.py:page_not_found",
+     "callee": "src/werkzeug/wrappers/response.py:Response.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/shortly/shortly.py:Shortly.on_follow_short_link",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/shortly/shortly.py:Shortly.on_short_link_details",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/shorty/views.py:display",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/shorty/views.py:link",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "examples/shorty/views.py:list",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "examples/webpylike/webpylike.py:WebPyApp.__call__",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/_internal.py:_DictAccessorProperty.__delete__",
+     "callee": "src/werkzeug/utils.py:environ_property.lookup",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/_internal.py:_DictAccessorProperty.__delete__",
+     "callee": "src/werkzeug/utils.py:header_property.lookup",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/werkzeug/_reloader.py:ReloaderLoop.__enter__",
+     "callee": "src/werkzeug/_reloader.py:StatReloaderLoop.run_step",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/_reloader.py:ReloaderLoop.__enter__",
+     "callee": "src/werkzeug/_reloader.py:WatchdogReloaderLoop.run_step",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/werkzeug/_reloader.py:ReloaderLoop.run",
+     "callee": "src/werkzeug/_reloader.py:StatReloaderLoop.run_step",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/werkzeug/_reloader.py:ReloaderLoop.run",
+     "callee": "src/werkzeug/_reloader.py:WatchdogReloaderLoop.run_step",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/_reloader.py:WatchdogReloaderLoop.__init__.EventHandler.on_any_event",
+     "callee": "src/werkzeug/_reloader.py:WatchdogReloaderLoop.trigger_reload",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/datastructures/auth.py:WWWAuthenticate.__contains__",
+     "callee": "src/werkzeug/datastructures/auth.py:WWWAuthenticate.parameters",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/datastructures/auth.py:WWWAuthenticate.__delitem__",
+     "callee": "src/werkzeug/datastructures/auth.py:WWWAuthenticate.parameters",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/datastructures/auth.py:WWWAuthenticate.get",
+     "callee": "src/werkzeug/datastructures/auth.py:WWWAuthenticate.parameters",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/debug/__init__.py:DebuggedApplication.__init__",
+     "callee": "src/werkzeug/debug/__init__.py:DebuggedApplication.pin",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/werkzeug/debug/__init__.py:DebuggedApplication.display_console",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/debug/__init__.py:DebuggedApplication.execute_command",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/debug/__init__.py:DebuggedApplication.get_resource",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/werkzeug/debug/__init__.py:DebuggedApplication.log_pin_request",
+     "callee": "src/werkzeug/debug/__init__.py:DebuggedApplication.pin",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/debug/__init__.py:DebuggedApplication.log_pin_request",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/werkzeug/debug/__init__.py:DebuggedApplication.pin_auth",
+     "callee": "src/werkzeug/debug/__init__.py:DebuggedApplication.pin",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/werkzeug/debug/__init__.py:DebuggedApplication.pin_auth",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/formparser.py:MultiPartParser.parse",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/middleware/http_proxy.py:ProxyMiddleware.proxy_to.application",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__call__",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/middleware/http_proxy.py:ProxyMiddleware.proxy_to.application",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/werkzeug/routing/map.py:Map.add",
+     "callee": "src/werkzeug/routing/rules.py:EndpointPrefix.get_rules",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/routing/map.py:Map.add",
+     "callee": "src/werkzeug/routing/rules.py:Subdomain.get_rules",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/routing/map.py:Map.add",
+     "callee": "src/werkzeug/routing/rules.py:Submount.get_rules",
+     "type": "CALLS",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/routing/map.py:Map.bind",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/werkzeug/sansio/response.py:Response.__repr__",
+     "callee": "src/werkzeug/sansio/response.py:Response.status",
+     "type": "REF",
+     "label": "unjudged"
+    },
+    {
+     "caller": "src/werkzeug/test.py:EnvironBuilder.mimetype_params.on_update",
+     "callee": "src/werkzeug/test.py:EnvironBuilder.mimetype",
+     "type": "REF",
+     "label": "plausible"
+    },
+    {
+     "caller": "src/werkzeug/wsgi.py:LimitedStream.on_exhausted",
+     "callee": "src/werkzeug/exceptions.py:HTTPException.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_wrappers.py:request_demo_app",
+     "callee": "src/werkzeug/sansio/response.py:Response.__init__",
+     "type": "CALLS",
+     "label": "unjudged"
+    },
+    {
+     "caller": "tests/test_wrappers.py:test_etag_response_freezing",
+     "callee": "src/werkzeug/sansio/response.py:Response.__init__",
+     "type": "CALLS",
+     "label": "plausible"
+    }
+   ]
+  }
+ }
+}

@@ -15,6 +15,7 @@ import tokenize
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -28,6 +29,7 @@ from axiom.services.module_paths import (
     module_match,
     split_target,
 )
+from axiom.services.resolve_cache import Keys, ResolveCache, Tracked, TrackedSet
 from axiom.services.scope_scan import Scope, scan_scope
 from axiom.services.sink_models import EXTRA_RULES, Matcher, unalias
 from axiom.services.taint import (
@@ -47,6 +49,7 @@ from axiom.services.taint import (
     wrapper_helper,
     wrapper_sinks,
 )
+from axiom.services.type_flow import TypeFlow
 
 logger = logging.getLogger(__name__)
 
@@ -902,6 +905,28 @@ _Cands = tuple[list[int], str]  # candidate callee indexes and how they were fou
 _Ancestor = tuple[str, str, str]  # (file, class, confidence)
 
 
+# A `def` whose first statement, after comments and a docstring, does nothing. Anchored at the
+# signature: `except: pass` further down is not an abstract body. (A regex: parsing each
+# candidate with `ast` cost 2% of a whole run.)
+_STUB_RE = re.compile(
+    r"\A(?:[ \t]*(?:@(?:[^\n(]|\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\))*+|#[^\n]*+)?\n)*+"
+    r"[ \t]*(?:async[ \t]+)?def\s+\w+\s*(?:\[[^\]]*+\])?"
+    r"\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\)(?:\s*->[^:]*+)?:"
+    r"(?:\s|#[^\n]*+)*+"
+    r"(?:[rRuU]?(?:\"\"\"(?:[^\"]|\"(?!\"\"))*+\"\"\"|'''(?:[^']|'(?!''))*+'''|\"[^\"\n]*+\"|'[^'\n]*+')"
+    r"(?:\s|;|#[^\n]*+)*+)?+"
+    r"(?:pass\b|\.\.\.|raise\s+NotImplementedError\b)",
+)
+
+
+def _is_stub(f: ParsedFunction) -> bool:
+    """`f` is abstract: decorated so, or its first statement after the docstring is `pass`,
+    `...` or `raise NotImplementedError`."""
+    if any("abstractmethod" in d for d in f.decorators):
+        return True
+    return bool(_STUB_RE.search(f.source_text))
+
+
 class _Resolver:
     """Resolves call and function references to (caller, callee) edges. Never crosses languages."""
 
@@ -954,6 +979,64 @@ class _Resolver:
         self.scopes: dict[int, Scope] = {}
         self._shared: dict[tuple[str, str], int] = {}
         self.edges: dict[tuple[int, int], tuple[str, float, str]] = {}
+        self.out: dict[int, dict[int, tuple[str, float, str]]] = {}  # the same, by caller
+        self._overrides: dict[int, tuple[list[int], set[str]]] = {}  # + files read for them
+        self.reads: dict[str, set[str]] = {}  # dependency graph for `ResolveCache.save`
+        self.tracking = False  # record dependencies, for `ResolveCache`
+        self.seen: set[str] = set()  # what the node being worked for depends on
+        self.log: list[list[Any]] | None = None  # link calls of the function being resolved
+        self._subclasses: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        self.module_vars = {f.file_path: f.module_vars for f in functions}
+        for f in functions:  # classes without methods still take part in every MRO
+            lang = _link_lang(f.language)
+            for cls, bases in f.bare_classes.items():
+                self.class_names.add((lang, cls))
+                self.classes.add((f.file_path, cls))
+                self.class_files.setdefault((lang, cls), set()).add(f.file_path)
+                if bases:
+                    self.bases_file[(f.file_path, lang, cls)] = bases
+
+    # ── dependencies (only with a cache) ────────────────
+    def note(self, key: str) -> None:
+        self.seen.add(key)
+
+    def reading(self, node: str) -> set[str]:
+        """Note that the current node depends on `node` (the name of a memoised fact), then
+        work on its behalf; returns what to restore `seen` to. Callers enter before looking
+        at the memo, so a hit records the dependency too."""
+        previous = self.seen
+        previous.add(node)  # a self-loop is harmless to `ResolveCache.dependants`
+        seen = self.reads.get(node)
+        if seen is None:
+            seen = self.reads[node] = set()
+        self.seen = seen
+        return previous
+
+    def track(self) -> None:
+        """Record from here on which names every lookup asks for."""
+        self.tracking = True
+        names, files = Keys("?N "), Keys("?F ")  # (language or file, [class,] name); a path
+        self.by_name = Tracked(self.by_name, self, names)
+        self.by_file_name = Tracked(self.by_file_name, self, names)
+        self.by_qname = Tracked(self.by_qname, self, names)
+        self.methods = Tracked(self.methods, self, names)
+        self.class_files = Tracked(self.class_files, self, names)
+        self.bases_file = Tracked(self.bases_file, self, names)
+        self.class_names = TrackedSet(self.class_names, self, names)
+        self.classes = TrackedSet(self.classes, self, names)
+        self.imports = Tracked(self.imports, self, files)
+        self.module_vars = Tracked(self.module_vars, self, files)
+        find, parts = self.modules.files, re.compile(r"[./:\\]+")
+        modules: dict[str, list[str]] = {}
+
+        def tracked_files(spec: str, lang: str, origin: str) -> set[str]:
+            keys = modules.get(spec)
+            if keys is None:
+                keys = modules[spec] = [f"?M {part}" for part in parts.split(spec)]
+            self.seen.update(keys)
+            return find(spec, lang, origin)
+
+        self.modules.files = tracked_files  # type: ignore[assignment,method-assign]
 
     # ── lookups ─────────────────────────────────────────
     def scope(self, i: int) -> Scope:
@@ -1036,7 +1119,16 @@ class _Resolver:
                 p for p in found if any(p in self.modules.files(m, lang, path) for m in stars)
             }
             if base and not starred:
-                return short, self.closest(path, found)[0], GUESS
+                files = self.closest(path, found)[0]
+                # `import pkg` and a base inside pkg: `pkg.Base`, which `class_bases` shortens
+                packages = [
+                    p.rsplit("/", 1)[0] + "/"
+                    for m in imports.values()
+                    for p in self.modules.files(m, lang, path)
+                    if p.endswith("/__init__.py")
+                ]
+                named = len(found) == 1 and any(files[0].startswith(p) for p in packages)
+                return short, files, IMPORT if named else GUESS
             found = starred
         return short, *self.closest(path, found)
 
@@ -1061,6 +1153,7 @@ class _Resolver:
         bases that resolve). After a base that does not resolve, or a guessed one, nothing
         is certain any more: the confidence of everything inherited drops accordingly."""
         key = (lang, path, cls)
+        previous = self.reading(f"m{key}") if self.tracking else self.seen
         if key not in self.mros:
             worst = [EXACT]
             memo: dict[tuple[str, str], list[tuple[str, str]]] = {}
@@ -1085,6 +1178,8 @@ class _Resolver:
 
             order = linear((path, cls), frozenset())[1:]
             self.mros[key] = [(p, name, worst[0]) for p, name in order]
+        if self.tracking:
+            self.seen = previous
         return self.mros[key]
 
     def inherited(self, lang: str, name: str, path: str, cls: str) -> _Cands:
@@ -1098,13 +1193,28 @@ class _Resolver:
         """`cls.name` as seen from caller `i`, where `cls` names a class (maybe `mod.Cls`)."""
         lang = self.lang[i]
         real, files, conf = self.resolve_class(lang, self.functions[i].file_path, cls)
-        if found := self.members(lang, real, name, files):
+        if found := self.visible(i, self.members(lang, real, name, files)):
             return found, conf
         for path in files:
             found, up = self.inherited(lang, name, path, real)
-            if found:
+            if found := self.visible(i, found):
                 return found, min(conf, up, key=_CONFIDENCE_RANK.__getitem__)
         return [], conf
+
+    def visible(self, i: int, cands: list[int]) -> list[int]:
+        """Drop methods of classes defined inside a function that `i` is not part of."""
+        around = {i}
+        at = i
+        while (up := self.parent.get(at)) is not None:
+            around.add(up)
+            at = up
+        return [
+            j
+            for j in cands
+            if not self.functions[j].class_name
+            or self.parent.get(j) is None
+            or self.parent[j] in around
+        ]
 
     def could_supply(self, i: int, recv: str, name: str) -> bool:
         """Some class written after `recv :` / `recv =` (in `i` or a function around it) has a
@@ -1150,6 +1260,19 @@ class _Resolver:
         while at_fn is not None and recv not in self.scope(at_fn).bound:
             at_fn = self.parent.get(at_fn)  # closure variable
         return "" if at_fn is None else self.scope(at_fn).type_of(recv)
+
+    def exactly(self, i: int, recv: str) -> bool:
+        """`recv` is `Foo()` or only ever bound to one: exactly a Foo, never a subclass."""
+        if _CONSTRUCTED_RE.fullmatch(recv):
+            return True
+        if not recv.isidentifier() or self.functions[i].language != "python":
+            return False
+        at: int | None = i
+        while at is not None:
+            if _after_word(self.functions[at].source_text, recv, _TYPED_RE):
+                return self.scope(at).constructed(recv)
+            at = self.parent.get(at)
+        return False
 
     # ── resolution ──────────────────────────────────────
     def on_self(self, i: int, name: str, recv: str) -> _Cands:
@@ -1252,11 +1375,18 @@ class _Resolver:
         if target is None:
             return None
         cands_all = self.by_name.get((lang, name), [])  # module alias or imported symbol
+        python = lang == "python"
         mod = f.imports.get(recv) or target
+        if python and recv not in f.imports:
+            mod = target + recv[len(head) :]  # `pkg.sub`, not just `pkg`
         if self.in_module(i, cands_all, mod):  # `recv` names a module
             hit = self.attributes(i, cands_all, mod)
+        elif python and recv not in f.imports:
+            hit = []  # some object reached from a module: its type decides, never its name
         else:  # a symbol of one: an instance or a class, whose methods are fair
-            hit = self.in_module(i, cands_all, split_target(mod)[0])
+            hit = self.in_module(i, cands_all, split_target(f.imports.get(recv) or target)[0])
+            if python:  # an object's attribute is never its module's function
+                hit = [j for j in hit if self.functions[j].class_name]
         return hit, IMPORT  # external module: nothing to link
 
     def on_receiver(self, i: int, name: str, recv: str) -> tuple[list[int], str, float]:
@@ -1284,13 +1414,75 @@ class _Resolver:
         cands = [j for j in cands if j != i]
         if not cands or len(cands) > MAX_AMBIGUOUS:
             return
+        if self.log is not None:
+            self.log.append([[self.functions[j].id for j in cands], conf, kind, weight])
         if len(cands) > 1:
             conf, weight = GUESS, weight / len(cands)
-        rank = (_CONFIDENCE_RANK[conf], kind == CALLS, weight)
+
+        def rank(kind: str, conf: str, weight: float) -> tuple[bool, bool, int, float]:
+            # a proven call beats a mere reference, however sure the reference is
+            return conf != GUESS, kind == CALLS, _CONFIDENCE_RANK[conf], weight
+
+        new = rank(kind, conf, weight)
         for j in cands:
             old = self.edges.get((i, j))
-            if old is None or rank > (_CONFIDENCE_RANK[old[2]], old[0] == CALLS, old[1]):
-                self.edges[(i, j)] = (kind, weight, conf)
+            if old is None or new > rank(old[0], old[2], old[1]):
+                self.edges[(i, j)] = self.out.setdefault(i, {})[j] = (kind, weight, conf)
+
+    def overrides(self, j: int) -> tuple[list[int], set[str]]:
+        """Subclass methods that run when abstract method `j` is called (`j` itself has no
+        body), and the files whose bodies say so."""
+        previous = self.reading(f"o{self.functions[j].id}") if self.tracking else self.seen
+        if j not in self._overrides:
+            f = self.functions[j]
+            found: list[int] = []
+            read = {f.id}
+            if f.language == "python" and f.class_name and _is_stub(f):
+                lang = self.lang[j]
+                if self.tracking:  # a subclass that overrides it defines this name
+                    self.note(f"?N {f.function_name}")
+                    self.note(f"?N {f.class_name}")
+                if not self._subclasses:
+                    self.index_subclasses(lang)
+                for path, cls in sorted(self._subclasses.get((f.file_path, f.class_name), [])):
+                    methods = self.members(lang, cls, f.function_name, [path])
+                    read |= {self.functions[k].id for k in methods}
+                    found += [k for k in methods if not _is_stub(self.functions[k])]
+            self._overrides[j] = (found, read)
+        if self.tracking:
+            self.seen = previous
+        return self._overrides[j]
+
+    def index_subclasses(self, lang: str) -> None:
+        """(file, class) -> the classes that have it as a certain ancestor."""
+        previous, self.seen = self.seen, set()  # no one function's lookups
+        for path, cls in self.classes:
+            if (path, lang, cls) in self.bases_file:
+                for where, ancestor, conf in self.mro(lang, path, cls):
+                    if conf != GUESS:
+                        self._subclasses.setdefault((where, ancestor), []).append((path, cls))
+        self.seen = previous
+
+    def dispatch(self, i: int, cands: list[int], kind: str = CALLS) -> None:
+        """Link what calling an abstract candidate really runs: every override of it."""
+        for j in cands:
+            found, read = self.overrides(j)
+            self.reads.setdefault(f"L{self.functions[i].id}", set()).update(read)
+            for k in self.visible(i, found):
+                self.link(i, [k], IMPORT, kind=kind)
+
+    def typed_link(
+        self, i: int, cands: list[int], kind: str, declared: bool = True, virtual: bool = True
+    ) -> None:
+        """An edge type propagation proved: the receiver's class is inferred, so never exact."""
+        cands = self.visible(i, cands)
+        self.reads.setdefault(f"L{self.functions[i].id}", set()).update(
+            self.functions[j].id for j in cands
+        )
+        linked = cands if declared else [j for j in cands if not _is_stub(self.functions[j])]
+        self.link(i, linked, IMPORT, kind=kind)
+        if virtual:  # not for `Foo()`, which is exactly a Foo
+            self.dispatch(i, cands, kind)
 
     def constructs(self, i: int, name: str, recv: str) -> None:
         """`Foo()` / `mod.Foo()` / `new Foo()` runs Foo's initialiser, when Foo is surely it."""
@@ -1307,7 +1499,10 @@ class _Resolver:
         if (self.lang[i], f.imports.get(name, name).rsplit(".", 1)[-1]) not in self.class_names:
             return
         cands, conf = self.method(i, cls, init)
-        if len(cands) == 1 and not (recv == "" and self.binds(i, name)):
+        if len(cands) != 1:
+            return
+        # a local name hides the class, unless it is this very class defined here
+        if self.parent.get(cands[0]) == i or not (recv == "" and self.binds(i, name)):
             self.link(i, cands, conf)
 
     def calls(self, i: int) -> None:
@@ -1318,7 +1513,10 @@ class _Resolver:
             if not cands_all and (recv or name not in f.imports):
                 continue
             if recv in _SELF_RECV:
-                self.link(i, *self.on_self(i, name, recv))
+                found, conf = self.on_self(i, name, recv)
+                self.link(i, found, conf)
+                if not recv.startswith("super"):
+                    self.dispatch(i, found)
             elif recv == "new":
                 made = [j for j in cands_all if self.functions[j].class_name == name]
                 local = [j for j in made if self.functions[j].file_path == f.file_path]
@@ -1326,6 +1524,8 @@ class _Resolver:
             elif recv:
                 cands, conf, weight = self.on_receiver(i, name, recv)
                 self.link(i, cands, conf, weight=weight)
+                if conf != GUESS and not self.exactly(i, recv):
+                    self.dispatch(i, cands)
             else:
                 self.link(i, *self.plain(i, name))
 
@@ -1359,12 +1559,55 @@ class _Resolver:
                 continue
             self.link(i, cands, conf, kind=REF)
 
-    def resolve(self) -> dict[tuple[int, int], tuple[str, float, str]]:
-        """(caller index, callee index) -> (edge type, weight, confidence)."""
-        for i, f in enumerate(self.functions):
+    def resolve(
+        self, cache_dir: Path | None = None
+    ) -> dict[tuple[int, int], tuple[str, float, str]]:
+        """(caller index, callee index) -> (edge type, weight, confidence). With `cache_dir`,
+        files whose links cannot have changed are replayed instead of resolved."""
+        cache = ResolveCache(cache_dir, self.functions) if cache_dir else None
+        if cache and cache.stale:
+            self.track()
+        ids = {f.id: i for i, f in enumerate(self.functions)} if cache else {}
+
+        def run(i: int, phase: int, work: Callable[[int], None]) -> None:
+            if cache is None:
+                work(i)
+            elif (links := cache.get(self.functions[i], phase)) is not None:
+                for cands, conf, kind, weight in links:
+                    self.link(i, [ids[c] for c in cands], conf, kind=kind, weight=weight)
+            else:
+                self.log = []
+                self.seen = self.reads.setdefault(f"L{self.functions[i].id}", set())
+                work(i)
+                cache.put(self.functions[i], phase, self.log)
+                self.log = None
+
+        def names(i: int) -> None:
+            around: set[str] = set()
+            at = i  # closure variables are read from the functions around
+            while (up := self.parent.get(at)) is not None:
+                around.add(self.functions[up].id)
+                at = up
+            if around:
+                self.reads.setdefault(f"L{self.functions[i].id}", set()).update(around)
             self.calls(i)
-            if f.source_text:
+            if self.functions[i].source_text:
                 self.references(i)
+
+        for i in range(len(self.functions)):
+            run(i, 0, names)
+        flow: TypeFlow | None = None  # after the name pass: it skips what that already settled
+
+        def types(i: int) -> None:
+            nonlocal flow
+            flow = flow or TypeFlow(self)
+            flow.run(i)
+
+        for i, f in enumerate(self.functions):
+            if f.language == "python" and f.source_text:
+                run(i, 1, types)
+        if cache:
+            cache.save(self.reads)
         return self.edges
 
 
@@ -1380,6 +1623,7 @@ class GNNEngine:
         functions: list[ParsedFunction],
         runtime: dict[str, dict[str, Any]] | None = None,
         is_test: Callable[[str], bool] | None = None,
+        cache_dir: Path | None = None,
     ) -> IntentGraph:
         """Build nodes + resolved CALLS edges, fill `called_by`, and score risk.
 
@@ -1438,7 +1682,7 @@ class GNNEngine:
             dropped,
             get_settings().cross_file_taint,
         )
-        resolved = _Resolver(functions).resolve()
+        resolved = _Resolver(functions).resolve(cache_dir)
         ids = [f.id for f in functions]
         graph.edges = [
             GraphEdge(ids[s], ids[t], kind, w, conf) for (s, t), (kind, w, conf) in resolved.items()

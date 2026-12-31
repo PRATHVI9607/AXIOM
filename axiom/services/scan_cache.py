@@ -30,6 +30,8 @@ _RULE_MODULES = (
     "axiom.services.ast_service",
     "axiom.services.gnn_service",
     "axiom.services.scope_scan",
+    "axiom.services.type_flow",
+    "axiom.services.resolve_cache",
     "axiom.services.taint",
     "axiom.services.patch_service",
     "axiom.services.credentials",

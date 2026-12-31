@@ -1104,7 +1104,11 @@ def run_check(
     excluded_changed_functions = sum(len(fns) for fns, _ in scanned[len(files) :])
     patches_by_file = {p: c for (p, want, _), (_, c) in zip(tasks, scanned, strict=True) if want}
     with gc_paused():  # one batch run; a server must keep collecting
-        graph = get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
+        graph = get_gnn().build_graph(
+            functions,
+            is_test=lambda p: test_of.get(p, False),
+            cache_dir=_cache_dir(root) if use_cache else None,
+        )
     if parsed is not None:
         parsed.update(functions=functions, graph=graph, scope=scope, top=rel_base)
     predictor = get_predictor()
@@ -1648,7 +1652,11 @@ def load_project(
     scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None, failed)
     functions = [f for fns, _ in scanned for f in fns]
     with gc_paused():
-        graph = get_gnn().build_graph(functions, is_test=lambda p: test_of.get(p, False))
+        graph = get_gnn().build_graph(
+            functions,
+            is_test=lambda p: test_of.get(p, False),
+            cache_dir=_cache_dir(root) if use_cache else None,
+        )
     return functions, graph
 
 

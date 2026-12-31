@@ -24,6 +24,7 @@ _PY_BIND = """
 (for_in_clause left: (identifier) @b)
 (as_pattern_target (identifier) @b)
 (named_expression name: (identifier) @b)
+(class_definition name: (identifier) @b)
 (import_statement name: (dotted_name . (identifier) @m))
 (import_from_statement name: (dotted_name (identifier) @m))
 (aliased_import alias: (identifier) @m)
@@ -101,6 +102,18 @@ class Scope:
         nodes = self.bindings.get(name, ())
         kinds = {k for n in nodes if (k := _binding_type(n, self.python)) is not None}
         return str(kinds.pop()) if len(kinds) == 1 else ""
+
+    def constructed(self, name: str) -> bool:
+        """Every binding of `name` here is `name = Foo()` (or None)."""
+        values = [
+            n.parent.child_by_field_name("right")
+            for n in self.bindings.get(name, ())
+            if n.parent.type in ("assignment", "named_expression")
+        ]
+        if len(values) != len(self.bindings.get(name, ())):  # a parameter, a loop variable...
+            return False
+        kinds = [v and (v.type == "none" or _constructed(v)) for v in values]
+        return all(kinds) and any(v.type != "none" for v in values)
 
 
 def _type_name(text: str, python: bool) -> str:

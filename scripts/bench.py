@@ -4,6 +4,13 @@
 Prints wall seconds for four scenarios, once pinned to one CPU (taskset -c 0) and once on all:
   jobs1-cold   --jobs 1 --no-cache      jobs8-cold   --jobs N, empty cache
   jobs8-warm   --jobs N, full cache     warm+touch   --jobs N, cache warm, one file changed
+
+Speed gate against main (django, one CPU, user-space instructions): a warm run and a run after
+an edit at most +3%; a cold run without the cache at most +27% and one that fills it at most +38%
+(owner's decision, for call-graph recall). The call resolver's links are cached per function
+(`axiom/services/resolve_cache.py`) with the names each one looked up, so an edit resolves again
+only what it can change. Last measured: warm -13%, body edit -4%, added definition -6%, cold +27%,
+fill +38%.
 """
 
 from __future__ import annotations

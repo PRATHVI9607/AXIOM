@@ -1,0 +1,217 @@
+"""Per-function cache of the call resolver's links: a repeat run resolves only what changed."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from axiom.services.ast_service import ParsedFunction
+from axiom.services.scan_cache import rules_hash
+
+logger = logging.getLogger(__name__)
+
+# one function's link calls: [[callee ids, confidence, edge type, weight], ...]
+Links = list[list[Any]]
+
+
+class Keys(dict[Any, str]):
+    """Lookup key -> the dependency-graph key of the name asked for, built once."""
+
+    def __init__(self, prefix: str) -> None:
+        super().__init__()
+        self.prefix = prefix
+
+    def __missing__(self, key: Any) -> str:
+        name = key[-1].rpartition(".")[2] if type(key) is tuple else key
+        out: str = self.prefix + name
+        self[key] = out
+        return out
+
+
+class Tracked(dict[Any, Any]):
+    """An index that records which names were looked up in it, found or not, in `owner.seen`."""
+
+    def __init__(self, data: dict[Any, Any], owner: Any, keys: Keys) -> None:
+        super().__init__(data)
+        self.owner, self.keys_of = owner, keys
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        self.owner.seen.add(self.keys_of[key])
+        return dict.get(self, key, default)
+
+    def __getitem__(self, key: Any) -> Any:
+        self.owner.seen.add(self.keys_of[key])
+        return dict.__getitem__(self, key)
+
+    def __contains__(self, key: object) -> bool:
+        self.owner.seen.add(self.keys_of[key])
+        return dict.__contains__(self, key)
+
+
+class TrackedSet(set[Any]):
+    """The same for a set of names."""
+
+    def __init__(self, data: set[Any], owner: Any, keys: Keys) -> None:
+        super().__init__(data)
+        self.owner, self.keys_of = owner, keys
+
+    def __contains__(self, key: object) -> bool:
+        self.owner.seen.add(self.keys_of[key])
+        return set.__contains__(self, key)
+
+
+class ResolveCache:
+    """A function's links are reused while every body read to resolve it is unchanged and no
+    name it looked up, found or not, has been defined, removed or redeclared.
+
+    `graph` is what resolving depended on: from `L<function id>` (its links) through memoised
+    facts to function ids (bodies) and looked-up keys: `?N name`, `?F file` (its imports and
+    module variables), `?M segment` (which files exist).
+    """
+
+    def __init__(self, cache_dir: Path, functions: Sequence[ParsedFunction]) -> None:
+        self.hashes = {f.id: f.content_hash for f in functions}
+        self.symbols: dict[str, list[Any]] = {}
+        self.files: dict[str, str] = {}
+        for f in functions:
+            if f.file_path not in self.files:
+                decls = (f.imports, f.bare_classes, f.module_vars)
+                self.files[f.file_path] = json.dumps(decls, sort_keys=True)
+            decl = (f.function_name, f.qualified_name, f.class_name, f.class_bases, f.decorators)
+            self.symbols[f.id] = list(decl)
+        root = os.path.commonpath(list(self.files)) if self.files else ""
+        key = _sha(f"{rules_hash()}\0{root}")
+        self.path = cache_dir / key[:2] / key
+        stored: dict[str, Any] = {}
+        try:
+            stored = json.loads(self.path.read_bytes())
+            os.utime(self.path)
+        except (OSError, ValueError):
+            pass  # missing or corrupt: resolve everything
+        self.links: dict[str, list[Links]] = stored.get("links", {})
+        keys: list[str] = stored.get("keys", [])
+        key_of = {str(n): k for n, k in enumerate(keys)}.__getitem__
+        self.graph = {
+            key_of(n): list(map(key_of, ks.split())) for n, ks in stored.get("graph", {}).items()
+        }
+        old_hashes = stored.get("hashes", {})
+        changed = {i for i, h in self.hashes.items() if old_hashes.get(i) != h}
+        self.changed = self.differences(stored["symbols"], stored["files"]) if stored else set()
+        redeclared = {k[3:] for k in self.changed if k.startswith("?F ")}
+        changed |= {f.id for f in functions if f.file_path in redeclared}
+        dirty = self.dependants(self.changed | changed | (old_hashes.keys() - self.hashes.keys()))
+        self.stale = (changed | {n[1:] for n in dirty if n[0] == "L"}) & self.hashes.keys()
+        for node in dirty:
+            self.graph.pop(node, None)
+        for i in [*self.links]:
+            if i in self.stale or i not in self.hashes:
+                del self.links[i]
+        self.resave = bool(self.stale) or old_hashes.keys() != self.hashes.keys()
+
+    def dependants(self, dirty: set[str]) -> set[str]:
+        """`dirty` and every node of the stored graph that reaches one of them."""
+        if not dirty or not self.graph:
+            return dirty
+        users: dict[str, list[str]] = {}
+        for node, children in self.graph.items():
+            for child in children:
+                users.setdefault(child, []).append(node)
+        todo = list(dirty)
+        while todo:
+            new = [n for n in users.get(todo.pop(), ()) if n not in dirty]
+            dirty.update(new)
+            todo += new
+        return dirty
+
+    def differences(self, symbols: dict[str, list[Any]], files: dict[str, str]) -> set[str]:
+        """The keys whose lookups may now answer differently than when the entry was stored."""
+        changed: set[str] = set()
+        for i in symbols.keys() | self.symbols.keys():
+            old, new = symbols.get(i), self.symbols.get(i)
+            if old != new:
+                for decl in (old, new):
+                    if decl:
+                        name, _, cls, bases, _ = decl
+                        changed.update(f"?N {n}" for n in (name, cls, *bases) if n)
+        for path in files.keys() | self.files.keys():
+            was, now = files.get(path), self.files.get(path)
+            if was == now:
+                continue
+            changed.add(f"?F {path}")
+            if was is None or now is None:  # a module appeared or vanished
+                changed.update(f"?M {s}" for s in path.replace("\\", "/").split("/"))
+                changed.add(f"?M {Path(path).stem}")
+            decls = [json.loads(d) if d else [{}, {}, {}] for d in (was, now)]
+            for before, after in zip(*decls, strict=True):  # imports, bare classes, variables
+                for name in before.keys() | after.keys():
+                    if before.get(name) != after.get(name):
+                        changed.add(f"?N {name}")
+                        for value in (before.get(name), after.get(name)):
+                            if isinstance(value, list):
+                                changed.update(f"?N {v}" for v in value)
+        return changed
+
+    def get(self, f: ParsedFunction, phase: int) -> Links | None:
+        """The stored links of `f` for this pass, None when it must be resolved again."""
+        if f.id in self.stale:
+            return None
+        links = self.links.get(f.id)
+        return [] if links is None else links[phase]
+
+    def put(self, f: ParsedFunction, phase: int, links: Links) -> None:
+        if links:
+            self.links.setdefault(f.id, [[], []])[phase] = links
+
+    def save(self, reads: dict[str, set[str]]) -> None:
+        """Store what was resolved again, with the dependency graph the resolver recorded."""
+        if not self.resave:
+            return
+        kept = bool(self.graph)  # part of it is from the last run
+        for node, children in reads.items():
+            if node in self.graph:
+                children = children.union(self.graph[node])
+            self.graph[node] = list(children)
+        if kept:  # drop what no function's links hang from any more: deleted and renamed ones
+            todo = [n for i in self.hashes if (n := f"L{i}") in self.graph]
+            live = set(todo)
+            while todo:
+                new = [n for n in self.graph.get(todo.pop(), ()) if n not in live]
+                live.update(new)
+                todo += new
+            self.graph = {n: ks for n, ks in self.graph.items() if n in live}
+        table = _Numbers()
+        number = table.__getitem__
+        graph = {number(n): " ".join(map(number, ks)) for n, ks in self.graph.items()}
+        blob = {
+            "hashes": self.hashes,
+            "symbols": self.symbols,
+            "files": self.files,
+            "links": self.links,
+            "graph": graph,
+            "keys": list(table),
+        }
+        tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_bytes(json.dumps(blob, separators=(",", ":")).encode())
+            os.replace(tmp, self.path)
+        except OSError as exc:
+            logger.warning("cache write failed: %s", exc)
+            tmp.unlink(missing_ok=True)
+
+
+class _Numbers(dict[str, str]):
+    """Each dependency key -> its position in the stored key table, as text ready to join."""
+
+    def __missing__(self, key: str) -> str:
+        out = self[key] = str(len(self))
+        return out
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()

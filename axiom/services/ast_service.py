@@ -159,6 +159,10 @@ class ParsedFunction:
     class_name: str = ""  # innermost enclosing class / impl type / receiver ("" for free functions)
     call_refs: list[list[str]] = field(default_factory=list)  # [callee, receiver] per distinct call
     class_bases: list[str] = field(default_factory=list)  # base classes / traits of class_name
+    # file level, like `imports`: classes with no method of their own -> their ancestors
+    bare_classes: dict[str, list[str]] = field(default_factory=dict)
+    # file level too: module variable -> the call or annotation that types it (Python)
+    module_vars: dict[str, str] = field(default_factory=dict)
     decorators: list[str] = field(default_factory=list)  # `@app.route(..)`, `#[test]`, ...
     decorator_line: int = 0  # line of the first decorator/attribute/annotation (0 = none)
     sql_consts: list[str] = field(default_factory=list)  # module-level SQL string names it uses
@@ -190,6 +194,8 @@ class ParsedFunction:
             "last_modified": self.last_modified.isoformat(),
             "content_hash": self.content_hash,
             **({"sql_consts": list(self.sql_consts)} if self.sql_consts else {}),
+            **({"bare_classes": dict(self.bare_classes)} if self.bare_classes else {}),
+            **({"module_vars": dict(self.module_vars)} if self.module_vars else {}),
             **({"decorator_line": self.decorator_line} if self.decorator_line else {}),
             **({"stub_words": self.stub_words} if self.stub_words else {}),
             **({"public_name": self.public_name} if self.public_name else {}),
@@ -223,6 +229,8 @@ class ParsedFunction:
             class_bases=list(d.get("class_bases", [])),
             decorators=list(d.get("decorators", [])),
             sql_consts=list(d.get("sql_consts", [])),
+            bare_classes=dict(d.get("bare_classes", {})),
+            module_vars=dict(d.get("module_vars", {})),
             decorator_line=int(d.get("decorator_line", 0)),
             stub_words=int(d.get("stub_words", 0)),
             public_name=d.get("public_name", ""),
@@ -565,6 +573,13 @@ class ASTParser:
         counts: dict[str, int] = {}
         stub_words: dict[str, int] = {}
         functions: list[ParsedFunction] = []
+        with_methods = {u.class_name for u in done}
+        bare_classes = (
+            {c: _ancestors(b, file_bases) for c, b in file_bases.items() if c not in with_methods}
+            if language == "python"
+            else {}
+        )
+        module_vars = _module_vars(source) if language == "python" else {}
         for u in sorted(done, key=lambda x: x.node.start_byte):
             head = u.head or u.node
             if u.is_stub:
@@ -594,6 +609,8 @@ class ASTParser:
                     class_name=u.class_name,
                     call_refs=refs,
                     class_bases=_ancestors(u.bases, file_bases),
+                    bare_classes=bare_classes,
+                    module_vars=module_vars,
                     decorators=decorators,
                     decorator_line=decorator_line,
                     sql_consts=[n for n in sql_names if n in body],
@@ -1779,6 +1796,23 @@ def _sql_constants(source: str) -> list[str]:
     if not re.search(r"(?i)select|update|insert|delete", source):
         return []
     return [m[1] for m in _SQL_CONST.finditer(source) if _SQL_START.match(m["v"])]
+
+
+_MODULE_VAR = re.compile(
+    r"^([A-Za-z_]\w*)[ \t]*(?::[ \t]*([\w.\[\] |\"']+?))?[ \t]*(?:=[ \t]*([A-Za-z_][\w.]*)\(|=|$)",
+    re.M,
+)
+
+
+def _module_vars(source: str) -> dict[str, str]:
+    """Top-level `x = f(..)` / `x: T` of a Python module: x -> "f()" or "T". A name bound two
+    different ways is left out."""
+    found: dict[str, set[str]] = {}
+    for m in _MODULE_VAR.finditer(source):
+        name, annotation, callee = m.groups()
+        if annotation or callee:
+            found.setdefault(name, set()).add(annotation or f"{callee}()")
+    return {name: kinds.pop() for name, kinds in found.items() if len(kinds) == 1}
 
 
 _DECORATOR_NODES = frozenset({"decorator", "attribute_item", "annotation", "marker_annotation"})

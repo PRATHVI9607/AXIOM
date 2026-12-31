@@ -12,13 +12,23 @@ from typing import Any, TypeVar, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from axiom.api.deps import get_owned_project, resolve_in_project
-from axiom.cli import is_test_path
+from axiom.api.deps import confine_repository, get_owned_project, resolve_in_project
+from axiom.cli import (
+    GitRepo,
+    failed_files,
+    impact_inputs,
+    is_test_path,
+    load_project,
+    pinned_repo,
+    untrusted_repo,
+)
+from axiom.core import sandbox
+from axiom.core.config import Settings, get_settings
 from axiom.core.safe_open import read_beneath
 from axiom.models.api_models import ImpactRequest
 from axiom.models.db_models import Project
 from axiom.services import insights
-from axiom.services.ast_service import MAX_FILE_BYTES, ParsedFunction
+from axiom.services.ast_service import EXT_TO_LANG, MAX_FILE_BYTES, ParsedFunction
 from axiom.services.gnn_service import IntentGraph
 from axiom.services.insights_view import (
     changed_ids,
@@ -38,6 +48,15 @@ MAX_IMPORT_FILES = 2000
 CACHE_SIZE = 64
 _RANK = {"low": 0, "medium": 1, "high": 2}
 T = TypeVar("T")
+NO_SANDBOX_REASON = (
+    "`base` is disabled: a server with authentication has several users and must sandbox git, "
+    "which needs AXIOM_ALLOWED_ROOTS and Linux with Landlock (kernel 5.13 or newer, not "
+    "blocked by seccomp). Send the request without `base` to run all tests."
+)
+NO_BASE_REASON = (
+    "No `base` git ref given, so deleted functions and module-level changes cannot be seen. "
+    'Send `base` (for example "HEAD" or "origin/main") for a precise selection.'
+)
 _CACHE: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
 
 
@@ -185,20 +204,74 @@ async def get_clones(
     )
 
 
+def _unusable(base: str, exc: RuntimeError) -> HTTPException:
+    """422 for a `base` git cannot compare with; the details go to the log only."""
+    logger.info("impact vs %r failed: %s", base, exc)
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "Cannot compare with `base`: unknown git ref, or no usable git repository",
+    )
+
+
 @router.post("/{project_id}/impact")
 async def post_impact(
-    body: ImpactRequest, project: Project = Depends(get_owned_project)
+    body: ImpactRequest,
+    project: Project = Depends(get_owned_project),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
-    """Tests that exercise the changed files/functions (not cached: the input varies)."""
-    graph, functions = await _load(project)
+    """Tests that exercise a change (not cached: the input varies).
+
+    With `base`, the working tree is parsed and compared with that git ref exactly like
+    `axiom impact`; 422 if git cannot do that. Without it the last analysis is used and any
+    changed source file means `run_all`, with the `reason`.
+
+    With auth on, everything that reads the project for `base` runs in a Landlock sandbox
+    limited to the project root and its git data; 501 if the server cannot provide one. With auth
+    off there is a single local user and nobody to protect from.
+    """
+    no_sandbox = HTTPException(status.HTTP_501_NOT_IMPLEMENTED, NO_SANDBOX_REASON)
+    # behind a reverse proxy a multi-user server listens on loopback: auth is what tells
+    confinable = sandbox.available() and bool(settings.allowed_root_list)
+    if body.base is not None and settings.auth_required and not confinable:
+        raise no_sandbox
+    snapshot = await _load(project) if body.base is None else None
     root = project.root_path
 
-    def compute() -> dict[str, Any]:
-        ids = changed_ids(functions, set(body.changed_files), set(body.changed_function_ids), root)
-        res = insights.test_impact(
-            graph, functions, ids, is_test=lambda p: is_test_path(stripper(root)(p))
+    def compute(repo: GitRepo | None) -> dict[str, Any]:
+        before: dict[str, str | None] | None = None
+        failed: list[tuple[str, str]] = []
+        if snapshot is None:
+            assert body.base is not None and repo is not None
+            try:
+                with untrusted_repo(), pinned_repo(repo):
+                    changes, before = impact_inputs(Path(root), body.base, body.changed_files)
+            except RuntimeError as exc:
+                raise _unusable(body.base, exc) from exc
+            with untrusted_repo():  # not pinned: discovery visits submodules too
+                functions, graph = load_project(Path(root), failed=failed)
+        else:
+            graph, functions = snapshot
+            changes = dict.fromkeys(body.changed_files)  # names only: no lines, no old source
+
+        def is_test(path: str) -> bool:
+            return is_test_path(stripper(root)(path))
+
+        ids = changed_ids(
+            functions,
+            changes,
+            set(body.changed_function_ids),
+            root,
+            is_test=is_test,
+            base=before,
         )
-        res = present_impact(res, root)
+        res = present_impact(insights.test_impact(graph, functions, ids, is_test=is_test), root)
+        res["reason"] = None
+        if body.base is None and any(
+            Path(f).suffix.lower() in EXT_TO_LANG for f in body.changed_files
+        ):
+            res["run_all"], res["reason"] = True, NO_BASE_REASON
+        if failed:  # the graph has holes: no selection from it can be trusted
+            res["failed_files"], res["run_all"] = failed_files(failed, Path(root)), True
         names = {
             f.id: f"{f.function_name} in {stripper(root)(f.file_path)}:{f.start_line}"
             for f in functions
@@ -206,4 +279,25 @@ async def post_impact(
         res["unmapped_names"] = [names.get(u, u) for u in res["unmapped"]]
         return res
 
-    return await asyncio.get_running_loop().run_in_executor(None, compute)
+    def run() -> dict[str, Any]:
+        if body.base is None:
+            return compute(None)
+        allowed = settings.allowed_roots_for(project.owner_id)
+        try:
+            with untrusted_repo():
+                repo = confine_repository(Path(root), allowed)
+        except RuntimeError as exc:
+            raise _unusable(body.base, exc) from exc
+        if not settings.auth_required:
+            return compute(repo)
+        try:
+            # not the work tree: it can be a parent holding other users' directories
+            grant = [Path(root), repo.git_dir, repo.common_dir]
+            return sandbox.run_sandboxed(lambda: compute(repo), grant)
+        except sandbox.PathChanged as exc:
+            raise _unusable(body.base, exc) from exc
+        except sandbox.SandboxError as exc:
+            logger.error("sandbox setup failed: %s", exc)
+            raise no_sandbox from exc
+
+    return await asyncio.get_running_loop().run_in_executor(None, run)

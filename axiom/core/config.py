@@ -124,6 +124,7 @@ class Settings(BaseSettings):
     # Escape hatch: allow a non-loopback bind without auth/RS256. Never for production.
     allow_insecure: bool = Field(default=False, alias="AXIOM_ALLOW_INSECURE")
     # Comma-separated absolute directories projects must live under (empty = any).
+    # `{user}` expands to the user id (users.id), confining each user to their own subtree.
     allowed_roots: str = Field(default="", alias="AXIOM_ALLOWED_ROOTS")
 
     # GitHub sign-up allowlists (comma-separated logins / orgs). Empty on a non-loopback
@@ -228,6 +229,21 @@ class Settings(BaseSettings):
             Path(p.strip()).expanduser().resolve()
             for p in self.allowed_roots.split(",")
             if p.strip()
+        ]
+
+    def allowed_roots_for(self, user_id: str | None) -> list[Path] | None:
+        """Allowed project roots of one user (`{user}` = the user's id); None = unrestricted.
+
+        The id is used because it is unique and never changes; usernames are neither. No owner
+        (`user_id` None) means no `{user}` root.
+        """
+        entries = [p.strip() for p in self.allowed_roots.split(",") if p.strip()]
+        if not entries:
+            return None
+        return [
+            Path(e.replace("{user}", user_id or "")).expanduser().resolve()
+            for e in entries
+            if user_id or "{user}" not in e
         ]
 
     @property

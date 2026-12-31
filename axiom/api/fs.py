@@ -39,7 +39,10 @@ def _list_dirs(path: Path, root: Path) -> list[FsDir]:
 
 def _browse(path: str | None, roots: list[Path]) -> FsDirs:
     """Validate `path` against `roots` and list it (blocking; run in an executor)."""
-    target = Path(path).expanduser() if path else roots[0]
+    if not roots:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "no allowed root for this user")
+    # with no path, open the first root that exists (a `{user}` directory may not have been made)
+    target = Path(path).expanduser() if path else next(filter(Path.is_dir, roots), roots[0])
     if not target.is_absolute():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "path must be absolute")
     target = target.resolve()
@@ -59,9 +62,13 @@ def _browse(path: str | None, roots: list[Path]) -> FsDirs:
 @router.get("/dirs", response_model=FsDirs)
 async def list_dirs(
     path: str | None = Query(None, max_length=4096),
-    _user: CurrentUser = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user),
     settings: Settings = Depends(get_settings),
 ) -> FsDirs:
     """List directories (never files) under `path`, confined to the allowed roots."""
-    roots = settings.allowed_root_list or [Path.home().resolve()]
-    return await asyncio.get_running_loop().run_in_executor(None, _browse, path, roots)
+
+    def browse() -> FsDirs:
+        roots = settings.allowed_roots_for(user.user_id)
+        return _browse(path, [Path.home().resolve()] if roots is None else roots)
+
+    return await asyncio.get_running_loop().run_in_executor(None, browse)

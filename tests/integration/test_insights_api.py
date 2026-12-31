@@ -11,6 +11,7 @@ from axiom.api import insights as api
 from axiom.services import insights as engine
 from axiom.services.ast_service import collect_source_files, get_parser
 from axiom.services.gnn_service import get_gnn
+from tests.conftest import write_files
 
 FILES = {
     "a.py": "from b import helper\n\n\ndef run(x):\n    return helper(x) + 1\n\n\n"
@@ -169,3 +170,16 @@ def test_graph_and_functions_come_from_one_snapshot(client, pid, worker, monkeyp
     monkeypatch.setattr(worker, "ensure_graph", boom)
     monkeypatch.setattr(worker, "ensure_functions", boom)
     assert _get(client, pid).status_code == 200
+
+
+def test_impact_constants_only_module_runs_all(client, pid, tmp_path):
+    root = client.get(f"/api/v1/projects/{pid}", headers=pid.headers).json()["root_path"]
+    write_files(Path(root), {"settings.py": "TIMEOUT = 5\n"})
+    r = client.post(
+        f"/api/v1/insights/{pid}/impact",
+        json={"changed_files": ["settings.py"]},
+        headers=pid.headers,
+    )
+    body = r.json()
+    assert r.status_code == 200 and body["run_all"] is True
+    assert body["unmapped_names"] == ["settings.py"]

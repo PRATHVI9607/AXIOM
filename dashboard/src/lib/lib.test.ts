@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { backoffDelay } from "./backoff";
 import { classifyDiffLine } from "./diff";
-import { parseEvent } from "./events";
+import { closeAction, parseEvent } from "./events";
 import { basename } from "./path";
 import { breakdownRows, functionReason } from "./explain";
 import { riskBand } from "./risk";
@@ -100,5 +100,18 @@ describe("explain helpers", () => {
     expect(basename("/home/me/code/svc/")).toBe("svc");
     expect(basename("C:\\work\\app")).toBe("app");
     expect(basename("/")).toBe("");
+  });
+});
+
+describe("closeAction", () => {
+  it("explains a disallowed project root without asking for a new token", () => {
+    const action = closeAction(4430);
+    expect(action).toMatchObject({ reconnect: false, signIn: false });
+    expect(action.blocked).toContain("outside your allowed roots");
+  });
+  it("asks for a token only on 4401 and reconnects after a dropped link", () => {
+    expect(closeAction(4401)).toMatchObject({ reconnect: false, signIn: true });
+    expect(closeAction(4404)).toMatchObject({ reconnect: false, signIn: false, blocked: null });
+    expect(closeAction(1006).reconnect).toBe(true);
   });
 });

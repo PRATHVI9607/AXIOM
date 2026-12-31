@@ -377,10 +377,10 @@ def test_impact_transitive_and_js_paths(tmp_path):
 
 def test_impact_unmapped_and_run_all(tmp_path):
     g, fns, _ = impact_project(tmp_path)
-    # `lonely` has no tests but its file has a covered sibling -> unmapped, not run_all
+    # `lonely` has no tests; a tested sibling in its file must not hide that
     both = {ids(fns, "calc"), ids(fns, "lonely")}
     r = ins.test_impact(g, fns, both, is_test=is_test_path)
-    assert r["unmapped"] == [ids(fns, "lonely")] and r["run_all"] is False
+    assert r["unmapped"] == [ids(fns, "lonely")] and r["run_all"] is True
     # file with no tests at all -> run_all
     r2 = ins.test_impact(g, fns, {ids(fns, "only")}, is_test=is_test_path)
     assert r2["tests"] == [] and r2["run_all"] is True

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 # ── Health ───────────────────────────────────────────────
@@ -268,10 +268,17 @@ class PatchGenerateRequest(BaseModel):
 
 
 # ── Insights ─────────────────────────────────────────────
-class ImpactRequest(BaseModel):
-    """Changed files (project-relative or absolute) and/or function ids to map to tests."""
+_NoNul = Annotated[str, StringConstraints(pattern=r"^[^\x00]*$")]
 
-    changed_files: list[str] = Field(default_factory=list, max_length=5000)
+
+class ImpactRequest(BaseModel):
+    """Changed files (project-relative or absolute) and/or function ids to map to tests.
+
+    `base` is a git ref to compare with; without it any changed source file means run_all.
+    """
+
+    base: _NoNul | None = Field(None, min_length=1, max_length=200)
+    changed_files: list[_NoNul] = Field(default_factory=list, max_length=5000)
     changed_function_ids: list[str] = Field(default_factory=list, max_length=20000)
 
 

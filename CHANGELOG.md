@@ -10,6 +10,8 @@
   with their own rules, and the skipped counts are logged. Discovery has one 60 s git budget.
 - **Git timeout:** every git call made by `axiom check --base` is capped at 60 s; a timeout exits 2 (fails closed).
 
+- **Security:** `POST /insights/{id}/impact` with `base` runs in a Linux Landlock sandbox; a
+  multi-user server without Landlock answers 501 (the extension then asks without `base`).
 - **Upgrade note (remote Chroma):** names derived from string literals (test titles, string keys, routes) are no longer stored in vector metadata. Run one workspace analysis per project after upgrading so existing records are overwritten.
 
 - **`axiom trace`:** starts the eBPF tracer through `sudo` as a separate loopback process, with a
@@ -28,6 +30,22 @@
 - **GitHub Action:** an incomplete scan (exit 2) fails the job even with `block-on-high-risk: false`. This is intended.
 - **`axiom check`:** (and `insights`, `deadcode`, `impact`) exits 2 and lists the files (text, JSON `failed_files`, SARIF) when any file could not be scanned; BOM files get verified patches; an internal patch-generator failure now raises instead of reading as clean.
 - **VS Code:** Python quick fixes preview an AXIOM patch as a diff and apply it only if verified and the file is unchanged; new command `AXIOM: Fix this function`.
+- **Security:** with auth on, `POST /projects` returns 409 when `root_path` equals, is inside or
+  contains a root registered by another user. `AXIOM_ALLOWED_ROOTS` accepts `{user}`
+  (for example `/srv/repos/{user}`, `{user}` = user id) to confine each user to their own subtree.
+  Project roots are re-checked against the allowed roots on every access (403; delete still works).
+- **Fix:** test impact (`axiom impact`, `/insights/{id}/impact`) sets `run_all` when any changed
+  function has no reaching test, even if a tested function shares its file. Changed constants-only
+  modules now run everything; changed test files select their own tests. Deleted source files,
+  conftest.py and changes to any non-documentation file (config, lockfiles) run everything, as do
+  vanished functions and module-level code that differs from the base revision.
+- **Change:** `POST /insights/{id}/impact` takes `base` (git ref) and then selects like
+  `axiom impact`; without it a changed source file returns `run_all` with a `reason`. The
+  extension sends `HEAD`.
+- **Fix:** test impact treats tool-directive comments as code, runs everything for a module-level
+  change in an imported test file or an oversized old file, and the extension sends untracked
+  files. Git calls time out; borrowed git objects are refused.
+- **Fix:** a disallowed project root closes the WebSocket with 4430 and a message, not 4401.
 
 ## 2.1.3 — 2026-12-11
 

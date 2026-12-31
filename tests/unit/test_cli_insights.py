@@ -104,6 +104,9 @@ def test_deadcode_min_confidence(repo, capsys):
 
 
 def test_impact_formats_and_fail_safe(repo, capsys):
+    for name, old, new in (("b.py", "x * 2", "x * 3"), ("c.py", "total = 0", "total = 1")):
+        (repo / name).write_text((repo / name).read_text().replace(old, new))
+    _git(repo, "commit", "-qam", "real edits")  # the fixture only touches comments
     # b.py changed: helper is reached by run <- test_run
     code, out = _run(capsys, "impact", str(repo), "--base", "main", "--format", "pytest")
     assert code == 0 and "tests/test_a.py::test_run" in out.split()
@@ -180,3 +183,40 @@ def test_notes_failure_never_changes_exit_code(repo, capsys, monkeypatch):
     monkeypatch.setattr(cli, "compute_insights", lambda *a, **k: 1 / 0)
     code, out = _run(capsys, "check", str(repo), "--base", "main", "--format", "json")
     assert code == 0 and json.loads(out)["notes"] == []
+
+
+def test_impact_uses_changed_line_ranges(repo, capsys, monkeypatch):
+    # only `run` (line 4 of a.py, reached by test_run) changed: its siblings must not force ALL
+    monkeypatch.setattr(cli, "_impact_changes", lambda root, base: {root / "a.py": [(4, 4)]})
+    _, out = _run(
+        capsys, "impact", str(repo), "--base", "main", "--format", "pytest", "--fail-safe"
+    )
+    assert out.strip() == "tests/test_a.py::test_run"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [("rm", "-q", "b.py"), ("mv", "b.py", "moved.py")],
+    ids=["delete", "rename"],
+)
+def test_impact_removed_source_runs_all(repo, capsys, change):
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "checkout", "-q", "-b", "removal")
+    _git(repo, *change)
+    _git(repo, "commit", "-qm", "remove")
+    _, out = _run(
+        capsys, "impact", str(repo), "--base", "main", "--format", "pytest", "--fail-safe"
+    )
+    assert out.strip() == "ALL"
+
+
+def test_impact_config_above_the_project_runs_all(repo, capsys):
+    """Analysing a subdirectory still sees lockfiles and config in the directories above it."""
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "checkout", "-q", "-b", "lock")
+    (repo / "poetry.lock").write_text("x\n")
+    _git(repo, "add", "poetry.lock")
+    _git(repo, "commit", "-qm", "lock")
+    _, out = _run(capsys, "impact", str(repo / "tests"), "--base", "main", "--format", "json")
+    data = json.loads(out)
+    assert data["run_all"] is True and data["unmapped"] == ["../poetry.lock"]

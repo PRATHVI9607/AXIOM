@@ -33,7 +33,7 @@ import numpy as np
 from axiom.cli import is_test_path
 from axiom.core import database
 from axiom.core.config import get_settings
-from axiom.core.safe_open import read_beneath
+from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.core.websocket import manager
 from axiom.services import graph_store
 from axiom.services.ast_service import (
@@ -263,15 +263,18 @@ class AnalysisWorker:
 
     # ── analysis ────────────────────────────────────────
     def _parse_one(
-        self, path: str, root: str | None = None
+        self, path: str, project: ProjectDir | None = None
     ) -> tuple[str, str, list[ParsedFunction]] | None:
         """Read + hash + parse one file in a worker thread; None if that failed.
 
-        The read is confined to `root` (the file's own directory when there is no project root).
+        The read is confined to `project` (the file's own directory when there is no project root).
         """
-        root = root or os.path.dirname(path)
         try:
-            raw = read_beneath(root, os.path.relpath(path, root), MAX_FILE_BYTES)
+            if project:
+                raw = project.read(os.path.relpath(path, project.root), MAX_FILE_BYTES)
+            else:
+                folder, name = os.path.split(path)
+                raw = read_beneath(folder, name, MAX_FILE_BYTES)
         except OSError as exc:
             if exc.errno == errno.EFBIG:  # an oversized file has no functions
                 return path, "too-large", []
@@ -424,9 +427,16 @@ class AnalysisWorker:
             None, lambda: [p for p in abs_paths if os.path.isfile(p)]
         )
         removed = [p for p in abs_paths if p not in set(existing)]
-        parsed = await asyncio.gather(
-            *(loop.run_in_executor(self._pool, self._parse_one, p, root) for p in existing)
-        )
+        parsed: list[tuple[str, str, list[ParsedFunction]] | None] = [None] * len(existing)
+        try:  # one handle per job; it closes when the last parse thread lets go of it
+            project = await loop.run_in_executor(None, ProjectDir, root) if root else None
+        except OSError as exc:  # nothing is read: every file counts as failed
+            logger.warning("Cannot open project root %s: %s", root, exc)
+        else:
+            parsed = await asyncio.gather(
+                *(loop.run_in_executor(self._pool, self._parse_one, p, project) for p in existing)
+            )
+            del project
         base = root.rstrip(os.sep) + os.sep if root else ""
         failed[:] = [  # reset: a version-conflict retry runs this again
             p.removeprefix(base) for p, item in zip(existing, parsed, strict=True) if item is None

@@ -9,10 +9,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from axiom.api import insights as insights_api
 from axiom.api.deps import resolve_in_project
 from axiom.core import safe_open
 from axiom.core.safe_open import ProjectDir, read_beneath
-from axiom.services import ast_service
+from axiom.services import ast_service, insights
 from axiom.services.ast_service import MAX_FILE_BYTES, collect_source_files
 from axiom.workers.analysis_worker import AnalysisWorker
 
@@ -49,7 +50,7 @@ def test_file_swapped_for_a_symlink_after_the_check_is_not_parsed(tree):
     path = str(resolve_in_project(project, "a.py"))  # the request handler's check passes
     _swap(tree.root / "a.py", tree.victim)  # before the background job runs
     assert AnalysisWorker()._parse_one(path) is None
-    assert AnalysisWorker()._parse_one(path, str(tree.root)) is None
+    assert AnalysisWorker()._parse_one(path, ProjectDir(tree.root)) is None
 
 
 def test_directory_swapped_for_a_symlink_is_refused(tree):
@@ -63,7 +64,8 @@ def test_directory_swapped_for_a_symlink_is_refused(tree):
 def test_root_swapped_for_a_symlink_is_refused(tree):
     tree.root.rename(tree.root.with_name("moved"))
     tree.root.symlink_to(tree.victim.parent)
-    assert AnalysisWorker()._parse_one(str(tree.root / "a.py"), str(tree.root)) is None
+    with pytest.raises(OSError):
+        ProjectDir(tree.root)
 
 
 def test_link_swapped_in_while_an_in_root_link_is_resolved_is_refused(tree, monkeypatch):
@@ -108,7 +110,7 @@ def test_size_cap(tree):
     with pytest.raises(OSError) as err:
         read_beneath(tree.root, "big.py", MAX_FILE_BYTES)
     assert err.value.errno == errno.EFBIG
-    result = AnalysisWorker()._parse_one(str(tree.root / "big.py"), str(tree.root))
+    result = AnalysisWorker()._parse_one(str(tree.root / "big.py"), ProjectDir(tree.root))
     assert result is not None and result[2] == []
 
 
@@ -151,3 +153,40 @@ async def test_root_swapped_mid_walk_brings_in_no_outside_names(tree, monkeypatc
         "swap-mid-walk", files, root=str(tree.root), full=True, failed=failed
     )
     assert failed and set(failed) <= {"a.py", "pkg/b.py"}  # refused, and only our own names
+
+
+async def test_job_on_a_swapped_root_fails_every_file(tree):
+    path = str(tree.root / "a.py")
+    tree.root.rename(tree.root.with_name("moved"))
+    tree.root.symlink_to(tree.victim.parent)
+    failed: list[str] = []
+    _, functions = await AnalysisWorker().analyze_paths(
+        "swapped-root", [path], root=str(tree.root), full=True, failed=failed
+    )
+    assert failed == ["a.py"] and functions == []
+
+
+@pytest.mark.parametrize("rooted", [True, False])
+def test_insight_reader_refuses_a_swapped_file(tree, rooted):
+    path = tree.root / "a.py"
+    files = insights._Files(str(tree.root) if rooted else None)
+    assert files.text(str(tree.root / "pkg" / "b.py")) is not None
+    _swap(path, tree.victim)  # after the file was analysed
+    assert files.text(str(path)) is None
+    assert files.text(str(tree.victim)) is None or not rooted
+    assert str(path) not in insights._Files(str(tree.root)).bare_sources(set())
+
+
+def test_unused_imports_refuses_a_file_swapped_after_the_path_check(tree, monkeypatch):
+    tree.victim.write_text("import other_tenant_secret_module\n")
+    real = insights_api.resolve_in_project
+
+    def check_then_swap(*args, **kwargs):
+        path = real(*args, **kwargs)
+        _swap(path, tree.victim)
+        return path
+
+    monkeypatch.setattr(insights_api, "resolve_in_project", check_then_swap)
+    project = SimpleNamespace(root_path=str(tree.root))
+    fn = SimpleNamespace(file_path=str(tree.root / "a.py"), language="python")
+    assert insights_api._unused_imports(project, [fn]) == []  # type: ignore[arg-type,list-item]

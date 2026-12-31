@@ -4,6 +4,10 @@ In-root symlinks are allowed, matching `resolve_in_project`: the link is resolve
 checked against the root, and the target is then opened with symlinks refused. A link swapped in
 after that check therefore fails to open instead of being followed. The root itself must be
 canonical (as stored for projects); a symlink anywhere in it is refused.
+
+Hardlinks are not covered: a hardlink inside the root to a file outside it is an ordinary file
+here. Multi-user hosts must keep `fs.protected_hardlinks=1`, which stops a user from linking
+a file they do not own.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ import errno
 import os
 import stat
 import sys
+import weakref
 from collections.abc import Iterator
 from types import TracebackType
 
@@ -34,16 +39,20 @@ _FILE_FLAGS = (
 )
 
 
+# loaded once: CDLL per call costs more than the syscall
+_syscall = ctypes.CDLL(None, use_errno=True).syscall if sys.platform == "linux" else None
+
+
 class _OpenHow(ctypes.Structure):
     _fields_ = [("flags", ctypes.c_uint64), ("mode", ctypes.c_uint64), ("resolve", ctypes.c_uint64)]
 
 
 def _openat2(dirfd: int, path: str, flags: int) -> int:
     """openat2(2) beneath `dirfd` with every symlink refused."""
-    if sys.platform != "linux":
+    if _syscall is None:
         raise OSError(errno.ENOSYS, "openat2 is Linux only")
     how = _OpenHow(flags, 0, _RESOLVE)
-    fd = ctypes.CDLL(None, use_errno=True).syscall(
+    fd = _syscall(
         ctypes.c_long(_SYS_OPENAT2),
         ctypes.c_int(dirfd),
         ctypes.c_char_p(os.fsencode(path)),
@@ -104,7 +113,11 @@ if sys.platform == "win32":  # no dir_fd: open, then ask the handle where it rea
 
 
 class ProjectDir:
-    """A project root held open once; every file is opened relative to that descriptor."""
+    """A project root held open once; every file is opened relative to that descriptor.
+
+    The descriptor closes on `with` exit or when the last reference drops, so worker threads
+    still holding the object never see its number reused.
+    """
 
     def __init__(self, root: str | os.PathLike[str]) -> None:
         self.root = os.path.abspath(root)
@@ -115,6 +128,7 @@ class ProjectDir:
                 self._fd = _open_nosymlinks(top, self.root.lstrip("/") or ".", _DIR_FLAGS)
             finally:
                 os.close(top)
+        self._close = weakref.finalize(self, os.close, self._fd) if self._fd >= 0 else None
 
     def __enter__(self) -> ProjectDir:
         return self
@@ -125,8 +139,8 @@ class ProjectDir:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        if self._fd >= 0:
-            os.close(self._fd)
+        if self._close:
+            self._close()
 
     def walk(self) -> Iterator[tuple[str, list[str], list[str], int | None]]:
         """`os.walk` of the held root, following no links, as (dir, dirs, files, dir fd).
@@ -160,11 +174,16 @@ class ProjectDir:
             raise OSError(errno.EINVAL, "Not a regular file", rel)
         return fd
 
+    def read(self, rel: str, max_bytes: int) -> bytes:
+        """Bytes of the file `rel`; OSError with errno EFBIG above `max_bytes`."""
+        with os.fdopen(self.open(rel), "rb") as fh:
+            data = b"" if os.fstat(fh.fileno()).st_size > max_bytes else fh.read(max_bytes + 1)
+            if len(data) > max_bytes or os.fstat(fh.fileno()).st_size > max_bytes:
+                raise OSError(errno.EFBIG, "File too large", rel)
+            return data
+
 
 def read_beneath(root: str | os.PathLike[str], rel: str, max_bytes: int) -> bytes:
-    """Bytes of the file `rel` under `root`; OSError with errno EFBIG above `max_bytes`."""
-    with ProjectDir(root) as project, os.fdopen(project.open(rel), "rb") as fh:
-        data = b"" if os.fstat(fh.fileno()).st_size > max_bytes else fh.read(max_bytes + 1)
-        if len(data) > max_bytes or os.fstat(fh.fileno()).st_size > max_bytes:
-            raise OSError(errno.EFBIG, "File too large", rel)
-        return data
+    """One-off `ProjectDir(root).read(rel, max_bytes)`."""
+    with ProjectDir(root) as project:
+        return project.read(rel, max_bytes)

@@ -23,28 +23,30 @@ skipped (most of flask's older history).
 `selected` is the share of the suite chosen, averaged over commits. Every row runs everything on
 `run_all` (`--fail-safe`, API `run_all`) unless it says "listed".
 
-| Repo (commits) | Selector | Recall | Selected | Commits missing a test | `run_all` |
-|---|---|---|---|---|---|
-| click (15) | **safe** (default) | 1.000 | 1.000 | 0 | 11 |
-| click (15) | **fast** | 0.952 | 0.779 | 6 | 1 |
-| click (15) | coverage only | 0.938 | 0.765 | 7 | |
-| flask (8) | **safe** (default) | 1.000 | 1.000 | 0 | 3 |
-| flask (8) | **fast** | 0.980 | 0.558 | 2 | 0 |
-| flask (8) | coverage only | 0.980 | 0.558 | 2 | |
+**Held-out** commits were not used to write or tune any selection rule: click commits 16-40 (25)
+and 16 `requests` commits. Click commits 1-15 and the 8 flask commits were used for tuning. The last
+8 `requests` commits were added after 33 held-out commits had no miss, because 33 cannot put the
+lower bound at 0.90 or more.
 
-"static" in `results.json` is safe mode without a recording, "union" is safe mode with one; both
-selected the same. Safe mode's listed tests alone also reach 1.000.
+| Held-out, 41 commits | Commits fully caught | 95% lower bound | Mean recall | Worst | Selected |
+|---|---|---|---|---|---|
+| **safe** (default) | 41 | 0.914 | 1.000 | 1.000 | 1.000 |
+| **fast** | 41 | 0.914 | 1.000 | 1.000 | 0.810 |
+| fast, listed only | 31 | 0.607 | 0.961 | 0.000 | 0.494 |
+
+The lower bound is the Wilson score interval on the share of commits with every affected test
+selected.
 
 ## Reading it
 
-- **Safe mode saves no test time on these two libraries.** It keeps every test that might reach a
-  change, and their core code is reachable from nearly every test, including for commits whose
-  truth is only 2 or 5 tests. The guarantee and its limits are in the `test_impact` docstring.
-- The previous static selector dropped affected tests (fail-safe recall 0.789 click, 0.893 flask)
-  while selecting 77% and 64%.
-- **Fast mode is not safe.** Its worst commit found 0.775 of the affected tests on click and
-  0.902 on flask. Blind spots: state cached across tests, session and module fixtures,
-  subprocesses, code run at import (plugins included), test order.
-- Fast mode's selection ranges from under 1% to 100% per commit; the means hide that spread.
+- **Most of fast mode's recall comes from `run_all`,** which it sets when changed code ran at import
+  or collection. It narrowed the suite on 10 of the 41 commits (all 10 fully caught, too few for a
+  tight bound). Running only its listed tests is not safe.
+- **Safe mode saves no test time on these libraries:** it selected everything on every commit, so
+  its recall of 1.00 says nothing about its narrowing. The guarantee and its limits are in the
+  `test_impact` docstring.
+- Fast mode blind spots: state cached across tests, session and module fixtures, subprocesses,
+  test order, names looked up at run time.
+- Flask commits older than the 8 here cannot record coverage with current dependencies (skipped).
 - The fault measures "reaches a changed function", not "behaves differently".
-- 23 commits over two Python libraries is a small sample.
+- Three Python libraries is a small sample. `results.json` has every commit.

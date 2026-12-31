@@ -141,6 +141,7 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
         "coverage": ids(union, "coverage"),
         "union": ids(union),
         "fast": ids(fast),
+        "fast_listed": ids({**fast, "run_all": False}),
         # without --fail-safe the CLI prints only the listed tests, whatever run_all says
         "static_listed": ids(static, "static"),
         "union_listed": ids({**union, "run_all": False}),
@@ -164,7 +165,7 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
 
 
 RUNS = ("static", "fast", "union")
-SELECTORS = ("static", "fast", "coverage", "union", "static_listed", "union_listed")
+SELECTORS = ("static", "fast", "fast_listed", "coverage", "union", "static_listed", "union_listed")
 
 
 def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -195,6 +196,16 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def save(out: Path, name: str, head: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merge one repository's rows into the results file; its summary."""
+    results = json.loads(out.read_text()) if out.is_file() else {}
+    results[name] = {"head": head, "summary": summarise(rows), "commits": rows}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(results, indent=2) + "\n")
+    summary: dict[str, Any] = results[name]["summary"]
+    return summary
+
+
 def main() -> int:
     """Evaluate one repository and merge its rows into the results file; 1 if the gate fails."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -209,6 +220,7 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=Path("eval/test_selection/results.json"))
     args = parser.parse_args()
     name = args.repo.resolve().name
+    name = f"{name} ({args.label})" if args.label else name
     # the interpreter's path as given: resolving a venv's symlink would leave the venv
     python = os.path.abspath(args.python)
     rows: list[dict[str, Any]] = []
@@ -234,6 +246,7 @@ def main() -> int:
                 skipped += 1
             elif row is not None:
                 rows.append(row)
+                summary = save(args.out, name, head, rows)
                 print(
                     f"{row['commit']} affected={row['affected']:4d} "
                     + " ".join(
@@ -244,13 +257,8 @@ def main() -> int:
     if not rows:
         print("no commit gave ground truth", file=sys.stderr)
         return 1
-    results = json.loads(args.out.read_text()) if args.out.is_file() else {}
-    name = f"{name} ({args.label})" if args.label else name
-    results[name] = {"head": head, "summary": summarise(rows), "commits": rows}
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(results, indent=2) + "\n")
-    print(json.dumps(results[name]["summary"], indent=2))
-    return 0 if results[name]["summary"]["gate_passed"] else 1
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["gate_passed"] else 1
 
 
 if __name__ == "__main__":

@@ -52,9 +52,10 @@ MAX_LINES = 1_000_000  # distinct (file, line): each costs a few hundred bytes
 MAX_NAMES = 200_000  # test contexts, and files
 _SET_BYTE = re.compile(rb"[^\x00]")
 FAST_NOTE = (
-    "fast mode can miss affected tests (measured recall 0.95 on click, 0.98 on flask; safe mode "
-    "1.00). Blind spots: state cached across tests, session and module fixtures, subprocesses, "
-    "code run at import (plugins included), test order."
+    "fast mode can miss affected tests. On 41 held-out commits, honouring run_all, it missed none "
+    "(95% lower bound: 91% of commits fully caught; safe mode also none). Running only the listed "
+    "tests: mean recall 0.96, worst commit 0.00. Blind spots: state cached across tests, session "
+    "and module fixtures, subprocesses, test order, names looked up at run time."
 )
 FAST_NEEDS_RECORDING = "fast mode needs a coverage recording"
 TOO_LARGE = "coverage file too large"

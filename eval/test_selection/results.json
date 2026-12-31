@@ -4,9 +4,14 @@
     "summary": {
       "commits": 15,
       "static": {
-        "recall": 0.7894,
-        "selected": 0.7713,
-        "commits_missing_tests": 4
+        "recall": 1.0,
+        "selected": 1.0,
+        "commits_missing_tests": 0
+      },
+      "fast": {
+        "recall": 0.9517,
+        "selected": 0.7789,
+        "commits_missing_tests": 6
       },
       "coverage": {
         "recall": 0.938,
@@ -15,21 +20,22 @@
       },
       "union": {
         "recall": 1.0,
-        "selected": 0.9166,
+        "selected": 1.0,
         "commits_missing_tests": 0
       },
       "static_listed": {
-        "recall": 0.1539,
-        "selected": 0.1104,
-        "commits_missing_tests": 15
+        "recall": 1.0,
+        "selected": 1.0,
+        "commits_missing_tests": 0
       },
       "union_listed": {
-        "recall": 0.938,
-        "selected": 0.7664,
-        "commits_missing_tests": 7
+        "recall": 1.0,
+        "selected": 1.0,
+        "commits_missing_tests": 0
       },
       "run_all": {
         "static": 11,
+        "fast": 1,
         "union": 11
       },
       "gate_passed": true
@@ -43,6 +49,7 @@
         "faults": 0,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -67,18 +74,7 @@
           "selected": 1.0,
           "missed": []
         },
-        "static_listed": {
-          "recall": 0.0,
-          "selected": 0.0111,
-          "missed": [
-            "tests/test_testing.py::test_args",
-            "tests/test_testing.py::test_capture_fd_faulthandler",
-            "tests/test_testing.py::test_capture_fd_logging_handler",
-            "tests/test_testing.py::test_capture_fd_nesting",
-            "tests/test_testing.py::test_capture_fd_os_write"
-          ]
-        },
-        "union_listed": {
+        "fast": {
           "recall": 0.775,
           "selected": 0.6403,
           "missed": [
@@ -88,6 +84,16 @@
             "tests/test_testing.py::test_context_settings_duplicates_extra",
             "tests/test_testing.py::test_context_settings_override_command"
           ]
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       },
       {
@@ -98,6 +104,7 @@
         "faults": 9,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -122,20 +129,9 @@
           "selected": 1.0,
           "missed": []
         },
-        "static_listed": {
-          "recall": 0.1347,
-          "selected": 0.115,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
-        },
-        "union_listed": {
+        "fast": {
           "recall": 0.9802,
-          "selected": 0.8315,
+          "selected": 0.8252,
           "missed": [
             "tests/test_arguments.py::test_multiple_not_allowed",
             "tests/test_basic.py::test_repr",
@@ -143,6 +139,16 @@
             "tests/test_deprecations.py::test_parameter_subclass_without_override_is_silent",
             "tests/test_deprecations.py::test_unknown_attribute_raises"
           ]
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       },
       {
@@ -153,6 +159,7 @@
         "faults": 3,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -177,18 +184,7 @@
           "selected": 1.0,
           "missed": []
         },
-        "static_listed": {
-          "recall": 0.0,
-          "selected": 0.0,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
-        },
-        "union_listed": {
+        "fast": {
           "recall": 0.7962,
           "selected": 0.7962,
           "missed": [
@@ -198,6 +194,16 @@
             "tests/test_compat.py::test_strip_ansi_is_idempotent",
             "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
           ]
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       },
       {
@@ -208,19 +214,14 @@
         "faults": 2,
         "run_all": {
           "static": false,
+          "fast": false,
           "union": false
         },
         "dropped_from_static": [],
         "static": {
-          "recall": 0.2005,
-          "selected": 0.1456,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "coverage": {
           "recall": 1.0,
@@ -229,23 +230,22 @@
         },
         "union": {
           "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
           "selected": 0.7326,
           "missed": []
         },
         "static_listed": {
-          "recall": 0.2005,
-          "selected": 0.1456,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.7326,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -257,19 +257,14 @@
         "faults": 1,
         "run_all": {
           "static": false,
+          "fast": false,
           "union": false
         },
         "dropped_from_static": [],
         "static": {
-          "recall": 0.2123,
-          "selected": 0.1458,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "coverage": {
           "recall": 1.0,
@@ -278,23 +273,22 @@
         },
         "union": {
           "recall": 1.0,
-          "selected": 0.6513,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.6418,
           "missed": []
         },
         "static_listed": {
-          "recall": 0.2123,
-          "selected": 0.1458,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.6513,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -306,6 +300,7 @@
         "faults": 3,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -330,18 +325,7 @@
           "selected": 1.0,
           "missed": []
         },
-        "static_listed": {
-          "recall": 0.0849,
-          "selected": 0.0849,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
-        },
-        "union_listed": {
+        "fast": {
           "recall": 0.8758,
           "selected": 0.8758,
           "missed": [
@@ -351,6 +335,16 @@
             "tests/test_compat.py::test_strip_ansi_is_idempotent",
             "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
           ]
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       },
       {
@@ -361,6 +355,7 @@
         "faults": 4,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -385,18 +380,7 @@
           "selected": 1.0,
           "missed": []
         },
-        "static_listed": {
-          "recall": 0.0173,
-          "selected": 0.0173,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
-        },
-        "union_listed": {
+        "fast": {
           "recall": 0.8506,
           "selected": 0.8506,
           "missed": [
@@ -406,6 +390,16 @@
             "tests/test_compat.py::test_strip_ansi_is_idempotent",
             "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
           ]
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       },
       {
@@ -416,6 +410,7 @@
         "faults": 15,
         "run_all": {
           "static": true,
+          "fast": true,
           "union": true
         },
         "dropped_from_static": [],
@@ -440,27 +435,20 @@
           "selected": 1.0,
           "missed": []
         },
+        "fast": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
         "static_listed": {
-          "recall": 0.1667,
-          "selected": 0.1667,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
-          "recall": 0.7949,
-          "selected": 0.7949,
-          "missed": [
-            "tests/test_compat.py::test_ansi_re_matches_whole_sequence",
-            "tests/test_compat.py::test_is_jupyter_kernel_output",
-            "tests/test_compat.py::test_should_strip_ansi",
-            "tests/test_compat.py::test_strip_ansi_is_idempotent",
-            "tests/test_compat.py::test_strip_ansi_is_superset_of_legacy"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       },
       {
@@ -471,19 +459,14 @@
         "faults": 1,
         "run_all": {
           "static": false,
+          "fast": false,
           "union": false
         },
         "dropped_from_static": [],
         "static": {
-          "recall": 0.215,
-          "selected": 0.1394,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "coverage": {
           "recall": 1.0,
@@ -492,23 +475,22 @@
         },
         "union": {
           "recall": 1.0,
-          "selected": 0.6426,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.641,
           "missed": []
         },
         "static_listed": {
-          "recall": 0.215,
-          "selected": 0.1394,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.6426,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -520,6 +502,7 @@
         "faults": 1,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -538,20 +521,19 @@
           "selected": 1.0,
           "missed": []
         },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.7917,
+          "missed": []
+        },
         "static_listed": {
-          "recall": 0.213,
-          "selected": 0.1394,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.7917,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -563,6 +545,7 @@
         "faults": 4,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -583,23 +566,22 @@
           "selected": 1.0,
           "missed": []
         },
-        "static_listed": {
-          "recall": 0.2139,
-          "selected": 0.1394,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
-        },
-        "union_listed": {
+        "fast": {
           "recall": 0.9975,
           "selected": 0.7917,
           "missed": [
             "tests/test_imports.py::test_light_imports"
           ]
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       },
       {
@@ -610,6 +592,7 @@
         "faults": 2,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -628,20 +611,19 @@
           "selected": 1.0,
           "missed": []
         },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.7913,
+          "missed": []
+        },
         "static_listed": {
-          "recall": 0.2125,
-          "selected": 0.138,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.7913,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -653,6 +635,7 @@
         "faults": 1,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -671,20 +654,19 @@
           "selected": 1.0,
           "missed": []
         },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.7913,
+          "missed": []
+        },
         "static_listed": {
-          "recall": 0.213,
-          "selected": 0.138,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.7913,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -696,19 +678,14 @@
         "faults": 2,
         "run_all": {
           "static": false,
+          "fast": false,
           "union": false
         },
         "dropped_from_static": [],
         "static": {
-          "recall": 0.2125,
-          "selected": 0.138,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "coverage": {
           "recall": 1.0,
@@ -717,23 +694,22 @@
         },
         "union": {
           "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
           "selected": 0.7223,
           "missed": []
         },
         "static_listed": {
-          "recall": 0.2125,
-          "selected": 0.138,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.7223,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -745,6 +721,7 @@
         "faults": 1,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -763,34 +740,37 @@
           "selected": 1.0,
           "missed": []
         },
-        "static_listed": {
-          "recall": 0.2125,
-          "selected": 0.138,
-          "missed": [
-            "tests/test_abort_interrupt.py::test_interrupt_while_exiting_after_success",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_abort",
-            "tests/test_abort_interrupt.py::test_interrupt_while_reporting_error",
-            "tests/test_abort_interrupt.py::test_late_interrupt_with_disabled_standalone_mode",
-            "tests/test_arguments.py::test_argument_custom_class_can_override_type_cast_value_and_never_sees_unset"
-          ]
-        },
-        "union_listed": {
+        "fast": {
           "recall": 1.0,
           "selected": 0.7913,
           "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       }
-    ],
-    "derived": "union rows recomputed after coverage stopped lifting run_all; not re-run"
+    ]
   },
   "flask": {
     "head": "49943b5a94413a530761350f04e896f76e8d620e",
     "summary": {
       "commits": 8,
       "static": {
-        "recall": 0.8926,
-        "selected": 0.6388,
-        "commits_missing_tests": 1
+        "recall": 1.0,
+        "selected": 1.0,
+        "commits_missing_tests": 0
+      },
+      "fast": {
+        "recall": 0.9796,
+        "selected": 0.5584,
+        "commits_missing_tests": 2
       },
       "coverage": {
         "recall": 0.9796,
@@ -799,22 +779,23 @@
       },
       "union": {
         "recall": 1.0,
-        "selected": 0.7063,
+        "selected": 1.0,
         "commits_missing_tests": 0
       },
       "static_listed": {
-        "recall": 0.3809,
-        "selected": 0.0249,
-        "commits_missing_tests": 6
+        "recall": 1.0,
+        "selected": 1.0,
+        "commits_missing_tests": 0
       },
       "union_listed": {
-        "recall": 0.9796,
-        "selected": 0.5587,
-        "commits_missing_tests": 2
+        "recall": 1.0,
+        "selected": 1.0,
+        "commits_missing_tests": 0
       },
       "run_all": {
-        "static": 5,
-        "union": 5
+        "static": 3,
+        "fast": 0,
+        "union": 3
       },
       "gate_passed": true
     },
@@ -826,8 +807,9 @@
         "affected": 289,
         "faults": 14,
         "run_all": {
-          "static": true,
-          "union": true
+          "static": false,
+          "fast": false,
+          "union": false
         },
         "dropped_from_static": [],
         "static": {
@@ -851,18 +833,7 @@
           "selected": 1.0,
           "missed": []
         },
-        "static_listed": {
-          "recall": 0.0242,
-          "selected": 0.0188,
-          "missed": [
-            "tests/test_appctx.py::test_app_context_provides_current_app",
-            "tests/test_appctx.py::test_app_ctx_globals_methods",
-            "tests/test_appctx.py::test_app_tearing_down",
-            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_app_handler",
-            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_except_block"
-          ]
-        },
-        "union_listed": {
+        "fast": {
           "recall": 0.9343,
           "selected": 0.7285,
           "missed": [
@@ -872,6 +843,16 @@
             "tests/test_blueprints.py::test_add_template_test_with_name",
             "tests/test_blueprints.py::test_template_filter"
           ]
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       },
       {
@@ -882,6 +863,7 @@
         "faults": 2,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -900,20 +882,19 @@
           "selected": 1.0,
           "missed": []
         },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.922,
+          "missed": []
+        },
         "static_listed": {
-          "recall": 0.0821,
-          "selected": 0.0591,
-          "missed": [
-            "tests/test_appctx.py::test_app_ctx_globals_methods",
-            "tests/test_appctx.py::test_context_refcounts",
-            "tests/test_appctx.py::test_request_context_means_app_context",
-            "tests/test_appctx.py::test_robust_teardown",
-            "tests/test_async.py::test_async_before_after_request"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.922,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -925,6 +906,7 @@
         "faults": 3,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -949,18 +931,7 @@
           "selected": 1.0,
           "missed": []
         },
-        "static_listed": {
-          "recall": 0.0,
-          "selected": 0.0,
-          "missed": [
-            "tests/test_appctx.py::test_app_context_provides_current_app",
-            "tests/test_appctx.py::test_app_ctx_globals_methods",
-            "tests/test_appctx.py::test_app_tearing_down",
-            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_app_handler",
-            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_except_block"
-          ]
-        },
-        "union_listed": {
+        "fast": {
           "recall": 0.9024,
           "selected": 0.7231,
           "missed": [
@@ -970,6 +941,16 @@
             "tests/test_blueprints.py::test_add_template_filter_with_name",
             "tests/test_blueprints.py::test_add_template_test"
           ]
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       },
       {
@@ -980,19 +961,14 @@
         "faults": 2,
         "run_all": {
           "static": false,
+          "fast": false,
           "union": false
         },
         "dropped_from_static": [],
         "static": {
-          "recall": 0.141,
-          "selected": 0.0914,
-          "missed": [
-            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_app_handler",
-            "tests/test_appctx.py::test_app_tearing_down_with_unhandled_exception",
-            "tests/test_appctx.py::test_context_refcounts",
-            "tests/test_appctx.py::test_robust_teardown",
-            "tests/test_async.py::test_async_before_after_request"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "coverage": {
           "recall": 1.0,
@@ -1001,23 +977,22 @@
         },
         "union": {
           "recall": 1.0,
-          "selected": 0.6317,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.629,
           "missed": []
         },
         "static_listed": {
-          "recall": 0.141,
-          "selected": 0.0914,
-          "missed": [
-            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_app_handler",
-            "tests/test_appctx.py::test_app_tearing_down_with_unhandled_exception",
-            "tests/test_appctx.py::test_context_refcounts",
-            "tests/test_appctx.py::test_robust_teardown",
-            "tests/test_async.py::test_async_before_after_request"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.6317,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -1029,12 +1004,13 @@
         "faults": 1,
         "run_all": {
           "static": false,
+          "fast": false,
           "union": false
         },
         "dropped_from_static": [],
         "static": {
           "recall": 1.0,
-          "selected": 0.0054,
+          "selected": 1.0,
           "missed": []
         },
         "coverage": {
@@ -1044,17 +1020,22 @@
         },
         "union": {
           "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
           "selected": 0.0054,
           "missed": []
         },
         "static_listed": {
           "recall": 1.0,
-          "selected": 0.0054,
+          "selected": 1.0,
           "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.0054,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -1066,6 +1047,7 @@
         "faults": 1,
         "run_all": {
           "static": true,
+          "fast": false,
           "union": true
         },
         "dropped_from_static": [],
@@ -1084,16 +1066,19 @@
           "selected": 1.0,
           "missed": []
         },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.922,
+          "missed": []
+        },
         "static_listed": {
-          "recall": 0.8,
-          "selected": 0.0108,
-          "missed": [
-            "tests/test_templating.py::test_templates_auto_reload_debug_run"
-          ]
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.922,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -1105,12 +1090,13 @@
         "faults": 1,
         "run_all": {
           "static": false,
+          "fast": false,
           "union": false
         },
         "dropped_from_static": [],
         "static": {
           "recall": 1.0,
-          "selected": 0.0135,
+          "selected": 1.0,
           "missed": []
         },
         "coverage": {
@@ -1120,17 +1106,22 @@
         },
         "union": {
           "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
           "selected": 0.0135,
           "missed": []
         },
         "static_listed": {
           "recall": 1.0,
-          "selected": 0.0135,
+          "selected": 1.0,
           "missed": []
         },
         "union_listed": {
           "recall": 1.0,
-          "selected": 0.0135,
+          "selected": 1.0,
           "missed": []
         }
       },
@@ -1141,8 +1132,9 @@
         "affected": 191,
         "faults": 1,
         "run_all": {
-          "static": true,
-          "union": true
+          "static": false,
+          "fast": false,
+          "union": false
         },
         "dropped_from_static": [],
         "static": {
@@ -1160,24 +1152,22 @@
           "selected": 1.0,
           "missed": []
         },
-        "static_listed": {
-          "recall": 0.0,
-          "selected": 0.0,
-          "missed": [
-            "tests/test_appctx.py::test_app_tearing_down_with_handled_exception_by_app_handler",
-            "tests/test_appctx.py::test_context_refcounts",
-            "tests/test_async.py::test_async_before_after_request",
-            "tests/test_async.py::test_async_error_handler",
-            "tests/test_async.py::test_async_route"
-          ]
-        },
-        "union_listed": {
+        "fast": {
           "recall": 1.0,
           "selected": 0.5233,
           "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
         }
       }
-    ],
-    "derived": "union rows recomputed after coverage stopped lifting run_all; not re-run"
+    ]
   }
 }

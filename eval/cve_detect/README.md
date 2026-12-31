@@ -22,7 +22,7 @@ A hit is a finding of the advisory's CWE class at risk >= 0.5:
 
 ## Results
 
-Recall, before this work (commit 2e60d35) and after, with 95% bootstrap intervals.
+Recall, before this work (commit c5510e5) and after, with 95% bootstrap intervals.
 
 | Class | dev n | dev strict | dev one-hop | test n | test strict | test one-hop |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -44,8 +44,8 @@ each one matches a narrow code shape, and 169 commits hold few repeats of any sh
 test columns as the real effect.
 
 Precision did not move: the findings on click (0), requests (0), flask (3, 0.30/KLOC) and
-Django (61, 0.36/KLOC) are the same before and after, and `scripts/eval_corpus.py` prints the
-same table (precision 0.85, recall 1.00, no noise on clean repositories).
+Django (60, 0.36/KLOC) are the same before and after, and `scripts/eval_corpus.py` prints the
+same table (precision 0.96, recall 1.00, no noise on clean repositories).
 
 ## Why dev cases were missed
 

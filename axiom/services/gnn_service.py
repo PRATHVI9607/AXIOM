@@ -34,6 +34,8 @@ from axiom.services.taint import (
     SINKS,
     Helper,
     analyze,
+    constant_html_writes,
+    is_char_filter,
     wrapper_calls,
     wrapper_helper,
     wrapper_sinks,
@@ -1544,6 +1546,8 @@ class GNNEngine:
                     break
         if fn.sql_consts:
             GNNEngine._const_sql_hits(fn.sql_consts, code, nocomment, seen, hits)
+        if (h := hits.get("js_inner_html")) and constant_html_writes(h[0]):
+            del seen["js_inner_html"]  # fixed markup: no data reaches the DOM
         sinks = [n for n in seen if n in SINKS]
         taint = (
             analyze(fn.language, text, sinks, hits, fn.decorators, fn.sql_consts) if sinks else {}
@@ -1584,10 +1588,15 @@ class GNNEngine:
         helper_id: dict[tuple[str, str], str] = {}
         for path, idxs in by_file.items():
             helpers: dict[str, Helper] = {}
+            clean = frozenset(
+                functions[i].function_name
+                for i in idxs
+                if "isalnum" in (src := functions[i].source_text or "") and is_char_filter(src)
+            )
             for i in idxs:
                 fn = functions[i]
                 if dropped[i] and fn.source_text and fn.qualified_name == fn.function_name:
-                    helpers |= wrapper_sinks(fn.source_text, dropped[i], fn.function_name)
+                    helpers |= wrapper_sinks(fn.source_text, dropped[i], fn.function_name, clean)
                     helper_id[(path, fn.function_name)] = fn.id
             if helpers:
                 file_helpers[path] = helpers

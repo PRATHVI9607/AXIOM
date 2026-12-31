@@ -487,15 +487,82 @@ def _arg_names(f: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> frozen
 Helper = tuple[list[str], dict[str, set[str]]]  # (positional params, sink kind -> params)
 
 
-def wrapper_sinks(text: str, kinds: list[str], name: str = "") -> dict[str, Helper]:
+def is_char_filter(text: str) -> bool:
+    """Is ``text`` a function that only returns its input cut down to ``[A-Za-z0-9_-]``?
+
+    `return "".join(c for c in s if c.isalnum() or c in "-_")`: the result holds no path,
+    shell, SQL or markup metacharacter, so calling it cuts taint.
+    """
+    try:
+        body = ast.parse(textwrap.dedent(text)).body
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    if len(body) != 1 or not isinstance(f := body[0], ast.FunctionDef) or f.decorator_list:
+        return False
+    stmts = f.body[1:] if ast.get_docstring(f) is not None else f.body
+    match stmts:
+        case [
+            ast.Return(
+                value=ast.Call(
+                    func=ast.Attribute(value=ast.Constant(value=str(sep)), attr="join"),
+                    args=[ast.GeneratorExp(elt=ast.Name(id=elt), generators=[gen])],
+                )
+            )
+        ]:
+            return (
+                set(sep) <= set("-_")
+                and isinstance(gen.target, ast.Name)
+                and gen.target.id == elt
+                and len(gen.ifs) == 1
+                and _keeps_safe_chars(gen.ifs[0], elt)
+            )
+    return False
+
+
+def _keeps_safe_chars(test: ast.expr, char: str) -> bool:
+    """`c.isalnum()` / `c in "-_"`, or an `or` of those: nothing else gets through."""
+    match test:
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return all(_keeps_safe_chars(v, char) for v in values)
+        case ast.Call(
+            func=ast.Attribute(value=ast.Name(id=n), attr="isalnum" | "isdigit" | "isalpha"),
+            args=[],
+        ):
+            return n == char
+        case ast.Compare(
+            left=ast.Name(id=n), ops=[ast.In()], comparators=[ast.Constant(value=str(allowed))]
+        ):
+            return n == char and set(allowed) <= set("-_")
+    return False
+
+
+class _DropCalls(ast.NodeTransformer):
+    """Replace calls to the named sanitizers with a constant: their result carries no taint."""
+
+    def __init__(self, names: frozenset[str]) -> None:
+        self.names = names
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        """Swap a sanitizer call for `""`, else recurse."""
+        if isinstance(node.func, ast.Name) and node.func.id in self.names:
+            return ast.copy_location(ast.Constant(""), node)
+        return self.generic_visit(node)
+
+
+def wrapper_sinks(
+    text: str, kinds: list[str], name: str = "", clean: frozenset[str] = frozenset()
+) -> dict[str, Helper]:
     """Helpers in ``text`` whose own parameters flow into a request sink.
 
     Covers `def fetch(u): return urlopen(u)` and `FETCH = lambda u: urlopen(u)` (also inside a
     tuple assignment). A bare `lambda` text is the parsed module-level helper ``name``. Callers
     that pass request data in one of those parameters reach the sink themselves.
+    ``clean`` names same-file sanitizers (``is_char_filter``) whose calls cut the flow.
     """
     try:
         tree = ast.parse(textwrap.dedent(text))
+        if clean:
+            tree = _DropCalls(clean).visit(tree)
     except (SyntaxError, ValueError, RecursionError):
         return {}
     helpers: list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda]] = []
@@ -775,6 +842,32 @@ def _has_data(raw: str) -> bool:
     # identifiers after `.` (method chains, fields) are not data roots; bare ones are
     idents = re.findall(r"(?<![\w$.])[A-Za-z_$][\w$]*", region)
     return any(t not in _IGNORE for t in idents)
+
+
+# A JS literal without interpolation, `+`-joined; used to prove an HTML-sink write is constant.
+_JS_LIT = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|\$(?!\{)|[^`\\$])*`)"""
+_JS_CONCAT = rf"{_JS_LIT}(?:\s*\+\s*{_JS_LIT})*"
+# after `innerHTML =`: the statement must end there (a next line may not continue it)
+_CONST_ASSIGN = re.compile(rf"\s*{_JS_CONCAT}[ \t\r]*(?:[;}}]|\Z|\n(?!\s*[-+*/%<>=?.,(\[|&^`]))")
+_CONST_ARGS = re.compile(rf"\s*{_JS_CONCAT}(?:\s*,\s*{_JS_CONCAT})*\s*,?\s*\)")
+
+
+# every way to write markup, wider than the signal regex: `+=` appends must be constant too
+_HTML_WRITE = re.compile(
+    r"\.(?:innerHTML|outerHTML)\s*\+?=(?!=)|\b(?:document\.write(?:ln)?|insertAdjacentHTML)\s*\("
+    r"|\bdangerouslySetInnerHTML\b"
+)
+
+
+def constant_html_writes(text: str) -> bool:
+    """Is every HTML write in ``text`` a fixed literal (`el.innerHTML = ''`)?"""
+    sites = list(_HTML_WRITE.finditer(text))
+    for site in sites:
+        end = site.group().rstrip()[-1:]
+        rx = _CONST_ASSIGN if end == "=" else _CONST_ARGS if end == "(" else None
+        if rx is None or not rx.match(text, site.end()):  # JSX prop or a data write
+            return False
+    return bool(sites)  # no write recognised: nothing proven
 
 
 def _token_taint(matches: dict[str, tuple[str, re.Match[str]]]) -> dict[str, str]:

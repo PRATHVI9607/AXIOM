@@ -520,3 +520,93 @@ def test_jwt_token_in_header_is_not_injection():
     )
     assert "header_injection" not in sigs(src)
     assert "header_injection" in sigs(src.replace("jwt.encode({'user': u}, KEY)", "u"))
+
+
+# Real code: PyGoat introduction/static/js/lab_manager.js `stopLab` (clears a list) ...
+_CLEAR_LIST = """async function stopLab(labName) {
+  const labList = document.getElementById('manage-lab-list');
+  const listData = await (await fetch('/challenge/list-labs/')).json();
+  if (listData.status === 'success' && listData.labs.length > 0) {
+    renderManageLabList(listData.labs, labList);
+  } else {
+    labList.innerHTML = '';
+    modalStopAllBtn.style.display = 'none';
+  }
+}"""
+# ... and its twins: dependency_attack_lab/templates/lab.html and a9_uckv_lab/templates/lab1.html
+_ONE_LINE_DATA = """function logActivity(message, type) {
+  const activityItem = document.createElement('div');
+  activityItem.innerHTML = `<span class="activity-time">[${timestamp}]</span> ${message}`;
+}"""
+_MULTI_LINE_DATA = """function show(data) {
+  const versionDiv = document.getElementById('versionInfo');
+  versionDiv.innerHTML = `
+      <div class="alert alert-info">
+          <strong>PyYAML Version:</strong> ${data.pyyaml}<br>
+      </div>
+  `;
+}"""
+# paella-core CaptionsCanvas.ts (CVE pre-fix): clears with a literal, then appends caption data
+_APPEND_DATA = """function timeChanged(cue) {
+  this._captionsContainer.innerHTML = "";
+  cue && cue.captions.forEach(c => {
+      this._captionsContainer.innerHTML += c;
+      this._captionsContainer.innerHTML += '<br/>';
+  });
+}"""
+
+
+@pytest.mark.parametrize(
+    ("src", "hit"),
+    [
+        (_APPEND_DATA, True),
+        (_APPEND_DATA.replace("+= c;", "+= '<hr>';"), False),
+        (_CLEAR_LIST, False),
+        (_ONE_LINE_DATA, True),
+        (_MULTI_LINE_DATA, True),
+        (_CLEAR_LIST.replace("= '';", "= '<b>' +\n      listData.message;"), True),
+        (_CLEAR_LIST.replace("= '';", "= ''\n      + listData.message;"), True),
+        (_CLEAR_LIST.replace("= '';", "= listData.html;"), True),
+        # one literal write does not clear a function that also writes data
+        (_CLEAR_LIST.replace("= '';", "= '';\n    labList.innerHTML = listData.html;"), True),
+        (_CLEAR_LIST.replace("labList.innerHTML = '';", "document.write('<hr>');"), False),
+        (_CLEAR_LIST.replace("labList.innerHTML = '';", "document.write(listData.x);"), True),
+    ],
+)
+def test_constant_html_writes_are_not_a_sink(src: str, hit: bool) -> None:
+    assert ("js_inner_html" in sigs(src, "javascript")) is hit
+
+
+# Real code: PyGoat challenge/views.py, a lock file named from a filtered username
+_LOCK_VIEWS = """import os, tempfile
+
+def _sanitize_username(username: str) -> str:
+    return "".join(ch for ch in username if ch.isalnum() or ch in "-_")
+
+def _user_lab_lock(username: str):
+    path = os.path.join(tempfile.gettempdir(), f"pygoat-lab-{_sanitize_username(username)}.lock")
+    with open(path, "w") as fh:
+        yield
+
+def start_lab(request, lab_image_name):
+    username = request.user.username
+    with _user_lab_lock(username):
+        pass
+"""
+
+
+@pytest.mark.parametrize(
+    ("src", "hit"),
+    [
+        (_LOCK_VIEWS, False),
+        (_LOCK_VIEWS.replace('ch in "-_"', 'ch in "-_./"'), True),  # lets `../` through
+        (_LOCK_VIEWS.replace("if ch.isalnum() or ch in", "if ch.isprintable() or ch in"), True),
+        (_LOCK_VIEWS.replace("{_sanitize_username(username)}", "{username}"), True),
+    ],
+)
+def test_char_allowlist_helper_cuts_taint(src: str, hit: bool) -> None:
+    graph, fns = build(
+        {"challenge/views.py": src.replace("request.user.username", "request.GET['u']")}
+    )
+    start = next(f for f in fns if f.function_name == "start_lab")
+    assert ("file_inclusion" in graph.nodes[start.id].features["signals"]) is hit

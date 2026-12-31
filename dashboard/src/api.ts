@@ -91,8 +91,6 @@ export interface FunctionDetail {
   risk_breakdown: Record<string, number>;
   /** Sink name -> "tainted" | "constant". */
   taint: Record<string, string>;
-  /** Separate graph-model score; present only when the backend has one. */
-  gnn_risk?: number | null;
 }
 export interface SimilarFn {
   function_id: string;
@@ -318,7 +316,6 @@ export function normalizeDetail(raw: Record<string, unknown>): FunctionDetail {
     ...splitSignals(r.signals, r.metrics, r.signal_names),
     risk_breakdown: pickMap(r.risk_breakdown, (v): v is number => typeof v === "number"),
     taint: pickMap(r.taint, (v): v is string => typeof v === "string"),
-    gnn_risk: typeof r.gnn_risk === "number" ? r.gnn_risk : null,
   };
 }
 

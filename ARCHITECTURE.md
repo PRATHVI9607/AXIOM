@@ -320,7 +320,6 @@ The file name is historical. It holds the graph (`IntentGraph`, `build_graph`) a
 |---|---|
 | `AXIOM_SEMANTIC_EDGES=1` | After embedding, links functions whose embeddings have cosine similarity >= 0.9 (top 3 per function, each pair stored once) as `SEMANTICALLY_SIMILAR`. Computed in an executor. |
 | `AXIOM_CROSS_FILE_TAINT=1` | Extends the same-file helper-sink rule to a helper in another Python file reached through `from pkg.mod import helper` (one hop). The caller gets the sink signal as `tainted` unless the helper validates its input, and a `DATA_FLOWS_TO` edge caller -> helper is added. |
-| `AXIOM_GNN_WEIGHTS=path` | Adds `features["gnn_risk"]` (see the GNN section). |
 
 With the tracer running, `TOUCHES_SAME_FILE` joins functions mapped to different processes that opened the same path, and `SHARES_SYSCALL_PATTERN` joins those whose syscall-category histograms (file, net, process, privilege, other) have cosine similarity >= 0.8. They need the tracer's `open_paths` and `syscall_hist` fields; without eBPF no such edge exists.
 
@@ -535,17 +534,6 @@ These matter when you judge the results.
 9. **Security model.** Auth may be off only on loopback; a non-loopback bind needs `AXIOM_AUTH_REQUIRED=true`, RS256 keys and `AXIOM_ALLOWED_ROOTS` (unless `AXIOM_ALLOW_INSECURE=true`). Paths are confined to the project root.
 
 ---
-
-## Graph neural network (optional)
-
-`axiom/ml/` holds a plain-torch `RiskGNN` (2 GraphSAGE-mean layers and 1 GAT layer with a sigmoid
-node head), numpy feature extraction (`features.py`: signals, size, branching, fan-in/out, language,
-test flag) and a guarded `predict()` (`infer.py`). Point `AXIOM_GNN_WEIGHTS` at a checkpoint to enable
-it; each function then gets `features["gnn_risk"]` beside the rule-based score. `risk_score`, signals,
-bands and health are never changed by the model. Without the setting, without torch, with a missing
-file or with a feature-schema mismatch, the model does not run and output is byte-identical.
-`scripts/train_gnn.py --out models/gnn_v1.pt` trains a checkpoint on the benchmark corpus. It needs
-the `ml` extra, splits by repo, and compares against the rule-based score at the 0.7 gate.
 
 ## 8. File map
 

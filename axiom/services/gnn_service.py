@@ -1,9 +1,8 @@
 """GNN intent-graph engine (PRD §7.4).
 
 Builds a call graph of functions with accurate call resolution and scores per-node
-risk from token-level signals, structure and one-hop neighbourhood aggregation using
-the bundled numpy MLP (heuristic fallback when weights are absent or mismatched).
-All passes are O(V+E) and vectorised with numpy.
+risk with calibrated rules: the noisy-OR of the matched signals' severities, plus capped
+complexity and runtime terms. There is no learned model. All passes are O(V+E).
 """
 
 from __future__ import annotations
@@ -1469,23 +1468,7 @@ class GNNEngine:
             contribs["runtime"] = round(float(rtm[i]), 4)
             node.features["risk_breakdown"] = contribs
             node.risk_score = round(min(1.0, (1.0 - keep) + float(cx[i]) + float(rtm[i])), 4)
-        self._attach_gnn(graph)
         return graph
-
-    @staticmethod
-    def _attach_gnn(graph: IntentGraph) -> None:
-        """Experimental: store features["gnn_risk"] when a checkpoint is configured. Scores stay."""
-        path = get_settings().gnn_weights
-        if not path:
-            return
-        try:
-            from axiom.ml.infer import predict
-
-            scores = predict(graph, path)
-            for nid, v in (scores or {}).items():
-                graph.nodes[nid].features["gnn_risk"] = round(v, 4)
-        except Exception as exc:  # a broken model must never break analysis
-            logger.warning("GNN scoring skipped: %s", exc)
 
     @staticmethod
     def _const_sql_hits(

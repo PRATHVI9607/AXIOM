@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Removed: the experimental GNN.** On 110 held-out repos of real fix commits it scored ROC-AUC
+  0.673 against 0.706 for the rule score and 0.717 for logistic regression on the same features, so
+  it did not earn its code or its torch dependency. Gone: `axiom/ml`, `scripts/train_gnn.py`, the
+  `ml` extra, `gnn_risk` in the API and dashboard. `AXIOM_GNN_WEIGHTS` is ignored with a warning.
+  Numbers and limits: `eval/cve/README.md`. `scripts/build_cve_dataset.py` stays.
 - **Fixed:** `axiom serve` dropped every INFO log line and ignored `AXIOM_LOG_LEVEL` (a lowercase value crashed
   `--reload`). `/impact` no longer keeps a parser and a compiled query per request thread.
 - **Fixed:** server analysis of larger projects dropped files at random ("the parser is already in use"); each parse

@@ -55,14 +55,12 @@ test("graph explorer: load, search, select, blast radius, patches", async ({ pag
   await expect(panel).toContainText("/src/pay.py:10-40");
   await expect(panel.getByTestId("blast-entry")).toContainText("process_payment › handler");
   await expect(panel).toContainText("charge_card"); // callee
-  await expect(panel.getByTestId("gnn-risk")).toContainText("0.74");
   const sim = panel.getByTestId("similar-entry");
   await expect(sim).toContainText("charge_card");
   await expect(sim).toContainText("87%");
   await sim.click();
   await expect(panel.getByRole("heading", { name: "charge_card" })).toBeVisible();
   await expect(panel.getByRole("region", { name: "Similar functions" })).toHaveCount(0); // f2 has none
-  await expect(panel.getByTestId("gnn-risk")).toHaveCount(0);
 
   await panel.getByRole("button", { name: "Generate patches" }).click();
   const patch = page.getByTestId("patch");

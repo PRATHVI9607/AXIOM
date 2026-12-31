@@ -283,14 +283,7 @@ def test_similar_errors(client, pid, worker, make_user, make_project):
     )
 
 
-def test_edge_types_filter_and_gnn_risk(client, pid, worker):
+def test_edge_types_filter(client, pid, worker):
     assert {e["type"] for e in _get(client, pid, "?page_size=2000").json()["edges"]} == {"CALLS"}
     both = _get(client, pid, "?page_size=2000&edge_types=calls,similar").json()["edges"]
     assert {e["type"] for e in both} == {"CALLS", "SIMILAR"}
-    worker.graphs[pid].nodes["f3"].features["gnn_risk"] = 0.42
-    d = client.get(f"/api/v1/graph/{pid}/function/f3", headers=pid.headers).json()
-    assert d["gnn_risk"] == 0.42
-    assert (
-        client.get(f"/api/v1/graph/{pid}/function/f4", headers=pid.headers).json()["gnn_risk"]
-        is None
-    )

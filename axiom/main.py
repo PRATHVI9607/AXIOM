@@ -65,7 +65,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             async with database.AsyncSessionLocal() as db:
                 await ensure_local_user(db)
                 await db.commit()
-        # Warm the analysis worker (loads parser, GNN weights if present).
+        # Warm the analysis worker (loads the parser).
         from axiom.workers.analysis_worker import get_worker
 
         get_worker()

@@ -106,13 +106,8 @@ test-selection (rebase and wire), then call-graph, then C grammar, then GNN.
      (bisect only on failure).
    - Target <=1.3x main, timed as interleaved main/branch pairs. The lost/gained list is in the
      session scratchpad (`c_diff.txt`; may be gone).
-5. **GNN CVE-fix dataset**: `worktree-agent-a28c0ef77953df978` @ `2dff023`. WIP, unreviewed:
-   - `scripts/build_cve_dataset.py`, the `train_gnn.py` changes and `eval/cve/` were saved
-     uncommitted at pause.
-   - Dataset built: 800 OSV PyPI/npm fix commits, 656 repos with data, 1169 samples, 2.1M
-     functions, 5549 positives, in `/tmp/claude-1000/cve_data` (1.2 GB, tmp, may vanish).
-   - Retraining (split by repo, vs the rule score and a logistic-regression baseline) did not
-     report results.
+5. **GNN**: removed (it did not beat the rules, see `eval/cve/README.md`). The dataset builder
+   `scripts/build_cve_dataset.py` stays for rule evaluation.
 6. **Dashboard e2e flakes**: `worktree-agent-afc5685d5aa12c043` @ `fda0f0d`, WIP.
    - Flakes are seen under load (`insights.spec.ts:14`, 3 others), root cause unknown.
    - Rule: no retries, timeouts or skips; reproduce under CPU load, fix the cause, 0 failures in
@@ -146,7 +141,7 @@ test-selection (rebase and wire), then call-graph, then C grammar, then GNN.
 2. Resume the insights builder on its round-3 list, Opus re-review, merge; then rebase and wire
    test-selection, final review, merge.
 3. Restart the call-graph Opus review; finish the C chunk-local recovery; review the GNN
-   branch results.
+   removal.
 
 ## Current state
 - **Public surfaces:**
@@ -180,14 +175,12 @@ All are off by default, so default output is byte-identical (golden test, eval c
 | `AXIOM_CROSS_FILE_TAINT=true` | One-hop imported helper sinks + `DATA_FLOWS_TO` edges |
 | `AXIOM_LLM_PATCHES=true` | `qwen2.5-coder:7b` via loopback Ollama for findings the templates can't patch; verified only with a passing property check |
 | `AXIOM_PROPERTY_CHECKS=true` | Differential hypothesis run of original vs patched pure functions in a restricted subprocess. Executes analysed repo code; single-user local only (skipped when auth is required) |
-| `AXIOM_GNN_WEIGHTS=path` | `features["gnn_risk"]` from `axiom/ml` RiskGNN; train with `scripts/train_gnn.py` |
 
 Verified live on this laptop:
 - eBPF tracer as root produced both runtime edge types.
 - nomic embeddings gave sensible similar functions (757 semantic edges on the AXIOM repo).
 - qwen2.5-coder produced patches.
 - Cross-file data flow left the eval corpus and Django unchanged.
-- First GNN run (7 s, CPU): val AUC 0.59, precision 0.08 at recall 1.00, against the rule score's 0.94/0.43. Needs more labelled data before its weights are useful; no checkpoint is configured.
 
 ## How to run
 ```bash

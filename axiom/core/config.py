@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import secrets
 import sys
 from functools import lru_cache
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
 
+from dotenv import dotenv_values
 from pydantic import Field
 from pydantic_settings import (
     BaseSettings,
@@ -78,8 +80,6 @@ class Settings(BaseSettings):
 
         return (init_settings, env_settings, dotenv_safe, file_secret_settings)
 
-    # Optional GNN checkpoint; empty = off. Adds features["gnn_risk"] only.
-    gnn_weights: str = Field(default="", alias="AXIOM_GNN_WEIGHTS")
     # Optional analysis extensions, all off by default so scores stay byte-identical.
     semantic_edges: bool = Field(default=False, alias="AXIOM_SEMANTIC_EDGES")
     cross_file_taint: bool = Field(default=False, alias="AXIOM_CROSS_FILE_TAINT")
@@ -280,9 +280,17 @@ class Settings(BaseSettings):
         return self.ebpf_enabled
 
 
+# Settings of removed features: still accepted (unknown keys are ignored), but not silently.
+_REMOVED = {"AXIOM_GNN_WEIGHTS": "the GNN was removed (see eval/cve/README.md)"}
+
+
 @lru_cache
 def get_settings() -> Settings:
     """Return a cached Settings singleton."""
+    configured = {name.upper() for name in [*os.environ, *dotenv_values(".env")]}
+    for name, why in _REMOVED.items():
+        if name in configured:
+            logging.getLogger(__name__).warning("%s is ignored: %s", name, why)
     return Settings()
 
 

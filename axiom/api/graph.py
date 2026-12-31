@@ -480,9 +480,6 @@ async def function_detail(
         metrics=metrics,
         risk_breakdown=_float_map(node.features.get("risk_breakdown")),
         taint=_str_map(node.features.get("taint")),
-        gnn_risk=(
-            float(g) if isinstance(g := node.features.get("gnn_risk"), (int, float)) else None
-        ),
         callers=callers[:refs_limit],
         callees=callees[:refs_limit],
         caller_total=len(callers),

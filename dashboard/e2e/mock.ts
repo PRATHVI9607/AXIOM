@@ -209,7 +209,6 @@ export async function mockBackend(page: Page): Promise<Mock> {
         callers: n.id === "f1" ? [{ id: "f6", label: "handler" }] : [],
         callees: n.id === "f1" ? [{ id: "f2", label: "charge_card" }] : [],
         signals: mock.state.noRisks ? [] : (SIGNALS[n.id] ?? []),
-        ...(n.id === "f1" ? { gnn_risk: 0.74 } : {}),
         metrics: { fan_in: 1, loc: n.end_line - n.start_line + 1, branches: 4 },
       });
     }

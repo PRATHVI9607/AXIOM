@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sqlite3
+import subprocess
 import sys
 import threading
 import time
@@ -216,7 +217,7 @@ def test_load_refuses_a_database_that_is_not_coveragepys(recorded, tmp_path):
     """A view on a tenant's file could make coverage's own queries run for ever."""
     evil = tmp_path / "evil"
     shutil.copy(recorded / ".coverage", evil)
-    with sqlite3.connect(evil) as db:
+    with closing(sqlite3.connect(evil)) as db, db:
         db.execute("create view v as select 1")
     data = evil.read_bytes()
     with pytest.raises(cov.CoverageUnusable, match="schema"):
@@ -237,7 +238,7 @@ def test_load_refuses_values_of_the_wrong_type(recorded, tmp_path, poison):
     """A tenant's file must end in a reason, never a traceback."""
     evil = tmp_path / "evil"
     shutil.copy(recorded / ".coverage", evil)
-    with sqlite3.connect(evil) as db:
+    with closing(sqlite3.connect(evil)) as db, db:
         db.execute(poison)
     data = evil.read_bytes()
     with pytest.raises(cov.CoverageUnusable):
@@ -313,7 +314,7 @@ def test_without_the_extra_the_reason_names_it(recorded, monkeypatch):
 def _poisoned(recorded: Path, tmp_path: Path, sql: str, *values: object) -> bytes:
     evil = tmp_path / "evil"
     shutil.copy(recorded / ".coverage", evil)
-    with sqlite3.connect(evil) as db:
+    with closing(sqlite3.connect(evil)) as db, db:
         db.execute(sql, values)
     return evil.read_bytes()
 
@@ -360,26 +361,40 @@ def test_a_damaged_database_is_refused(recorded, damage):
         cov.load(bytes(data), _sidecar(bytes(data)))
 
 
-def test_many_lines_and_contexts_stay_compact(tmp_path):
-    """1M lines run by 4 tests each, under every cap, once took half a GiB per request."""
-    from coverage.sqldata import SCHEMA
+_COMPACT_PROBE = """
+import sqlite3, tracemalloc
+from contextlib import closing
+from coverage.sqldata import SCHEMA
+from axiom.services import coverage_select as cov
+with closing(sqlite3.connect(":memory:")) as db:
+    db.executescript(SCHEMA)
+    db.execute("insert into file values (1, 'm.py')")
+    for c in range(1, 5):
+        db.execute("insert into context values (?, ?)", (c, f"t.py::test_{c}|run"))
+        db.execute("insert into line_bits values (1, ?, ?)", (c, b"\\xff" * 125_000))
+    db.commit()
+    data = db.serialize()
+tracemalloc.start()
+loaded = cov.load(data, cov.sidecar_text("c" * 40, data, "/p").encode())
+print(len(loaded.lines["m.py"]), tracemalloc.get_traced_memory()[1])
+"""
 
-    with closing(sqlite3.connect(":memory:")) as db:
-        db.executescript(SCHEMA)
-        db.execute("insert into file values (1, 'm.py')")
-        for c in range(1, 5):
-            db.execute("insert into context values (?, ?)", (c, f"t.py::test_{c}|run"))
-            db.execute("insert into line_bits values (1, ?, ?)", (c, b"\xff" * 125_000))
-        db.commit()
-        data = db.serialize()
-    tracemalloc.start()
-    try:
-        loaded = cov.load(data, _sidecar(data))
-        peak = tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
-    assert len(loaded.lines["m.py"]) == 999_999  # line 0 does not exist
-    assert peak < 220 * 1024 * 1024
+
+def test_many_lines_and_contexts_stay_compact():
+    """1M lines run by 4 tests each, under every cap, once took half a GiB per request.
+
+    Measured in a fresh interpreter: tracemalloc is process-wide, so threads left by
+    earlier tests would otherwise count towards the peak.
+    """
+    out = subprocess.run(
+        [sys.executable, "-c", _COMPACT_PROBE],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=Path(__file__).resolve().parents[2],
+    ).stdout.split()
+    assert int(out[0]) == 999_999  # line 0 does not exist
+    assert int(out[1]) < 220 * 1024 * 1024
 
 
 def test_only_two_loads_hold_data_at_once(monkeypatch):

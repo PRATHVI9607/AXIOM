@@ -1,0 +1,676 @@
+"""Flow-insensitive type propagation over Python bodies: which class is each receiver."""
+
+from __future__ import annotations
+
+import ast
+import re
+import warnings
+from collections.abc import Sequence
+from typing import Any, NamedTuple
+
+from axiom.services.ast_service import ParsedFunction
+from axiom.services.module_paths import split_target
+
+_MAX_DEPTH = 8
+_ATTR_RE = re.compile(r"\.\s*(\w+)")
+_OWNER_RE = re.compile(r"\b(\w+)\.")
+_SELF_SET_RE = re.compile(r"\bself\.\w+\s*[:=,)]")
+_PROPERTY = ("property", "cached_property", "abc.abstractproperty", "functools.cached_property")
+_GENERATORS = ("Iterator", "Iterable", "Generator", "AsyncIterator", "AsyncGenerator")
+_Def = ast.FunctionDef | ast.AsyncFunctionDef
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+
+
+class Value(NamedTuple):
+    """What an expression is: an `inst`ance or the `class` itself (`where` = file, `name` =
+    class), a `super` proxy, a `func`tion (`name` = its index) or a `module`."""
+
+    kind: str
+    where: str
+    name: Any
+
+
+class Frame(NamedTuple):
+    """One function body: its name bindings and the frame lexically around it."""
+
+    fn: int  # index of the function
+    node: _Def
+    bindings: dict[str, list[tuple[str, Any]]]
+    outer: Frame | None
+
+
+# Child fields that can hold something this module reads: `ctx`, operators and names cannot.
+_LEAF_FIELDS = frozenset({"ctx", "op", "ops", "id", "attr", "arg", "name", "kind", "asname"})
+_FIELDS: dict[type, tuple[str, ...]] = {}
+
+
+def _walk(node: ast.AST) -> list[ast.AST]:
+    """Nodes of a body, without the bodies of nested functions and classes (hand-rolled:
+    `ast.iter_child_nodes` costs several times as much, and this is the hot loop)."""
+    out: list[ast.AST] = []
+    todo: list[Any] = [*node.body, node.args] if isinstance(node, _Def) else [node]
+    while todo:
+        n = todo.pop()
+        out.append(n)
+        kind = type(n)
+        if kind in _SCOPES:
+            if kind is not ast.Lambda:
+                todo += n.decorator_list  # evaluated in the enclosing function
+            continue
+        fields = _FIELDS.get(kind)
+        if fields is None:
+            fields = _FIELDS[kind] = tuple(f for f in kind._fields if f not in _LEAF_FIELDS)
+        for name in fields:
+            value = getattr(n, name, None)
+            if type(value) is list:
+                todo += [v for v in value if isinstance(v, ast.AST)]
+            elif isinstance(value, ast.AST):
+                todo.append(value)
+    return out
+
+
+def _bindings(node: _Def, nodes: list[ast.AST]) -> dict[str, list[tuple[str, Any]]]:
+    """name -> every way the body binds it."""
+    out: dict[str, list[tuple[str, Any]]] = {}
+
+    def add(target: ast.AST, how: str, what: Any) -> None:
+        if isinstance(target, ast.Name):
+            out.setdefault(target.id, []).append((how, what))
+        elif isinstance(target, (ast.Tuple, ast.List, ast.Starred)):
+            for child in ast.iter_child_nodes(target):
+                add(child, "unknown", None)
+
+    a = node.args
+    for arg in (*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg):
+        if arg is not None:
+            star = arg is a.vararg or arg is a.kwarg
+            how = "unknown" if star else "ann" if arg.annotation else "param"
+            out.setdefault(arg.arg, []).append((how, arg.annotation))
+    for n in nodes:
+        if isinstance(n, ast.Assign):
+            for t in n.targets:
+                add(t, "expr", n.value)
+        elif isinstance(n, ast.AnnAssign):
+            add(n.target, "ann", n.annotation)
+        elif isinstance(n, ast.NamedExpr):
+            add(n.target, "expr", n.value)
+        elif isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
+            add(n.target, "unknown", None)
+        elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+            add(n.optional_vars, "enter", n.context_expr)
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            out.setdefault(n.name, []).append(("def", n))
+        elif isinstance(n, ast.ClassDef):
+            out.setdefault(n.name, []).append(("class", n))
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            for alias in n.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                if isinstance(n, ast.Import):
+                    target = alias.name if alias.asname else bound
+                else:
+                    target = "." * n.level + (f"{n.module}." if n.module else "") + alias.name
+                out.setdefault(bound, []).append(("import", target))
+    return out
+
+
+def _dotted(node: ast.AST) -> str:
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return ""
+    return ".".join([node.id, *reversed(parts)])
+
+
+class TypeFlow:
+    """Adds the edges of `x.name` where the class of `x` follows from the code: constructors,
+    return annotations and returns, `self.attr` assignments, properties, `with`, decorators and
+    pytest fixtures. All bindings of a name must agree."""
+
+    def __init__(self, resolver: Any) -> None:
+        self.r = resolver
+        self.functions: list[ParsedFunction] = resolver.functions
+        self.trees: dict[int, _Def | None] = {}
+        self.frames: dict[int, Frame | None] = {}
+        self.walked: dict[int, list[ast.AST]] = {}
+        self.returns: dict[tuple[int, Value | None], Value | None] = {}
+        self.attrs: dict[tuple[str, str], dict[str, list[tuple[int, str, Any]]]] = {}
+        self.active: set[Any] = set()
+        self.known: dict[tuple[Any, ...], Value | None] = {}
+        self.modules: dict[tuple[str, str], list[str]] = {}
+        self.names: dict[tuple[str, str], Value | None] = {}
+        self.method_names: set[str] = set()
+        self.properties: set[str] = set()
+        self.members_of: dict[tuple[str, str], list[int]] = {}
+        self.function_names: set[str] = set()
+        self.cached: set[str] = set()  # decorated free functions: `get_x.cache_clear()`
+        for i, f in enumerate(self.functions):
+            if f.language != "python":
+                continue
+            self.function_names.add(f.function_name)
+            if f.decorators and not f.class_name:
+                self.cached.add(f.function_name)
+            if f.class_name:
+                self.method_names.add(f.function_name)
+                self.members_of.setdefault((f.file_path, f.class_name), []).append(i)
+                if self.is_property(i):
+                    self.properties.add(f.function_name)
+
+    def is_property(self, j: int) -> bool:
+        return any(d.lstrip("@") in _PROPERTY for d in self.functions[j].decorators)
+
+    # ── parsing ─────────────────────────────────────────
+    def tree(self, i: int) -> _Def | None:
+        if i not in self.trees:
+            node: Any = None
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", SyntaxWarning)
+                    body = ast.parse(self.functions[i].source_text).body
+                if body and isinstance(body[0], (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    node = body[0]
+            except (SyntaxError, ValueError, RecursionError):
+                pass  # unparsable: this function just contributes no types
+            self.trees[i] = node
+        return self.trees[i]
+
+    def nodes(self, i: int) -> list[ast.AST]:
+        if i not in self.walked:
+            node = self.tree(i)
+            self.walked[i] = [] if node is None else _walk(node)
+        return self.walked[i]
+
+    def frame(self, i: int) -> Frame | None:
+        if i not in self.frames:
+            node = self.tree(i)
+            up = self.r.parent.get(i)
+            outer = self.frame(up) if up is not None else None
+            self.frames[i] = (
+                None if node is None else Frame(i, node, _bindings(node, self.nodes(i)), outer)
+            )
+        return self.frames[i]
+
+    # ── names ───────────────────────────────────────────
+    def module(self, path: str, name: str) -> list[str]:
+        if (path, name) not in self.modules:
+            self.modules[(path, name)] = sorted(self.r.modules.files(name, "python", path))
+        return self.modules[(path, name)]
+
+    def lookup(self, path: str, name: str, depth: int = 0) -> Value | None:
+        """What the module-level `name` of file `path` is."""
+        if depth > _MAX_DEPTH:
+            return None
+        if (path, name) not in self.names:
+            self.names[(path, name)] = None  # cuts import cycles
+            self.names[(path, name)] = self.find(path, name, depth)
+        return self.names[(path, name)]
+
+    def find(self, path: str, name: str, depth: int) -> Value | None:
+        if (path, name) in self.r.classes:
+            return Value("class", path, name)
+        top = [
+            j
+            for j in self.r.by_file_name.get((path, name), [])
+            if j not in self.r.parent and not self.functions[j].class_name
+        ]
+        if top:
+            return self.decorated_top(path, top[-1]) or Value("func", path, top[-1])
+        if typed := self.r.module_vars.get(path, {}).get(name):
+            return self.variable(path, name, typed, depth + 1)
+        imports = self.r.imports.get(path, {})
+        if (target := imports.get(name)) is not None:
+            return self.imported(path, target, depth + 1)
+        for key, mod in imports.items():
+            if key[:1] == "*":
+                for where in self.module(path, mod):
+                    if found := self.lookup(where, name, depth + 1):
+                        return found
+        return None
+
+    def variable(self, path: str, name: str, typed: str, depth: int) -> Value | None:
+        """A module variable typed by `f()` (a class or an annotated function) or by `T`."""
+        if not typed.endswith("()"):
+            return self.annotation(path, ast.Constant(typed), None)
+        head, *rest = typed[:-2].split(".")
+        made = self.lookup(path, head, depth) if head != name else None
+        for part in rest:
+            made = self.attribute(made, part)
+        if made and made.kind == "class":
+            return Value("inst", made.where, made.name)
+        return self.result(made.name, None) if made and made.kind == "func" else None
+
+    def imported(self, path: str, target: str, depth: int = 0) -> Value | None:
+        """What an import of the dotted `target`, written in `path`, binds."""
+        mod, name = split_target(target)
+        if mod:
+            files = self.r.closest(path, set(self.module(path, mod)))[0]
+            for where in files:
+                if found := self.lookup(where, name, depth):
+                    return found
+        if self.module(path, target):
+            return Value("module", path, target)
+        if mod and name[:1].isupper():  # re-exported by a module without functions of its own
+            found = self.r.class_files.get(("python", name), set()) & set(self.module(path, mod))
+            if len(found) == 1:
+                return Value("class", next(iter(found)), name)
+        return None
+
+    def name(self, frame: Frame, name: str, line: int = 0) -> Value | None:
+        """Value of `name` as seen from `frame`; None unless every binding agrees."""
+        f = self.functions[frame.fn]
+        at: Frame | None = frame
+        while at is not None and name not in at.bindings:
+            at = at.outer
+        if f.class_name and name in ("self", "cls"):
+            return Value("inst" if name == "self" else "class", f.file_path, f.class_name)
+        if at is None:
+            return self.lookup(f.file_path, name)
+        key = ("name", at.fn, name, line)
+        if key in self.known:
+            return self.known[key]
+        if key in self.active or len(self.active) > _MAX_DEPTH * 4:
+            return None
+        self.active.add(key)
+        try:
+            kinds: set[Value | None] = set()
+            for how, what in at.bindings[name]:
+                if how == "expr" and isinstance(what, ast.Constant) and what.value is None:
+                    continue
+                written = getattr(what, "lineno", 0)
+                if written != line or how != "expr":  # `x = x.copy()` types from the old x
+                    kinds.add(self.binding(at, name, how, what))
+            self.known[key] = value = kinds.pop() if len(kinds) == 1 else None
+            return value
+        finally:
+            self.active.discard(key)
+
+    def binding(self, frame: Frame, name: str, how: str, what: Any) -> Value | None:
+        path = self.functions[frame.fn].file_path
+        if how == "expr":
+            return self.expr(frame, what)
+        if how == "ann":
+            return self.annotation(path, what, None)
+        if how == "enter":
+            return self.enter(self.expr(frame, what))
+        if how == "def":
+            return self.decorated(frame, what.decorator_list)
+        if how == "import":
+            return self.imported(path, what)
+        if how == "class":  # its own methods, or a name no module-level class also has
+            members = self.members_of.get((path, name), [])
+            own = any(self.r.parent.get(j) == frame.fn for j in members)
+            shared = any(self.r.parent.get(j) is None for j in members)
+            if (path, name) not in self.r.classes or (shared and not own):
+                return None
+            return Value("class", path, name)
+        if how == "param":
+            return self.fixture(frame.fn, name)
+        return None
+
+    def fixture(self, i: int, name: str) -> Value | None:
+        """A pytest fixture parameter: same file, else the nearest conftest.py above."""
+        path = self.functions[i].file_path
+        directory = path.replace("\\", "/").rsplit("/", 1)[0]
+        cands = []
+        for j in self.r.by_name.get(("python", name), []):
+            g = self.functions[j]
+            if j == i or not any("fixture" in d for d in g.decorators):
+                continue
+            where, _, file = g.file_path.replace("\\", "/").rpartition("/")
+            if g.file_path == path:
+                cands.append((len(directory) + 1, j))
+            elif file == "conftest.py" and f"{directory}/".startswith(f"{where}/"):
+                cands.append((len(where), j))
+        if not cands:
+            return None
+        return self.result(max(cands)[1], None, unwrap=True)
+
+    # ── expressions ─────────────────────────────────────
+    def expr(self, frame: Frame, node: ast.AST) -> Value | None:
+        if isinstance(node, ast.Name):
+            return self.name(frame, node.id, node.lineno)
+        if isinstance(node, ast.Attribute):
+            return self.attribute(self.expr(frame, node.value), node.attr)
+        if isinstance(node, ast.Call):
+            return self.call(frame, node)
+        if isinstance(node, (ast.Await, ast.NamedExpr)):
+            return self.expr(frame, node.value)
+        if isinstance(node, (ast.IfExp, ast.BoolOp)):
+            parts = [node.body, node.orelse] if isinstance(node, ast.IfExp) else node.values
+            found = {self.expr(frame, p) for p in parts} - {None}
+            return found.pop() if len(found) == 1 else None
+        return None
+
+    def call(self, frame: Frame, node: ast.Call) -> Value | None:
+        func = node.func
+        path = self.functions[frame.fn].file_path
+        if isinstance(func, ast.Name) and func.id == "super" and "super" not in frame.bindings:
+            cls = self.functions[frame.fn].class_name
+            return Value("super", path, cls) if cls else None
+        if _dotted(func).rsplit(".", 1)[-1] == "cast" and len(node.args) == 2:
+            return self.annotation(path, node.args[0], None)
+        made = self.expr(frame, func)
+        if made is None:
+            return None
+        if made.kind == "class":
+            return Value("inst", made.where, made.name)
+        if made.kind == "func":
+            owner = self.expr(frame, func.value) if isinstance(func, ast.Attribute) else None
+            return self.result(made.name, owner)
+        if made.kind == "inst" and (found := self.member(made, "__call__")):
+            return self.result(found[0], made)
+        return None
+
+    def member(self, value: Value, name: str) -> list[int]:
+        """Methods `name` of the class of `value`, up its MRO."""
+        if value.kind != "super" and (
+            own := self.r.members("python", value.name, name, [value.where])
+        ):
+            return list(own)
+        found, conf = self.r.inherited("python", name, value.where, value.name)
+        return [] if conf == "guess" else list(found)  # a guessed base proves nothing
+
+    def attribute(self, base: Value | None, name: str) -> Value | None:
+        if base is None or base.kind == "func":
+            return None
+        if base.kind == "module":
+            for where in self.r.closest(base.where, set(self.module(base.where, base.name)))[0]:
+                if found := self.lookup(where, name):
+                    return found
+            sub = f"{base.name}.{name}"
+            return Value("module", base.where, sub) if self.module(base.where, sub) else None
+        if methods := self.member(base, name):
+            j = methods[-1]
+            if self.is_property(j):
+                return self.result(j, base) if base.kind != "class" else None
+            return Value("func", self.functions[j].file_path, j)
+        if base.kind == "super":
+            return None
+        ancestors = self.r.mro("python", base.where, base.name)
+        for where, cls in [(base.where, base.name), *((w, c) for w, c, _ in ancestors)]:
+            if sites := self.attributes(where, cls).get(name):
+                return self.agreed(sites)
+        return None
+
+    def attributes(self, path: str, cls: str) -> dict[str, list[tuple[int, str, Any]]]:
+        """`self.x = ...` / `self.x: T` of the class's methods: x -> (method, how, node)."""
+        if (path, cls) not in self.attrs:
+            out: dict[str, list[tuple[int, str, Any]]] = {}
+            for j in self.members_of.get((path, cls), []):
+                if not _SELF_SET_RE.search(self.functions[j].source_text):
+                    continue
+                for n in self.nodes(j):
+                    if isinstance(n, ast.Assign):
+                        pairs = [(t, "expr", n.value) for t in n.targets]
+                    elif isinstance(n, ast.AnnAssign):
+                        pairs = [(n.target, "ann", n.annotation)]
+                    else:
+                        continue
+                    for target, how, what in pairs:
+                        if isinstance(target, ast.Attribute) and _dotted(target.value) == "self":
+                            out.setdefault(target.attr, []).append((j, how, what))
+            self.attrs[(path, cls)] = out
+        return self.attrs[(path, cls)]
+
+    def agreed(self, sites: list[tuple[int, str, Any]]) -> Value | None:
+        key = ("attr", id(sites))
+        if key in self.known:
+            return self.known[key]
+        if key in self.active or len(self.active) > _MAX_DEPTH * 4:
+            return None
+        self.active.add(key)
+        try:
+            found: set[Value | None] = set()
+            declared = [s for s in sites if s[1] == "ann"]
+            for j, how, what in declared or sites:
+                if how == "expr" and isinstance(what, ast.Constant) and what.value is None:
+                    continue
+                frame = self.frame(j)
+                if frame is not None:
+                    found.add(self.binding(frame, "", how, what))
+            self.known[key] = value = found.pop() if len(found) == 1 else None
+            return value
+        finally:
+            self.active.discard(key)
+
+    # ── types of functions ──────────────────────────────
+    def annotation(self, path: str, node: Any, owner: Value | None) -> Value | None:
+        """The instance an annotation written in `path` describes."""
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            try:
+                node = ast.parse(node.value, mode="eval").body
+            except (SyntaxError, ValueError):
+                return None
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            return self.union(path, [node.left, node.right], owner)
+        if isinstance(node, ast.Subscript):
+            head = _dotted(node.value).rsplit(".", 1)[-1]
+            args = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+            if head in ("Optional", "Annotated", "ClassVar", "Final"):
+                return self.annotation(path, args[0], owner)
+            if head == "Union":
+                return self.union(path, args, owner)
+            if head in ("type", "Type"):
+                of = self.annotation(path, args[0], owner)
+                return Value("class", of.where, of.name) if of else None
+            node = node.value  # a generic class of ours: `Box[int]` is a Box
+        dotted = _dotted(node)
+        if not dotted:
+            return None
+        if dotted.rsplit(".", 1)[-1] == "Self":
+            return Value("inst", owner.where, owner.name) if owner else None
+        head, *rest = dotted.split(".")
+        found = self.lookup(path, head)
+        for part in rest:
+            found = self.attribute(found, part) if found and found.kind == "module" else None
+        if found and found.kind == "class":
+            return Value("inst", found.where, found.name)
+        return None
+
+    def union(self, path: str, parts: list[Any], owner: Value | None) -> Value | None:
+        found = {
+            self.annotation(path, p, owner)
+            for p in parts
+            if not (isinstance(p, ast.Constant) and p.value is None)
+        }
+        return found.pop() if len(found) == 1 else None
+
+    def result(self, j: int, owner: Value | None, unwrap: bool = False) -> Value | None:
+        """What calling function `j` returns: its annotation, else what every `return` agrees
+        on. `unwrap` takes the item of a generator (fixtures, context managers)."""
+        key = (j, owner)
+        if key in self.returns:
+            return self.returns[key]
+        if ("result", j) in self.active or len(self.active) > _MAX_DEPTH * 4:
+            return None
+        self.active.add(("result", j))
+        try:
+            found = self.infer_result(j, owner, unwrap)
+        finally:
+            self.active.discard(("result", j))
+        self.returns[key] = found
+        return found
+
+    def infer_result(self, j: int, owner: Value | None, unwrap: bool) -> Value | None:
+        node = self.tree(j)
+        if node is None:
+            return None
+        f = self.functions[j]
+        if f.class_name and (owner is None or owner.kind not in ("inst", "class")):
+            owner = Value("inst", f.file_path, f.class_name)
+        returns: Any = node.returns
+        if returns is not None:
+            if (
+                unwrap
+                and isinstance(returns, ast.Subscript)
+                and _dotted(returns.value).rsplit(".", 1)[-1] in _GENERATORS
+            ):
+                sl = returns.slice
+                returns = sl.elts[0] if isinstance(sl, ast.Tuple) else sl
+            if found := self.annotation(f.file_path, returns, owner):
+                return found
+        own = self.nodes(j)
+        yields = [n for n in own if isinstance(n, ast.Yield)]
+        if yields and not unwrap:
+            return None  # a generator object
+        exits: Sequence[ast.Return | ast.Yield] = yields or [
+            n for n in own if isinstance(n, ast.Return)
+        ]
+        frame = self.frame(j)
+        if frame is None:
+            return None
+        values: set[Value | None] = set()
+        for out in exits:
+            value = out.value
+            if value is None or (isinstance(value, ast.Constant) and value.value is None):
+                continue
+            values.add(self.expr(frame, value))
+        return values.pop() if len(values) == 1 else None
+
+    def enter(self, manager: Value | None) -> Value | None:
+        """What `with manager as x` binds."""
+        if manager is None or manager.kind != "inst":
+            return manager  # a `@contextmanager` call already gave the yielded item
+        if found := self.member(manager, "__enter__") or self.member(manager, "__aenter__"):
+            return self.result(found[0], manager)
+        return manager
+
+    def decorator_type(self, frame: Frame | None, path: str, deco: ast.expr) -> Value | None:
+        """The object a decorator replaces its function with, read off the decorator's return
+        annotation (`-> Group`, `-> Callable[..., Group]`, or a union of the two). None for
+        anything else: the name then stays the function (pass-through, `functools.wraps`)."""
+        factory = isinstance(deco, ast.Call)
+        func = deco.func if isinstance(deco, ast.Call) else deco
+        if frame is not None:
+            made = self.expr(frame, func)
+        else:
+            head, *rest = (_dotted(func) or "?").split(".")
+            made = self.lookup(path, head)
+            for part in rest:
+                made = self.attribute(made, part)
+        if made is None or made.kind != "func" or (node := self.tree(made.name)) is None:
+            return None
+        g = self.functions[made.name]
+        owner = Value("inst", g.file_path, g.class_name) if g.class_name else None
+        parts: list[Any] = [(node.returns, factory)]
+        found: set[Value] = set()
+        while parts:
+            ann, wrapped = parts.pop()
+            if isinstance(ann, ast.BinOp):
+                parts += [(ann.left, wrapped), (ann.right, wrapped)]
+            elif isinstance(ann, ast.Subscript) and _dotted(ann.value).endswith("Callable"):
+                if wrapped and isinstance(ann.slice, ast.Tuple) and len(ann.slice.elts) == 2:
+                    parts.append((ann.slice.elts[1], False))
+            elif (
+                ann is not None
+                and not wrapped
+                and (value := self.annotation(g.file_path, ann, owner))
+            ):
+                found.add(value)
+        return found.pop() if len(found) == 1 else None
+
+    def decorated_top(self, path: str, j: int) -> Value | None:
+        """Type of a module-level function's name under its decorators."""
+        for written in self.functions[j].decorators:
+            try:
+                deco = ast.parse(written.lstrip("@"), mode="eval").body
+            except (SyntaxError, ValueError):
+                continue
+            if found := self.decorator_type(None, path, deco):
+                return found
+        return None
+
+    def decorated(self, frame: Frame, decorators: list[ast.expr]) -> Value | None:
+        """Type of a nested `def` name under its decorators."""
+        path = self.functions[frame.fn].file_path
+        for deco in decorators:  # the outermost decides
+            if found := self.decorator_type(frame, path, deco):
+                return found
+        return None
+
+    # ── edges ───────────────────────────────────────────
+    def wanted(self, i: int) -> bool:
+        """Cheap test: can typing this body add anything the name-based pass did not?"""
+        f = self.functions[i]
+        source = f.source_text
+        if "@" in source and ("def " in source[source.find("@") :]):
+            return True
+        done = {
+            self.functions[t].function_name
+            for t, (_, _, conf) in self.r.out.get(i, {}).items()
+            if conf != "guess"
+        }
+        written = set(_ATTR_RE.findall(source))
+        called = set()
+        for name, recv in f.call_refs:
+            called.add(name)
+            if recv not in ("self", "cls") and name not in done and name in self.function_names:
+                return True
+        # methods and properties read but not called
+        return not (written - called - done).isdisjoint(self.method_names) or (
+            not self.cached.isdisjoint(_OWNER_RE.findall(source))
+        )
+
+    def run(self, i: int) -> None:
+        """Link what the types of function `i`'s receivers prove."""
+        if not self.wanted(i) or (frame := self.frame(i)) is None:
+            return
+        called: set[int] = set()
+        nodes = self.nodes(i)
+        for node in nodes:
+            if isinstance(node, ast.Call):
+                called.add(id(node.func))
+                self.link_call(i, frame, node.func)
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for deco in node.decorator_list:
+                    if not isinstance(deco, ast.Call):
+                        self.link_reference(i, frame, deco)
+        for node in nodes:
+            if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+                self.link_attribute(i, frame, node, id(node) in called)
+
+    def link_attribute(self, i: int, frame: Frame, node: ast.Attribute, called: bool) -> None:
+        """A property read, a method or function handed around, `func.attribute`."""
+        base: Value | None = None
+        if node.attr in self.method_names and not called:
+            base = self.expr(frame, node.value)
+            if base and base.kind in ("inst", "class", "super"):
+                found = self.member(base, node.attr)[:1]
+                if found and (base.kind != "class" or not self.is_property(found[0])):
+                    self.r.typed_link(i, found, "REF")
+                return
+        if isinstance(node.value, ast.Name) and node.value.id in self.cached:
+            owner = self.expr(frame, node.value)
+            if owner and owner.kind == "func":
+                self.r.typed_link(i, [owner.name], "REF")
+                return
+        if not called and node.attr in self.function_names:
+            base = base or self.expr(frame, node.value)
+            if base and base.kind == "module":
+                self.link_reference(i, frame, node)
+
+    def link_call(self, i: int, frame: Frame, func: ast.expr) -> None:
+        if isinstance(func, ast.Attribute):
+            if func.attr not in self.method_names:
+                value = self.attribute(self.expr(frame, func.value), func.attr)
+            else:
+                base = self.expr(frame, func.value)
+                if base and base.kind in ("inst", "class", "super"):
+                    found = self.member(base, func.attr)
+                    self.r.typed_link(i, found, "CALLS")
+                    return
+                value = self.attribute(base, func.attr)
+        else:
+            value = self.expr(frame, func)
+        if value and value.kind == "func":  # through a re-export or a local import
+            self.r.typed_link(i, [value.name], "CALLS")
+        elif value and value.kind == "class":  # running the class runs its initialiser
+            self.r.typed_link(i, self.member(value, "__init__"), "CALLS")
+        elif value and value.kind == "inst":
+            self.r.typed_link(i, self.member(value, "__call__"), "CALLS")
+
+    def link_reference(self, i: int, frame: Frame, node: ast.expr) -> None:
+        value = self.expr(frame, node)
+        if value and value.kind == "func":
+            self.r.typed_link(i, [value.name], "REF")

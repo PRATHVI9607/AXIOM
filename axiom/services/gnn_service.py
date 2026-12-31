@@ -47,6 +47,7 @@ from axiom.services.taint import (
     wrapper_helper,
     wrapper_sinks,
 )
+from axiom.services.type_flow import TypeFlow
 
 logger = logging.getLogger(__name__)
 
@@ -954,6 +955,16 @@ class _Resolver:
         self.scopes: dict[int, Scope] = {}
         self._shared: dict[tuple[str, str], int] = {}
         self.edges: dict[tuple[int, int], tuple[str, float, str]] = {}
+        self.out: dict[int, dict[int, tuple[str, float, str]]] = {}  # the same, by caller
+        self.module_vars = {f.file_path: f.module_vars for f in functions}
+        for f in functions:  # classes without methods still take part in every MRO
+            lang = _link_lang(f.language)
+            for cls, bases in f.bare_classes.items():
+                self.class_names.add((lang, cls))
+                self.classes.add((f.file_path, cls))
+                self.class_files.setdefault((lang, cls), set()).add(f.file_path)
+                if bases:
+                    self.bases_file[(f.file_path, lang, cls)] = bases
 
     # ── lookups ─────────────────────────────────────────
     def scope(self, i: int) -> Scope:
@@ -1036,7 +1047,16 @@ class _Resolver:
                 p for p in found if any(p in self.modules.files(m, lang, path) for m in stars)
             }
             if base and not starred:
-                return short, self.closest(path, found)[0], GUESS
+                files = self.closest(path, found)[0]
+                # `import pkg` and a base inside pkg: `pkg.Base`, which `class_bases` shortens
+                packages = [
+                    p.rsplit("/", 1)[0] + "/"
+                    for m in imports.values()
+                    for p in self.modules.files(m, lang, path)
+                    if p.endswith("/__init__.py")
+                ]
+                named = len(found) == 1 and any(files[0].startswith(p) for p in packages)
+                return short, files, IMPORT if named else GUESS
             found = starred
         return short, *self.closest(path, found)
 
@@ -1098,13 +1118,28 @@ class _Resolver:
         """`cls.name` as seen from caller `i`, where `cls` names a class (maybe `mod.Cls`)."""
         lang = self.lang[i]
         real, files, conf = self.resolve_class(lang, self.functions[i].file_path, cls)
-        if found := self.members(lang, real, name, files):
+        if found := self.visible(i, self.members(lang, real, name, files)):
             return found, conf
         for path in files:
             found, up = self.inherited(lang, name, path, real)
-            if found:
+            if found := self.visible(i, found):
                 return found, min(conf, up, key=_CONFIDENCE_RANK.__getitem__)
         return [], conf
+
+    def visible(self, i: int, cands: list[int]) -> list[int]:
+        """Drop methods of classes defined inside a function that `i` is not part of."""
+        around = {i}
+        at = i
+        while (up := self.parent.get(at)) is not None:
+            around.add(up)
+            at = up
+        return [
+            j
+            for j in cands
+            if not self.functions[j].class_name
+            or self.parent.get(j) is None
+            or self.parent[j] in around
+        ]
 
     def could_supply(self, i: int, recv: str, name: str) -> bool:
         """Some class written after `recv :` / `recv =` (in `i` or a function around it) has a
@@ -1290,7 +1325,11 @@ class _Resolver:
         for j in cands:
             old = self.edges.get((i, j))
             if old is None or rank > (_CONFIDENCE_RANK[old[2]], old[0] == CALLS, old[1]):
-                self.edges[(i, j)] = (kind, weight, conf)
+                self.edges[(i, j)] = self.out.setdefault(i, {})[j] = (kind, weight, conf)
+
+    def typed_link(self, i: int, cands: list[int], kind: str) -> None:
+        """An edge type propagation proved: the receiver's class is inferred, so never exact."""
+        self.link(i, self.visible(i, cands), IMPORT, kind=kind)
 
     def constructs(self, i: int, name: str, recv: str) -> None:
         """`Foo()` / `mod.Foo()` / `new Foo()` runs Foo's initialiser, when Foo is surely it."""
@@ -1307,7 +1346,10 @@ class _Resolver:
         if (self.lang[i], f.imports.get(name, name).rsplit(".", 1)[-1]) not in self.class_names:
             return
         cands, conf = self.method(i, cls, init)
-        if len(cands) == 1 and not (recv == "" and self.binds(i, name)):
+        if len(cands) != 1:
+            return
+        # a local name hides the class, unless it is this very class defined here
+        if self.parent.get(cands[0]) == i or not (recv == "" and self.binds(i, name)):
             self.link(i, cands, conf)
 
     def calls(self, i: int) -> None:
@@ -1365,6 +1407,10 @@ class _Resolver:
             self.calls(i)
             if f.source_text:
                 self.references(i)
+        flow = TypeFlow(self)  # after the name pass: it skips what that already settled
+        for i, f in enumerate(self.functions):
+            if f.language == "python" and f.source_text:
+                flow.run(i)
         return self.edges
 
 

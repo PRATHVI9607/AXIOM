@@ -158,6 +158,12 @@
 ],
 [
 "sha256:19124eb5f0b1e102bd973cb41043568e",
+"sha256:28c2fa8850b8da1730a8ddd77ef164ae",
+"REF",
+1.0
+],
+[
+"sha256:19124eb5f0b1e102bd973cb41043568e",
 "sha256:a11a45e737eb40ee96533f2f8cec68ab",
 "REF",
 1.0
@@ -172,7 +178,7 @@
 "sha256:1b030d121bfc877d3949b27cb3e4bfd8",
 "sha256:694e92e0355ec9e33cffd7c41b52a8ba",
 "CALLS",
-0.5
+1.0
 ],
 [
 "sha256:1e60135a1de9905df9f59adfaf9b68dd",
@@ -196,6 +202,12 @@
 "sha256:2040b10630c7c32bf1a9dc42bf21649b",
 "sha256:c5c22ef155e0234d4c9501d5395ff1f3",
 "CALLS",
+1.0
+],
+[
+"sha256:227cb24eda7c44d52f358fc2986b3cb6",
+"sha256:28c2fa8850b8da1730a8ddd77ef164ae",
+"REF",
 1.0
 ],
 [
@@ -350,6 +362,12 @@
 ],
 [
 "sha256:4201d281489b6614fe9a3f10767124b8",
+"sha256:28c2fa8850b8da1730a8ddd77ef164ae",
+"REF",
+1.0
+],
+[
+"sha256:4201d281489b6614fe9a3f10767124b8",
 "sha256:4316826c57056359a733f57968021a56",
 "CALLS",
 1.0
@@ -398,6 +416,12 @@
 ],
 [
 "sha256:45989f8978a1d40eab9938e6abe8adcb",
+"sha256:255655f4942eabbeba62067a4d34e423",
+"REF",
+1.0
+],
+[
+"sha256:45989f8978a1d40eab9938e6abe8adcb",
 "sha256:b455c09b046b3eb2487b49720c7e8e1d",
 "CALLS",
 1.0
@@ -406,6 +430,12 @@
 "sha256:468b4e579966b9d33f669bbefdfea286",
 "sha256:17b7c4b91610b4e70dc3b6101a7a25dc",
 "CALLS",
+1.0
+],
+[
+"sha256:468b4e579966b9d33f669bbefdfea286",
+"sha256:28c2fa8850b8da1730a8ddd77ef164ae",
+"REF",
 1.0
 ],
 [
@@ -578,6 +608,12 @@
 ],
 [
 "sha256:6457aca54f1613d2f63d80cefeeb583e",
+"sha256:28c2fa8850b8da1730a8ddd77ef164ae",
+"REF",
+1.0
+],
+[
+"sha256:6457aca54f1613d2f63d80cefeeb583e",
 "sha256:bfed5b7acb6a1df9d70f07b548bc48e0",
 "CALLS",
 1.0
@@ -610,6 +646,12 @@
 "sha256:758ecad04a25eb53b6fd660b56647777",
 "sha256:81ef8ffaf53be171a20930c5f0a74d91",
 "CALLS",
+1.0
+],
+[
+"sha256:75e8e856f7510c498d6a132bf09f55da",
+"sha256:28c2fa8850b8da1730a8ddd77ef164ae",
+"REF",
 1.0
 ],
 [
@@ -889,6 +931,12 @@
 1.0
 ],
 [
+"sha256:ada0dddf80f4704ddd3a92c5c74d7e22",
+"sha256:27a884540a1dd7b8c03c4e681e227957",
+"CALLS",
+1.0
+],
+[
 "sha256:b175f9d6e03a079d4bf991ca7bb1e652",
 "sha256:27955e556c06d6f7e104d1fca62d1c1d",
 "REF",
@@ -904,7 +952,7 @@
 "sha256:b19e1096a59e64efc7b7601158fa79bb",
 "sha256:3a1fcd68c79b2d895779c861998abdf0",
 "CALLS",
-0.5
+1.0
 ],
 [
 "sha256:b19e1096a59e64efc7b7601158fa79bb",
@@ -1000,6 +1048,12 @@
 "sha256:bfdd25901101015c77138f94708ecfbb",
 "sha256:1e60135a1de9905df9f59adfaf9b68dd",
 "CALLS",
+1.0
+],
+[
+"sha256:bfe8c9773cdc79a78a878c0d8961173c",
+"sha256:28c2fa8850b8da1730a8ddd77ef164ae",
+"REF",
 1.0
 ],
 [
@@ -1120,7 +1174,7 @@
 "sha256:d66d5c92905a3c312bb21542013fade8",
 "sha256:1aa0ff9fb38b706b5f99b1ded78786a1",
 "CALLS",
-0.5
+1.0
 ],
 [
 "sha256:d66d5c92905a3c312bb21542013fade8",
@@ -1149,6 +1203,24 @@
 [
 "sha256:d69fc82f873b342b615231ac8e470d00",
 "sha256:1f6b647e20e7d45f65383ec9a8a0eed8",
+"CALLS",
+1.0
+],
+[
+"sha256:d6cefb0c907ee2160686aeadfdd8ceda",
+"sha256:0ca23ab593d5b01a676c9200d048b735",
+"CALLS",
+1.0
+],
+[
+"sha256:d753d43b011b7b2c36e3c9c3d3af9f56",
+"sha256:4cf4aa8d41e851691c5bae89bccb74b5",
+"CALLS",
+1.0
+],
+[
+"sha256:d753d43b011b7b2c36e3c9c3d3af9f56",
+"sha256:c5c22ef155e0234d4c9501d5395ff1f3",
 "CALLS",
 1.0
 ],
@@ -1267,10 +1339,16 @@
 1.0
 ],
 [
+"sha256:e8a5a1128f1542470fdc92b977c4a81e",
+"sha256:0111aebeeed3daccf1fd2a16ce545c2c",
+"CALLS",
+1.0
+],
+[
 "sha256:eb687bf1f84ad681cbdde884dbab6166",
 "sha256:0a03574cf5a52d4e556685ea370e4b69",
 "CALLS",
-0.5
+1.0
 ],
 [
 "sha256:eb687bf1f84ad681cbdde884dbab6166",
@@ -1294,6 +1372,12 @@
 "sha256:f2832f80ba5b6b7ea85ddeaba8e5d662",
 "sha256:143e048d3c90b817978fef88ac214c6b",
 "CALLS",
+1.0
+],
+[
+"sha256:f2832f80ba5b6b7ea85ddeaba8e5d662",
+"sha256:6924f9099f95f1430b57e0fca501d35c",
+"REF",
 1.0
 ],
 [
@@ -2541,6 +2625,18 @@
 "start_line": 233
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "cast",
@@ -2637,11 +2733,27 @@
 "9625e2ee1370fce772057211d4044a11",
 "b78663294dfb6f634b2d23d2971039a9"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "_complete_visible_commands",
 "source_text": "b78663294dfb6f634b2d23d2971039a9",
 "start_line": 62
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isinstance",
@@ -2728,11 +2840,27 @@
 "51ff7e1d750913219f40bba0556a9ec5",
 "55ec560bfe0b5d214fb6baf267a821b2"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "_check_nested_chain",
 "source_text": "55ec560bfe0b5d214fb6baf267a821b2",
 "start_line": 81
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "echo",
@@ -2818,11 +2946,27 @@
 "e1f69a994d5683bde49d131f0aad58a7",
 "f247bd04a8768e4640dd04d2396c7477"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "_echo_aborted",
 "source_text": "f247bd04a8768e4640dd04d2396c7477",
 "start_line": 101
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_getframe",
@@ -2915,11 +3059,27 @@
 "864149f2472f7af7513fc6421f965919",
 "4b18b6ca7d9e2023afdbf3bac1874b3e"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "_outside_click_stacklevel",
 "source_text": "4b18b6ca7d9e2023afdbf3bac1874b3e",
 "start_line": 106
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "upper",
@@ -3012,11 +3172,27 @@
 "8ab46cabf212ed3e84818f68cba01a0d",
 "95a4a70d8304b62ef4e9ff70ab124d2d"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "_format_deprecated_label",
 "source_text": "95a4a70d8304b62ef4e9ff70ab124d2d",
 "start_line": 130
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isinstance",
@@ -3098,11 +3274,27 @@
 "d306d703533b40927cbb5086be6f0aab",
 "4b5f5288e098b6cb1a8dc656893e9486"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "_format_deprecated_suffix",
 "source_text": "4b5f5288e098b6cb1a8dc656893e9486",
 "start_line": 138
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "list",
@@ -3198,11 +3390,27 @@
 "49405f5972d31b8fcf3028fd683973c7",
 "49405f5972d31b8fcf3028fd683973c7"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "batch",
 "source_text": "49405f5972d31b8fcf3028fd683973c7",
 "start_line": 147
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [
 "sha256:599372975d354294a9cf8b3f062f9cb8",
@@ -3280,11 +3488,27 @@
 "74712eb88811d2428e53ae34561ec7db",
 "a75e3059e9fce5a5184f96f73439a2ef"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "augment_usage_errors",
 "source_text": "a75e3059e9fce5a5184f96f73439a2ef",
 "start_line": 152
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "sorted",
@@ -3365,11 +3589,27 @@
 "bbc8c7446e85537dd8d743f8f504d05c",
 "725f4e06f3394b612b077cc62412f4c8"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "iter_params_for_processing",
 "source_text": "725f4e06f3394b612b077cc62412f4c8",
 "start_line": 170
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "index",
@@ -3455,11 +3695,27 @@
 "db64fea303af7aa870b25fa09fe33d9f",
 "ee5b718ec6d80dc601bd1035928378fc"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "iter_params_for_processing.sort_key",
 "source_text": "ee5b718ec6d80dc601bd1035928378fc",
 "start_line": 186
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "set",
@@ -3567,11 +3823,27 @@
 "8ba140edb9deef93e374db686ef951c3",
 "62834c407eb48d8439eb35129d5247e3"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.__init__",
 "source_text": "4de246367c309e9befd82689b35def93",
 "start_line": 368
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "warn",
@@ -3653,11 +3925,27 @@
 "59c958b2c48d4fd5c2dda98df901aeee",
 "cea5692e48f22948868b44952433c34b"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.protected_args",
 "source_text": "cea5692e48f22948868b44952433c34b",
 "start_line": 544
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "to_info_dict",
@@ -3736,11 +4024,27 @@
 "3dfcd73a52276a470796d00d5b0afe7d",
 "b17c5fce4f6b3e078bf122e804c6b27f"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.to_info_dict",
 "source_text": "b17c5fce4f6b3e078bf122e804c6b27f",
 "start_line": 555
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "push_context",
@@ -3819,11 +4123,27 @@
 "70ec1d23525051b38d4d796195e1506f",
 "70ec1d23525051b38d4d796195e1506f"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.__enter__",
 "source_text": "70ec1d23525051b38d4d796195e1506f",
 "start_line": 576
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_close_with_exception_info",
@@ -3907,13 +4227,31 @@
 "da5491bbbd54d51936caa53d718e9b57",
 "da5491bbbd54d51936caa53d718e9b57"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.__exit__",
 "source_text": "da5491bbbd54d51936caa53d718e9b57",
 "start_line": 581
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
-"called_by": [],
+"called_by": [
+"sha256:b19e1096a59e64efc7b7601158fa79bb"
+],
 "calls": [],
 "class_bases": [],
 "class_name": "Context",
@@ -3986,11 +4324,27 @@
 "a67d084ba95c80fbde3c8999c05fd1d0",
 "dffc7d6441e48a2ddf746c57d017c816"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.scope",
 "source_text": "dffc7d6441e48a2ddf746c57d017c816",
 "start_line": 596
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [],
 "calls": [],
@@ -4065,11 +4419,27 @@
 "64960648a60502795e45b214c00bc79e",
 "6434ad078b83dbf38faf83a159d7b744"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.meta",
 "source_text": "6434ad078b83dbf38faf83a159d7b744",
 "start_line": 634
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "formatter_class",
@@ -4151,11 +4521,27 @@
 "ddb226df7e5767b41bc0b8a50da603ba",
 "5700eb6ebda1b00340efc65301c58cd5"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.make_formatter",
 "source_text": "5700eb6ebda1b00340efc65301c58cd5",
 "start_line": 661
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "enter_context",
@@ -4234,11 +4620,27 @@
 "3f36613dd6b7806f4f8fcf79575e1714",
 "0a3435a55ac39ee5799ea8034d1af009"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.with_resource",
 "source_text": "0a3435a55ac39ee5799ea8034d1af009",
 "start_line": 675
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "callback",
@@ -4317,11 +4719,27 @@
 "205fac3fa18c5e3e07fb07fe06e42afe",
 "2c56059d77b348244f815afd5b1f0bb3"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.call_on_close",
 "source_text": "2c56059d77b348244f815afd5b1f0bb3",
 "start_line": 704
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_close_with_exception_info",
@@ -4402,11 +4820,27 @@
 "b1175cb428e8aa0e2768f76cc1d49c79",
 "fc798f10234aa37b5274923b1490f95c"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.close",
 "source_text": "fc798f10234aa37b5274923b1490f95c",
 "start_line": 716
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "__exit__",
@@ -4493,11 +4927,27 @@
 "f3fa9ab4031c623bb06c480c560a8fec",
 "dc3176c019849d5ef85c51ab1f536bb3"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context._close_with_exception_info",
 "source_text": "60bce6a0b1599d00b6aacfe4700790d2",
 "start_line": 723
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isinstance",
@@ -4606,11 +5056,27 @@
 "741bfe5602262156ed20ffd8917f7cfe",
 "5909c4e9588f1d279ec2e791f42edb7f"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.command_path",
 "source_text": "5909c4e9588f1d279ec2e791f42edb7f",
 "start_line": 742
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [],
 "calls": [],
@@ -4682,11 +5148,27 @@
 "45b461684ef12ce0565d5f3f52c92b0f",
 "1d2222429176802f3887ff0672a74afa"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.find_root",
 "source_text": "1d2222429176802f3887ff0672a74afa",
 "start_line": 760
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isinstance",
@@ -4767,11 +5249,27 @@
 "57e3f28f715eabb2db9e712c47d37c6a",
 "800699f7bce1de3e586ff7489048589e"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.find_object",
 "source_text": "800699f7bce1de3e586ff7489048589e",
 "start_line": 767
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "find_object",
@@ -4855,11 +5353,27 @@
 "da95a9d8180ee437c4ebd96c20e9200b",
 "afbf8158fd6a4f4c2317696a5d3624ac"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.ensure_object",
 "source_text": "afbf8158fd6a4f4c2317696a5d3624ac",
 "start_line": 779
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [
 "sha256:5cc1467fed690b1f6790933830ad4c81",
@@ -4935,11 +5449,27 @@
 "edd68128ff4d366c2252527744a0d444",
 "9fe131ef57a52d791dfb50df10cd4a0c"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context._default_map_has",
 "source_text": "9fe131ef57a52d791dfb50df10cd4a0c",
 "start_line": 788
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_default_map_has",
@@ -5031,12 +5561,28 @@
 "fd74a69af5a79a38c9415c72067d8fbd",
 "7c5f7162133442b72991f6e3590bfd68"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.lookup_default",
 "source_text": "d8fa318f32d6d12206ac19eca0be65f6",
 "start_line": 812,
 "stub_words": 2
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "UsageError",
@@ -5118,11 +5664,27 @@
 "ecbbd00500e28dd8708daa66d2cda6fa",
 "7d062650d2d4c55db2bbe2687a38b108"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.fail",
 "source_text": "7d062650d2d4c55db2bbe2687a38b108",
 "start_line": 834
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "Abort",
@@ -5201,11 +5763,27 @@
 "4e7ad42ba328b91b270afd5f6b790870",
 "4f21181389479192b1d75dd85abb76ff"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.abort",
 "source_text": "4f21181389479192b1d75dd85abb76ff",
 "start_line": 842
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "close",
@@ -5216,7 +5794,9 @@
 ""
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:d66d5c92905a3c312bb21542013fade8"
+],
 "calls": [
 "close",
 "Exit"
@@ -5289,11 +5869,27 @@
 "04258ab73c3b6520e68d3b9a17e2de03",
 "a3ce57c020497285d1a4441938854f78"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.exit",
 "source_text": "a3ce57c020497285d1a4441938854f78",
 "start_line": 846
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_usage",
@@ -5372,11 +5968,27 @@
 "eefa76cc8239788a69b22c4f5c9c23a7",
 "d2f6edac377e009a4949ec9f44f80b6a"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.get_usage",
 "source_text": "d2f6edac377e009a4949ec9f44f80b6a",
 "start_line": 856
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_help",
@@ -5455,11 +6067,27 @@
 "eb141ea7a3ec0916ba2a95dee6656a8c",
 "f8a77f4efd708c4208c3faa076f8df04"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.get_help",
 "source_text": "f8a77f4efd708c4208c3faa076f8df04",
 "start_line": 862
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "type",
@@ -5541,11 +6169,27 @@
 "7b336475e3f204882e4c3d4dcf82b08b",
 "b741c8b59c9785deb1d8ab785b647d64"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context._make_sub_context",
 "source_text": "b741c8b59c9785deb1d8ab785b647d64",
 "start_line": 868
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isinstance",
@@ -5668,12 +6312,28 @@
 "4bc639070b85d6a08b6ecc1bed77f27a",
 "3f6b6d8c87bd692edb4d8f4e590860bf"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.invoke",
 "source_text": "9c147d3f1a83b3228eb8494094eeedcb",
 "start_line": 884,
 "stub_words": 2
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isinstance",
@@ -5762,11 +6422,27 @@
 "fcd6a940e5fa30833ce61a531db312e7",
 "d4b7f5d0fe5fa5d819ac3bdee1773eb9"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.forward",
 "source_text": "3b36ccbad622f05bcd344f4be39229a3",
 "start_line": 936
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [
 "sha256:599372975d354294a9cf8b3f062f9cb8"
@@ -5840,11 +6516,27 @@
 "7ae9ce74b51ea2d6062e83279976f670",
 "40b933f479086229b17706c7dcb8b7cc"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.set_parameter_source",
 "source_text": "40b933f479086229b17706c7dcb8b7cc",
 "start_line": 955
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get",
@@ -5852,7 +6544,8 @@
 ]
 ],
 "called_by": [
-"sha256:599372975d354294a9cf8b3f062f9cb8"
+"sha256:599372975d354294a9cf8b3f062f9cb8",
+"sha256:eb687bf1f84ad681cbdde884dbab6166"
 ],
 "calls": [
 "get"
@@ -5925,11 +6618,27 @@
 "77d0c3f755248b05b92a974105fd2d24",
 "a3ac48e3e3f1771e32d67ed7181d7bab"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Context.get_parameter_source",
 "source_text": "a3ac48e3e3f1771e32d67ed7181d7bab",
 "start_line": 964
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [
 "sha256:52c9e529ba84b3678864ac14ee46afbe"
@@ -6003,11 +6712,27 @@
 "5defc77438bdea63e88f9c88402de711",
 "d377c8ed1d19018083e15a7ae58393b6"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.__init__",
 "source_text": "247bb24f3d9447e2e58787457dae3767",
 "start_line": 1059
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "to_info_dict",
@@ -6019,7 +6744,8 @@
 ]
 ],
 "called_by": [
-"sha256:b19e1096a59e64efc7b7601158fa79bb"
+"sha256:b19e1096a59e64efc7b7601158fa79bb",
+"sha256:d6cefb0c907ee2160686aeadfdd8ceda"
 ],
 "calls": [
 "to_info_dict",
@@ -6093,11 +6819,27 @@
 "fc57f1d50ddf512c4eba5f31bed0e1db",
 "ba8e03ebdcae6eb591e8eefe7a10ca93"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.to_info_dict",
 "source_text": "ba8e03ebdcae6eb591e8eefe7a10ca93",
 "start_line": 1103
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [],
 "calls": [],
@@ -6169,11 +6911,27 @@
 "64e77e4928d4342cfe270cb363d3766f",
 "efebacc25c3970089785115dd2708938"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.__repr__",
 "source_text": "efebacc25c3970089785115dd2708938",
 "start_line": 1114
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "make_formatter",
@@ -6192,7 +6950,9 @@
 "formatter"
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:e8a5a1128f1542470fdc92b977c4a81e"
+],
 "calls": [
 "make_formatter",
 "format_usage",
@@ -6267,11 +7027,27 @@
 "fbe35d0869176b9aa34dafafb82ded39",
 "2dc14515f764a7bfc6bd9060f699243a"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.get_usage",
 "source_text": "2dc14515f764a7bfc6bd9060f699243a",
 "start_line": 1117
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_help_option",
@@ -6304,6 +7080,7 @@
 ],
 "called_by": [
 "sha256:0ca23ab593d5b01a676c9200d048b735",
+"sha256:1b030d121bfc877d3949b27cb3e4bfd8",
 "sha256:37623e7fdae5c38b450ff94c225a6dd5",
 "sha256:7acd9dab3b7d0cb494b87db7798fd6ae",
 "sha256:aad0c6bc3a8e8929818697ada50c9903",
@@ -6387,11 +7164,27 @@
 "c272e38b8f98ceb51823cf720dabfcd7",
 "d019a8bb3633ffc454142c1e1513fe4b"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.get_params",
 "source_text": "9ecab9bb30a1280bc94dcf1a667d7365",
 "start_line": 1126
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "collect_usage_pieces",
@@ -6483,11 +7276,27 @@
 "5b6833f4d40687276584ab2942943848",
 "69f07a775917245a4f542e5b26c733ec"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.format_usage",
 "source_text": "69f07a775917245a4f542e5b26c733ec",
 "start_line": 1182
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_params",
@@ -6579,11 +7388,27 @@
 "c1d4350f4af660bd5a001d6d4d1c332a",
 "5e1e831f32ee247cb3c6943795ea146f"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.collect_usage_pieces",
 "source_text": "5e1e831f32ee247cb3c6943795ea146f",
 "start_line": 1190
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "fromkeys",
@@ -6674,11 +7499,27 @@
 "61d7d3096bd8b734ca506942fc59a0a7",
 "4cff8c08f8f7e3a91d4efea4f8e2169b"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.get_help_option_names",
 "source_text": "4cff8c08f8f7e3a91d4efea4f8e2169b",
 "start_line": 1201
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_help_option_names",
@@ -6769,11 +7610,27 @@
 "90e0ae9b09c35edc2ae70edb1465d9db",
 "f80ef194a7cb670c339acad8e07312a3"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.get_help_option",
 "source_text": "b8e3a4572c5f1478219ab6673b35dc11",
 "start_line": 1216
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_OptionParser",
@@ -6864,11 +7721,27 @@
 "54fc38e348cc7151658b67e022b32983",
 "338f33e1a6a3e501784a11957d86f751"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.make_parser",
 "source_text": "338f33e1a6a3e501784a11957d86f751",
 "start_line": 1250
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "make_formatter",
@@ -6887,7 +7760,9 @@
 "formatter"
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:ada0dddf80f4704ddd3a92c5c74d7e22"
+],
 "calls": [
 "make_formatter",
 "format_help",
@@ -6962,11 +7837,27 @@
 "444d0ef8b94ff144b38130ab238fd85b",
 "9e1d3e51af02b930b0372a2cd4ab66bc"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.get_help",
 "source_text": "9e1d3e51af02b930b0372a2cd4ab66bc",
 "start_line": 1257
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "cleandoc",
@@ -7060,11 +7951,27 @@
 "b08a5d3840ef41d80e1c29b8e6183cb8",
 "1e00d5538442ef88724c9c8ad2acef58"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.get_short_help_str",
 "source_text": "1e00d5538442ef88724c9c8ad2acef58",
 "start_line": 1266
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "format_usage",
@@ -7165,11 +8072,27 @@
 "d9ff7d003e62a336efef69262375c1d4",
 "f62df0838e395b5ba47834c24f4ffc04"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.format_help",
 "source_text": "f62df0838e395b5ba47834c24f4ffc04",
 "start_line": 1282
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "partition",
@@ -7275,11 +8198,27 @@
 "024a082c8907468d218d30cae70f3a2d",
 "f75c6844de832fcece80750d4d6b9daa"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.format_help_text",
 "source_text": "4a9c7538e4008886be4b968ffddf4005",
 "start_line": 1301
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_params",
@@ -7391,11 +8330,27 @@
 "da86837b04e7d9875be9a0aa0a8bed1e",
 "cb6f972fd1b2e34efab538c73d2e7855"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.format_options",
 "source_text": "cb6f972fd1b2e34efab538c73d2e7855",
 "start_line": 1319
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_params",
@@ -7506,11 +8461,27 @@
 "38c92ffcf3748df89040e33835fb4f1d",
 "b656b0fd84674f0b9f8ed7f3397fb870"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.format_arguments",
 "source_text": "b656b0fd84674f0b9f8ed7f3397fb870",
 "start_line": 1331
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "cleandoc",
@@ -7606,11 +8577,27 @@
 "b9dc5e9e5cb438fed76d9035b1b839e0",
 "e8de9c62c771f0e7558a7c94a4b79004"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.format_epilog",
 "source_text": "e8de9c62c771f0e7558a7c94a4b79004",
 "start_line": 1344
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "items",
@@ -7706,11 +8693,27 @@
 "b4cd4ff28ba6146bcd53cc107c9cafd2",
 "5be706721277a9c149a0fd886644cf4a"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.make_context",
 "source_text": "5be706721277a9c149a0fd886644cf4a",
 "start_line": 1353
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "NoArgsIsHelpError",
@@ -7857,11 +8860,27 @@
 "1ddc44c93570a0a81cae875f9667a44d",
 "d7c074f815e356441e4b92c79b4474c7"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.parse_args",
 "source_text": "4222651f43e7218a1395efdd33dbac02",
 "start_line": 1390
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "format",
@@ -7968,11 +8987,27 @@
 "c6ced847818316346d6dd44d197803d9",
 "3554035db176995fa9ae3b676ced0d05"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.invoke",
 "source_text": "3554035db176995fa9ae3b676ced0d05",
 "start_line": 1423
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isalnum",
@@ -8093,11 +9128,27 @@
 "93516bb0a1432db40211dffa121ff291",
 "d6ca144ef50f557351038bf713f06ae6"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.shell_complete",
 "source_text": "d6ca144ef50f557351038bf713f06ae6",
 "start_line": 1439
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_expand_args",
@@ -8237,12 +9288,28 @@
 "7ebcf3db6f7a724cd281fc59f28863c0",
 "9a92770379c4f4487b4ca2fbf07df0d3"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.main",
 "source_text": "90a651b4c91928aa4320a97d6b8e5c0b",
 "start_line": 1506,
 "stub_words": 2
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "replace",
@@ -8347,11 +9414,27 @@
 "6f6a6a6997829f24831b264572b9dd5b",
 "a0374d5ae18964010c9f3d2a490d9164"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command._main_shell_completion",
 "source_text": "a0374d5ae18964010c9f3d2a490d9164",
 "start_line": 1642
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "main",
@@ -8430,11 +9513,27 @@
 "2c64c63f4d1799cd8c4f26937d23c1b4",
 "c9c34b1758795c705be32b52c7bf9c5f"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Command.__call__",
 "source_text": "c9c34b1758795c705be32b52c7bf9c5f",
 "start_line": 1674
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "issubclass",
@@ -8515,11 +9614,27 @@
 "94ca92273bc83c2e9967c3d676297ec2",
 "94ca92273bc83c2e9967c3d676297ec2"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "_FakeSubclassCheck.__subclasscheck__",
 "source_text": "94ca92273bc83c2e9967c3d676297ec2",
 "start_line": 1680
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isinstance",
@@ -8600,11 +9715,27 @@
 "f7f103c3484e97014d12f7e930fab988",
 "f7f103c3484e97014d12f7e930fab988"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "_FakeSubclassCheck.__instancecheck__",
 "source_text": "f7f103c3484e97014d12f7e930fab988",
 "start_line": 1683
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "__init__",
@@ -8702,11 +9833,27 @@
 "d03f34e7e97df2123604b35fa35387f4",
 "0949a642a2918a2dfb727702697cb612"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.__init__",
 "source_text": "f00f38fd33fe16822fb901b086040edd",
 "start_line": 1753
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "to_info_dict",
@@ -8821,11 +9968,27 @@
 "ff45125e678ee6145324f19ac6d6c27d",
 "ff45125e678ee6145324f19ac6d6c27d"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.to_info_dict",
 "source_text": "ff45125e678ee6145324f19ac6d6c27d",
 "start_line": 1808
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "TypeError",
@@ -8914,11 +10077,27 @@
 "c04104060642e624748940585d503821",
 "494c4a47b5a79dfd7c0a407e6e72a93d"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.add_command",
 "source_text": "494c4a47b5a79dfd7c0a407e6e72a93d",
 "start_line": 1826
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "callable",
@@ -9014,12 +10193,28 @@
 "c02156a54e918d2750e53db871431db1",
 "6f1a58988d70e09bd06e419e871bca60"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.command",
 "source_text": "6f1a58988d70e09bd06e419e871bca60",
 "start_line": 1844,
 "stub_words": 2
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "command",
@@ -9107,11 +10302,27 @@
 "969d353a12a6bd9f7a86cc44d85cb514",
 "969d353a12a6bd9f7a86cc44d85cb514"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.command.decorator",
 "source_text": "969d353a12a6bd9f7a86cc44d85cb514",
 "start_line": 1875
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "callable",
@@ -9212,12 +10423,28 @@
 "e3a3d9bfe62c73139e02797443fa0d41",
 "0dfeb5111f206ca55bb099e8c12d53da"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.group",
 "source_text": "0dfeb5111f206ca55bb099e8c12d53da",
 "start_line": 1893,
 "stub_words": 2
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "group",
@@ -9305,11 +10532,27 @@
 "afeee46799062a27d953acaa32f2d09c",
 "afeee46799062a27d953acaa32f2d09c"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.group.decorator",
 "source_text": "afeee46799062a27d953acaa32f2d09c",
 "start_line": 1927
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [],
 "calls": [],
@@ -9383,11 +10626,27 @@
 "5145b242d43d573e87bb3e22de4869c4",
 "28c0f610579351db6ef15d320309c386"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.result_callback",
 "source_text": "44f26cb7179603a1dfde23d112b869d5",
 "start_line": 1937
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "update_wrapper",
@@ -9475,11 +10734,27 @@
 "52b4fced6f4ac22ad8a8c10697a4ac4c",
 "52b4fced6f4ac22ad8a8c10697a4ac4c"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.result_callback.decorator",
 "source_text": "6606a6aafc2307ae5df9823329906ebc",
 "start_line": 1966
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "old_callback",
@@ -9567,11 +10842,27 @@
 "a23d5618df92209e8537f3c5746ed8b3",
 "a23d5618df92209e8537f3c5746ed8b3"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.result_callback.decorator.function",
 "source_text": "a23d5618df92209e8537f3c5746ed8b3",
 "start_line": 1973
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get",
@@ -9582,6 +10873,7 @@
 "sha256:2ef75ebaefe8b71d99fba736b93bb232",
 "sha256:b19e1096a59e64efc7b7601158fa79bb",
 "sha256:cb306565f59f8a43e9300dc8b673af14",
+"sha256:d753d43b011b7b2c36e3c9c3d3af9f56",
 "sha256:d7b8fa3767f611159f964f4cc8797f8e"
 ],
 "calls": [
@@ -9657,11 +10949,27 @@
 "89f53dcaabcef768afd7879b4411cae3",
 "392ea21400dab4323bc57f65c8c9246c"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.get_command",
 "source_text": "392ea21400dab4323bc57f65c8c9246c",
 "start_line": 1982
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "sorted",
@@ -9671,6 +10979,7 @@
 "called_by": [
 "sha256:2040b10630c7c32bf1a9dc42bf21649b",
 "sha256:b19e1096a59e64efc7b7601158fa79bb",
+"sha256:d753d43b011b7b2c36e3c9c3d3af9f56",
 "sha256:d7b8fa3767f611159f964f4cc8797f8e"
 ],
 "calls": [
@@ -9746,11 +11055,27 @@
 "9d65a00649e04261c7d190c91538ea81",
 "f7cfb4adf1a32b9cdc22ea802041952d"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.list_commands",
 "source_text": "f7cfb4adf1a32b9cdc22ea802041952d",
 "start_line": 1988
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "collect_usage_pieces",
@@ -9841,11 +11166,27 @@
 "6a81cdd35e3c70dd7b1d4e171da20737",
 "6a81cdd35e3c70dd7b1d4e171da20737"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.collect_usage_pieces",
 "source_text": "6a81cdd35e3c70dd7b1d4e171da20737",
 "start_line": 1992
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "format_options",
@@ -9936,11 +11277,27 @@
 "d7188fc615cfb330f1d1741d2fd04f2f",
 "d7188fc615cfb330f1d1741d2fd04f2f"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.format_options",
 "source_text": "d7188fc615cfb330f1d1741d2fd04f2f",
 "start_line": 1997
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "list_commands",
@@ -10067,11 +11424,27 @@
 "fbb3b9816ef18449301ab6d7b09cbcc3",
 "39512a9fee9be475a7b54115be6fe585"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.format_commands",
 "source_text": "e207c9bc6bd23f98cf0c166cf213ecfb",
 "start_line": 2001
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "NoArgsIsHelpError",
@@ -10164,11 +11537,27 @@
 "abacc85ea339ec0c0eb3220048e7ca21",
 "abacc85ea339ec0c0eb3220048e7ca21"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.parse_args",
 "source_text": "abacc85ea339ec0c0eb3220048e7ca21",
 "start_line": 2029
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "invoke",
@@ -10292,11 +11681,27 @@
 "2f2678a25e5336c71fd00c35632cad73",
 "2a07ead5647f6a491e7e90000a6530e5"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.invoke",
 "source_text": "45886627c7084b63058c0660887fc162",
 "start_line": 2043
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "invoke",
@@ -10379,11 +11784,27 @@
 "8077999445a6510a985ea823dc4504d3",
 "8077999445a6510a985ea823dc4504d3"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.invoke._process_result",
 "source_text": "8077999445a6510a985ea823dc4504d3",
 "start_line": 2044
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "make_str",
@@ -10491,11 +11912,27 @@
 "6d62b67b06eacb302ef97e6079b50d23",
 "6d62b67b06eacb302ef97e6079b50d23"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.resolve_command",
 "source_text": "8aec4ca2b93dabc36a49461eb93ef12e",
 "start_line": 2111
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "CompletionItem",
@@ -10601,11 +12038,27 @@
 "48c9141b49fbbe0438a84f5c6998d48b",
 "b875bd064f3946ab215e14355d068949"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Group.shell_complete",
 "source_text": "b875bd064f3946ab215e14355d068949",
 "start_line": 2137
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "__init__",
@@ -10692,11 +12145,27 @@
 "d764479c97458586090f21c9893eb6ec",
 "d764479c97458586090f21c9893eb6ec"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "CommandCollection.__init__",
 "source_text": "7fe04e95321670ad601658289d3ac595",
 "start_line": 2182
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "append",
@@ -10778,11 +12247,27 @@
 "4f9c32b6471ee025eaa77475bd68f0d4",
 "23b26a604173175cca92908c8936a673"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "CommandCollection.add_source",
 "source_text": "23b26a604173175cca92908c8936a673",
 "start_line": 2192
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_command",
@@ -10878,11 +12363,27 @@
 "b4c20d6e560dc550e30606269b4f08e5",
 "b4c20d6e560dc550e30606269b4f08e5"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "CommandCollection.get_command",
 "source_text": "b4c20d6e560dc550e30606269b4f08e5",
 "start_line": 2196
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "set",
@@ -10988,11 +12489,27 @@
 "5fa89c3e23979072b38c72fc2c30d8b4",
 "5fa89c3e23979072b38c72fc2c30d8b4"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "CommandCollection.list_commands",
 "source_text": "5fa89c3e23979072b38c72fc2c30d8b4",
 "start_line": 2213
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isinstance",
@@ -11078,11 +12595,27 @@
 "6718cc1365d4d1497662de2a8a862e76",
 "7892bb06cc998eb4f0f484ba4b944549"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "_check_iter",
 "source_text": "7892bb06cc998eb4f0f484ba4b944549",
 "start_line": 2222
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "__init_subclass__",
@@ -11178,11 +12711,27 @@
 "d59bf4957ebedb5c07b514bce1300707",
 "adfb83c04795af98c5d9326d945824ca"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.__init_subclass__",
 "source_text": "adfb83c04795af98c5d9326d945824ca",
 "start_line": 2383
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_parse_decls",
@@ -11286,11 +12835,27 @@
 "71c636725d8331e95b1aba1b102f85ee",
 "e016d8e209bffc628b5d6dc3f2da25fa"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.__init__",
 "source_text": "f73de1a5e2e066c6d60b920c1dcfaaf7",
 "start_line": 2397
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [
 "sha256:0ff42e937dd93ace756e189c072b4746",
@@ -11371,11 +12936,27 @@
 "13697d38146936d6c218d5c7cf97528c",
 "0c2d667bc4d6b56ac77b20993831c353"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter._hide_unset",
 "source_text": "0c2d667bc4d6b56ac77b20993831c353",
 "start_line": 2479
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "to_info_dict",
@@ -11463,11 +13044,27 @@
 "cef54acb4c892616f89891cb037b303d",
 "e1649b88182aa8b5b339d60068b589b5"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.to_info_dict",
 "source_text": "e1649b88182aa8b5b339d60068b589b5",
 "start_line": 2486
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [],
 "calls": [],
@@ -11541,11 +13138,27 @@
 "64e77e4928d4342cfe270cb363d3766f",
 "efebacc25c3970089785115dd2708938"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.__repr__",
 "source_text": "efebacc25c3970089785115dd2708938",
 "start_line": 2512
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [
 "sha256:f2832f80ba5b6b7ea85ddeaba8e5d662"
@@ -11624,11 +13237,27 @@
 "7fdac398d20963554fc46879b9cfc21f",
 "7fdac398d20963554fc46879b9cfc21f"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter._parse_decls",
 "source_text": "7fdac398d20963554fc46879b9cfc21f",
 "start_line": 2516
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "iskeyword",
@@ -11737,11 +13366,27 @@
 "948497b51f8a357959fabeb0a3313ba9",
 "87a2f158dc7f729a352fd872d168a372"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter._check_name_is_usable",
 "source_text": "87a2f158dc7f729a352fd872d168a372",
 "start_line": 2520
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "max",
@@ -11760,7 +13405,8 @@
 "sha256:3252be130c0ca10e1d619bb3f11e3847",
 "sha256:3c36f7e025897ea3bfab2885d1bc7572",
 "sha256:599372975d354294a9cf8b3f062f9cb8",
-"sha256:8c7cb727a40592cc803bb3794aa0f01e"
+"sha256:8c7cb727a40592cc803bb3794aa0f01e",
+"sha256:f2832f80ba5b6b7ea85ddeaba8e5d662"
 ],
 "calls": [
 "max",
@@ -11840,11 +13486,27 @@
 "9e4b1f8fde8c88612e66e85d901d6a56",
 "714a164527ab49d04562e0cc205c8326"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.spec",
 "source_text": "714a164527ab49d04562e0cc205c8326",
 "start_line": 2558
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "warn",
@@ -11928,11 +13590,27 @@
 "5d543c600cdcae1f1eb4323bc6132be5",
 "a4fbb0b28b9a0f9e0e2dce0363cb286b"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.human_readable_name",
 "source_text": "a4fbb0b28b9a0f9e0e2dce0363cb286b",
 "start_line": 2574
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [],
 "calls": [],
@@ -12006,11 +13684,27 @@
 "fb2676cb558e12e9cbed363109b9c97e",
 "7527b94328f9754e28e9e7173c99062d"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.get_help_spec",
 "source_text": "7527b94328f9754e28e9e7173c99062d",
 "start_line": 2593
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_metavar",
@@ -12098,11 +13792,27 @@
 "5f6095bbe2facc342ad63e8ca730fbb1",
 "6545ccc252e825692753210c79681653"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.make_metavar",
 "source_text": "6545ccc252e825692753210c79681653",
 "start_line": 2608
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "lookup_default",
@@ -12201,12 +13911,28 @@
 "6850b03667ea9a1c7d846f6de6559734",
 "bca4f4f60195096ecb7ed6d08e6ce02c"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.get_default",
 "source_text": "bca4f4f60195096ecb7ed6d08e6ce02c",
 "start_line": 2632,
 "stub_words": 2
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [],
 "calls": [],
@@ -12283,11 +14009,27 @@
 "c71ae51fe633d840ef45e2c93b5d9502",
 "c71ae51fe633d840ef45e2c93b5d9502"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.add_to_parser",
 "source_text": "c71ae51fe633d840ef45e2c93b5d9502",
 "start_line": 2666
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get",
@@ -12401,11 +14143,27 @@
 "f2db0db7706cab8f22bb183b9505144f",
 "e2bb74e71126b85ec8802341f2960b93"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.consume_value",
 "source_text": "debb93023daf2e4da4f24f30b1e069cc",
 "start_line": 2668
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "tuple",
@@ -12498,11 +14256,27 @@
 "2160d9067ad44f24a8cfd15a2cfe8ff1",
 "4d7843868c437827d74c1b41ec2c428c"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.type_cast_value",
 "source_text": "2025f5b4c1cc8f628b1decc79bd96700",
 "start_line": 2716
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_check_iter",
@@ -12597,11 +14371,27 @@
 "00a7f77415d259d57e6267f78adb6d1d",
 "6d5636ba3d2655696c93a02a58aa9ec1"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.type_cast_value.check_iter",
 "source_text": "d94370eb74c75c08a511f8c92d586c9b",
 "start_line": 2726
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "type",
@@ -12682,11 +14472,27 @@
 "6887e58004fa42e3b8325992bc3829ff",
 "6887e58004fa42e3b8325992bc3829ff"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.type_cast_value.convert",
 "source_text": "6887e58004fa42e3b8325992bc3829ff",
 "start_line": 2741
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "tuple",
@@ -12777,11 +14583,27 @@
 "325a85e0f882dc62fab8c995163cfb6e",
 "325a85e0f882dc62fab8c995163cfb6e"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.type_cast_value.convert",
 "source_text": "47a1032b7c30b38a7ebcdbde5a2fee4d",
 "start_line": 2746
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "tuple",
@@ -12892,11 +14714,27 @@
 "ea5aa85a723bab063b9525f0688a1a68",
 "b0f101ac5fb022af3423eb0bde347309"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.type_cast_value.convert",
 "source_text": "869f3b8c39ff0367f03d307ff7a922e1",
 "start_line": 2751
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [
 "sha256:bfed5b7acb6a1df9d70f07b548bc48e0"
@@ -12972,11 +14810,27 @@
 "ace965f6509074789ac56338a83605da",
 "583bc49d1cbd1e78bcc4c7b6b2066125"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.value_is_missing",
 "source_text": "583bc49d1cbd1e78bcc4c7b6b2066125",
 "start_line": 2772
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "type_cast_value",
@@ -13085,11 +14939,27 @@
 "3af2a5f10932cc376708824111c45c40",
 "07c68d3481687545d96a9ff04d553abc"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.process_value",
 "source_text": "ee695394d8312ab7497986eeab6a574e",
 "start_line": 2790
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isinstance",
@@ -13178,11 +15048,27 @@
 "c19a9e0f07584a99624d00e390e6bbff",
 "3b8493846b4e804ed927477f98fb6449"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.resolve_envvar_value",
 "source_text": "85ec377e1a463315f4fba26afa0eded3",
 "start_line": 2852
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "resolve_envvar_value",
@@ -13270,11 +15156,27 @@
 "582468c4b4117ceafcdb6eb67c8fc056",
 "bf812e5f701b6820991c07213558cd9c"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.value_from_envvar",
 "source_text": "bf812e5f701b6820991c07213558cd9c",
 "start_line": 2897
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get",
@@ -13409,11 +15311,27 @@
 "77230d2a96423dfd0afd243efd02bb42",
 "08145baa88b08ec2e65683147491923b"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.handle_parse_result",
 "source_text": "ea908c0dfd5f2cf053fad909dad2a7bd",
 "start_line": 2913
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [],
 "calls": [],
@@ -13487,11 +15405,27 @@
 "46e29effaeca722c37ab7808972aaac5",
 "46e29effaeca722c37ab7808972aaac5"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.get_help_record",
 "source_text": "46e29effaeca722c37ab7808972aaac5",
 "start_line": 3001
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [],
 "calls": [],
@@ -13565,11 +15499,27 @@
 "8adf7db75c54d290565169ac8a9626d6",
 "8adf7db75c54d290565169ac8a9626d6"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.get_usage_pieces",
 "source_text": "8adf7db75c54d290565169ac8a9626d6",
 "start_line": 3004
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "join",
@@ -13652,11 +15602,27 @@
 "da3498a722b10b78724b7d53bb3dd667",
 "a953b2f86058958577555c629473a1d1"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.get_error_hint",
 "source_text": "a953b2f86058958577555c629473a1d1",
 "start_line": 3007
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_custom_shell_complete",
@@ -13757,11 +15723,27 @@
 "f876ec171cbccd462bf45edeb1b42584",
 "929a6f6d0e523e41a870d8c9b01bc38d"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Parameter.shell_complete",
 "source_text": "929a6f6d0e523e41a870d8c9b01bc38d",
 "start_line": 3017
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "__init__",
@@ -13878,18 +15860,42 @@
 "5255e943205483101fcd516960842b76",
 "7b0f1980eccae2d8e35e3400d5fd07d8"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.__init__",
 "source_text": "aa5fd3e98d6194b214d42ce33bb0823b",
 "start_line": 3133
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isinstance",
 ""
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:19124eb5f0b1e102bd973cb41043568e",
+"sha256:227cb24eda7c44d52f358fc2986b3cb6",
+"sha256:4201d281489b6614fe9a3f10767124b8",
+"sha256:468b4e579966b9d33f669bbefdfea286",
+"sha256:6457aca54f1613d2f63d80cefeeb583e",
+"sha256:75e8e856f7510c498d6a132bf09f55da",
+"sha256:bfe8c9773cdc79a78a878c0d8961173c"
+],
 "calls": [
 "isinstance"
 ],
@@ -13967,11 +15973,27 @@
 "6213d95d6ad68ca85c3e410a1c2e3fd0",
 "95549c2df4188a08b423f60aaeecd4ee"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.is_bool_flag",
 "source_text": "95549c2df4188a08b423f60aaeecd4ee",
 "start_line": 3211
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [
 "sha256:0ff42e937dd93ace756e189c072b4746",
@@ -14054,11 +16076,27 @@
 "eb6f35f7086c62a64eb8784bb1c35362",
 "f0dad7931629579258c33a0d0ac9f504"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.flag_activation_value",
 "source_text": "f0dad7931629579258c33a0d0ac9f504",
 "start_line": 3220
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "bool",
@@ -14142,11 +16180,27 @@
 "1367e101adbfb1aeb3939c9d99f432cf",
 "f4c8a30742cd2cfb15c15843ba16f61c"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option._infer_flag_kind",
 "source_text": "ecb8ffb7025bd214377887e86f81bcf6",
 "start_line": 3232
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "IntRange",
@@ -14245,11 +16299,27 @@
 "28443f6d7c1f424418fbced9a90aef5a",
 "8ae14dcf65f8233994dee4d29a1bdf92"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option._pick_type",
 "source_text": "c14fb494375d982ceea274b93ea30894",
 "start_line": 3265
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [],
 "called_by": [
 "sha256:0ff42e937dd93ace756e189c072b4746",
@@ -14327,11 +16397,27 @@
 "0f0995ae0402c0dfb67ef7a2abdc4002",
 "778c47dfe770aaeb238d946ea453a768"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option._resolve_lazy_default",
 "source_text": "5d5d63782a8445701e6dcdebeb4e29c2",
 "start_line": 3304
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "ValueError",
@@ -14420,11 +16506,27 @@
 "f584192b94be3bc5d3a290cb0e3b0917",
 "731be672ac3f53769a8c5431309d4e1b"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option._validate",
 "source_text": "731be672ac3f53769a8c5431309d4e1b",
 "start_line": 3328
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "to_info_dict",
@@ -14526,11 +16628,27 @@
 "e6735bec39d5995fa3a0a8a82d6fce7d",
 "6b9586fae692b60574357b1742f1831d"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.to_info_dict",
 "source_text": "6b9586fae692b60574357b1742f1831d",
 "start_line": 3350
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_default",
@@ -14635,11 +16753,27 @@
 "885186e7d6449d40e5aeb8df5935ba1f",
 "dd7405968b2a0fb9668ee24a91559b9c"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.get_default",
 "source_text": "a33701644917769a2b1c428b9bb89804",
 "start_line": 3372
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_error_hint",
@@ -14736,11 +16870,27 @@
 "67856c47d01346a9e971f45bdef3d8a2",
 "f3d1d6c19a8099096e36e493015db968"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.get_error_hint",
 "source_text": "a1ba946ecb7371e536506705c0f34760",
 "start_line": 3404
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "lower",
@@ -14839,11 +16989,27 @@
 "1aa0211dd1f030f7af1010e0a485f217",
 "259ad0c0c0e473b0c9a81a0ce206fb20"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option._check_name_is_normalized",
 "source_text": "259ad0c0c0e473b0c9a81a0ce206fb20",
 "start_line": 3414
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "isidentifier",
@@ -15024,11 +17190,27 @@
 "74b86fb4cea710a0fd78c8649d5e7211",
 "8dd3f0537b8cea4f0ca5920de17bf2e4"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option._parse_decls",
 "source_text": "a9ea0343e3ab763525b826bcd4fee118",
 "start_line": 3434
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "add_option",
@@ -15110,11 +17292,27 @@
 "88d89625bd052eda3121221b3abdb561",
 "fd649a56f60bdbd09442df00b24225bd"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.add_to_parser",
 "source_text": "5949c5f44807d096e8559ed45a6cef32",
 "start_line": 3501
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_write_opts",
@@ -15208,11 +17406,27 @@
 "93187f8158ef3d4771583f8877a2be30",
 "4e1af27672ccc0f36f1acfaa744adf37"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.get_help_spec",
 "source_text": "4e1af27672ccc0f36f1acfaa744adf37",
 "start_line": 3543
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "join_options",
@@ -15301,11 +17515,27 @@
 "4faaa1a212e8a3816d16b2d489ba6790",
 "4faaa1a212e8a3816d16b2d489ba6790"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.get_help_spec._write_opts",
 "source_text": "4faaa1a212e8a3816d16b2d489ba6790",
 "start_line": 3554
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_help_extra",
@@ -15420,11 +17650,27 @@
 "cca595042ba3c115150c9679125ce241",
 "78a63f2b5418beef82ab54fe05cdbdf6"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.get_help_record",
 "source_text": "78a63f2b5418beef82ab54fe05cdbdf6",
 "start_line": 3574
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "upper",
@@ -15553,11 +17799,27 @@
 "1c4fec9cd566a7fc11bf45e7043f15fd",
 "9a838f6fe6a5859900e1490344c63839"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.get_help_extra",
 "source_text": "1c194a30618df92bfbada7a2bdf96d90",
 "start_line": 3599
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_default",
@@ -15666,11 +17928,27 @@
 "db95c6768adb5cb56813066ea082265b",
 "9b081de9b4456e8396a6f76c9b120200"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.prompt_for_value",
 "source_text": "94642757715aa22577fe99409190b77e",
 "start_line": 3682
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "resolve_envvar_value",
@@ -15769,11 +18047,27 @@
 "c6d7ad136dc2b8757f9058c55632a14c",
 "3932ee96b55ecda44b8b5f1fb2984721"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.resolve_envvar_value",
 "source_text": "3932ee96b55ecda44b8b5f1fb2984721",
 "start_line": 3731
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "resolve_envvar_value",
@@ -15875,11 +18169,27 @@
 "129c1e9fcf4ced80a99480b9c317ebd5",
 "7c52daaec6339ab92745dee2b7a61646"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.value_from_envvar",
 "source_text": "6e0400e58db988f7ff4bfd182920452e",
 "start_line": 3755
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "consume_value",
@@ -15981,11 +18291,27 @@
 "8a89384bf7b85bfead3debbee72fe77f",
 "2a054672b40a4441b50de52ff666d54b"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.consume_value",
 "source_text": "1c40318b863e74431f9e7663e248ff79",
 "start_line": 3803
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "callback",
@@ -16079,11 +18405,27 @@
 "e4171fd996d1c0a46eeff801c1390f38",
 "e4171fd996d1c0a46eeff801c1390f38"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Option.process_value",
 "source_text": "da8daca4d2a951c7035429da9ebfea5b",
 "start_line": 3859
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get",
@@ -16180,18 +18522,36 @@
 "09dad22abc9fd9d0e8a6ead86054030d",
 "7a1a15ec49c0ef64a6a75de40f016759"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Argument.__init__",
 "source_text": "460f09640a8bb1082df4e173e39c951d",
 "start_line": 3889
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "upper",
 "self.name"
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:45989f8978a1d40eab9938e6abe8adcb"
+],
 "calls": [
 "upper"
 ],
@@ -16269,11 +18629,27 @@
 "0b1258ee3c274d59235fdd9565eeb470",
 "5bc2d772850ec1fb51c4a3480ddc69fc"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Argument.spec",
 "source_text": "5bc2d772850ec1fb51c4a3480ddc69fc",
 "start_line": 3912
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_metavar",
@@ -16373,11 +18749,27 @@
 "eb6d3da3ec356c4a1ea904658eefe17d",
 "269a2238573771d85d58d22563d00adf"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Argument.make_metavar",
 "source_text": "237c296b807a377b97e2a6709ec5f381",
 "start_line": 3924
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "_check_name_is_usable",
@@ -16489,11 +18881,27 @@
 "840e03a523c6a0bf6cdd8180793835ae",
 "07a6df648543e933f926ce64b27cd7a7"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Argument._parse_decls",
 "source_text": "07a6df648543e933f926ce64b27cd7a7",
 "start_line": 3943
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "make_metavar",
@@ -16575,11 +18983,27 @@
 "e56066e9dcedf7d9a39b93ba5e03bdc0",
 "e56066e9dcedf7d9a39b93ba5e03bdc0"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Argument.get_usage_pieces",
 "source_text": "e56066e9dcedf7d9a39b93ba5e03bdc0",
 "start_line": 3964
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "make_metavar",
@@ -16664,11 +19088,27 @@
 "db6d5032fc2bc856dea0cac2a1fc6019",
 "227cb24e9de83063e0c832006d401323"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Argument.get_help_spec",
 "source_text": "227cb24e9de83063e0c832006d401323",
 "start_line": 3967
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_help_spec",
@@ -16750,11 +19190,27 @@
 "4b13dfb2d366951024da0a09f3ffcc72",
 "d8aa6e8d619db2430acba2beb05349e4"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Argument.get_help_record",
 "source_text": "d8aa6e8d619db2430acba2beb05349e4",
 "start_line": 3975
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "get_help_spec",
@@ -16836,11 +19292,27 @@
 "d82f74b683d9bdc741115bf9523856db",
 "e75d50e63a922ecdfddda12b52116dcd"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Argument.get_error_hint",
 "source_text": "e75d50e63a922ecdfddda12b52116dcd",
 "start_line": 3988
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "add_argument",
@@ -16922,11 +19394,27 @@
 "f3046bfc5906a1a75253178f198f57f2",
 "f3046bfc5906a1a75253178f198f57f2"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "Argument.add_to_parser",
 "source_text": "f3046bfc5906a1a75253178f198f57f2",
 "start_line": 3993
 },
 {
+"bare_classes": {
+"ParameterSource": [
+"IntEnum"
+],
+"_BaseCommand": [
+"Command"
+],
+"_MultiCommand": [
+"Group",
+"Command"
+]
+},
 "call_refs": [
 [
 "warn",
@@ -17010,11 +19498,21 @@
 "c96af2c5cbc4af5a89418d6e4c26659e",
 "75f7ca4646091e3a3b3e7824270d46bc"
 ],
+"module_vars": {
+"F": "t.TypeVar()",
+"V": "t.TypeVar()"
+},
 "qualified_name": "__getattr__",
 "source_text": "75f7ca4646091e3a3b3e7824270d46bc",
 "start_line": 3997
 },
 {
+"bare_classes": {
+"ThreadingServer": [
+"ThreadingMixIn",
+"HTTPServer"
+]
+},
 "call_refs": [
 [
 "urlopen",
@@ -17077,6 +19575,12 @@
 "start_line": 7
 },
 {
+"bare_classes": {
+"ThreadingServer": [
+"ThreadingMixIn",
+"HTTPServer"
+]
+},
 "call_refs": [
 [
 "decode",
@@ -17139,6 +19643,12 @@
 "start_line": 7
 },
 {
+"bare_classes": {
+"ThreadingServer": [
+"ThreadingMixIn",
+"HTTPServer"
+]
+},
 "call_refs": [
 [
 "connect",
@@ -17224,6 +19734,12 @@
 "start_line": 12
 },
 {
+"bare_classes": {
+"ThreadingServer": [
+"ThreadingMixIn",
+"HTTPServer"
+]
+},
 "call_refs": [
 [
 "split",
@@ -17637,6 +20153,12 @@
 "start_line": 16
 },
 {
+"bare_classes": {
+"ThreadingServer": [
+"ThreadingMixIn",
+"HTTPServer"
+]
+},
 "call_refs": [
 [
 "decode",
@@ -17777,6 +20299,11 @@
 "8d0222519280162ce7ebed17bab1a788",
 "380cf40cf757d813e3c0ebe62357a70c"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "User.__repr__",
 "source_text": "380cf40cf757d813e3c0ebe62357a70c",
 "start_line": 39
@@ -17835,6 +20362,11 @@
 "bcb3cdd8af8563aaedbfd1a19b5c0470",
 "21aff896ac30ce85c78517a779cba508"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "Customer.__repr__",
 "source_text": "21aff896ac30ce85c78517a779cba508",
 "start_line": 52
@@ -17968,6 +20500,11 @@
 "809d7e30bed2ac052f0a3024f42013d2",
 "33453002595d55d7488d1ccb2e0402c9"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "setup_users",
 "source_text": "33453002595d55d7488d1ccb2e0402c9",
 "start_line": 56
@@ -18031,6 +20568,11 @@
 "3768710cc320724ea7998f4cae79eb3a",
 "3768710cc320724ea7998f4cae79eb3a"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "get_exp_date",
 "source_text": "3768710cc320724ea7998f4cae79eb3a",
 "start_line": 80
@@ -18104,6 +20646,11 @@
 "8ae238f07c90f3f155337d7071bbfa47",
 "31c6cf6cfc90de5c594924a68d6ea1c1"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "verify_jwt",
 "source_text": "31c6cf6cfc90de5c594924a68d6ea1c1",
 "start_line": 84
@@ -18167,6 +20714,11 @@
 "a63d54e247d01b04db725af8aec06c73",
 "a63d54e247d01b04db725af8aec06c73"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "insecure_verify",
 "source_text": "a63d54e247d01b04db725af8aec06c73",
 "start_line": 96
@@ -18226,6 +20778,11 @@
 "3bc92a58662759c468abef04d7a8c59d",
 "af70218d9e3ded12b60e7a0d1cb17882"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "pnf",
 "source_text": "af70218d9e3ded12b60e7a0d1cb17882",
 "start_line": 102
@@ -18284,6 +20841,11 @@
 "4538e3ae0ef37164712f15890eb3f55a",
 "4538e3ae0ef37164712f15890eb3f55a"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "has_no_empty_params",
 "source_text": "4538e3ae0ef37164712f15890eb3f55a",
 "start_line": 116
@@ -18373,6 +20935,11 @@
 "73c9d5061519c208fa47bd5cabb31c39",
 "8ef944789b190d294c38e7fc01d5c053"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "sitemap",
 "source_text": "8ef944789b190d294c38e7fc01d5c053",
 "start_line": 122
@@ -18467,6 +21034,11 @@
 "9679e952e3dfe0069f54f8c2052946e6",
 "9007fcde5d2bbca57a38d95e764152e5"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "reg_customer",
 "source_text": "9007fcde5d2bbca57a38d95e764152e5",
 "start_line": 135
@@ -18551,6 +21123,11 @@
 "662825271407c55268452a3eb3d7ef45",
 "7a727e0e7ea1c3c8ddf58cca932793d5"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "reg_user",
 "source_text": "7a727e0e7ea1c3c8ddf58cca932793d5",
 "start_line": 151
@@ -18655,6 +21232,11 @@
 "43de290fa1e142cbcccb28ca1a259056",
 "1295e13f1ddbaad4d5a6c9a99b32126d"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "login",
 "source_text": "06522dae3041f907bfaacdc4d5560f31",
 "start_line": 171
@@ -18728,6 +21310,11 @@
 "77d2e3ac020bb4c381f0cdfbf5e37398",
 "5b20eb0ac9ffcf8ee88eba36e1f791ca"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "fetch_customer",
 "source_text": "5b20eb0ac9ffcf8ee88eba36e1f791ca",
 "start_line": 197
@@ -18801,6 +21388,11 @@
 "6ce15baf48e16f77b274e86d65d60f2c",
 "67e6a55f741e2222ed267035b55017eb"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "get_customer",
 "source_text": "67e6a55f741e2222ed267035b55017eb",
 "start_line": 222
@@ -18900,6 +21492,11 @@
 "cc583d9e2d177a59f83d96caa144ec90",
 "100fe20e85e4b8f549f2d94096ac6184"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "search_customer",
 "source_text": "a7e0911186fe205a4c0d442a86652cf7",
 "start_line": 247
@@ -18959,6 +21556,11 @@
 "6e918b663ebbacb2c0274c335aa98333",
 "d4c683807e5abd8497c575929e0dd969"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "index",
 "source_text": "d4c683807e5abd8497c575929e0dd969",
 "start_line": 285
@@ -19053,6 +21655,11 @@
 "4da7dc1554dc23284fbaab9819af37a5",
 "83b927b4593ffc970fa4159bfc83e3e8"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "hello",
 "source_text": "608ac5170b16795c591dd697f1d505e5",
 "start_line": 291
@@ -19112,6 +21719,11 @@
 "205bfbc4b2849d476f8be8dd5c3bfb34",
 "9ad5fbcaed57742db6156edf1ee55690"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "yaml_upload",
 "source_text": "9ad5fbcaed57742db6156edf1ee55690",
 "start_line": 311
@@ -19216,6 +21828,11 @@
 "a95a5ecc1b3683af1d0d296a7ded1266",
 "b988f12f1835bf56ab4047c793f0bd02"
 ],
+"module_vars": {
+"app": "Flask()",
+"app_port": "os.environ.get()",
+"db": "SQLAlchemy()"
+},
 "qualified_name": "yaml_hammer",
 "source_text": "7bbe13c80f3dd894da31fda9dbfe7419",
 "start_line": 316
@@ -22345,7 +24962,7 @@
 "sha256:0111aebeeed3daccf1fd2a16ce545c2c": {
 "features": {
 "branches": 1,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 2,
 "loc": 8,
 "risk_breakdown": {
@@ -22504,7 +25121,7 @@
 "sha256:0a03574cf5a52d4e556685ea370e4b69": {
 "features": {
 "branches": 3,
-"fan_in": 1,
+"fan_in": 2,
 "fan_out": 0,
 "loc": 17,
 "risk_breakdown": {
@@ -22600,7 +25217,7 @@
 "sha256:0ca23ab593d5b01a676c9200d048b735": {
 "features": {
 "branches": 1,
-"fan_in": 1,
+"fan_in": 2,
 "fan_out": 1,
 "loc": 10,
 "risk_breakdown": {
@@ -22937,7 +25554,7 @@
 "features": {
 "branches": 6,
 "fan_in": 0,
-"fan_out": 1,
+"fan_out": 2,
 "loc": 41,
 "risk_breakdown": {
 "complexity": 0.045,
@@ -23008,7 +25625,7 @@
 "sha256:1aa0ff9fb38b706b5f99b1ded78786a1": {
 "features": {
 "branches": 2,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 1,
 "loc": 9,
 "risk_breakdown": {
@@ -23027,7 +25644,7 @@
 "features": {
 "branches": 5,
 "fan_in": 1,
-"fan_out": 0,
+"fan_out": 1,
 "loc": 17,
 "risk_breakdown": {
 "complexity": 0.0375,
@@ -23216,7 +25833,7 @@
 "features": {
 "branches": 15,
 "fan_in": 2,
-"fan_out": 1,
+"fan_out": 2,
 "loc": 23,
 "risk_breakdown": {
 "complexity": 0.1125,
@@ -23344,7 +25961,7 @@
 "sha256:255655f4942eabbeba62067a4d34e423": {
 "features": {
 "branches": 3,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 0,
 "loc": 11,
 "risk_breakdown": {
@@ -23440,7 +26057,7 @@
 "sha256:27a884540a1dd7b8c03c4e681e227957": {
 "features": {
 "branches": 1,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 2,
 "loc": 8,
 "risk_breakdown": {
@@ -23494,7 +26111,7 @@
 "sha256:28c2fa8850b8da1730a8ddd77ef164ae": {
 "features": {
 "branches": 3,
-"fan_in": 0,
+"fan_in": 7,
 "fan_out": 0,
 "loc": 7,
 "risk_breakdown": {
@@ -23847,7 +26464,7 @@
 "sha256:3a1fcd68c79b2d895779c861998abdf0": {
 "features": {
 "branches": 6,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 0,
 "loc": 36,
 "risk_breakdown": {
@@ -24052,7 +26669,7 @@
 "features": {
 "branches": 21,
 "fan_in": 0,
-"fan_out": 2,
+"fan_out": 3,
 "loc": 47,
 "risk_breakdown": {
 "complexity": 0.1459,
@@ -24235,7 +26852,7 @@
 "features": {
 "branches": 1,
 "fan_in": 0,
-"fan_out": 1,
+"fan_out": 2,
 "loc": 4,
 "risk_breakdown": {
 "complexity": 0.0075,
@@ -24271,7 +26888,7 @@
 "features": {
 "branches": 8,
 "fan_in": 1,
-"fan_out": 3,
+"fan_out": 4,
 "loc": 48,
 "risk_breakdown": {
 "complexity": 0.06,
@@ -24414,7 +27031,7 @@
 "sha256:4cf4aa8d41e851691c5bae89bccb74b5": {
 "features": {
 "branches": 3,
-"fan_in": 4,
+"fan_in": 5,
 "fan_out": 0,
 "loc": 5,
 "risk_breakdown": {
@@ -24894,7 +27511,7 @@
 "features": {
 "branches": 6,
 "fan_in": 1,
-"fan_out": 1,
+"fan_out": 2,
 "loc": 13,
 "risk_breakdown": {
 "complexity": 0.045,
@@ -24953,7 +27570,7 @@
 "sha256:6924f9099f95f1430b57e0fca501d35c": {
 "features": {
 "branches": 1,
-"fan_in": 4,
+"fan_in": 5,
 "fan_out": 0,
 "loc": 14,
 "risk_breakdown": {
@@ -24971,7 +27588,7 @@
 "sha256:694e92e0355ec9e33cffd7c41b52a8ba": {
 "features": {
 "branches": 19,
-"fan_in": 7,
+"fan_in": 8,
 "fan_out": 1,
 "loc": 55,
 "risk_breakdown": {
@@ -25253,7 +27870,7 @@
 "features": {
 "branches": 35,
 "fan_in": 1,
-"fan_out": 1,
+"fan_out": 2,
 "loc": 82,
 "risk_breakdown": {
 "complexity": 0.148,
@@ -26251,7 +28868,7 @@
 "features": {
 "branches": 2,
 "fan_in": 0,
-"fan_out": 0,
+"fan_out": 1,
 "loc": 5,
 "risk_breakdown": {
 "complexity": 0.015,
@@ -26388,7 +29005,7 @@
 "features": {
 "branches": 2,
 "fan_in": 0,
-"fan_out": 4,
+"fan_out": 5,
 "loc": 17,
 "risk_breakdown": {
 "complexity": 0.017,
@@ -26691,7 +29308,7 @@
 "features": {
 "branches": 15,
 "fan_in": 1,
-"fan_out": 0,
+"fan_out": 1,
 "loc": 21,
 "risk_breakdown": {
 "complexity": 0.1125,
@@ -26894,7 +29511,7 @@
 "sha256:c5c22ef155e0234d4c9501d5395ff1f3": {
 "features": {
 "branches": 0,
-"fan_in": 3,
+"fan_in": 4,
 "fan_out": 0,
 "loc": 3,
 "risk_breakdown": {
@@ -27171,7 +29788,7 @@
 "features": {
 "branches": 36,
 "fan_in": 1,
-"fan_out": 4,
+"fan_out": 5,
 "loc": 135,
 "risk_breakdown": {
 "complexity": 0.1485,
@@ -27207,7 +29824,7 @@
 "features": {
 "branches": 1,
 "fan_in": 0,
-"fan_out": 0,
+"fan_out": 1,
 "loc": 20,
 "risk_breakdown": {
 "complexity": 0.02,
@@ -27225,7 +29842,7 @@
 "features": {
 "branches": 6,
 "fan_in": 2,
-"fan_out": 0,
+"fan_out": 2,
 "loc": 17,
 "risk_breakdown": {
 "complexity": 0.045,
@@ -27549,7 +30166,7 @@
 "features": {
 "branches": 2,
 "fan_in": 0,
-"fan_out": 0,
+"fan_out": 1,
 "loc": 5,
 "risk_breakdown": {
 "complexity": 0.015,
@@ -27603,7 +30220,7 @@
 "features": {
 "branches": 17,
 "fan_in": 1,
-"fan_out": 2,
+"fan_out": 3,
 "loc": 46,
 "risk_breakdown": {
 "complexity": 0.1275,
@@ -27699,7 +30316,7 @@
 "features": {
 "branches": 20,
 "fan_in": 2,
-"fan_out": 2,
+"fan_out": 3,
 "loc": 80,
 "risk_breakdown": {
 "complexity": 0.1454,

@@ -24,6 +24,7 @@ _PY_BIND = """
 (for_in_clause left: (identifier) @b)
 (as_pattern_target (identifier) @b)
 (named_expression name: (identifier) @b)
+(class_definition name: (identifier) @b)
 (import_statement name: (dotted_name . (identifier) @m))
 (import_from_statement name: (dotted_name (identifier) @m))
 (aliased_import alias: (identifier) @m)

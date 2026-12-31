@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""Call-graph benchmark: Python CALLS and REF edges on AXIOM, click and requests vs jedi."""
+"""Call-graph benchmark: Python CALLS and REF edges vs jedi and, with --traces, vs what ran.
+
+AXIOM, click and requests are the tuning repos; --held-out adds httpx and rich, which no rule
+was written against. A runtime trace (`scripts/trace_calls.py`, one `<repo>.json` per repo)
+also proves edges jedi cannot see, such as methods of pytest fixtures."""
 
 from __future__ import annotations
 
 import argparse
 import ast
+import gzip
+import json
+import math
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -26,14 +33,67 @@ from axiom.services.gnn_service import CALLS, REF  # noqa: E402
 parso.cache._CACHED_SIZE_TRIGGER = sys.maxsize
 
 ROOT = Path(__file__).resolve().parents[1]
+# recorded at the pinned click and requests commits; re-record when those pins move
+TRACES = ROOT / "eval" / "callgraph_traces"
 EXTERNAL = ("click", "requests")
+HELD_OUT = {  # never used to write or tune a resolution rule
+    "httpx": ("https://github.com/encode/httpx", "c894c553dbbc6ecc25843d9ea8159a1e826f01d3"),
+    "rich": ("https://github.com/Textualize/rich", "6ac483cbea39cab124dfd3483bba70ffafb71050"),
+}
 MIN_EXACT, MIN_DEFAULT, MIN_REF = 0.98, 0.95, 0.95  # precision
 # Recall of (default CALLS graph, REF edges): a little under what was measured, so a change
 # that silently drops edges fails. AXIOM's own floors allow for its code changing.
 MIN_RECALL = {"axiom": (0.85, 0.68), "click": (0.86, 0.69), "requests": (0.83, 0.51)}
 MAX_JEDI_ERRORS = 0.02  # share of sites; more and the truth set is too biased to judge by
 ROWS = ("exact", "import", "guess", "default", "all", "ref")
+DEFAULT = ("exact", "import")
 Pairs = set[tuple[str, str]]
+
+
+def wilson(hit: int, n: int) -> tuple[float, float]:
+    """95% Wilson interval of hit/n."""
+    if not n:
+        return 0.0, 1.0
+    z = 1.959964
+    p, d = hit / n, 1 + z * z / n
+    mid, half = p + z * z / 2 / n, z * math.sqrt(p * (1 - p) / n + z * z / 4 / n / n)
+    return (mid - half) / d, (mid + half) / d
+
+
+def runtime(root: Path, functions: list[Any], path: Path) -> tuple[Pairs, Pairs]:
+    """(observed calls at call sites, every pair seen running directly) of a trace file."""
+    by_file: dict[str, list[Any]] = defaultdict(list)
+    for f in functions:
+        by_file[Path(f.file_path).relative_to(root).as_posix()].append(f)
+
+    def owner(rel: str, line: int) -> Any | None:
+        hits = [f for f in by_file.get(rel, []) if f.start_line <= line <= f.end_line]
+        return max(hits, key=lambda f: f.start_line, default=None)
+
+    def target(rel: str, first: int, name: str) -> Any | None:
+        # a code object starts at its first decorator
+        hits = [
+            f
+            for f in by_file.get(rel, [])
+            if f.function_name == name and (f.decorator_line or f.start_line) <= first <= f.end_line
+        ]
+        return min(hits, key=lambda f: abs(f.start_line - first), default=None)
+
+    raw = path.read_bytes()
+    data = json.loads(gzip.decompress(raw) if path.suffix == ".gz" else raw)
+    seen: Pairs = set()
+    for (rel, _, _, line), targets in data["calls"]:
+        src = owner(rel, line)
+        for t in targets:
+            dst = target(*t)
+            if src and dst and src.id != dst.id:
+                seen.add((src.id, dst.id))
+    ran = set(seen)
+    for rel, line, _, *t in data["direct"]:
+        src, dst = owner(rel, line), target(*t)
+        if src and dst and src.id != dst.id:
+            ran.add((src.id, dst.id))
+    return seen, ran
 
 
 def oracle(root: Path, functions: list[Any]) -> tuple[Pairs, Pairs, int, int]:
@@ -104,19 +164,18 @@ def oracle(root: Path, functions: list[Any]) -> tuple[Pairs, Pairs, int, int]:
     return calls, refs, sites, errors
 
 
-def measure(root: Path) -> tuple[dict[str, tuple[int, int, float, float]], int, int]:
-    """Row name -> (edges, true positives, precision, recall) for the Python edges, then the
-    oracle's site and error counts."""
+def measure(root: Path, trace: Path | None = None) -> tuple[dict[str, dict[str, Any]], int, int]:
+    """Row name -> edges, true positives, precision, recall (against jedi) and, with a trace,
+    proven (jedi or runtime) and runtime recall; then the oracle's site and error counts."""
     functions, graph = load_project(root)
     functions = [f for f in functions if f.language == "python"]
     ids = {f.id for f in functions}
     edges = {(e.source, e.target): e for e in graph.call_edges() if e.source in ids}
     calls, refs, sites, errors = oracle(root, functions)
+    observed, ran = runtime(root, functions, trace) if trace else (set(), set())
     out = {}
     for row in ROWS:
-        keep = {"default": ("exact", "import"), "all": ("exact", "import", "guess")}.get(
-            row, (row,)
-        )
+        keep = {"default": DEFAULT, "all": (*DEFAULT, "guess")}.get(row, (row,))
         if row == "ref":
             found = {k for k, e in edges.items() if e.type == REF}
             truth = refs - calls  # a pair that also calls is one CALLS edge
@@ -124,34 +183,74 @@ def measure(root: Path) -> tuple[dict[str, tuple[int, int, float, float]], int, 
             found = {k for k, e in edges.items() if e.type == CALLS and e.confidence in keep}
             truth = calls
         tp = len(found & truth)
-        out[row] = (len(found), tp, tp / len(found) if found else 1.0, tp / max(len(truth), 1))
+        proven = len(found & (truth | ran))
+        out[row] = {
+            "edges": len(found),
+            "tp": tp,
+            "truth": len(truth),
+            "precision": tp / len(found) if found else 1.0,
+            "recall": tp / max(len(truth), 1),
+        }
+        if trace:
+            out[row] |= {"proven": proven, "seen": len(observed)}
+            out[row]["seen_hit"] = len(found & observed) if row != "ref" else 0
     return out, sites, errors
+
+
+def show(name: str, result: dict[str, dict[str, Any]]) -> None:
+    """One table line per edge kind, with Wilson intervals."""
+
+    def cell(hit: int, n: int) -> str:
+        lo, hi = wilson(hit, n)
+        return f"{hit / max(n, 1):.3f} [{lo:.3f}-{hi:.3f}]"
+
+    for row, r in result.items():
+        line = f"{name:16}{row:8}{r['edges']:6}  P {cell(r['tp'], r['edges'])}"
+        line += f"  R {cell(r['tp'], r['truth'])}"
+        if "proven" in r:
+            line += f"  P+run {cell(r['proven'], r['edges'])}"
+            if row != "ref":
+                line += f"  R-run {cell(r['seen_hit'], r['seen'])}"
+        print(line)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Print the table; exit 1 when a precision, recall or oracle-error gate fails."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cache", type=Path, default=ROOT / ".axiom" / "corpus")
+    ap.add_argument(
+        "--traces", type=Path, default=TRACES, help="directory of <repo>.json[.gz] runtime traces"
+    )
+    ap.add_argument("--held-out", action="store_true", help="also measure httpx and rich")
     args = ap.parse_args(argv)
     specs = yaml.safe_load((ROOT / "eval" / "corpus.yaml").read_text())["repos"]
     repos = {"axiom": ROOT}
     repos |= {n: checkout(n, specs[n], args.cache.resolve()) for n in EXTERNAL}
 
+    if args.held_out:
+        for name, (url, commit) in HELD_OUT.items():
+            repos[name] = checkout(name, {"url": url, "commit": commit}, args.cache.resolve())
+
     failed = []
-    print(f"{'repo':10}{'edges kind':12}{'edges':>7}{'TP':>7}{'precision':>11}{'recall':>9}")
     for name, root in repos.items():
-        result, sites, errors = measure(root.resolve())
-        for row, (n, tp, precision, recall) in result.items():
-            print(f"{name:10}{row:12}{n:7}{tp:7}{precision:11.3f}{recall:9.3f}")
-        print(f"{name:10}jedi errors: {errors} of {sites} sites")
+        files = (args.traces / f"{name}.json{ext}" for ext in ("", ".gz"))
+        trace = next((f for f in files if f.is_file()), None)
+        result, sites, errors = measure(root.resolve(), trace)
+        show(f"{name}{' (held-out)' if name in HELD_OUT else ''}", result)
+        print(f"{name:16}jedi errors: {errors} of {sites} sites")
         if errors > MAX_JEDI_ERRORS * sites:
             failed.append(f"{name}: jedi raised on {errors}/{sites} sites > {MAX_JEDI_ERRORS:.0%}")
+        if name in HELD_OUT:
+            continue  # reported, never gated: a gate would be something to tune against
+        # an edge that ran is right even where jedi cannot follow (pytest fixtures)
+        key = "proven" if trace else "tp"
         for row, floor in (("exact", MIN_EXACT), ("default", MIN_DEFAULT), ("ref", MIN_REF)):
-            if result[row][2] < floor:
-                failed.append(f"{name}: {row} precision {result[row][2]:.3f} < {floor}")
+            precision = result[row][key] / max(result[row]["edges"], 1)
+            if precision < floor:
+                failed.append(f"{name}: {row} precision {precision:.3f} < {floor}")
         for row, floor in zip(("default", "ref"), MIN_RECALL[name], strict=True):
-            if result[row][3] < floor:
-                failed.append(f"{name}: {row} recall {result[row][3]:.3f} < {floor}")
+            if result[row]["recall"] < floor:
+                failed.append(f"{name}: {row} recall {result[row]['recall']:.3f} < {floor}")
     for line in failed:
         print(f"FAIL {line}", file=sys.stderr)
     return 1 if failed else 0

@@ -29,9 +29,24 @@ def test_oracle_counts_the_sites_jedi_raises_on(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("errors", "code"), [(2, 0), (3, 1)])
-def test_gate_fails_above_two_percent_errors(monkeypatch, capsys, errors, code):
-    rows = {row: (1, 1, 1.0, 1.0) for row in eval_callgraph.ROWS}
+def test_gate_fails_above_two_percent_errors(tmp_path, monkeypatch, capsys, errors, code):
+    row = {"edges": 1, "tp": 1, "truth": 1, "precision": 1.0, "recall": 1.0}
+    rows = dict.fromkeys(eval_callgraph.ROWS, row)
     monkeypatch.setattr(eval_callgraph, "checkout", lambda name, spec, cache: cache)
-    monkeypatch.setattr(eval_callgraph, "measure", lambda root: (rows, 100, errors))
-    assert eval_callgraph.main([]) == code
+    monkeypatch.setattr(eval_callgraph, "measure", lambda root, trace: (rows, 100, errors))
+    assert eval_callgraph.main(["--traces", str(tmp_path)]) == code
     assert f"jedi errors: {errors} of 100 sites" in capsys.readouterr().out
+
+
+def test_runtime_trace_maps_code_objects_to_functions(tmp_path):
+    path = tmp_path / "m.py"
+    path.write_text("def a():\n    pass\n\n@a\ndef b():\n    a()\n")
+    functions = get_parser().parse_file(str(path), source=path.read_text())
+    ids = {f.function_name: f.id for f in functions}
+    trace = tmp_path / "t.json.gz"
+    data = {"calls": [[["m.py", 4, "b", 6], [["m.py", 1, "a"]]]],
+            "direct": [["m.py", 2, "a", "m.py", 4, "b"]]}  # fmt: skip
+    trace.write_bytes(eval_callgraph.gzip.compress(eval_callgraph.json.dumps(data).encode()))
+    seen, ran = eval_callgraph.runtime(tmp_path, functions, trace)
+    assert seen == {(ids["b"], ids["a"])}
+    assert ran == seen | {(ids["a"], ids["b"])}

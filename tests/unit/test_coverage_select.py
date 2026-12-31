@@ -257,3 +257,21 @@ def test_ids_from_another_rootdir_are_refused(recorded):
     out = cov.apply(result, other, "c", [], set(), {}, root=str(recorded), is_test=lambda _: True)
     assert "project root" in out["coverage"]["reason"]
     assert os.path.isfile(recorded / "test_m.py")
+
+
+def test_ids_that_are_not_plain_functions_are_still_selected(tmp_path, capsys):
+    """Doctests and factory-made tests have no `def` of their own name."""
+    files = dict(FILES)
+    files["d.py"] = 'def _op_twice(x):\n    return x * 2\n\n\ndef show():\n    """\n'
+    files[
+        "d.py"
+    ] += '    >>> from m import dispatch\n    >>> dispatch("double", 2)\n    4\n    """\n'
+    files["test_made.py"] = "from m import dispatch\n\n\ndef _make():\n    def check():\n"
+    files["test_made.py"] += '        assert dispatch("double", 1)\n\n    return check\n\n\n'
+    files["test_made.py"] += "test_made = _make()\n"
+    root = make_repo(tmp_path, files)
+    run_tests(root, "--doctest-modules")
+    cli.record_coverage(root, root / ".coverage")
+    edit(root, "y = x * 2", "y = x * 3")
+    res = chosen(against_main(root, capsys))
+    assert {"d.py::d.show", "test_made.py::test_made"} <= set(res)

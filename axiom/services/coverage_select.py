@@ -35,6 +35,7 @@ MAX_DATA_BYTES = 64 * 1024 * 1024
 MAX_SIDECAR_BYTES = 64 * 1024
 MAX_LINE_HITS = 5_000_000  # (line, test) pairs held in memory
 _PHASES = ("setup", "run", "teardown")
+_PLAIN = re.compile(r"[\w.]+")  # a test or doctest name; ids reach command lines
 
 
 class CoverageUnusable(Exception):
@@ -260,9 +261,10 @@ def select(
 
     tests = {t["node_id"]: {**t, "sources": ["static"]} for t in result["tests"]}
     defined = {f.function_name for f in functions}
+    used_to = {f.function_name for file in before for f in old(file)}
     for node in sorted(hit):
         file, *names = node.split("::")
-        if not all(n.isidentifier() for n in names):  # ids reach command lines
+        if not all(_PLAIN.fullmatch(n) for n in names):
             continue
         name = names[-1]
         if node in tests:
@@ -274,7 +276,8 @@ def select(
             for f in now.get(file, [])
             if "::".join(p for p in (file, f.class_name, f.function_name) if p) == node
         ]
-        if not here and (node in ids or name not in defined):
+        gone = node in ids or (name in used_to and name not in defined)
+        if not (Path(root) / file).is_file() or (not here and gone):
             continue  # the test was removed or renamed: pytest could not run it
         tests[node] = {
             "function_id": here[0].id if here else node,

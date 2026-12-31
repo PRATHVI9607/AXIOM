@@ -1360,16 +1360,9 @@ def test_impact(
     unmapped: list[str] = []
     reason: str | None = None
     starts: list[int] = []
-    # a Python file id stands for its module code: whoever imports the file depends on it.
-    # conftest.py is not: its hooks act on the whole session, not on importers
-    modules = {
-        files.rel(m.path): len(functions) + k
-        for k, m in enumerate(reach.modules)
-        if m.language == "python" and PurePosixPath(m.path).name != "conftest.py"
-    }
     own: set[int] = set()  # apart from `hit`: these say nothing about what the walks reach
     for cid in sorted(changed_ids):
-        i = index.get(cid, modules.get(cid))
+        i = index.get(cid)
         if i is None:
             unmapped.append(cid)
             continue

@@ -307,26 +307,6 @@ def test_facts_come_from_the_scan_and_are_cached_privately(tmp_path):
     assert (tmp_path / ".axiom/cache/v1").stat().st_mode & 0o077 == 0
 
 
-def test_a_change_outside_every_function_takes_the_importers_tests(tmp_path):
-    files = {
-        "tests/test_core.py": TESTS,
-        "pkg/other.py": "class P:\n    @property\n    def x(self):\n        return 1\n",
-        "tests/test_other.py": "from pkg.other import P\n\n\ndef test_p():\n    assert P().x\n",
-    }
-    for rel, text in {"pkg/__init__.py": "", "pkg/core.py": CORE, **files}.items():
-        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / rel).write_text(text)
-    functions, graph = load_project(tmp_path)
-    res = select(
-        graph,
-        functions,
-        {"pkg/other.py"},
-        is_test=lambda p: "test_" in p,
-        root=str(tmp_path),
-    )
-    assert [t["name"] for t in res["tests"]] == ["test_p"] and not res["run_all"]
-
-
 def test_javascript_module_code_runs_all(tmp_path):
     files = {
         "src/a.js": "export function lonely(x) { return x }\n",

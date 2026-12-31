@@ -79,8 +79,7 @@ def test_base_sees_what_file_names_cannot(project, after):
     root, post = project
     write_files(root, {"m.py": after})
     r = post({"changed_files": ["m.py"], "base": "HEAD"})
-    # no function says which tests matter: every test that imports the file does
-    assert r.json()["run_all"] is False and _tests(r) == ["test_a", "test_b"]
+    assert r.json()["run_all"] is True and r.json()["unmapped_names"] == ["m.py"]
 
 
 def test_without_base_a_source_change_runs_all(project):

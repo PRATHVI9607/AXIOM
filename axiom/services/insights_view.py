@@ -99,15 +99,41 @@ def present_impact(res: dict[str, Any], root: str | None) -> dict[str, Any]:
     return {**res, "tests": tests}
 
 
-def _module_code(path: str, source: str, functions: list[ParsedFunction]) -> list[str] | None:
-    """The code lines of `source` outside every function; None if it cannot be parsed."""
+# decorators that only wrap the function they sit on: nothing else learns of it
+_INERT = frozenset(
+    [
+        "property",
+        "staticmethod",
+        "classmethod",
+        "functools.cache",
+        "functools.lru_cache",
+        "functools.cached_property",
+        "abc.abstractmethod",
+        "typing.final",
+    ]
+)
+
+
+def _inert(decorator: str, f: ParsedFunction) -> bool:
+    """True for a Python decorator that registers nothing."""
+    head, _, rest = decorator.removeprefix("@").split("(")[0].strip().partition(".")
+    if head == f.function_name and rest in ("setter", "deleter"):
+        return True
+    return ".".join(filter(None, (f.imports.get(head, head), rest))) in _INERT
+
+
+def _module_code(
+    path: str, source: str, functions: list[ParsedFunction], skip: frozenset[int] = frozenset()
+) -> list[str] | None:
+    """The code lines of `source` outside every function, less those in `skip`; None if it
+    cannot be parsed."""
     lines = code_lines(path, source)
     if lines is None:
         return None
     return [
         text
         for n, text in lines.items()
-        if not any(f.start_line <= n <= f.end_line for f in functions)
+        if n not in skip and not any(f.start_line <= n <= f.end_line for f in functions)
     ]
 
 
@@ -153,8 +179,18 @@ def _changed_beyond_functions(
         new = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return True
+    # a new function's inert decorator is part of that function, not a module-level change
+    old_ids = {f.id for f in before}
+    own_lines = frozenset(
+        n
+        for f in now
+        if f.language == "python"
+        and f.id not in old_ids
+        and all(_inert(d, f) for d in f.decorators)
+        for n in range(f.decorator_line or f.start_line, f.start_line)
+    )
     module = _module_code(path, old, before)
-    if module is not None and module == _module_code(path, new, now):
+    if module is not None and module == _module_code(path, new, now, own_lines):
         return False
     return not own_tests or _may_be_imported(path, root)
 

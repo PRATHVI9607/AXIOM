@@ -119,6 +119,23 @@ def test_vanished_function_runs_all(tmp_path, capsys, after):
     assert _impact(tmp_path, capsys, files, {"m.py": after}) == "ALL"
 
 
+@pytest.mark.parametrize(
+    "decorator, runs_all",
+    [("property", False), ("functools.cached_property", False), ("registry.add", True)],
+)
+def test_new_decorated_method(tmp_path, capsys, decorator, runs_all):
+    files = {
+        "registry.py": "def add(f):\n    return f\n",
+        "m.py": "import functools\n\nimport registry\n\n\nclass C:\n    def a(self):\n"
+        "        return 1\n",
+        "tests/test_m.py": "from m import C\n\n\ndef test_a():\n    assert C().a()\n",
+    }
+    new = f"\n    @{decorator}\n    def b(self):\n        return 1\n"
+    after = files["m.py"].replace("return 1", "return self.b") + new
+    out = _impact(tmp_path, capsys, files, {"m.py": after})
+    assert (out == "ALL") is runs_all
+
+
 def test_comment_and_body_changes_stay_selective(tmp_path, capsys):
     files = {"m.py": "# old note\nLIMIT = 1\n\n\ndef a():\n    return LIMIT\n"}
     files["tests/test_m.py"] = PY_TEST

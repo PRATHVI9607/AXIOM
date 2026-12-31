@@ -617,6 +617,22 @@ def start_lab(request, lab_image_name):
         (_LOCK_VIEWS.replace('ch in "-_"', 'ch in "-_./"'), True),  # lets `../` through
         (_LOCK_VIEWS.replace("if ch.isalnum() or ch in", "if ch.isprintable() or ch in"), True),
         (_LOCK_VIEWS.replace("{_sanitize_username(username)}", "{username}"), True),
+        # the name is bound a second time, anywhere in the file
+        *(
+            (_LOCK_VIEWS + "\n" + rebind + "\n", True)
+            for rebind in (
+                "_sanitize_username = lambda s: s",
+                "_sanitize_username = str",
+                "from util import _sanitize_username",
+                "import util as _sanitize_username",
+                "from util import *",
+                "def patch():\n    global _sanitize_username\n    _sanitize_username = str",
+                "for _sanitize_username in HOOKS:\n    pass",
+                "with hooks() as _sanitize_username:\n    pass",
+                "if DEBUG:\n    _sanitize_username = str",
+            )
+        ),
+        (_LOCK_VIEWS + "\nother = _sanitize_username\n", False),  # a read is not a binding
         # the name is redefined, or only a nested function is the filter
         (_LOCK_VIEWS + "\ndef _sanitize_username(username):\n    return username\n", True),
         (

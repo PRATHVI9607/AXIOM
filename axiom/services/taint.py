@@ -6,6 +6,7 @@ import ast
 import functools
 import re
 import textwrap
+from collections import Counter
 
 # Request-flow sinks: reported only when the argument provably derives from a request source
 # (Flask/Django `request`, Express `req`, BaseHTTPRequestHandler); otherwise the signal is dropped.
@@ -495,17 +496,13 @@ def _arg_names(f: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> frozen
 Helper = tuple[list[str], dict[str, set[str]]]  # (positional params, sink kind -> params)
 
 
-def is_char_filter(text: str) -> bool:
-    """Is ``text`` a function that only returns its input cut down to ``[A-Za-z0-9_-]``?
+def _is_char_filter(f: ast.FunctionDef) -> bool:
+    """Does ``f`` only return its input cut down to ``[A-Za-z0-9_-]``?
 
     `return "".join(c for c in s if c.isalnum() or c in "-_")`: the result holds no path,
     shell, SQL or markup metacharacter, so calling it cuts taint.
     """
-    try:
-        body = ast.parse(textwrap.dedent(text)).body
-    except (SyntaxError, ValueError, RecursionError):
-        return False
-    if len(body) != 1 or not isinstance(f := body[0], ast.FunctionDef) or f.decorator_list:
+    if f.decorator_list:
         return False
     stmts = f.body[1:] if ast.get_docstring(f) is not None else f.body
     match stmts:
@@ -525,6 +522,44 @@ def is_char_filter(text: str) -> bool:
                 and _keeps_safe_chars(gen.ifs[0], elt)
             )
     return False
+
+
+def _bound_names(node: ast.AST) -> list[str]:
+    """Names ``node`` itself binds (or declares it will rebind)."""
+    match node:
+        case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
+            return [name]
+        case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name):
+            return [name]
+        case ast.arg(arg=name):
+            return [name]
+        case ast.alias(name=name, asname=asname):  # `*` may rebind anything
+            return [asname or name.split(".")[0]]
+        case ast.Global(names=names):
+            return list(names)
+        case ast.ExceptHandler(name=str(name)) | ast.MatchAs(name=str(name)):
+            return [name]
+        case ast.MatchStar(name=str(name)) | ast.MatchMapping(rest=str(name)):
+            return [name]
+    return []
+
+
+def char_filters(source: str) -> frozenset[str]:
+    """Names of the module ``source`` that can only ever mean a character-filter sanitizer.
+
+    The top-level `def` must be the file's only binding of its name: any assignment, import,
+    `global`, loop or `with` target, parameter or second `def` of it, or a `*` import, and the
+    name is not trusted.
+    """
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return frozenset()
+    found = [f.name for f in tree.body if isinstance(f, ast.FunctionDef) and _is_char_filter(f)]
+    if not found:
+        return frozenset()
+    bound = Counter(name for node in ast.walk(tree) for name in _bound_names(node))
+    return frozenset() if "*" in bound else frozenset(n for n in found if bound[n] == 1)
 
 
 def _keeps_safe_chars(test: ast.expr, char: str) -> bool:
@@ -565,7 +600,7 @@ def wrapper_sinks(
     Covers `def fetch(u): return urlopen(u)` and `FETCH = lambda u: urlopen(u)` (also inside a
     tuple assignment). A bare `lambda` text is the parsed module-level helper ``name``. Callers
     that pass request data in one of those parameters reach the sink themselves.
-    ``clean`` names same-file sanitizers (``is_char_filter``) whose calls cut the flow.
+    ``clean`` names same-file sanitizers (``char_filters``) whose calls cut the flow.
     """
     try:
         tree = ast.parse(textwrap.dedent(text))

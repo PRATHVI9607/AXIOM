@@ -13,7 +13,6 @@ import itertools
 import logging
 import re
 import tokenize
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -38,7 +37,6 @@ from axiom.services.taint import (
     Helper,
     analyze,
     constant_html_writes,
-    is_char_filter,
     wrapper_calls,
     wrapper_helper,
     wrapper_sinks,
@@ -1591,17 +1589,7 @@ class GNNEngine:
         helper_id: dict[tuple[str, str], str] = {}
         for path, idxs in by_file.items():
             helpers: dict[str, Helper] = {}
-            # a sanitizer's name is trusted only when it can mean nothing else in the file
-            defined = Counter(functions[i].function_name for i in idxs)
-            clean = frozenset(
-                name
-                for i in idxs
-                if "isalnum" in (src := functions[i].source_text or "")
-                and (name := functions[i].function_name) == functions[i].qualified_name
-                and defined[name] == 1
-                and name not in functions[i].imports
-                and is_char_filter(src)
-            )
+            clean = frozenset(functions[i].function_name for i in idxs if functions[i].char_filter)
             for i in idxs:
                 fn = functions[i]
                 if dropped[i] and fn.source_text and fn.qualified_name == fn.function_name:

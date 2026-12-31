@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from axiom.core.safe_open import ProjectDir, read_beneath
+from axiom.services.taint import char_filters
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +164,7 @@ class ParsedFunction:
     sql_consts: list[str] = field(default_factory=list)  # module-level SQL string names it uses
     stub_words: int = 0  # times its own name is written in its skipped `@overload` stubs
     public_name: str = ""  # qualified_name with source text reduced to its kind ("" if none)
+    char_filter: bool = False  # Python sanitizer its file cannot rebind (`taint.char_filters`)
 
     def __post_init__(self) -> None:
         if not self.qualified_name:
@@ -192,6 +194,7 @@ class ParsedFunction:
             **({"decorator_line": self.decorator_line} if self.decorator_line else {}),
             **({"stub_words": self.stub_words} if self.stub_words else {}),
             **({"public_name": self.public_name} if self.public_name else {}),
+            **({"char_filter": True} if self.char_filter else {}),
         }
 
     @classmethod
@@ -225,6 +228,7 @@ class ParsedFunction:
             decorator_line=int(d.get("decorator_line", 0)),
             stub_words=int(d.get("stub_words", 0)),
             public_name=d.get("public_name", ""),
+            char_filter=bool(d.get("char_filter", False)),
         )
 
 
@@ -599,6 +603,10 @@ class ASTParser:
                     public_name=u.public_qname if u.public_qname != u.qname else "",
                 )
             )
+        if language == "python" and any(w in source for w in ("isalnum", "isalpha", "isdigit")):
+            filters = char_filters(source)  # needs the whole module: a rebind can be anywhere
+            for f in functions:
+                f.char_filter = f.qualified_name == f.function_name and f.function_name in filters
         return functions
 
     def module_bindings(self, file_path: str, source: str) -> Module:

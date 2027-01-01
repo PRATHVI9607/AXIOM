@@ -57,7 +57,7 @@ Data is matched to functions by process name equal to the file stem, so a script
 | 3:30 | Dashboard → Overview → Security page | The health score, top risks, and for each finding: the signal, a plain-English why, and the risk breakdown. |
 | 5:00 | Graph Explorer → pick a risky function → blast radius | "Here is everything upstream that breaks if this function changes, with the actual call paths." |
 | 6:30 | Security → a finding with a verified patch → diff | "The fix is a minimal AST edit. It only counts as *verified* if it compiles, removes the pattern and leaves everything else identical." |
-| 7:30 | Insights → Dead code, Call cycles (with "cut here"), Hotspots, Duplicates | "Beyond security: what's safe to delete, which cycles to break and where, and which functions are risky because everything depends on them." |
+| 7:30 | Insights → Dead code, Call cycles (with "cut here"), Hotspots, Duplicates | "Beyond security: what nothing uses any more, which cycles to break and where, and which functions are risky because everything depends on them." |
 | 8:30 | VS Code with the extension installed | Inline risk markers, the sidebar risk view and blast radius on the current function. |
 | 9:15 | `axiom check . --base origin/main` / the GitHub Action | "In CI it scans only what the PR changed and fails only on high or critical findings." |
 | 9:45 | Close | "Measured, not claimed: every documented vulnerability found in the five vulnerable apps we tune on, and nothing at the gate on three clean popular repos. On real CVEs we still miss most, and the README says so." |
@@ -107,8 +107,8 @@ before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profil
 - **Known misses:** injection stored in a database and used later, DOM XSS where the URL value
   is read in a different function from the one writing the HTML,
   and `.h` files are parsed as C++.
-- **Graph-based features** (blast radius, dead code) use name-based call resolution without type
-  inference. Treat them as strong estimates, not proofs.
+- **Graph-based features** (blast radius, dead code) follow types, values and names as far as static
+  analysis can. Treat them as strong estimates, not proofs: README, "Measured accuracy".
 - **"Risk" is a calibrated score from weighted signals,** not a trained model's probability.
 
 ## Likely questions

@@ -1994,7 +1994,7 @@ def render_insights(data: dict[str, Any], root: Path, n_funcs: int, only: set[st
         rows = [_dead_text(d) for d in data["dead"]]
         rows += [
             f"dead file: {f['file_path']} — every function in it is unused and nothing imports it; "
-            "safe to delete the file."
+            "check, then delete the file."
             for f in data["dead_files"]
         ]
         lines += _section("dead", rows)

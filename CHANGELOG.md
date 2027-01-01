@@ -15,7 +15,19 @@
 - As `may` edges: overrides in subclasses of any typed receiver, and the methods a library can call
   back on an object of yours (`TextWrapper.fill` running your `_wrap_chunks`).
 
+- **JavaScript and TypeScript calls are followed through values**: `require` and `import` across
+  modules and workspace packages, `module.exports`, prototypes, classes, mixins, callbacks and
+  computed keys. On two held-out projects the graph finds 55% of the calls their tests make (9%
+  before), and 95% of the calls it lists were seen to happen (87% before). The goal of 90% recall is
+  not reached. Hosted or local, it reads only files inside the scanned project.
+
 ### Changed
+- **Dead code reads Python names by Python's scoping rules.** A local variable, `json.load` or
+  `self.close` of an unrelated class no longer keeps your function of the same name alive; unused
+  properties are reported; and a base class imported from your own project or the standard library
+  no longer makes its methods doubtful. @@ORPHANS@@
+- A JavaScript edit follows the values of the whole JavaScript program again: 0.4 s in a project of
+  600 functions, 3.4 s in one of 7,000.
 - Saving a file in the editor now answers with updated risk and blast radius from an incremental
   rebuild (`POST /api/v1/analyze/save`); the snapshot is written once saves pause. On Django
   (33,000 functions) half of the saves answer within 1.1 s and 95% within 3.1 s; the slow ones
@@ -33,6 +45,9 @@
   that no name spells; a runtime trace judges those.
 
 ### Fixed
+- Dead code no longer lists methods found by a built name (`getattr(self, f"visit_{kind}")`),
+  `_repr_html_`-style hooks, `(function name() {})()` and C macros, and a `#` inside a string no longer
+  hides the call after it.
 - **The API answered before it had saved.** The session committed after the response was sent, so a
   client could get a 404 for the project it had just created, and a failed commit was still answered
   as "created".

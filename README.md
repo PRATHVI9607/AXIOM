@@ -63,7 +63,7 @@ Find code that is unused, tangled or duplicated, and which tests a change affect
 
 ```bash
 axiom insights .                      # dead code, call cycles, hotspots, unstable modules, duplicates
-axiom deadcode . --min-confidence high  # only what is safe to delete
+axiom deadcode . --min-confidence high  # only what nothing reaches or names
 axiom impact . --base origin/main --format pytest --fail-safe   # tests to run for this change ("ALL" if unsure)
 axiom search "where do we charge a card" --path .   # find functions by description (eval/embed/README.md)
 ```
@@ -75,7 +75,7 @@ Every section opens with what it is and what to do:
   Files that depend on each other in a loop, so a change in one can break all of them. Cut one edge to break the loop.
   cycle: a.py → b.py → a.py. Cut b.py → a.py: Move run out of a.py (or invert via a callback/interface) so b.py no longer calls it; current callers: helper
 == Dead code ==
-  dead (high): _old_parse in b.py:10 — nothing calls it; safe to delete.
+  dead candidate (high): _old_parse in b.py:10 — nothing mentions it anywhere; check, then delete.
 ```
 
 `--format json|sarif` for tooling (SARIF results are level `note`). `axiom check --base REF` also prints report-only notes for dead code, cycles and duplicates in the changed files (gating covers changed lines only: functions or module statements); they never change the exit code. The same data is served at `/api/v1/insights/{project_id}` and shown on the dashboard's Insights page. Tests and example code are skipped unless you pass `--include-tests`.

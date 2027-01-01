@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.0.2 — 2027-01-01
+
+### Fixed
+- With auth on, password login (`/auth/local`, the dashboard sign-in page) was unusable: nothing
+  created a user with a password. Added `axiom user add`, `axiom user add --reset-password` and
+  `axiom user list`; the password comes from a prompt or `--password-stdin`, never argv or env.
+  See PRODUCTION.md for the first admin.
+
 ## 3.0.1 — 2027-01-01
 
 ### Fixed
@@ -9,7 +17,6 @@
   now count: edited tracked files by their changed lines, new, filtered or unreadable files as a
   whole, and a deleted source file makes impact run every test. Uncommitted edits outside the
   project (a sibling project in a shared checkout) still never count.
-- With auth on, password login was unusable: no command created a user with a password. Added `axiom user add` / `user list`.
 
 ## 3.0.0 — 2027-01-01
 

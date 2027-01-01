@@ -311,7 +311,8 @@ def _is_private(fn: ParsedFunction, here: str) -> bool:
 
 # a literal holding "{" is left in: it may be an f-string that calls something
 _STRING = re.compile(r'"(?:\\.|[^"\\\n{])*"|\'(?:\\.|[^\'\\\n{])*\'')
-_TOKEN = re.compile(r"\.?[A-Za-z_$][\w$]*")  # a leading dot marks an attribute: `x.name`
+# a leading dot marks an attribute (`x.name`); one character class first lets the engine skip ahead
+_TOKEN = re.compile(r"[.A-Za-z_$][\w$]*")
 _SELF_GETATTR = re.compile(r"getattr\(\s*(?:self|cls)\b")
 # where a name can be spelled without being code: templates, config, docs
 _TEXT_SUFFIXES = (

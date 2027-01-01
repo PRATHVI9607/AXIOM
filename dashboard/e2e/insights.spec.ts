@@ -15,7 +15,7 @@ test("dead code: confidence filter, groups, collapse, unused imports and dead fi
   await mockBackend(page);
   await page.goto("/insights");
   await page.getByRole("tab", { name: "Dead code" }).click();
-  await expect(page.getByTestId("explainer")).toContainText("nothing uses");
+  await expect(page.getByTestId("explainer")).toContainText("appear unused");
   await expect(page.getByTestId("dead-group")).toHaveCount(2);
   await expect(page.getByText("render_page")).toHaveCount(0); // low hidden at default "medium"
   await page.getByRole("button", { name: "low", exact: true }).click();

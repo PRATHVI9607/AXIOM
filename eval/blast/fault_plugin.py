@@ -37,7 +37,7 @@ def name_of(code: CodeType) -> str:
     """ "<path>:<first line>", or "" for code outside the project."""
     if code not in names:
         path = os.path.realpath(code.co_filename)
-        inside = path.startswith(ROOT)
+        inside = path.startswith(ROOT) and not code.co_filename.startswith("<")
         names[code] = f"{path[len(ROOT):]}:{code.co_firstlineno}" if inside else ""
     return names[code]
 
@@ -116,7 +116,9 @@ def pytest_runtest_protocol(item: pytest.Item):  # type: ignore[no-untyped-def]
         return (yield)
     finally:
         if not TARGET:
-            runs[item.nodeid] = now
+            # a node id is relative to pytest's root directory, which need not be ours
+            path = os.path.relpath(os.path.realpath(item.path), ROOT)
+            runs[f"{path}::{item.nodeid.partition('::')[2]}"] = now
         now = None
 
 

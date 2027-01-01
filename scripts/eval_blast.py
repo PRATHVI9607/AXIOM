@@ -35,7 +35,16 @@ def run_pytest(a: argparse.Namespace, out: Path, tests: list[str], target: str =
         **os.environ, "PYTHONPATH": str(HERE), "BLAST_ROOT": str(a.repo), "BLAST_OUT": str(out),
         "BLAST_TARGET": target, "PYTHONDONTWRITEBYTECODE": "1", "HOME": str(out.parent),
     }  # fmt: skip
-    cmd = [str(a.python), "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:randomly"]
+    cmd = [
+        str(a.python),
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        f"cache_dir={out.parent}",
+        "-p",
+        "no:randomly",
+    ]
     cmd += ["-p", "fault_plugin", "--continue-on-collection-errors", *a.pytest_arg, *tests]
     limit = TEST_TIMEOUT if target else 900
     try:

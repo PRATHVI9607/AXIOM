@@ -76,7 +76,9 @@ def test_callback():
 
 
 def _run(tmp_path, target=""):
-    write_files(tmp_path, {"app.py": APP, "tests/test_app.py": TESTS})
+    write_files(
+        tmp_path, {"app.py": APP, "tests/test_app.py": TESTS, "tests/pytest.ini": "[pytest]\n"}
+    )
     out = tmp_path / "out.json"
     env = {
         **os.environ, "PYTHONPATH": f"{ROOT / 'eval' / 'blast'}:{tmp_path}",

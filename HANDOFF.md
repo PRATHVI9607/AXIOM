@@ -103,6 +103,12 @@ Postgres: start `postgres:16` with a database whose name contains `test`, then r
 - Rejected for the blast radius, because precision fell more than recall rose: following generators
   to where they are consumed (+0.02, −0.05) and following guessed edges (+0.015, −0.018).
 
+- Rejected too: not following calls inside a broad `try`/`except`. On eight development projects it
+  moved precision from 0.588 to 0.589 and recall from 0.875 to 0.871.
+- About 60% of the "wrong" callers on six development projects were above the target in other tests
+  of the same half: they do depend on it, but did not fail in the 12 tests used per target. Observed
+  precision is a lower bound, and a large part of the gap is the measure, not the graph.
+
 ## Known limits
 - A JavaScript edit follows the whole JavaScript program again: 3.4 s in a project of 7,000 functions.
 - An editor save that meets the snapshot being written is slow: Django p95 is 3.1 s, p50 1.1 s.
@@ -126,7 +132,8 @@ None.
 - Timing tests are sensitive to machine load.
 
 ## Next session: first 3 steps
-1. Blast radius precision (about 0.5): many listed callers catch the failure. Reading `try`/`except`
-   around the call could tell "calls it" from "fails with it".
+1. Blast radius: recall with a recording is 0.69 on held-out projects. Callers that neither the source
+   nor the recorded tests show are what is missing. Decide whether the protocol should use more than
+   12 tests per target, in writing and before any held-out run.
 2. JavaScript and TypeScript recall (0.55) is the next weakest: immer-style proxies and plugin tables.
 3. Ask the owner when to finish the calibration branch.

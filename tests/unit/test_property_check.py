@@ -1,11 +1,18 @@
 # Property check: methods, coroutines, explicit skip reasons, and no vacuous or forged passes.
 from __future__ import annotations
 
+import sys
+import tempfile
+
 import pytest
 
 from axiom.core import sandbox
 from axiom.core.config import get_settings
 from axiom.services import property_check
+
+pytestmark = pytest.mark.skipif(
+    not sandbox.available(), reason="property checks run only under Landlock"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -151,7 +158,6 @@ def test_frame_walking_is_not_run(expr):
     assert check(code, code, "f").startswith("skipped: ")
 
 
-@pytest.mark.skipif(not sandbox.available(), reason="Landlock is not available on this kernel")
 def test_child_cannot_read_outside_the_sandbox(tmp_path):
     secret = tmp_path / "secret"
     secret.write_text("s3cret")
@@ -254,3 +260,102 @@ def test_stubbed_exception_class_can_be_caught():
     )
     assert check(orig, orig.replace("return 2", "return 3"), "f").startswith("failed")
     assert check(orig, orig, "f") == "passed"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # review: the event loop's self-pipe type opens real sockets (D-Bus, local TCP)
+        "    loop = asyncio.gather().get_loop()\n    return type(loop._ssock)(1, 1).fileno()\n",
+        "    return x._private\n",
+        # submodule imports bound the real package under a name the checks did not know
+        "    import asyncio.events\n    return asyncio.events.os.getpid()\n",
+        "    j = 0\n    import json as j\n    return j.codecs.sys.modules\n",
+        "    from json import codecs\n    return codecs.open\n",
+        # class patterns read attributes without an Attribute node
+        "    match asyncio.sleep:\n        case object(__globals__=g):\n            return len(g)\n",
+    ],
+    ids=[
+        "loop-socket",
+        "private",
+        "submodule",
+        "local-alias",
+        "local-from",
+        "match",
+    ],
+)
+def test_escape_routes_are_not_run(body):
+    code = f"import asyncio\n\n\nasync def f(x: int):\n{body}"
+    out = check(code, code, "f")
+    assert out.startswith("skipped: function uses reflection"), out
+
+
+@pytest.mark.parametrize(
+    "line", ["from asyncio.subprocess import os", "from json.decoder import re"]
+)
+def test_submodule_member_is_a_stub(line):
+    name = line.split()[-1]
+    orig = f"def f(x: int):\n    {line}\n    return 0\n"
+    assert check(
+        orig, orig.replace("return 0", f"return int('<stub' in repr({name}))"), "f"
+    ).startswith("failed")
+
+
+def test_submodule_import_gets_a_stub():
+    """Regression: `import json.decoder` at module level bound the real json package."""
+    orig = "import json.decoder\n\n\ndef f(x: int):\n    return 0\n"
+    patched = orig.replace("return 0", "return int('<stub' in repr(json))")
+    assert check(orig, patched, "f").startswith("failed")
+
+
+def test_not_run_without_landlock(monkeypatch):
+    """Regression: resource limits alone do not stop sockets."""
+    monkeypatch.setattr(sandbox, "available", lambda: False)
+    assert check(CORO, CORO, "f") == "skipped: no Landlock"
+
+
+def test_runner_refuses_sockets_and_signals_without_landlock():
+    """Older Landlock ABIs leave UNIX sockets and UDP open, so the runner blocks them itself."""
+    code = property_check._GUARD + (
+        "import socket, os\n"
+        "for f in (lambda: socket.socket(socket.AF_UNIX).connect('/nonexistent'),\n"
+        "          lambda: os.kill(os.getpid(), 0)):\n"
+        "    try:\n        f()\n        print('allowed')\n"
+        "    except PermissionError:\n        print('blocked')\n"
+    )
+    with tempfile.TemporaryDirectory() as d:
+        r = property_check._spawn([sys.executable, "-I", "-S", "-B", "-c", code], "", d)
+    assert r.stdout.split() == ["blocked", "blocked"], r.stderr
+
+
+QUERY = 'def f(cur, x: str):\n    return cur.execute(f"SELECT * FROM t WHERE id={x}")\n'
+
+
+def test_dropping_the_filter_and_its_input_fails():
+    """Regression: a patch that ran a constant query instead was verified."""
+    gone = 'def f(cur, x: str):\n    return cur.execute("SELECT * FROM t")\n'
+    assert check(QUERY, gone, "f").startswith("failed")
+    bound = 'def f(cur, x: str):\n    return cur.execute("SELECT * FROM t WHERE id=?", (x,))\n'
+    assert check(QUERY, bound, "f") == "skipped: every generated input reaches a sink"
+
+
+def test_route_input_must_still_reach_the_sink():
+    gone = LAB_FIX.replace("(name,))", "())")
+    assert gone != LAB_FIX
+    assert check(LAB, gone, "lab").startswith("failed")
+    assert check(LAB, LAB_FIX, "lab") == "passed"
+
+
+def test_replacing_the_sink_cannot_be_verified():
+    orig = (
+        "import os\n\n\ndef f(x: str):\n    if not x:\n        return 0\n    return os.system(x)\n"
+    )
+    patched = orig.replace("os.system(x)", "subprocess.run([x])")
+    patched = "import subprocess\n" + patched
+    assert check(orig, patched, "f").startswith("skipped: the patch no longer calls the sink")
+
+
+def test_never_reaching_the_sink_is_not_a_pass():
+    """Regression: a route whose branch no input took "passed" with its sink never compared."""
+    code = "import os\n\n\ndef f(x: int):\n    if x * 2 == 7:\n        os.system(x)\n    return 1\n"
+    assert check(code, code, "f") == "skipped: no generated input reaches the sink"

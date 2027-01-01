@@ -27,7 +27,7 @@ TIMEOUT_S = 5.0
 _warned_missing = False
 EXAMPLES = 50
 _NAMES = {
-    "asyncio": "sleep gather",
+    "asyncio": "sleep",  # not gather: its future leads to the loop and its sockets
     "re": "match search fullmatch sub subn split findall finditer escape compile "
     "IGNORECASE I MULTILINE M DOTALL S VERBOSE X ASCII A",
     "json": "dumps loads",
@@ -85,13 +85,26 @@ _MODULE_NAMES = {"__name__", "__file__", "__doc__", "__package__", "__spec__", "
 _SIMPLE = {"int": "int", "str": "str", "bool": "bool", "float": "float"}
 _LIST_STR = {"list[str]", "List[str]"}
 
+# Defence in depth for Landlock ABIs that leave UNIX sockets, UDP or signals open.
+_GUARD = r"""
+import sys
+_NO = frozenset(("socket.connect", "socket.bind", "socket.sendto", "socket.sendmsg", "os.kill",
+    "os.killpg", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "subprocess.Popen",
+    "signal.pidfd_send_signal"))
+def _refuse(event, args, no=_NO):
+    if event in no:
+        raise PermissionError(event + " is not allowed here")
+sys.addaudithook(_refuse)
+"""
+
 # Runs inside `python -I -S -B`: reads a JSON job on stdin, prints "passed", "failed: <why>" or
 # "skipped: <why>". Everything outside SAFE_MODULES is a recording stub: nothing real is called.
 _RUNNER = r"""
-import asyncio, copy, inspect, json, re, sys, zlib
+import ast, asyncio, copy, inspect, json, re, sys, zlib
 job = json.load(sys.stdin)
 sys.path[:0] = job["path"]  # -S drops site-packages
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
+#GUARD
 import builtins as _b
 _real_import = _b.__import__
 SINK = re.compile(
@@ -101,10 +114,14 @@ SINK = re.compile(
 READS = re.compile(r"\.(get|getlist|get_json|read|getvalue|recv)\(")
 ENVELOPES = ("args", "form", "values", "cookies", "headers", "files", "json", "GET", "POST")
 class Sink(BaseException):  # not an Exception: the analysed code's handlers do not swallow it
-    pass
+    pass  # args: (sink name, its arguments)
 errors = {}
-world = {"pool": [""], "trace": [], "reached": False}
+world = {"pool": [""], "trace": [], "reached": False, "keys": {}, "mark": (None, "")}
 def pick(key):
+    key = re.sub(r"\.get\(('[^']*')(?:, [^()]*)?\)$", r"[\1]", key)  # .get("a") reads ["a"]
+    world["keys"][key] = None
+    if key == world["mark"][0]:
+        return world["mark"][1]
     pool = world["pool"]
     return pool[zlib.crc32(key.encode()) % len(pool)]
 def show(args, kwargs):
@@ -125,7 +142,7 @@ class Stub:
         world["trace"].append(path)
         if SINK.search(self._n):
             world["reached"] = True
-            raise Sink()
+            raise Sink(self._n.rpartition(".")[2], show(args, kwargs))
         leaf = self._n.rpartition(".")[2]
         if leaf in ("get", "getlist", "get_json", "read", "getvalue", "input", "recv"):
             kind = self._n.split(".")[-2:-1]
@@ -176,7 +193,8 @@ class Stub:
         yield from ()
         return self
 def _guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
-    if not level and name.split(".")[0] in job["modules"]:
+    # exact names only: a submodule would bind the real parent package, unchecked
+    if not level and name in job["modules"]:
         return _real_import(name, globals, locals, fromlist, level)
     return Stub(name if fromlist else name.split(".")[0])
 def _env(stubbed):  # the analysed code sees only allowlisted builtins, stubs and a guarded import
@@ -209,22 +227,44 @@ def state(obj, cls):  # what a method may leave behind besides its result
             if not k.startswith("__") and not callable(v)
             and not isinstance(v, (staticmethod, classmethod))}
     return repr((data, None if obj is None else vars(obj)))
-def run(v, args, pool):
-    world.update(pool=pool, trace=[], reached=False)
+def run(v, args, pool, mark=(None, "")):
+    world.update(pool=pool, trace=[], reached=False, keys={}, mark=mark)
     args = copy.deepcopy(args)  # one version's mutations must not reach the other
     args = [Stub(n) if t == "object" else a for n, t, a in zip(job["params"], job["types"], args)]
-    obj = cls = None
+    obj = cls = sink = None
     try:
         f, obj, cls = target(load(v))
         r = f(*args)
         out = ("ok", asyncio.run(r) if inspect.iscoroutine(r) else r)
-    except Sink:
-        out = ("sink",)
+    except Sink as e:
+        out, sink = ("sink",), e.args
     except Exception as e:
         out = ("err", type(e).__name__)
-    return world["reached"], out, repr((out, args, state(obj, cls), world["trace"])), world["trace"]
+    text = repr((out, args, state(obj, cls), world["trace"]))
+    return sink if sink else world["reached"], out, text, world["trace"]
 def does_something(reached, out, trace):  # beyond reading its input
-    return reached or out != ("ok", None) or any(not READS.search(t) for t in trace)
+    return bool(reached) or out != ("ok", None) or any(not READS.search(t) for t in trace)
+called, fed = {"orig": set(), "patched": set()}, {"orig": set(), "patched": set()}
+def follow(args, pool):
+    # Mark one input at a time and see whether it still arrives in the sink's arguments.
+    # shortcut: presence only, so a dropped SQL filter that still binds the value goes unseen;
+    # compare the statement's clauses when that matters.
+    run("orig", args, pool)
+    inputs = [i for i, t in enumerate(job["types"]) if t in ("str", "int", "list[str]")]
+    for source in inputs + list(world["keys"])[:20]:
+        a, mark, value = list(args), (None, ""), f"zq{len(str(source))}qz"
+        if isinstance(source, str):  # a value read from an outside object
+            mark = (source, value)
+        elif job["types"][source] == "int":
+            a[source], value = 7351900 + source, str(7351900 + source)
+        else:
+            a[source] = [value] if job["types"][source] == "list[str]" else value
+        for v in ("orig", "patched"):
+            sink = run(v, tuple(a), pool, mark)[0]
+            if isinstance(sink, tuple):
+                called[v].add(sink[0])
+                if value in sink[1]:
+                    fed[v].add((sink[0], source))
 seen = {"returned": 0, "benign": 0, "sunk": 0, "alive": 0, "unstable": 0}
 @settings(max_examples=job["n"], deadline=None, database=None, derandomize=True)
 @given(st.tuples(*[S[t] for t in job["types"]]), st.lists(WORDS, min_size=8, max_size=8))
@@ -234,6 +274,11 @@ def check(args, pool):
     if sunk:  # not a benign input: the patch is meant to change what happens here
         seen["sunk"] += 1
         seen["alive"] += does_something(reached, pout, trace)
+        called["orig"].add(sunk[0])
+        if isinstance(reached, tuple):
+            called["patched"].add(reached[0])
+        if seen["sunk"] <= 5:  # a few paths are enough; each one costs a run per input
+            follow(args, pool)
         return
     seen["benign"] += 1
     if re.search(r" at 0x[0-9a-fA-F]+>", a + b):
@@ -242,6 +287,14 @@ def check(args, pool):
     assert not reached and a == b, f"{args!r} {pool[:3]!r}: {a} != {b}"
     if out[0] == "ok":
         seen["returned"] += 1
+# every constant of the code in every slot, so that `request.method == "POST"` is taken
+PLAIN = {"int": 0, "bool": True, "float": 0.0, "object": None}
+for word in job["words"][:30]:
+    args = tuple(PLAIN[t] if t in PLAIN else [word] if t == "list[str]" else word
+                 for t in job["types"])
+    check = example(args, [word] * 8)(check)
+has_sink = any(isinstance(n, ast.Call) and SINK.search(ast.unparse(n.func))
+               for n in ast.walk(ast.parse(job["orig"]["source"])))
 def say(verdict):
     print(job["token"] + " " + verdict)
 try:
@@ -252,20 +305,30 @@ except (Exception, Sink) as e:
     sys.exit()
 try:
     check()
+    gone = sorted(called["orig"] - called["patched"])
+    lost = [f[0] for f in fed["orig"] - fed["patched"] if f[0] not in gone]
     if seen["sunk"] and not seen["alive"]:
         say("failed: patched code does nothing where the original reached a sink")
+    elif lost:
+        say(f"failed: an input no longer reaches {min(lost)}")
+    elif gone:
+        say(f"skipped: the patch no longer calls the sink {gone[0]}, its input is not followed")
     elif not seen["benign"]:
         say("skipped: every generated input reaches a sink")
     elif seen["unstable"]:
         say("skipped: result has no stable value (object address)")
     elif not seen["returned"]:
         say("skipped: every benign input raised")
+    elif has_sink and not seen["sunk"]:
+        say("skipped: no generated input reaches the sink")
+    elif seen["sunk"] and not fed["orig"]:
+        say("skipped: no input is seen reaching the sink")
     else:
         say("passed")
 except (AssertionError, ExceptionGroup) as e:  # several distinct counterexamples -> a group
     first = e.exceptions[0] if isinstance(e, ExceptionGroup) else e
     say("failed: " + " ".join(str(first).split())[:600])
-"""
+""".replace("#GUARD", _GUARD)
 
 
 def param_types(fn: _Function, skip: int = 0) -> list[str] | None:
@@ -304,7 +367,8 @@ def is_safe(fn: _Function, imports: Sequence[ast.Import | ast.ImportFrom]) -> bo
     """Conservative: nothing in ``fn`` can reach a real object outside the allowlist. Other
     imports and module globals are stubs at run time, so they need no check here."""
     modules: dict[str, str] = {}  # local alias -> dotted name of a really imported module
-    for imp in imports:
+    local = [n for n in ast.walk(fn) if isinstance(n, ast.Import | ast.ImportFrom)]
+    for imp in [*imports, *local]:
         if isinstance(imp, ast.ImportFrom):
             if (
                 not imp.level
@@ -313,10 +377,14 @@ def is_safe(fn: _Function, imports: Sequence[ast.Import | ast.ImportFrom]) -> bo
             ):
                 return False
             continue
-        modules |= {a.asname or a.name: a.name for a in imp.names if a.name in SAFE_MODULES}
+        for a in imp.names:  # any other module, submodules included, is a stub
+            alias = a.asname or a.name
+            if a.name in SAFE_MODULES and modules.setdefault(alias, a.name) != a.name:
+                return False
     bases = {id(n.value) for n in ast.walk(fn) if isinstance(n, ast.Attribute)}
     for node in ast.walk(fn):
-        if isinstance(node, (ast.Global, ast.Nonlocal, ast.Yield, ast.YieldFrom)):
+        # MatchClass reads attributes by keyword, without an Attribute node
+        if isinstance(node, ast.Global | ast.Nonlocal | ast.Yield | ast.YieldFrom | ast.MatchClass):
             return False
         if isinstance(node, ast.Name):
             if node.id.startswith("__") or node.id in _REFLECTION:
@@ -324,7 +392,7 @@ def is_safe(fn: _Function, imports: Sequence[ast.Import | ast.ImportFrom]) -> bo
             if node.id in modules and id(node) not in bases:
                 return False  # a bare module object could be walked or passed around
         if isinstance(node, ast.Attribute):
-            if node.attr.startswith(("__", *_FRAME_ATTRS)):
+            if node.attr.startswith(("_", *_FRAME_ATTRS)):
                 return False
             if node.attr in ("format", "format_map") and not (
                 isinstance(node.value, ast.Constant) and "__" not in str(node.value.value)
@@ -531,12 +599,10 @@ def _spawn(args: list[str], stdin: str, cwd: str) -> subprocess.CompletedProcess
 
 
 def _run_confined(code: str, stdin: str) -> subprocess.CompletedProcess[str]:
-    """``code`` in a fresh interpreter, under Landlock too (no file or network access) if able."""
+    """``code`` in a fresh interpreter under Landlock; SandboxError (an OSError) without it."""
     with tempfile.TemporaryDirectory() as tmp:
         cwd = str(Path(tmp).resolve())
         argv = [sys.executable, "-I", "-S", "-B", "-c", code]
-        if not sandbox.available():
-            return _spawn(argv, stdin, cwd)
         read = [Path(cwd), *{Path(p).resolve() for p in _site_packages()}]
         return sandbox.run_sandboxed(lambda: _spawn(argv, stdin, cwd), read=read)
 
@@ -575,6 +641,8 @@ def check(orig_code: str, patched_code: str, name: str) -> str:
         return "skipped: the patch changes the signature"
     if new := unbound_names(patched_code, name) - unbound_names(orig_code, name):
         return f"failed: patched code uses undefined name {', '.join(sorted(new))}"
+    if not sandbox.available():  # resource limits alone do not stop sockets or file reads
+        return "skipped: no Landlock"
     token = secrets.token_hex(16)  # a payload that escapes cannot forge this job's result line
     job = json.dumps(
         {

@@ -7,10 +7,14 @@ import time
 import httpx
 import pytest
 
+from axiom.core import sandbox
 from axiom.core.config import get_settings
 from axiom.services import llm_patch, patch_service, property_check
 from axiom.services.patch_service import PatchGenerator
 
+needs_landlock = pytest.mark.skipif(
+    not sandbox.available(), reason="property checks run only under Landlock"
+)
 CODE = "import subprocess\n\n\ndef run(c):\n    subprocess.run(c + ' x', shell=True, check=False)\n    return 1\n\n\ndef other():\n    return 2\n"
 CODE_OS = (
     "import os\n\n\ndef run(c):\n    os.system(c)\n    return 1\n\n\ndef other():\n    return 2\n"
@@ -197,12 +201,14 @@ def test_default_candidates_are_template(env):
 SAFE_A = "def f(x: int) -> int:\n    return x + 1\n"
 
 
+@needs_landlock
 def test_property_equivalent_passes():
     assert (
         property_check.check(SAFE_A, "def f(x: int) -> int:\n    return 1 + x\n", "f") == "passed"
     )
 
 
+@needs_landlock
 def test_property_behaviour_change_fails():
     assert property_check.check(
         SAFE_A, "def f(x: int) -> int:\n    return x + 2\n", "f"
@@ -366,6 +372,7 @@ def test_property_check_result_needs_the_job_token(monkeypatch, tmp_path):
     assert property_check.check(code, code, "f").startswith("skipped: ")
 
 
+@needs_landlock
 def test_property_check_multiple_counterexamples_fail():
     """Regression: hypothesis raises an ExceptionGroup for several distinct failures."""
     orig = "def f(x: int):\n    if x > 0:\n        return 1\n    return 0\n"
@@ -446,6 +453,7 @@ def test_llm_candidate_says_why_it_rejected(env, monkeypatch, reply, reason):
     assert cand is None and why.startswith(reason)
 
 
+@needs_landlock
 def test_llm_verified_needs_the_property_check(env, monkeypatch):
     """A security fix changes behaviour only on inputs that reach the sink."""
     code = (
@@ -572,6 +580,7 @@ def test_llm_repairs_only_once(env, monkeypatch):
     assert cand is None and why == "gate pattern_removed" and len(seen) == 2
 
 
+@needs_landlock
 def test_llm_repair_gets_the_counterexample(env, monkeypatch):
     env(**LLM, AXIOM_PROPERTY_CHECKS="1")
     code = (

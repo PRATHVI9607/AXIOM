@@ -137,7 +137,7 @@ Targets are not reached for CVE detection, call-graph recall, code-search R@10, 
 find a given CVE.
 
 <!-- accuracy:start (scripts/eval_all.py) -->
-Of 38 metrics: 9 PASS, 21 not reached, 5 not proven, 2 unreviewed, 1 unmeasured.
+Of 38 metrics: 9 PASS, 20 not reached, 3 not proven, 2 unreviewed, 4 unmeasured.
 
 | Metric | Value | 95% CI | n | Target | Result | Note |
 |---|---|---|---|---|---|---|
@@ -151,14 +151,14 @@ Of 38 metrics: 9 PASS, 21 not reached, 5 not proven, 2 unreviewed, 1 unmeasured.
 | test selection: commits with no missed test (static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 85% of the suite |
 | test selection: commits with no missed test (coverage+static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 85% of the suite |
 | test selection: commits with no missed test (coverage+static, listed only) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 83% of the suite |
-| dead code precision, high | 1.000 | 0.207-1.000 | 1 | 0.9 | not proven | 1 flagged, 0 ambiguous; 1.00 if ambiguous counts as wrong |
-| dead code precision, medium | 0.000 | 0.000-0.434 | 5 | 0.9 | not reached | 21 flagged, 16 ambiguous; 0.00 if ambiguous counts as wrong |
-| dead code precision, low | 0.009 | 0.000-0.059 | 106 | 0.9 | not reached | 117 flagged, 11 ambiguous; 0.01 if ambiguous counts as wrong |
-| dead code recall, pinned repos (all bands) | 1.000 | 0.342-1.000 | 2 | 0.9 | not proven | click, requests, flask: coverage + reference oracle |
-| dead code recall on directly-unreferenced deletions (high+medium) | 0.480 | 0.182-0.812 | 25 | 0.9 | not reached | truth filtered to names nothing mentions, AXIOM's own signal |
-| dead code recall on directly-unreferenced deletions (high+medium), held-out repos | 0.611 | 0.250-0.917 | 18 | 0.9 | not reached | truth filtered to names nothing mentions, AXIOM's own signal |
-| dead code recall on declared dead-code removals (high+medium) | 0.267 | 0.109-1.000 | 15 | 0.9 | not reached | commit message says unused/dead; no reference filter |
-| dead code recall on declared dead-code removals (high+medium), held-out repos | 0.600 | 0.231-1.000 | 5 | 0.9 | not reached | commit message says unused/dead; no reference filter |
+| dead code precision, high | - | - | 0 | 0.9 | unmeasured | 0 flagged, 0 ambiguous |
+| dead code precision, medium | - | - | 0 | 0.9 | unmeasured | 0 flagged, 0 ambiguous |
+| dead code precision, low | 0.000 | 0.000-0.243 | 12 | 0.9 | not reached | 12 flagged, 0 ambiguous; 0.00 if ambiguous counts as wrong |
+| dead code recall, coverage snapshots (all bands) | - | - | 0 | 0.9 | unmeasured | packaging, structlog, prompt_toolkit: coverage + reference oracle |
+| dead code recall on directly-unreferenced deletions (high+medium) | 0.000 | 0.000-0.161 | 20 | 0.9 | not reached | truth filtered to names nothing mentions, AXIOM's own signal |
+| dead code recall on directly-unreferenced deletions (high+medium), held-out repos | 0.000 | 0.000-0.161 | 20 | 0.9 | not reached | truth filtered to names nothing mentions, AXIOM's own signal |
+| dead code recall on declared dead-code removals (high+medium) | 0.000 | 0.000-0.658 | 2 | 0.9 | not reached | commit message says unused/dead; no reference filter |
+| dead code recall on declared dead-code removals (high+medium), held-out repos | 0.000 | 0.000-0.658 | 2 | 0.9 | not reached | commit message says unused/dead; no reference filter |
 | dead files precision (never executed) | - | - | 0 | 0.9 | unmeasured |  |
 | clone spec conformance, precision | 0.985 | 0.946-1.000 | 130 | 0.9 | PASS | the oracle re-implements AXIOM's definition with an independent tokenizer |
 | clone spec conformance, precision, exact | 0.974 | 0.909-1.000 | 76 | 0.9 | PASS | 76 pairs reported |

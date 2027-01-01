@@ -96,6 +96,7 @@ rules were never tuned on. `eval/PRECISION.md` reports CVE recall 0.24 on its ow
 - Safe mode caught every measured commit, but on click, flask and requests it selected the whole
   suite, so it saved no time there (`eval/test_selection/README.md`). Narrowing is the gap.
 - Fast mode's listed tests alone can miss tests. Never advertise that as safe.
-- Dead code: held-out precision is 0 in every band (high 0/2), so every surface calls the results
-  candidates. Most false positives are methods called on receivers the call graph cannot type, or by
-  a library (duck typing). `eval/dead_code/dev.json` holds the dev-repo run.
+- Dead code: liveness over-approximates, so on the fresh held-out repos (packaging, structlog,
+  prompt_toolkit) nothing is flagged high or medium, 12 low results are all alive, and recall on
+  real removals is 0 of 20 (9 of 20 counting low). Precision cannot be shown, so every surface
+  calls the results candidates. `eval/dead_code/dev.json` holds the dev-repo run.

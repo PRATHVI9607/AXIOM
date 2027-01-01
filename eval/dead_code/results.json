@@ -1,21 +1,21 @@
 {
  "date": "2027-01-01",
- "axiom_commit": "95cc8ac",
+ "axiom_commit": "f82d5ba",
+ "held_out": [
+  "packaging",
+  "structlog",
+  "prompt_toolkit"
+ ],
  "preregistered": {
   "packaging": "2903858e691f5e135cd4b95c2f7667b942da90ae",
   "structlog": "3403c4e52671e1945ba2cd354f5b69589c17ef38",
   "prompt_toolkit": "6c7fbc1080dd331a031a2be1f96d4ebc0421f7ea"
  },
- "held_out": [
-  "marshmallow",
-  "urllib3",
-  "attrs"
- ],
  "split": "held_out",
  "history_heads": {
-  "marshmallow": "af53a62edab7ae500662c3fcd0d624c8cb1dbfca",
-  "urllib3": "ef5335379ddafb8c40aa4427a77d8ff7b0e498ac",
-  "attrs": "b40b7ba38e8eae7cc326e538347955cc314fa961"
+  "packaging": "2903858e691f5e135cd4b95c2f7667b942da90ae",
+  "structlog": "3403c4e52671e1945ba2cd354f5b69589c17ef38",
+  "prompt_toolkit": "6c7fbc1080dd331a031a2be1f96d4ebc0421f7ea"
  },
  "test_deps": {
   "click": [
@@ -59,6 +59,24 @@
    "cloudpickle",
    "zope.interface"
   ],
+  "packaging": [
+   "pytest==9.2.0",
+   "pretend",
+   "hypothesis",
+   "tomli_w"
+  ],
+  "structlog": [
+   "pytest==9.2.0",
+   "pretend",
+   "freezegun",
+   "pytest-asyncio",
+   "time-machine",
+   "simplejson"
+  ],
+  "prompt_toolkit": [
+   "pytest==9.2.0",
+   "wcwidth"
+  ],
   "flask": [
    "pytest==9.2.0",
    "asgiref==3.14.0",
@@ -67,41 +85,42 @@
   "coverage": "coverage==7.18.1"
  },
  "repos": {
-  "marshmallow": {
-   "tests": "1198 passed in 6.32s",
+  "packaging": {
+   "tests": "64261 passed, 3 skipped, 446 deselected in 106.04s (0:01:46)",
    "dead_files": {},
-   "commit": "af53a62edab7ae500662c3fcd0d624c8cb1dbfca"
+   "commit": "2903858e691f5e135cd4b95c2f7667b942da90ae",
+   "library": true
   },
-  "urllib3": {
-   "tests": "39 failed, 3052 passed, 317 skipped, 74 warnings, 17 errors in 101.33s (0:01:41)",
+  "structlog": {
+   "tests": "884 passed, 38 skipped in 3.78s",
    "dead_files": {},
-   "commit": "ef5335379ddafb8c40aa4427a77d8ff7b0e498ac"
+   "commit": "3403c4e52671e1945ba2cd354f5b69589c17ef38",
+   "library": true
   },
-  "attrs": {
-   "tests": "1483 passed, 10 skipped, 1 xfailed in 33.43s",
-   "dead_files": {
-    "docs/conf.py": false
-   },
-   "commit": "b40b7ba38e8eae7cc326e538347955cc314fa961"
+  "prompt_toolkit": {
+   "tests": "156 passed in 55.15s",
+   "dead_files": {},
+   "commit": "6c7fbc1080dd331a031a2be1f96d4ebc0421f7ea",
+   "library": true
   }
  },
  "snapshot": {
   "high": {
-   "flagged": 2,
+   "flagged": 0,
    "ambiguous": 0,
    "precision": {
-    "value": 0.0,
+    "value": null,
     "lo": 0.0,
-    "hi": 0.6576280471103807,
+    "hi": 1.0,
     "k": 0,
-    "n": 2
+    "n": 0
    },
    "precision_strict": {
-    "value": 0.0,
+    "value": null,
     "lo": 0.0,
-    "hi": 0.6576280471103807,
+    "hi": 1.0,
     "k": 0,
-    "n": 2
+    "n": 0
    },
    "recall_up_to": {
     "value": null,
@@ -112,21 +131,21 @@
    }
   },
   "medium": {
-   "flagged": 48,
-   "ambiguous": 10,
+   "flagged": 0,
+   "ambiguous": 0,
    "precision": {
-    "value": 0.0,
+    "value": null,
     "lo": 0.0,
-    "hi": 0.09181293258383999,
+    "hi": 1.0,
     "k": 0,
-    "n": 38
+    "n": 0
    },
    "precision_strict": {
-    "value": 0.0,
+    "value": null,
     "lo": 0.0,
-    "hi": 0.0741026511527422,
+    "hi": 1.0,
     "k": 0,
-    "n": 48
+    "n": 0
    },
    "recall_up_to": {
     "value": null,
@@ -137,21 +156,21 @@
    }
   },
   "low": {
-   "flagged": 16,
+   "flagged": 12,
    "ambiguous": 0,
    "precision": {
     "value": 0.0,
     "lo": 0.0,
-    "hi": 0.19361341827271994,
+    "hi": 0.2425007574992425,
     "k": 0,
-    "n": 16
+    "n": 12
    },
    "precision_strict": {
     "value": 0.0,
     "lo": 0.0,
-    "hi": 0.19361341827271994,
+    "hi": 0.2425007574992425,
     "k": 0,
-    "n": 16
+    "n": 12
    },
    "recall_up_to": {
     "value": null,
@@ -162,13 +181,13 @@
    }
   },
   "all": {
-   "flagged": 66,
+   "flagged": 12,
    "precision": {
     "value": 0.0,
     "lo": 0.0,
-    "hi": 0.06419614448811528,
+    "hi": 0.2425007574992425,
     "k": 0,
-    "n": 56
+    "n": 12
    },
    "recall": {
     "value": null,
@@ -180,752 +199,310 @@
   }
  },
  "labels": {
-  "alive": 840,
-  "ambiguous": 44
+  "alive": 2312,
+  "ambiguous": 194
  },
  "history": {
   "unreferenced": {
    "all": {
     "any": {
-     "value": 0.8461538461538461,
-     "lo": 0.5776482949136899,
+     "value": 0.45,
+     "lo": 0.08333333333333333,
      "hi": 1.0,
-     "k": 11,
-     "n": 13
+     "k": 9,
+     "n": 20
     },
     "high_medium": {
-     "value": 0.8461538461538461,
-     "lo": 0.5776482949136899,
-     "hi": 1.0,
-     "k": 11,
-     "n": 13
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.16113012549493322,
+     "k": 0,
+     "n": 20
     }
    },
    "private": {
     "any": {
-     "value": 0.7142857142857143,
-     "lo": 0.3333333333333333,
+     "value": 0.47368421052631576,
+     "lo": 0.09090909090909091,
      "hi": 1.0,
-     "k": 5,
-     "n": 7
+     "k": 9,
+     "n": 19
     },
     "high_medium": {
-     "value": 0.7142857142857143,
-     "lo": 0.3333333333333333,
-     "hi": 1.0,
-     "k": 5,
-     "n": 7
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.16818436536845052,
+     "k": 0,
+     "n": 19
     }
    },
    "held_out": {
     "any": {
-     "value": 0.8461538461538461,
-     "lo": 0.5776482949136899,
+     "value": 0.45,
+     "lo": 0.08333333333333333,
      "hi": 1.0,
-     "k": 11,
-     "n": 13
+     "k": 9,
+     "n": 20
     },
     "high_medium": {
-     "value": 0.8461538461538461,
-     "lo": 0.5776482949136899,
-     "hi": 1.0,
-     "k": 11,
-     "n": 13
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.16113012549493322,
+     "k": 0,
+     "n": 20
     }
    },
    "bands": {
-    "medium": 10,
-    "high": 1,
-    "None": 2
+    "low": 9,
+    "None": 11
    }
   },
   "declared": {
    "all": {
     "any": {
-     "value": 0.6363636363636364,
-     "lo": 0.35379677689163724,
-     "hi": 0.8483377638586862,
-     "k": 7,
-     "n": 11
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.6576280471103807,
+     "k": 0,
+     "n": 2
     },
     "high_medium": {
-     "value": 0.6363636363636364,
-     "lo": 0.35379677689163724,
-     "hi": 0.8483377638586862,
-     "k": 7,
-     "n": 11
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.6576280471103807,
+     "k": 0,
+     "n": 2
     }
    },
    "private": {
     "any": {
-     "value": 0.3333333333333333,
-     "lo": 0.0614903152761605,
-     "hi": 0.7923450448735121,
-     "k": 1,
-     "n": 3
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071,
+     "k": 0,
+     "n": 1
     },
     "high_medium": {
-     "value": 0.3333333333333333,
-     "lo": 0.0614903152761605,
-     "hi": 0.7923450448735121,
-     "k": 1,
-     "n": 3
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.7934567085261071,
+     "k": 0,
+     "n": 1
     }
    },
    "held_out": {
     "any": {
-     "value": 0.6363636363636364,
-     "lo": 0.35379677689163724,
-     "hi": 0.8483377638586862,
-     "k": 7,
-     "n": 11
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.6576280471103807,
+     "k": 0,
+     "n": 2
     },
     "high_medium": {
-     "value": 0.6363636363636364,
-     "lo": 0.35379677689163724,
-     "hi": 0.8483377638586862,
-     "k": 7,
-     "n": 11
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.6576280471103807,
+     "k": 0,
+     "n": 2
     }
    },
    "bands": {
-    "medium": 6,
-    "None": 4,
-    "high": 1
+    "None": 2
    }
   }
  },
  "cases": [
   {
-   "repo": "marshmallow",
-   "function": "src/marshmallow/exceptions.py:ValidationError.normalized_messages",
-   "line": 44,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "marshmallow",
-   "function": "src/marshmallow/orderedset.py:OrderedSet.add",
-   "line": 40,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "marshmallow",
-   "function": "src/marshmallow/orderedset.py:OrderedSet.pop",
-   "line": 66,
-   "label": "alive",
-   "why": "overrides an external base-class method (framework hook)",
-   "band": "medium"
-  },
-  {
-   "repo": "marshmallow",
-   "function": "src/marshmallow/schema.py:SchemaMeta.get_declared_fields",
-   "line": 133,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "marshmallow",
-   "function": "src/marshmallow/types.py:RenderModule.dumps",
-   "line": 48,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "marshmallow",
-   "function": "src/marshmallow/types.py:RenderModule.loads",
-   "line": 52,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "dummyserver/hypercornserver.py:Config.create_sockets",
-   "line": 23,
-   "label": "ambiguous",
-   "why": "public API, never executed",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "dummyserver/socketserver.py:ssl_options_to_context",
-   "line": 146,
-   "label": "ambiguous",
-   "why": "public API, never executed",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "dummyserver/testcase.py:SocketDummyServerTestCase.teardown_method",
-   "line": 157,
-   "label": "ambiguous",
-   "why": "public API, never executed",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "dummyserver/testcase.py:DualHypercornDummyServerTestCase.setup_class",
-   "line": 251,
-   "label": "alive",
-   "why": "referenced",
-   "band": "low"
-  },
-  {
-   "repo": "urllib3",
-   "function": "dummyserver/testcase.py:DualHypercornDummyServerTestCase.teardown_class",
-   "line": 273,
-   "label": "alive",
-   "why": "referenced",
-   "band": "low"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/_collections.py:HasGettableStringKeys.keys",
-   "line": 16,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/connection.py:HTTPConnection._tunnel",
-   "line": 642,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/connection.py:HTTPConnection._tunnel",
-   "line": 697,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/connection.py:HTTPConnection.is_stream_closed",
-   "line": 791,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/connection.py:HTTPConnection.request_chunked",
-   "line": 932,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/connection.py:EmscriptenHTTPConnection.set_tunnel",
-   "line": 76,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/connection.py:EmscriptenHTTPConnection.set_protocol_options",
-   "line": 85,
-   "label": "ambiguous",
-   "why": "public API, never executed",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/connection.py:EmscriptenHTTPConnection.connect",
-   "line": 88,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/connection.py:EmscriptenHTTPConnection.getresponse",
-   "line": 138,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/connection.py:EmscriptenHTTPConnection.num_streams",
-   "line": 148,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/connection.py:EmscriptenHTTPConnection.is_stream_closed",
-   "line": 151,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/connection.py:EmscriptenHTTPConnection.close_stream",
-   "line": 156,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/connection.py:EmscriptenHTTPSConnection.set_cert",
-   "line": 267,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/fetch.py:_ReadStream.readable",
-   "line": 144,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/fetch.py:_ReadStream.writable",
-   "line": 147,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/fetch.py:_ReadStream.seekable",
-   "line": 150,
-   "label": "ambiguous",
-   "why": "overrides io.RawIOBase.seekable",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/fetch.py:_ReadStream.readinto",
-   "line": 153,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/fetch.py:_JSPIReadStream.readable",
-   "line": 369,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/fetch.py:_JSPIReadStream.writable",
-   "line": 372,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/fetch.py:_JSPIReadStream.seekable",
-   "line": 375,
-   "label": "ambiguous",
-   "why": "overrides io.RawIOBase.seekable",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/fetch.py:_JSPIReadStream.readinto",
-   "line": 394,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/emscripten/fetch.py:wait_for_streaming_ready",
-   "line": 725,
-   "label": "ambiguous",
-   "why": "public API, never executed",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:_get_common_name",
-   "line": 275,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket.fileno",
-   "line": 299,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket._decref_socketios",
-   "line": 303,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "high"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket.recv",
-   "line": 309,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket.recv_into",
-   "line": 334,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket.settimeout",
-   "line": 357,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket._send_until_done",
-   "line": 360,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket.sendall",
-   "line": 371,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket.shutdown",
-   "line": 379,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket.getpeercert",
-   "line": 404,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket.selected_alpn_protocol",
-   "line": 423,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:PyOpenSSLContext.set_default_verify_paths",
-   "line": 473,
-   "label": "ambiguous",
-   "why": "public API, never executed",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:PyOpenSSLContext.set_ciphers",
-   "line": 476,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:PyOpenSSLContext.load_verify_locations",
-   "line": 481,
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_metadata_version",
+   "line": 627,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:PyOpenSSLContext.load_cert_chain",
-   "line": 498,
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_name",
+   "line": 633,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:PyOpenSSLContext.set_alpn_protocols",
-   "line": 534,
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_version",
+   "line": 646,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:PyOpenSSLContext.wrap_socket",
-   "line": 538,
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_summary",
+   "line": 656,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/http2/connection.py:HTTP2ProtocolHelper._wait_for_data",
-   "line": 473,
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_description_content_type",
+   "line": 662,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/http2/connection.py:HTTP2ProtocolHelper.read_stream",
-   "line": 614,
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_dynamic",
+   "line": 708,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/response.py:BaseHTTPResponse.info",
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_provides_extra",
    "line": 721,
    "label": "alive",
    "why": "executed by the test suite",
-   "band": "medium"
+   "band": "low"
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/response.py:HTTPResponse.flush",
-   "line": 1371,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "medium"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/util/ssltransport.py:SSLTransport._decref_socketios",
-   "line": 206,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "high"
-  },
-  {
-   "repo": "urllib3",
-   "function": "src/urllib3/util/timeout.py:Timeout.clone",
-   "line": 188,
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_requires_python",
+   "line": 736,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
   },
   {
-   "repo": "attrs",
-   "function": "src/attr/_compat.py:_get_annotations",
-   "line": 42,
-   "label": "alive",
-   "why": "referenced",
-   "band": "low"
-  },
-  {
-   "repo": "attrs",
-   "function": "src/attr/_make.py:pipe.pipe_converter",
-   "line": 3558,
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_requires_dist",
+   "line": 744,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
   },
   {
-   "repo": "attrs",
-   "function": "src/attr/_make.py:pipe.pipe_converter",
-   "line": 3568,
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_license_expression",
+   "line": 759,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
   },
   {
-   "repo": "attrs",
-   "function": "src/attr/converters.py:optional.optional_converter",
-   "line": 38,
+   "repo": "packaging",
+   "function": "src/packaging/metadata.py:_Validator._process_license_files",
+   "line": 767,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
   },
   {
-   "repo": "attrs",
-   "function": "src/attr/converters.py:optional.optional_converter",
-   "line": 45,
+   "repo": "prompt_toolkit",
+   "function": "src/prompt_toolkit/shortcuts/progress_bar/formatters.py:_hue_to_rgb",
+   "line": 357,
    "label": "alive",
    "why": "executed by the test suite",
    "band": "low"
-  },
-  {
-   "repo": "attrs",
-   "function": "src/attr/converters.py:default_if_none.default_if_none_converter",
-   "line": 109,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "low"
-  },
-  {
-   "repo": "attrs",
-   "function": "src/attr/converters.py:default_if_none.default_if_none_converter",
-   "line": 117,
-   "label": "alive",
-   "why": "executed by the test suite",
-   "band": "low"
-  },
-  {
-   "repo": "attrs",
-   "function": "typing_tests/baseline.py:accessing_from_attrs",
-   "line": 389,
-   "label": "ambiguous",
-   "why": "public API, never executed",
-   "band": "medium"
-  },
-  {
-   "repo": "attrs",
-   "function": "typing_tests/converters.py:check_converter",
-   "line": 103,
-   "label": "ambiguous",
-   "why": "public API, never executed",
-   "band": "medium"
-  },
-  {
-   "repo": "attrs",
-   "function": "typing_tests/converters.py:check_converter.parse",
-   "line": 106,
-   "label": "alive",
-   "why": "referenced",
-   "band": "medium"
   }
  ],
  "history_cases": [
   {
-   "repo": "marshmallow",
-   "function": "src/marshmallow/utils.py:get_fixed_timezone",
-   "commit": "ea1ef47dfd",
-   "subject": "Remove unused get_fixed_timezone (#2773)",
+   "repo": "packaging",
+   "function": "packaging/version.py:Specifier._compare_compatible",
+   "commit": "9270fb4ce5",
+   "subject": "Move specifier support into packaging.specifiers",
    "sets": [
-    "unreferenced",
-    "declared"
-   ],
-   "private": false,
-   "band": "medium"
-  },
-  {
-   "repo": "marshmallow",
-   "function": "src/marshmallow/utils.py:is_keyed_tuple",
-   "commit": "16a373b5ac",
-   "subject": "Remove unused utils.is_keyed_tuple",
-   "sets": [
-    "declared"
-   ],
-   "private": false,
-   "band": null
-  },
-  {
-   "repo": "marshmallow",
-   "function": "src/marshmallow/utils.py:_signature",
-   "commit": "640ac5fcce",
-   "subject": "Remove unused _signature function and docs cleanups (#2752)",
-   "sets": [
-    "unreferenced",
-    "declared"
+    "unreferenced"
    ],
    "private": true,
-   "band": "high"
+   "band": "low"
   },
   {
-   "repo": "marshmallow",
-   "function": "marshmallow/utils.py:is_indexable_but_not_string",
-   "commit": "d9bcc48317",
-   "subject": "Remove dead utils code",
+   "repo": "packaging",
+   "function": "packaging/version.py:Specifier._compare_not_equal",
+   "commit": "9270fb4ce5",
+   "subject": "Move specifier support into packaging.specifiers",
    "sets": [
-    "unreferenced",
-    "declared"
-   ],
-   "private": false,
-   "band": "medium"
-  },
-  {
-   "repo": "marshmallow",
-   "function": "marshmallow/utils.py:float_to_decimal",
-   "commit": "d9bcc48317",
-   "subject": "Remove dead utils code",
-   "sets": [
-    "unreferenced",
-    "declared"
-   ],
-   "private": false,
-   "band": "medium"
-  },
-  {
-   "repo": "marshmallow",
-   "function": "marshmallow/utils.py:decimal_to_fixed",
-   "commit": "d9bcc48317",
-   "subject": "Remove dead utils code",
-   "sets": [
-    "unreferenced",
-    "declared"
-   ],
-   "private": false,
-   "band": "medium"
-  },
-  {
-   "repo": "marshmallow",
-   "function": "marshmallow/utils.py:from_iso",
-   "commit": "d9bcc48317",
-   "subject": "Remove dead utils code",
-   "sets": [
-    "unreferenced",
-    "declared"
-   ],
-   "private": false,
-   "band": "medium"
-  },
-  {
-   "repo": "marshmallow",
-   "function": "marshmallow/fields.py:DateTime._create_data_object_from_parsed_value",
-   "commit": "962eeac997",
-   "subject": "Remove unused _create_data_object_from_parsed_value from DateTime and Date",
-   "sets": [
-    "unreferenced",
-    "declared"
+    "unreferenced"
    ],
    "private": true,
-   "band": null
+   "band": "low"
   },
   {
-   "repo": "marshmallow",
-   "function": "marshmallow/fields.py:Date._create_data_object_from_parsed_value",
-   "commit": "962eeac997",
-   "subject": "Remove unused _create_data_object_from_parsed_value from DateTime and Date",
+   "repo": "packaging",
+   "function": "packaging/version.py:Specifier._compare_less_than_equal",
+   "commit": "9270fb4ce5",
+   "subject": "Move specifier support into packaging.specifiers",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": "low"
+  },
+  {
+   "repo": "packaging",
+   "function": "packaging/version.py:Specifier._compare_greater_than_equal",
+   "commit": "9270fb4ce5",
+   "subject": "Move specifier support into packaging.specifiers",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": "low"
+  },
+  {
+   "repo": "packaging",
+   "function": "packaging/version.py:Specifier._compare_less_than",
+   "commit": "9270fb4ce5",
+   "subject": "Move specifier support into packaging.specifiers",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": "low"
+  },
+  {
+   "repo": "packaging",
+   "function": "packaging/version.py:Specifier._compare_greater_than",
+   "commit": "9270fb4ce5",
+   "subject": "Move specifier support into packaging.specifiers",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": "low"
+  },
+  {
+   "repo": "packaging",
+   "function": "packaging/version.py:Specifier._compare_arbitrary",
+   "commit": "9270fb4ce5",
+   "subject": "Move specifier support into packaging.specifiers",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": "low"
+  },
+  {
+   "repo": "packaging",
+   "function": "packaging/version.py:Specifier._compare_identity",
+   "commit": "38ddbb121c",
+   "subject": "Rename identity to arbitrary and assure it operates on strings",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": "low"
+  },
+  {
+   "repo": "prompt_toolkit",
+   "function": "prompt_toolkit/application/application.py:Application.run_async._run_async.feed_keys",
+   "commit": "bb6c841cc0",
+   "subject": "Removed unused function in Application.",
    "sets": [
     "unreferenced",
     "declared"
@@ -934,10 +511,10 @@
    "band": null
   },
   {
-   "repo": "marshmallow",
-   "function": "marshmallow/utils.py:from_datestring",
-   "commit": "7eabce1545",
-   "subject": "Remove from_datestring dead code from DateTime and utils",
+   "repo": "prompt_toolkit",
+   "function": "prompt_toolkit/buffer.py:CompletionState.original_cursor_position",
+   "commit": "96a1810642",
+   "subject": "Removed (unused, broken) 'original_cursor_position' property from CompletionState.",
    "sets": [
     "declared"
    ],
@@ -945,60 +522,125 @@
    "band": null
   },
   {
-   "repo": "marshmallow",
-   "function": "marshmallow/compat.py:plain_function",
-   "commit": "dbc339fc16",
-   "subject": "Remove unused plain_function",
+   "repo": "prompt_toolkit",
+   "function": "prompt_toolkit/line.py:Line.set_arg_prompt",
+   "commit": "e7a33855ed",
+   "subject": "Cleanup of unused function.",
    "sets": [
-    "unreferenced",
-    "declared"
+    "unreferenced"
    ],
    "private": false,
-   "band": "medium"
+   "band": null
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket._reuse",
-   "commit": "2cb50c345f",
-   "subject": "Remove backported socket.makefile()",
+   "repo": "prompt_toolkit",
+   "function": "src/prompt_toolkit/key_binding/bindings/vi.py:load_vi_bindings._prev_occurence",
+   "commit": "564ff54b6e",
+   "subject": "Fix various typos.",
    "sets": [
     "unreferenced"
    ],
    "private": true,
-   "band": "medium"
+   "band": null
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/pyopenssl.py:WrappedSocket._drop",
-   "commit": "2cb50c345f",
-   "subject": "Remove backported socket.makefile()",
+   "repo": "prompt_toolkit",
+   "function": "src/prompt_toolkit/key_binding/bindings/vi.py:load_vi_bindings._next_occurance",
+   "commit": "564ff54b6e",
+   "subject": "Fix various typos.",
    "sets": [
     "unreferenced"
    ],
    "private": true,
-   "band": "medium"
+   "band": null
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/securetransport.py:WrappedSocket._reuse",
-   "commit": "2cb50c345f",
-   "subject": "Remove backported socket.makefile()",
+   "repo": "prompt_toolkit",
+   "function": "src/prompt_toolkit/key_binding/bindings/vi.py:load_vi_bindings._next_occurence",
+   "commit": "564ff54b6e",
+   "subject": "Fix various typos.",
    "sets": [
     "unreferenced"
    ],
    "private": true,
-   "band": "medium"
+   "band": null
   },
   {
-   "repo": "urllib3",
-   "function": "src/urllib3/contrib/securetransport.py:WrappedSocket._drop",
-   "commit": "2cb50c345f",
-   "subject": "Remove backported socket.makefile()",
+   "repo": "prompt_toolkit",
+   "function": "src/prompt_toolkit/key_binding/bindings/vi.py:load_vi_bindings._previous_occurance",
+   "commit": "564ff54b6e",
+   "subject": "Fix various typos.",
    "sets": [
     "unreferenced"
    ],
    "private": true,
-   "band": "medium"
+   "band": null
+  },
+  {
+   "repo": "prompt_toolkit",
+   "function": "prompt_toolkit/key_binding/bindings/vi.py:load_vi_bindings.yank_handler",
+   "commit": "e7d62c7a45",
+   "subject": "Name all underscore functions -> Make Mypy happy.",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": null
+  },
+  {
+   "repo": "prompt_toolkit",
+   "function": "prompt_toolkit/key_binding/bindings/vi.py:load_vi_bindings.key_dollar",
+   "commit": "e7d62c7a45",
+   "subject": "Name all underscore functions -> Make Mypy happy.",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": null
+  },
+  {
+   "repo": "prompt_toolkit",
+   "function": "prompt_toolkit/key_binding/bindings/vi.py:load_vi_bindings.key_circumflex",
+   "commit": "e7d62c7a45",
+   "subject": "Name all underscore functions -> Make Mypy happy.",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": null
+  },
+  {
+   "repo": "prompt_toolkit",
+   "function": "prompt_toolkit/key_binding/bindings/vi.py:load_vi_bindings.key_zero",
+   "commit": "e7d62c7a45",
+   "subject": "Name all underscore functions -> Make Mypy happy.",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": null
+  },
+  {
+   "repo": "prompt_toolkit",
+   "function": "prompt_toolkit/contrib/python_input.py:PythonLine._auto_enable_multiline.is_empty_or_space",
+   "commit": "5b049550a1",
+   "subject": "Whole refactoring.  - A lot of refactoring in the layout. The Prompt class became Layout.  - Over the whole project, parametrization of objects happens through    the constructor.",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": null
+  },
+  {
+   "repo": "prompt_toolkit",
+   "function": "prompt_toolkit/renderer.py:Renderer._in_columns",
+   "commit": "ee57ce7ba7",
+   "subject": "PEP8 applied.",
+   "sets": [
+    "unreferenced"
+   ],
+   "private": true,
+   "band": "low"
   }
  ]
 }

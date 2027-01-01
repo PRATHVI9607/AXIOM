@@ -549,7 +549,7 @@ class ASTParser:
             elif kind == "c":
                 cname = _class_name(node, language, text)
                 if cname is not None:
-                    file_bases.setdefault(cname, _class_bases(node, text))
+                    file_bases.setdefault(cname, _class_bases(node, text, language))
                     scopes.append((-neg_end, cname, True, tuple(file_bases[cname]), None))
             elif kind == "n":
                 scopes.append((-neg_end, field_text(node, "name"), False, (), None))
@@ -1276,8 +1276,9 @@ _BASE_LEAVES = frozenset(
 )  # fmt: skip
 
 
-def _class_bases(node: Any, text: Any) -> tuple[str, ...]:
-    """Base class / interface / trait names (last path segment) of a class-like node."""
+def _class_bases(node: Any, text: Any, language: str = "") -> tuple[str, ...]:
+    """Base class / interface / trait names of a class-like node: the last path segment, but a
+    Python base as written, since the module it names decides which class that is."""
     roots = [c for c in node.children if c.type in _BASE_CLAUSES or c.type == "trait_bounds"]
     for f in ("superclasses", "trait"):  # python bases; rust `impl Trait for Type`
         r = node.child_by_field_name(f)
@@ -1292,6 +1293,8 @@ def _class_bases(node: Any, text: Any) -> tuple[str, ...]:
             raw = re.sub(r"<.*", "", text(n))
             name = re.split(r"::|\.", raw.strip())[-1]
             if name.isidentifier():
+                if language == "python":
+                    name = raw.strip()
                 out.setdefault(name)
         elif t == "generic_type":
             stack.append(n.child_by_field_name("type"))

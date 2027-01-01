@@ -140,7 +140,8 @@ class ResolveCache:
                 for decl in (old, new):
                     if decl:
                         name, _, cls, bases, _ = decl
-                        changed.update(f"?N {n}" for n in (name, cls, *bases) if n)
+                        names = (name, cls, *bases)
+                        changed.update(f"?N {n.rpartition('.')[2]}" for n in names if n)
         for path in files.keys() | self.files.keys():
             was, now = files.get(path), self.files.get(path)
             if was == now:

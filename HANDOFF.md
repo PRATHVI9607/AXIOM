@@ -1,33 +1,37 @@
 # AXIOM handoff
 
-**Date:** 2027-01-01. **Version:** 3.1.0. Older session logs are in git history; what each release
+**Date:** 2027-01-01. **Version:** 3.2.0. Older session logs are in git history; what each release
 changed is in `CHANGELOG.md`.
 
 ## What was done
-An outside review of 3.0.2 found security holes and weak tests. All of it is fixed in 3.1.0, each
-with a test that failed first:
-- `axiom/core/config.py`: `.env` is an allowlist of two keys.
-- `axiom/api/auth.py`: verified-email linking, closed sign-up, three login limits, one email spelling.
-- `axiom/core/security.py`: startup rules for proxies, several workers and weak secrets.
-- `axiom/services/insights_view.py`, `coverage_select.py`: reads confined to the project root.
-- `axiom/workers/analysis_worker.py`, `axiom/api/graph.py`: quadratic path split, tracer counters,
-  history limit of 1.
-- `axiom/main.py`: `create_app(settings)`. Migrations 0009 (emails) and 0010 (NOT NULL drift).
-- Tests: real-worker API contract, schema parity, hostile `.env`, proxy and multi-worker servers,
-  random order, singletons reset per test. Coverage counts branches and SQLAlchemy greenlets; the
-  gate is 91% in total plus a minimum per security module (`scripts/coverage_gate.py`).
+3.2.0 merged the open graph work and is published on GitHub, GHCR, PyPI and the VS Code Marketplace.
+- `axiom/services/value_flow.py`, `type_flow.py`: Python calls through values, properties, operators
+  and overrides, as `flow` and `may` edges. Risk scores do not read them; blast radius, test
+  selection and dead code do.
+- `axiom/services/js_flow.py`, `js_modules.py`, `resolve_cache.py`: JavaScript and TypeScript calls
+  followed through values and modules; an edit relinks only functions whose result changed. Files
+  are read only inside the project root.
+- `axiom/services/insights.py`, `py_names.py`: dead code reads names by Python's scoping rules.
+- `POST /api/v1/analyze/save`: an editor save answers from an incremental rebuild.
+- The API now commits before it answers. In 3.1.0 a client could get a 404 for a project it had
+  just created.
+- `scripts/eval_orphans.py`, `eval/orphans/`: dead-code recall on real functions orphaned in unseen
+  repositories, with the protocol committed before the run.
 
 ## Current state
 - **Public surfaces:** CLI (`axiom check | insights | deadcode | impact | serve | migrate | user |
   trace`), FastAPI server, React dashboard, VS Code extension `LokiPrathvi.axiom-intelligence`,
-  GitHub Action (`axiom-action/`), `ghcr.io/prathvi9607/axiom`, Helm chart, PyPI.
+  GitHub Action (`axiom-action/`), `ghcr.io/prathvi9607/axiom`, Helm chart, PyPI `loki-axiom`.
 - **Accuracy:** the README table is generated from `eval/` and checked by `scripts/eval_all.py --check`.
-  Most of the 0.90 targets are not reached; the table says so.
-- **Unmerged work** (branches `worktree-agent-<id>`):
-  - `a2e7e05e45bf47a0d` value flow: all gates passed before 3.1.0; needs a review and a rebase.
-  - `a50cacff80c8f4278` incremental save in the editor: Django timing not measured.
-  - `a62e30e3f41cb2db5` dead code v2; `a69e88ef1c1a16613` blast-radius misses;
-    `a1b4516bac9e8a439` JS/TS resolver. All unfinished.
+  Of 40 metrics, 12 pass, 18 are not reached, 4 are not proven, 2 are unreviewed and 4 unmeasured.
+- **Weakest held-out results:** blast radius recall 0.47 and precision 0.63 (goal 0.85); JS/TS call
+  recall 0.55 (goal 0.90), with immer alone at 0.16; CVE function detection 0.20 (goal 0.85).
+- **Dead code:** 91% of 405 orphaned functions listed (interval 84% to 97%, so the 90% goal is not
+  proven); 10 of 8,631 live functions listed, none as high.
+- **Unmerged branches:**
+  - `worktree-agent-a69e88ef1c1a16613`: history replay, test labelling and JUnit upload for
+    calibration. Unfinished.
+  - `worktree-agent-a62e30e3f41cb2db5`: dead code v2. Rejected, it measured worse than `main`.
 
 ## Optional AI/ML features
 All are off by default, so default output is byte-identical (golden test, eval corpus unchanged).
@@ -85,9 +89,13 @@ Postgres: start `postgres:16` with a database whose name contains `test`, then r
 - A `.env` in the working directory sets only the port and the log level; every other setting comes
   from the real environment. `tests/unit/test_dotenv_policy.py` checks each field.
 - Sign-up is closed by default; accounts link only by GitHub's verified primary email.
+- The TypeScript compiler tier was removed: 1 to 5 points of recall for running node on repo code.
+- A held-out repository whose rows were read counts as a development repository from then on.
 - The VS Code extension runs a workspace `.venv` only with `axiom.useWorkspaceVenv`.
 
 ## Known limits
+- A JavaScript edit follows the whole JavaScript program again: 3.4 s in a project of 7,000 functions.
+- An editor save that meets the snapshot being written is slow: Django p95 is 3.1 s, p50 1.1 s.
 - Taint follows a function plus same-file helper chains up to 4 calls deep (also through
   explicit imports with `AXIOM_CROSS_FILE_TAINT=true`). JS taint knows Express/Fastify `req` and
   Koa `ctx`.
@@ -108,6 +116,6 @@ None.
 - Timing tests are sensitive to machine load.
 
 ## Next session: first 3 steps
-1. Review, rebase and merge the value-flow branch.
-2. Finish the incremental editor save and dead code v2.
-3. Explain the blast-radius misses with the history replay, then fix the causes.
+1. Group the blast-radius misses by cause, on development repositories, then fix the largest cause.
+2. Do the same for JS/TS calls in immer-style code (proxies and plugin tables).
+3. Decide on the calibration branch: finish it or drop it.

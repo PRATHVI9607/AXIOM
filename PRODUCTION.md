@@ -72,7 +72,12 @@ configured). CI runs the integration suite against real Postgres 16.
 ```bash
 make keys                         # RS256 keys into ./secrets (mounted read-only)
 docker compose up --build -d      # api + postgres + chromadb, health-checked, API on 127.0.0.1:8000
+docker compose exec api axiom user add --email you@yourco.com --role admin   # first admin
 ```
+With auth on, that account is how you sign in without GitHub OAuth. The command prompts for a
+password (12+ characters; `--password-stdin` for scripts). Outside Compose, run `axiom user add`
+with the server's `DATABASE_URL` (the default SQLite path is relative to the working directory).
+`--reset-password` changes an existing password; `axiom user list` shows the accounts.
 **Kubernetes (Helm):**
 ```bash
 helm install axiom k8s/helm/axiom \

@@ -2,6 +2,7 @@
 
 axiom serve [--host H] [--port P]   migrate the DB, then start the backend
 axiom migrate                       apply database migrations and exit
+axiom user add --email E | list     manage password logins (`/auth/local`)
 axiom check [PATH] [--base REF]     offline risk gate for CI / pre-commit (no server, no DB)
 axiom analyze PATH                  like check, but never fails the build
 axiom insights|deadcode|impact      dead code, cycles, hotspots, duplicates; tests for a change
@@ -17,6 +18,7 @@ import asyncio
 import bisect
 import fnmatch
 import functools
+import getpass
 import importlib.util
 import json
 import logging
@@ -29,7 +31,7 @@ import subprocess
 import sys
 import tempfile
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -81,6 +83,108 @@ def cmd_migrate(_args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     print("Database is up to date.")
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- user
+MIN_PASSWORD_LENGTH = 12
+
+
+def _read_password(from_stdin: bool) -> str:
+    """A new password from stdin or a confirmed prompt, never argv or env; ValueError if bad."""
+    if from_stdin:
+        password = sys.stdin.readline().rstrip("\r\n")
+    else:
+        try:
+            password = getpass.getpass("Password: ")
+            if getpass.getpass("Repeat password: ") != password:
+                raise ValueError("passwords do not match")
+        except (EOFError, KeyboardInterrupt) as exc:
+            raise ValueError("no password entered") from exc
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"password must be at least {MIN_PASSWORD_LENGTH} characters")
+    return password
+
+
+async def _user_add(args: argparse.Namespace, email: str, password_hash: str) -> None:
+    """Create the user, or replace their hash with --reset-password; ValueError if refused."""
+    from sqlalchemy import func, select
+    from sqlalchemy.exc import IntegrityError
+
+    from axiom.core.database import AsyncSessionLocal
+    from axiom.models.db_models import User
+
+    async with AsyncSessionLocal() as db:
+        # case-insensitive, so no look-alike second account; an exact match wins
+        query = select(User).where(func.lower(User.email) == email.lower())
+        user = (await db.scalars(query.order_by((User.email == email).desc()))).first()
+        if args.reset_password:
+            if user is None:
+                raise ValueError(f"no user with email {email}")
+            user.password_hash = password_hash
+        elif user is not None:
+            raise ValueError(f"a user with email {user.email} already exists (--reset-password?)")
+        else:
+            db.add(
+                User(
+                    email=email,
+                    username=args.username or email.partition("@")[0],
+                    role=args.role or "developer",
+                    password_hash=password_hash,
+                )
+            )
+        try:
+            await db.commit()
+        except IntegrityError as exc:  # lost a creation race; str(exc) would print the hash
+            raise ValueError(f"a user with email {email} already exists") from exc
+
+
+async def _user_list() -> None:
+    """Print one line per user."""
+    from sqlalchemy import select
+
+    from axiom.core.database import AsyncSessionLocal
+    from axiom.models.db_models import User
+
+    async with AsyncSessionLocal() as db:
+        for user in await db.scalars(select(User).order_by(User.email)):
+            login = "password" if user.password_hash else "no password"
+            print(f"{user.email}\t{user.username}\t{user.role}\t{login}")
+
+
+def cmd_user(args: argparse.Namespace) -> int:
+    """`axiom user add|list` on the configured database (migrated first)."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from axiom.core.database import engine
+    from axiom.core.security import hash_password
+
+    async def run(work: Coroutine[Any, Any, None]) -> None:
+        try:
+            await work
+        finally:
+            await engine.dispose()
+
+    try:
+        if args.user_command == "list":
+            run_migrations()
+            asyncio.run(run(_user_list()))
+            return EXIT_OK
+        email = args.email.strip()
+        if "@" not in email:
+            raise ValueError(f"not an email address: {email!r}")
+        if args.reset_password and (args.username or args.role):
+            raise ValueError("--reset-password changes only the password")
+        password = _read_password(args.password_stdin)
+        run_migrations()
+        asyncio.run(run(_user_add(args, email, hash_password(password))))
+    except (RuntimeError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except SQLAlchemyError as exc:  # `orig` is the driver message, without the bound hash
+        print(f"error: database: {getattr(exc, 'orig', type(exc).__name__)}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"{'Password changed for' if args.reset_password else 'Created user'} {email}")
     return EXIT_OK
 
 
@@ -2266,6 +2370,18 @@ def main(argv: list[str] | None = None) -> int:
 
     p_mig = sub.add_parser("migrate", help="Apply database migrations")
     p_mig.set_defaults(func=cmd_migrate)
+
+    p_user = sub.add_parser("user", help="Manage password logins")
+    user_sub = p_user.add_subparsers(dest="user_command", required=True)
+    # no abbreviations: `--password X` must not pass for `--password-stdin`
+    p_add = user_sub.add_parser("add", help="Create a user", allow_abbrev=False)
+    p_add.add_argument("--email", required=True)
+    p_add.add_argument("--username", help="default: the part of the email before @")
+    p_add.add_argument("--role", choices=["admin", "developer"], help="default: developer")
+    p_add.add_argument("--password-stdin", action="store_true", help="Read the password from stdin")
+    p_add.add_argument("--reset-password", action="store_true", help="Change a user's password")
+    p_add.set_defaults(func=cmd_user)
+    user_sub.add_parser("list", help="List users").set_defaults(func=cmd_user)
 
     p_tr = sub.add_parser(
         "trace",

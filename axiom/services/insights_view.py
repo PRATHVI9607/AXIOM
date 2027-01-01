@@ -195,8 +195,26 @@ def _changed_beyond_functions(
     return not own_tests or _may_be_imported(path, root)
 
 
-def _is_documentation(path: PurePosixPath) -> bool:
-    """README, CHANGELOG, LICENSE, CONTRIBUTING and the top-level docs/ tree. Nothing else.
+_PYTEST_CONFIGS = ("pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml")
+# `--doctest-glob=x`, `--doctest-glob x`, and the quoted and TOML list forms of both
+_DOCTEST_GLOB = re.compile(r"""--doctest-glob(?:=|[\\"',\s]+)[\\"']*([^\\"',\s\]]+)""")
+
+
+def _doctest_globs(root: str) -> set[str]:
+    """Patterns of the text files pytest runs as doctests; `test*.txt` it always does."""
+    globs = {"test*.txt"}
+    for name in _PYTEST_CONFIGS:
+        try:
+            text = (Path(root) / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        globs.update(_DOCTEST_GLOB.findall(text))
+    return globs
+
+
+def _is_documentation(path: PurePosixPath, doctests: set[str]) -> bool:
+    """README, CHANGELOG, LICENSE, CONTRIBUTING and the top-level docs/ tree. Nothing else,
+    and none of those that pytest runs (`doctests`, matched the way pytest matches them).
 
     Other text files (VERSION.txt, fixtures, prompts) can be read by tests, and neither source
     code nor dependency lists are prose wherever they sit.
@@ -205,6 +223,8 @@ def _is_documentation(path: PurePosixPath) -> bool:
     if suffix in EXT_TO_LANG or any(
         fnmatch(path.name, g) for g in ("requirements*", "constraints*")
     ):
+        return False
+    if any(fnmatch(str(path), f"*/{g}") if "/" in g else fnmatch(path.name, g) for g in doctests):
         return False
     if [d for d in path.parts[:-1] if d != ".."][:1] == ["docs"]:  # ".." = above the root
         return True
@@ -238,10 +258,11 @@ def changed_ids(
         by_file[rel(f.file_path)].append(f)
     tested = {rel(p) for p in files_with_tests(functions, is_test)}
     out = set(ids)
+    doctests = _doctest_globs(root)
     for name, ranges in changes.items():
         path = rel(name).removeprefix("./")
         pure = PurePosixPath(path)
-        if _is_documentation(pure):
+        if _is_documentation(pure, doctests):
             continue
         in_file = by_file.get(path, [])
         if pure.suffix.lower() not in EXT_TO_LANG or pure.name == "conftest.py" or not in_file:

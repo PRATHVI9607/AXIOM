@@ -382,6 +382,7 @@ class _FileScan:
     def facts(self) -> dict[str, Any]:
         """JSON-safe facts of the file."""
         out: dict[str, Any] = {"classes": [], "imports": [], "strings": [], "binds": []}
+        out["froms"] = []  # [module, name or "*", bound as] of every `from .. import`
         called: list[Mention] | None = None
         if self.path.endswith((".py", ".pyi")):
             tree = _parse(self.text)
@@ -396,6 +397,7 @@ class _FileScan:
                 elif isinstance(node, ast.ImportFrom):
                     base = "." * node.level + (node.module or "")
                     written.add(base)
+                    out["froms"] += [[base, a.name, a.asname or a.name] for a in node.names]
                     glue = "" if base.endswith(".") else "."
                     written.update(f"{base}{glue}{a.name}" for a in node.names if a.name != "*")
             out["imports"] = sorted(written)
@@ -453,6 +455,7 @@ class MayReach:
             self._unit(i, f, facts[f.file_path]["units"][order[f.file_path]])
             order[f.file_path] += 1
         self.importers = self._import_graph(facts)
+        self._facts, self._index = facts, ModuleIndex(facts)
         self._visibility(sorted(facts))
         self.enclosing = _enclosing(functions)
         for path in facts:
@@ -513,6 +516,26 @@ class MayReach:
         for p in paths:
             if p.endswith(_CONFIG) or self.is_test(p):
                 self.test_mask |= self.bit[p]
+
+    def collected_as(self, path: str, name: str) -> set[tuple[str, str]]:
+        """(test module, name) under which pytest collects `name` of `path` again, because that
+        module imports it: `from x import *`, `from x import name`, or an alias of either."""
+        seen = {(path, name)}
+        todo = [(path, name)]
+        while todo:
+            source, bound = todo.pop()
+            for user in self.importers.get(source, ()):
+                fact = self._facts.get(user, {})
+                taken = {b for a, b, _ in fact.get("binds", ()) if a == bound}
+                for module, wanted, local in fact.get("froms", ()):
+                    if wanted != bound and (wanted != "*" or bound.startswith("_")):
+                        continue
+                    if source in self._index.files(module, "python", user):
+                        taken.add(bound if wanted == "*" else local)
+                for found in {(user, t) for t in taken} - seen:
+                    seen.add(found)
+                    todo.append(found)
+        return {(p, n) for p, n in seen if p != path and self.is_test(p)}
 
     def visible(self, path: str) -> int:
         """Mask of the files that can see `path`'s module level; -1 (all) when not Python."""
@@ -785,6 +808,16 @@ class MayReach:
         if f.language == "go" and name == "init":
             return ""
         return None
+
+    def applies_on_import(self, i: int) -> bool:
+        """True for a function pytest runs in any module that imports it, not only its own: an
+        autouse fixture, a hook, or a module-level setup/teardown function."""
+        f = self.functions[i]
+        return (
+            any("autouse" in d and "fixture" in d for d in f.decorators)
+            or f.function_name.startswith("pytest_")
+            or (not f.class_name and bool(_SETUP.match(f.function_name)))
+        )
 
     @staticmethod
     def test_scope(path: str) -> str:

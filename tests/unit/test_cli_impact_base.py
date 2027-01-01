@@ -198,3 +198,20 @@ def test_retargeted_symlink_runs_all(tmp_path, capsys):
     _git(tmp_path, "commit", "-qam", "retarget")
     args = ["impact", str(tmp_path), "--base", "main", "--format", "pytest", "--fail-safe"]
     assert cli.main(args) == 0 and capsys.readouterr().out.strip() == "ALL"
+
+
+@pytest.mark.parametrize(
+    "config, path, runs_all",
+    [
+        ('[tool.pytest.ini_options]\naddopts = "--doctest-glob=*.rst"\n', "docs/use.rst", True),
+        ('[tool.pytest.ini_options]\naddopts = ["--doctest-glob", "README*"]\n', "README.md", True),
+        ("", "docs/test_use.txt", True),  # pytest runs test*.txt without being asked
+        ('[tool.pytest.ini_options]\naddopts = "--doctest-glob=*.rst"\n', "README.md", False),
+        ("", "docs/use.rst", False),
+    ],
+)
+def test_documentation_pytest_runs_is_not_documentation(tmp_path, capsys, config, path, runs_all):
+    files = {"m.py": "def a():\n    return 1\n", "tests/test_m.py": PY_TEST, path: ">>> 1\n1\n"}
+    files["pyproject.toml"] = config
+    out = _impact(tmp_path, capsys, files, {path: ">>> 1\n2\n"})
+    assert (out == "ALL") is runs_all

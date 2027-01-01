@@ -1325,14 +1325,23 @@ def test_impact(
     tests_at = {index[f.id] for fns in own_tests.values() for f in fns}
 
     tests_in: dict[str, list[int]] = defaultdict(list)
+    # (test unit) -> the other modules pytest collects it in again, because they import it
+    again: dict[int, set[tuple[str, str]]] = {}
     for n in tests_at:
-        tests_in[functions[n].file_path].append(n)
+        f = functions[n]
+        tests_in[f.file_path].append(n)
+        if f.language == "python":
+            prefix = "Test" if f.class_name else "test"
+            found = reach.collected_as(f.file_path, f.class_name or f.function_name)
+            again[n] = {(p, name) for p, name in found if name.startswith(prefix)}
+            for path, _ in again[n]:  # what runs in that module runs this test there
+                tests_in[path].append(n)
 
     @functools.cache
     def under(scope: str) -> tuple[int, ...]:
         if scope.endswith("/"):
             scope = "" if scope == "./" else scope
-            return tuple(i for i in tests_at if functions[i].file_path.startswith(scope))
+            return tuple({i for p, held in tests_in.items() if p.startswith(scope) for i in held})
         return tuple(tests_in.get(scope, ()) if scope else tests_at)
 
     @functools.cache
@@ -1343,13 +1352,22 @@ def test_impact(
             found.update(under(reach.test_scope(p)))
         return tuple(found)
 
+    @functools.cache
+    def and_importers(scope: str, mask: int) -> tuple[int, ...]:
+        return tuple({*under(scope), *importing(mask)})
+
     def runs_tests(i: int) -> Sequence[int] | None:
         """Tests unit `i` stands for; None when it stands for the whole suite."""
         if i in tests_at:
             return (i,)
         scope = reach.scope_of(i)
         if i < len(functions):
-            return () if scope is None else under(scope)
+            if scope is None:
+                return ()
+            path = functions[i].file_path
+            if reach.applies_on_import(i) and (mask := reach.visible(path)) != -1:
+                return and_importers(scope, mask)
+            return under(scope)
         path = reach.modules[i - len(functions)].path
         if (mask := reach.visible(path)) != -1:  # the tests that can import it
             return importing(mask)
@@ -1409,6 +1427,12 @@ def test_impact(
     hit |= own
     selected = {functions[i].id: functions[i] for i in hit}
     tests = [_test_entry(fid, f) for fid, f in selected.items()]
+    for i in hit:  # imported tests also run in the importing module
+        fid, f = functions[i].id, functions[i]
+        for path, name in again.get(i, ()):
+            node = "::".join((path, name, f.function_name) if f.class_name else (path, name))
+            leaf = f.function_name if f.class_name else name
+            tests.append({"function_id": fid, "name": leaf, "file_path": path, "node_id": node})
     for fid, f in selected.items():  # inherited tests also run under each subclass
         if f.language != "python" or not f.class_name:
             continue

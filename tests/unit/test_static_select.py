@@ -354,3 +354,56 @@ def test_inherited_test_is_selected_under_the_subclass(tmp_path):
     }
     res = selected(tmp_path, files, "lonely")[1]
     assert any(t["node_id"].endswith("test_more.py::TestB::test_it") for t in res["tests"])
+
+
+_SHARED = (
+    "import pytest\nSTATE = {}\n\n\n@pytest.fixture(autouse=True)\ndef env():\n"
+    "    STATE['x'] = 1\n\n\ndef test_a():\n    assert STATE\n\n\n"
+    "class TestK:\n    def test_k(self):\n        assert STATE\n"
+)
+
+
+@pytest.mark.parametrize(
+    "imports, expected",
+    [
+        ("from tests.test_a import *\n", {"test_b.py::test_a", "test_b.py::TestK::test_k"}),
+        ("from tests.test_a import env, STATE\n", set()),
+        (
+            "from tests.test_a import test_a as test_again, TestK\n",
+            {"test_b.py::test_again", "test_b.py::TestK::test_k"},
+        ),
+    ],
+    ids=["star", "fixture-by-name", "test-by-name"],
+)
+def test_imported_fixtures_and_tests_run_in_the_importing_module(tmp_path, imports, expected):
+    other = f"{imports}\n\ndef test_b():\n    assert True\n"
+    files = {"tests/__init__.py": "", "tests/test_a.py": _SHARED, "tests/test_b.py": other}
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    functions, graph = load_project(tmp_path)
+    env = {f.id for f in functions if f.function_name == "env"}
+    res = select(graph, functions, env, is_test=lambda p: "test_" in p, root=str(tmp_path))
+    got = {t["node_id"].split("tests/")[-1] for t in res["tests"]}
+    assert "test_b.py::test_b" in got and not res["run_all"]
+    assert {n for n in got if n.startswith("test_b") and n != "test_b.py::test_b"} == expected
+
+
+def test_what_runs_in_the_importing_module_runs_the_imported_test(tmp_path):
+    """An autouse fixture of test_b also wraps the tests test_b imports from test_a."""
+    files = {
+        "lib.py": "def f():\n    return 1\n",
+        "tests/__init__.py": "",
+        "tests/test_a.py": "def test_a():\n    assert True\n",
+        "tests/test_b.py": "import pytest\nfrom lib import f\nfrom tests.test_a import *\n\n\n"
+        "@pytest.fixture(autouse=True)\ndef env():\n    f()\n\n\ndef test_b():\n    pass\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    functions, graph = load_project(tmp_path)
+    changed = {f.id for f in functions if f.function_name == "f"}
+    res = select(graph, functions, changed, is_test=lambda p: "test_" in p, root=str(tmp_path))
+    assert "tests/test_b.py::test_a" in {
+        t["node_id"].removeprefix(f"{tmp_path}/") for t in res["tests"]
+    }

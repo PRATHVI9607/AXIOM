@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import inspect
+import subprocess
+import sys
 import time
 
 import pytest
@@ -33,6 +35,22 @@ def test_fake_worker_matches_the_real_interface():
         for p in inspect.signature(fake).parameters.values():
             if p.name != "self" and p.kind is not p.VAR_KEYWORD:
                 assert want.get(p.name) == p.kind, f"{name}({p.name})"
+
+
+def test_the_fake_worker_is_gone_after_the_test_that_used_it():
+    """In a fresh process: importing the API while it was patched kept the fake for good."""
+    script = (
+        "import pytest\nfrom tests.conftest import worker\n"
+        "with pytest.MonkeyPatch.context() as patch:\n"
+        "    worker.__wrapped__(patch) if hasattr(worker, '__wrapped__') else "
+        "worker._get_wrapped_function()(patch)\n"
+        "from axiom.api import analysis, graph, insights, projects, search\n"
+        "from axiom.workers import analysis_worker\n"
+        "for m in (analysis, graph, insights, projects, search):\n"
+        "    assert m.get_worker is analysis_worker.get_worker, m.__name__\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
 
 
 @pytest.fixture

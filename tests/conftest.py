@@ -247,11 +247,15 @@ class FakeWorker:
 @pytest.fixture
 def worker(monkeypatch: pytest.MonkeyPatch) -> FakeWorker:
     """Install a FakeWorker everywhere `get_worker` was imported."""
+    # a module first imported while the source is patched would keep the fake for good
+    import axiom.main  # noqa: F401
+
     w = FakeWorker()
     for mod in (
         "axiom.workers.analysis_worker",
         "axiom.api.graph",
         "axiom.api.analysis",
+        "axiom.api.insights",
         "axiom.api.projects",
         "axiom.api.search",
     ):

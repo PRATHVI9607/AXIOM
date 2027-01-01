@@ -174,6 +174,9 @@ def _restrict_current_thread(read: Sequence[Path], files: Sequence[Path]) -> Non
             _allow(ruleset, path, _READ_FILE, exact=True, regular=True)
         _allow(ruleset, Path(os.devnull), _READ_FILE | _WRITE_FILE)
         _allow(ruleset, Path("/dev/urandom"), _READ_FILE)
+        # list, never read: a child closes its descriptors from /proc/self/fd. Without it CPython
+        # closes every number up to RLIMIT_NOFILE, half a second per git call.
+        _allow(ruleset, Path("/proc"), _READ_DIR)
         if _libc().prctl(_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
             raise OSError(ctypes.get_errno(), "prctl(PR_SET_NO_NEW_PRIVS) failed")
         _syscall(_RESTRICT_SELF, ctypes.c_int(ruleset), ctypes.c_uint32(0))

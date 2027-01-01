@@ -14,6 +14,7 @@ from collections import Counter
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -185,9 +186,13 @@ async def generate_patches(
         code = decode_source(raw)
         language = EXT_TO_LANG.get(path.suffix.lower(), "python")
         generator = get_patch_generator()
+        # project-relative in the diff headers, so `git apply` works from the root
+        name = await loop.run_in_executor(
+            None, lambda: path.relative_to(Path(root).resolve()).as_posix()
+        )
         try:
             candidates = await loop.run_in_executor(
-                None, lambda: generator.generate(code, file_path=str(path), language=language)
+                None, lambda: generator.generate(code, file_path=name, language=language)
             )
         except PatchGenerationError as exc:  # leave the stored rows alone
             logger.exception("patch generation failed for %s", path)
@@ -198,7 +203,7 @@ async def generate_patches(
         if raw.startswith(codecs.BOM_UTF8):
             for c in candidates:
                 if c.diff:
-                    c.diff = _bom_diff(code, c.patched_file, str(path))
+                    c.diff = _bom_diff(code, c.patched_file, name)
         digest = hashlib.sha256(raw).hexdigest()
         try:
             return await _store(db, project_id, str(path), digest, candidates)

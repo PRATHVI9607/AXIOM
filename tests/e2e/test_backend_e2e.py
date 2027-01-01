@@ -191,3 +191,49 @@ def test_full_flow(api: httpx.Client, server: str, token: str, tmp_path_factory)
     assert api.delete(f"/projects/{pid}").status_code == 204
     assert api.get(f"/projects/{pid}").status_code == 404
     assert api.get(f"/graph/{pid}").status_code == 404
+
+
+def test_cli_check_gates_only_new_risk_and_reuses_its_cache(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "core.py").write_text(FILES["core.py"])
+    (repo / ".gitignore").write_text(".axiom/\n")
+    git = ("git", "-C", str(repo), "-c", "user.name=e2e", "-c", "user.email=e2e@example.com")
+
+    def commit(*first: tuple[str, ...]) -> None:
+        for args in (*first, ("add", "-A"), ("commit", "-qm", "change")):
+            subprocess.run([*git, *args], check=True)
+
+    commit(("init", "-q"))
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "AXIOM_AIR_GAPPED": "true"}
+    env.pop("AXIOM_CACHE_DIR", None)
+
+    def check() -> tuple[int, dict]:
+        done = subprocess.run(
+            [sys.executable, "-m", "axiom.cli", "check", ".", "--base", "HEAD~1",
+             "--fail-on-new", "--format", "json"],
+            cwd=repo, env=env, capture_output=True, text=True, timeout=120,
+        )  # fmt: skip
+        assert done.returncode in (0, 1), done.stderr
+        return done.returncode, json.loads(done.stdout)
+
+    (repo / "safe.py").write_text("def double(x):\n    return x * 2\n")
+    commit()
+    code, report = check()
+    assert (code, report["failed"], report["findings"]) == (0, False, [])
+
+    (repo / "vuln.py").write_text(FILES["vuln.py"])
+    commit()
+    code, report = check()
+    assert (code, report["failed"]) == (1, True)
+    assert [Path(f["file"]).name for f in report["findings"]] == ["vuln.py"]
+    assert any(p["verified"] for p in report["findings"][0]["patches"])
+
+    def entries() -> dict[Path, int]:
+        # a miss rewrites its entry through os.replace, which changes the inode
+        return {p: p.stat().st_ino for p in (repo / ".axiom" / "cache").glob("??/*")}
+
+    before = entries()
+    assert before
+    assert check() == (code, report)
+    assert entries() == before

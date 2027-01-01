@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
 from pathlib import Path
@@ -173,3 +174,14 @@ def test_every_right_the_kernel_knows_is_denied():
     for field, mask in zip(("fs", "net", "scoped"), rights, strict=True):
         for bit in range(64):
             assert sandbox._known(field, bit) == bool(mask >> bit & 1), (field, bit)
+
+
+def test_descriptors_can_be_listed_but_no_proc_file_read():
+    """Without the listing every child process closed all of RLIMIT_NOFILE one by one."""
+
+    def probe() -> None:
+        assert os.listdir("/proc/self/fd")
+        with pytest.raises(PermissionError):
+            Path("/proc/self/environ").read_bytes()
+
+    sandbox.run_sandboxed(probe, [])

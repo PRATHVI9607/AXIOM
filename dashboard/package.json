@@ -9,8 +9,7 @@
     "preview": "vite preview",
     "lint": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
-    "test:e2e": "playwright test",
-    "test:e2e:real": "playwright test e2e/real-backend.spec.ts"
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@fontsource/geist-mono": "^5.3.0",

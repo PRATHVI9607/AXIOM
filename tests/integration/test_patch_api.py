@@ -342,3 +342,10 @@ def test_generate_refuses_an_oversized_file(client, auth_headers, pid, project_d
         f"/api/v1/patches/{pid}/generate", json={"file_path": "w.py"}, headers=auth_headers
     )
     assert res.status_code == 413
+
+
+def test_diff_headers_are_relative_to_the_project(client, auth_headers, pid, project_dir):
+    (project_dir / "pkg").mkdir()
+    (project_dir / "pkg" / "w.py").write_text(SOURCE)
+    for p in _generate(client, auth_headers, pid, "pkg/w.py"):
+        assert p["diff"].splitlines()[:2] == ["--- a/pkg/w.py", "+++ b/pkg/w.py"]

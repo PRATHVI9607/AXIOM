@@ -174,7 +174,8 @@ def _base_head(b: str) -> str:
 
 
 # Each pattern starts with a literal, so the engine skips to it instead of trying every character.
-_LINE_COMMENT = re.compile(r"#[^\n]*")
+# a "#" inside a string starts no comment: strings are matched first and kept
+_COMMENT_OR_STRING = re.compile(r""""(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*""")
 _JS_NOISE = (("/*", re.compile(r"/\*[\s\S]*?\*/")), ("//", re.compile(r"//(?<![:\\]//)[^\n]*")))
 _IMPORT_STMT = re.compile(
     r"\n[ \t]*(?:(?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+(?:\([^)]*\)|\{[^}]*\}|[^\n]*))"
@@ -207,7 +208,9 @@ def _without_noise(code: str, python: bool) -> str:
             if not len(parts) % 2:  # an unpaired quote stays as text
                 parts[-2:] = [quote.join(parts[-2:])]
             code = " ".join(parts[::2])
-    return _LINE_COMMENT.sub(" ", code) if "#" in code else code
+    if "#" not in code:
+        return code
+    return _COMMENT_OR_STRING.sub(lambda m: " " if m[0][0] == "#" else m[0], code)
 
 
 def _module_roots(
@@ -403,8 +406,10 @@ class _Uses:
 
     def of(self, fn: ParsedFunction, wanted: set[str]) -> list[ParsedFunction]:
         """The functions named in `wanted` that the code of `fn` may use."""
-        tokens = {t.lstrip(".") for t in _TOKEN.findall(fn.source_text or "")}
-        if wanted.isdisjoint(tokens - {fn.function_name}):  # parsing costs
+        source = fn.source_text or ""
+        tokens = {t.lstrip(".") for t in _TOKEN.findall(source)}
+        # parsing costs: only code that spells a name, or may build one, is worth it
+        if wanted.isdisjoint(tokens - {fn.function_name}) and "attr(" not in source:
             return []
         names = names_of(fn.source_text) if fn.language == "python" else None
         if names is None:
@@ -423,6 +428,8 @@ class _Uses:
             family = self._family(fn.class_name) if fn.class_name else None
             if family is None or target.class_name in family:
                 return True
+        if any(name.startswith(p) for p in names.prefixes):
+            return True
         if name in names.imported or (name in names.plain and target.file_path == fn.file_path):
             return True
         imports = self._imports_of(fn.file_path)

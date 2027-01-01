@@ -135,3 +135,24 @@ def test_prose_about_a_private_function_is_no_use(tmp_path: Path) -> None:
         "README.md": "`_old` was replaced. Call `shown`.\n", "x.html": "{{ other }}",
     })  # fmt: skip
     assert got == {"_old": "high", "shown": "low"}
+
+
+def test_a_hash_in_a_string_is_no_comment(tmp_path: Path) -> None:
+    """Regression: the call after "#%.2x" vanished with the comment and its function was high."""
+    assert dead(tmp_path, {"a.py": (
+        "def _rgb(h):\n    return h, h\n\n"
+        "class Bar:\n    colors = ['#%.2x%.2x' % _rgb(h) for h in range(9)]\n\n"
+        "def _old():\n    return 1  # _old, it's _gone\n")}) == {"_old": "high"}  # fmt: skip
+
+
+@pytest.mark.parametrize("name", ["f'_process_{k}'", "'_process_%s' % k", "'_process_' + k",
+                                  "'_process_{}'.format(k)"])  # fmt: skip
+def test_a_name_built_for_getattr_reaches_all_it_can_mean(tmp_path: Path, name: str) -> None:
+    """Regression: eleven methods in use, looked up by prefix, were all listed."""
+    source = (
+        "class V:\n    def _process_name(self):\n        return 1\n\n"
+        f"    def go(self, k):\n        return getattr(self, {name})()\n\n"
+    )
+    assert dead(tmp_path / "x", {"a.py": source + "def main(k):\n    return V().go(k)\n"}) == {}
+    # nothing live builds the name: a candidate again, but never more than a low one
+    assert dead(tmp_path / "y", {"a.py": source})["V._process_name"] == "low"

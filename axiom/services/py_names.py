@@ -26,6 +26,7 @@ class Names:
     plain: set[str] = field(default_factory=set)  # bare, bound outside the function
     imported: set[str] = field(default_factory=set)  # imported inside the function
     own: set[str] = field(default_factory=set)  # self.x, cls.x
+    prefixes: set[str] = field(default_factory=set)  # getattr(x, f"visit_{kind}")
     attrs: set[tuple[str, str]] = field(default_factory=set)  # (name the chain starts at | "", x)
 
 
@@ -67,7 +68,22 @@ def names_of(source: str) -> Names | None:
             called = node.func.id if isinstance(node.func, ast.Name) else called
             if called in _BY_NAME:
                 out.attrs.update(("", s) for a in node.args for s in _words(a))
+                out.prefixes.update(p for a in node.args[1:] if len(p := _prefix(a)) > 2)
     return out
+
+
+def _prefix(node: ast.AST) -> str:
+    """The fixed start of a string built on the spot: f"a_{x}", "a_%s" % x, "a_" + x, format."""
+    while not isinstance(node, ast.Constant):
+        if isinstance(node, ast.JoinedStr) and node.values:
+            node = node.values[0]
+        elif isinstance(node, ast.BinOp):
+            node = node.left
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            node = node.func.value
+        else:
+            return ""
+    return re.split(r"[%{]", node.value)[0] if isinstance(node.value, str) else ""
 
 
 def _words(node: ast.AST) -> set[str]:

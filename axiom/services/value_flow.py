@@ -674,6 +674,8 @@ class Extractor:
                 return
             base = self.tf.expr(frame, func.value)
             for b in parts(base):
+                if b.kind == "module":
+                    continue  # `dotted` tells a library from the project
                 if b.kind != "inst" or self.tf.member(b, func.attr):
                     return  # the project's own code, linked as such
                 if self.tf.attribute(b, func.attr) is None and self.extends_library(b):
@@ -683,10 +685,11 @@ class Extractor:
             outside = False
         if outside or "." in self.dotted(frame, func):
             for a in (*node.args, *(k.value for k in node.keywords)):
-                if not isinstance(a, ast.Constant):
+                # `self` is mostly handed over to be kept or named, not to be called back
+                if not isinstance(a, ast.Constant) and _dotted(a) != "self":
                     given += [v for v in parts(self.tf.expr(frame, a)) if v.kind == "inst"]
         for value in given:
-            found = self.runnable(self.methods(value))
+            found = self.methods(value)
             if found and len(found) <= CAP:
                 self.out.append(["e", sorted(self.r.functions[j].id for j in found)])
 
@@ -705,11 +708,14 @@ class Extractor:
         )
 
     def methods(self, value: Value) -> list[int]:
-        """The methods a library can know by name: those of the class, without dunders."""
+        """What a library can run by name: the methods and properties of the class."""
+        functions = self.r.functions
         return [
             j
             for j in self.tf.members_of.get((value.where, value.name), [])
-            if not self.r.functions[j].function_name.startswith("__")
+            if not functions[j].function_name.startswith("__")
+            and j not in self.r.parent
+            and not any(d.endswith((".setter", ".deleter")) for d in functions[j].decorators)
         ]
 
     def receivers(self, frame: Frame, node: ast.expr) -> tuple[Value, ...]:

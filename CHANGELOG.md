@@ -5,12 +5,29 @@
 ### Added
 - Python calls through function values are now in the call graph: callbacks, factories, registries
   and stored attributes, as `flow` (one candidate) and `may` (several) edges. They are less certain
-  than name and type links, so only test selection, dead-code liveness and the graph view (drawn as
-  inferred) read them. Risk scores, blast radius, sink paths and hotspot or cycle metrics do not.
+  than name and type links, so risk scores, sink paths and hotspot or cycle metrics do not read
+  them. Blast radius, test selection, dead-code liveness and the graph view do.
+- More Python receivers are typed: objects that are called (`self.convert(x)` of a class with
+  `__call__`), annotated fields of a class body, and what a `list[T]`, `dict[K, T]` or
+  `Iterator[T]` holds.
+- Methods that run without being named are linked: a property read, and `for`, `in`, `[]`,
+  operators, `len()`, `str()` and the like on an object that defines them.
+- As `may` edges: overrides in subclasses of any typed receiver, and the methods a library can call
+  back on an object of yours (`TextWrapper.fill` running your `_wrap_chunks`).
 
 ### Changed
-- The first scan of a Python project is slower: on Django, about 16% more instructions without a
-  cache and 21% more while filling it. A warm run or an edit costs at most 4% more.
+- **Blast radius of Python code follows calls, not mere mentions.** It now includes callers reached
+  through callbacks, overrides and properties, and no longer lists a function that only names the
+  target without calling it.
+- The first scan of a Python project is slower: on Django the graph step takes 21 s of CPU, where
+  function-value links alone had it at 17 s.
+- The call-graph benchmark counts a property read as a call, and no longer asks jedi about methods
+  that no name spells; a runtime trace judges those.
+
+### Fixed
+- **The API answered before it had saved.** The session committed after the response was sent, so a
+  client could get a 404 for the project it had just created, and a failed commit was still answered
+  as "created".
 
 ## 3.1.0 — 2027-01-01
 

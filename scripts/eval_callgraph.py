@@ -26,7 +26,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 from eval_corpus import checkout  # noqa: E402
 
 from axiom.cli import load_project  # noqa: E402
-from axiom.services.gnn_service import CALLS, FLOW, REF, Use  # noqa: E402
+from axiom.services.gnn_service import CALLS, REF, Use  # noqa: E402
 
 # parso drops cache entries older than 10 minutes once it holds 600 files; jedi still reads them
 # and raises, which silently shrank the truth set on large repos. One batch run: keep them all.
@@ -45,7 +45,7 @@ MIN_EXACT, MIN_DEFAULT, MIN_REF = 0.98, 0.95, 0.95  # precision
 # that silently drops edges fails. AXIOM's own floors allow for its code changing.
 MIN_RECALL = {"axiom": (0.85, 0.68), "click": (0.86, 0.69), "requests": (0.83, 0.51)}
 MAX_JEDI_ERRORS = 0.02  # share of sites; more and the truth set is too biased to judge by
-ROWS = ("exact", "import", "flow", "may", "guess", "default", "all", "ref")
+ROWS = ("exact", "import", "flow", "may", "guess", "default", "all", "implicit", "ref")
 DEFAULT = ("exact", "import", "flow")
 Pairs = set[tuple[str, str]]
 
@@ -172,24 +172,45 @@ def measure(root: Path, trace: Path | None = None) -> tuple[dict[str, dict[str, 
     ids = {f.id for f in functions}
     edges = {(e.source, e.target): e for e in graph.call_edges(Use.VIEW) if e.source in ids}
     calls, refs, sites, errors = oracle(root, functions)
+    by_id = {f.id: f for f in functions}
+    getters = {f.id for f in functions if any("property" in d for d in f.decorators)}
+    reads = {(s, t) for s, t in refs if t in getters}  # reading a property runs it
+    calls, refs = calls | reads, refs - reads
+    # `for x in y` runs `__iter__` without writing it. jedi answers for written names only, so
+    # it can judge no such edge; a trace can. They are listed in the row `implicit`.
+    silent = {
+        (s, t)
+        for s, t in edges
+        if (name := by_id[t].function_name).startswith("__")
+        and name != "__init__"
+        and name not in by_id[s].source_text
+    }
     observed, ran = runtime(root, functions, trace) if trace else (set(), set())
     out = {}
     for row in ROWS:
         keep = {"default": DEFAULT, "all": (*DEFAULT, "may", "guess")}.get(row, (row,))
-        if row == "ref":
-            # registry and fixture references are `flow`: dependencies no name spells
-            found = {k for k, e in edges.items() if e.type == REF and e.confidence != FLOW}
+        if row == "implicit":
+            found = {k for k, e in edges.items() if e.type == CALLS and k in silent}
+            truth = calls | silent  # unjudged: shown as proven only by what ran
+        elif row == "ref":
+            # the proven graph: the view shows a pair once, as the inferred call it also is
+            found = {
+                (e.source, e.target)
+                for e in graph.call_edges(Use.RISK)
+                if e.type == REF and e.source in ids
+            }
             truth = refs - calls  # a pair that also calls is one CALLS edge
         else:
             found = {k for k, e in edges.items() if e.type == CALLS and e.confidence in keep}
             truth = calls
-        tp = len(found & truth)
-        proven = len(found & (truth | ran))
+        tp = len((found - silent) & truth)
+        proven = len(found & ((truth - silent) | ran))
         out[row] = {
             "edges": len(found),
             "tp": tp,
             "truth": len(truth),
-            "precision": tp / len(found) if found else 1.0,
+            "judged": (judged := len(found - silent)),
+            "precision": tp / judged if judged else 1.0,
             "recall": tp / max(len(truth), 1),
         }
         if trace:
@@ -206,7 +227,7 @@ def show(name: str, result: dict[str, dict[str, Any]]) -> None:
         return f"{hit / max(n, 1):.3f} [{lo:.3f}-{hi:.3f}]"
 
     for row, r in result.items():
-        line = f"{name:16}{row:8}{r['edges']:6}  P {cell(r['tp'], r['edges'])}"
+        line = f"{name:16}{row:8}{r['edges']:6}  P {cell(r['tp'], r['judged'])}"
         line += f"  R {cell(r['tp'], r['truth'])}"
         if "proven" in r:
             line += f"  P+run {cell(r['proven'], r['edges'])}"
@@ -248,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         for row, floor in (("exact", MIN_EXACT), ("default", MIN_DEFAULT), ("ref", MIN_REF)):
             # jedi does not follow function values, so only a trace can judge `flow` edges
             judged = ("exact", "import") if row == "default" and not trace else (row,)
-            edges = sum(result[r]["edges"] for r in judged)
+            edges = sum(result[r]["edges" if trace else "judged"] for r in judged)
             precision = sum(result[r][key] for r in judged) / max(edges, 1)
             if precision < floor:
                 failed.append(f"{name}: {row} precision {precision:.3f} < {floor}")

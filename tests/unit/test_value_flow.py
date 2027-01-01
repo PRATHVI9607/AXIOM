@@ -244,7 +244,13 @@ def test_a_property_value_is_not_the_property(tmp_path: Path) -> None:
         "    @kind.setter\n    def kind(self, value):\n        pass\n\n"
         "    def go(self):\n        self.kind()\n",
     )
-    assert ("C.go", "C.kind") not in found
+    functions, graph = load_project(tmp_path)
+    at = {f.id: (f.function_name, f.start_line) for f in functions}
+    # naming it runs the getter; what that returns is called, never the setter
+    sure = [
+        at[e.target] for e in graph.edges if at[e.source][0] == "go" and e.confidence != "guess"
+    ]
+    assert ("C.go", "C.kind") in found and sure == [("kind", 11)]
 
 
 def test_a_method_is_not_the_function_nested_in_it_under_the_same_name(tmp_path: Path) -> None:
@@ -537,15 +543,24 @@ def test_an_inferred_call_does_not_take_a_proven_reference_away(tmp_path: Path) 
     functions, graph = load_project(tmp_path)
     ids = {fn.qualified_name: fn.id for fn in functions}
     assert graph.callers(ids["f"]) == [ids["go"]]
-    assert [e.type for e in graph.call_edges(Use.BLAST)] == ["REF"]
+    assert [(e.type, e.confidence) for e in graph.edges_for(Use.RISK)] == [("REF", "exact")]
+    assert [e.type for e in graph.call_edges(Use.BLAST)] == ["CALLS"]
     assert [e.type for e in graph.call_edges(Use.TESTS)] == ["CALLS"]
 
 
-def test_blast_radius_ignores_inferred_edges(tmp_path: Path) -> None:
+def test_blast_radius_follows_inferred_calls(tmp_path: Path) -> None:
     _, graph, ids = inferred(tmp_path)
-    assert ids["apply"] not in graph.callers(ids["f"])
-    reach = get_predictor().predict_blast_radius(graph, ids["f"], include_guessed=True)
-    assert ids["apply"] not in str(reach)
+    assert ids["apply"] in graph.callers(ids["f"])
+    reach = get_predictor().predict_blast_radius(graph, ids["f"])
+    assert ids["apply"] in {r["function_id"] for r in reach}
+
+
+def test_a_mere_mention_is_not_in_the_blast_radius(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("def f():\n    return 1\n\n\ndef table():\n    return [f]\n")
+    functions, graph = load_project(tmp_path)
+    ids = {fn.qualified_name: fn.id for fn in functions}
+    assert [e.type for e in graph.edges] == ["REF"]
+    assert graph.callers(ids["f"]) == []  # `f` failing does not break `table`
 
 
 def test_taint_paths_ignore_inferred_edges(tmp_path: Path) -> None:

@@ -31,7 +31,7 @@ class FailurePredictor:
         graph: IntentGraph,
         target_id: str,
         top_k: int = 10,
-        min_impact: float = 0.01,
+        min_impact: float = 0.001,
         include_guessed: bool = False,
     ) -> list[dict[str, Any]]:
         """Rank affected callers of `target_id`. Raises KeyError for an unknown target.

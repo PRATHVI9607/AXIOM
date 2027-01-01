@@ -707,8 +707,10 @@ EDGE_TYPES = (
 
 
 class Use(Enum):
-    """Who reads the edges. An edge inferred from function values (`flow`, `may`) is only
-    .49-.67 precise on its own, so it is read only where an extra edge is safe."""
+    """Who reads the edges. One inferred from function values, overrides or a library's
+    callbacks (`flow`, `may`) is less precise than a proven one, so risk, taint and metrics do
+    not read it. Blast radius does: without them it missed most of what really breaks
+    (eval/blast)."""
 
     TESTS = "test selection"
     DEAD = "dead-code liveness"
@@ -1451,9 +1453,10 @@ class _Resolver:
         if self.log is not None:
             self.log.append([[self.functions[j].id for j in cands], conf, kind, weight])
         if len(cands) > 1:
-            first = self.functions[cands[0]]
-            same = {(self.functions[j].file_path, self.functions[j].qualified_name) for j in cands}
-            if first.language == "python" and len(same) == 1 and conf not in _INFERRED:
+            fns = [self.functions[j] for j in cands]
+            same = len({(f.file_path, f.qualified_name) for f in fns}) == 1
+            accessor = any(d.endswith((".setter", ".deleter")) for f in fns for d in f.decorators)
+            if fns[0].language == "python" and same and not accessor and conf not in _INFERRED:
                 # `if a: def f(): .. else: def f(): ..` runs one of them, which is no guess
                 for j in cands:
                     self.link(i, [j], MAY, kind, weight / len(cands))

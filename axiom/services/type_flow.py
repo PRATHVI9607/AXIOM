@@ -972,6 +972,8 @@ class TypeFlow:
                 return True
             if name in done:
                 continue
+            if name in self.properties:  # `self.kind()` runs the getter and calls its value
+                return True
             if recv not in ("self", "cls") and name in self.function_names:
                 return True
             # `self.convert()` may hold an object with a `__call__`
@@ -1083,6 +1085,8 @@ class TypeFlow:
                 typed = [b for b in parts(base) if b.kind in ("inst", "class", "super")]
                 for b in typed:
                     found = self.member(b, func.attr)
+                    if found and self.is_property(found[0]):
+                        found = found[:1]  # the getter runs, not the setter of the same name
                     flow = base is not b  # one of several classes: may, not must
                     self.r.typed_link(i, found, "CALLS", virtual=not b.built, flow=flow)
                 if typed:

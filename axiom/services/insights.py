@@ -171,6 +171,7 @@ def _base_head(b: str) -> str:
     return re.split(r"[\[<(]", b)[0].strip()
 
 
+@functools.lru_cache(maxsize=8192)
 def _base_name(b: str) -> str:
     return _base_head(b).split(".")[-1].strip()
 
@@ -308,6 +309,7 @@ def _reach(seeds: set[str], out: dict[str, list[str]]) -> set[str]:
     return seen
 
 
+@gc_paused()  # a fact per edge: all live until the walk ends, so collecting mid-way frees nothing
 def dead_code(
     graph: IntentGraph,
     functions: list[ParsedFunction],
@@ -341,8 +343,13 @@ def dead_code(
     cls_bases: dict[str, set[str]] = defaultdict(set)
     cls_methods: dict[str, set[str]] = defaultdict(set)
     ext_cls: set[str] = set()  # dotted or same-named base: an external class we cannot see
+    seen_bases: set[tuple[str, tuple[str, ...]]] = set()  # every method repeats its class's
     for fn in functions:
         if fn.class_name:
+            cls_methods[fn.class_name].add(fn.function_name)
+            if (key := (fn.class_name, tuple(fn.class_bases))) in seen_bases:
+                continue
+            seen_bases.add(key)
             ext_cls.update(
                 [fn.class_name]
                 if any(
@@ -351,7 +358,6 @@ def dead_code(
                 else []
             )
             cls_bases[fn.class_name].update(_base_name(b) for b in fn.class_bases)
-            cls_methods[fn.class_name].add(fn.function_name)
 
     @functools.cache  # asked once per method; the sets are only read
     def ancestors(cls: str) -> tuple[set[str], bool]:

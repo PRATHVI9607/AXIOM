@@ -99,15 +99,41 @@ def present_impact(res: dict[str, Any], root: str | None) -> dict[str, Any]:
     return {**res, "tests": tests}
 
 
-def _module_code(path: str, source: str, functions: list[ParsedFunction]) -> list[str] | None:
-    """The code lines of `source` outside every function; None if it cannot be parsed."""
+# decorators that only wrap the function they sit on: nothing else learns of it
+_INERT = frozenset(
+    [
+        "property",
+        "staticmethod",
+        "classmethod",
+        "functools.cache",
+        "functools.lru_cache",
+        "functools.cached_property",
+        "abc.abstractmethod",
+        "typing.final",
+    ]
+)
+
+
+def _inert(decorator: str, f: ParsedFunction) -> bool:
+    """True for a Python decorator that registers nothing."""
+    head, _, rest = decorator.removeprefix("@").split("(")[0].strip().partition(".")
+    if head == f.function_name and rest in ("setter", "deleter"):
+        return True
+    return ".".join(filter(None, (f.imports.get(head, head), rest))) in _INERT
+
+
+def _module_code(
+    path: str, source: str, functions: list[ParsedFunction], skip: frozenset[int] = frozenset()
+) -> list[str] | None:
+    """The code lines of `source` outside every function, less those in `skip`; None if it
+    cannot be parsed."""
     lines = code_lines(path, source)
     if lines is None:
         return None
     return [
         text
         for n, text in lines.items()
-        if not any(f.start_line <= n <= f.end_line for f in functions)
+        if n not in skip and not any(f.start_line <= n <= f.end_line for f in functions)
     ]
 
 
@@ -153,14 +179,42 @@ def _changed_beyond_functions(
         new = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return True
+    # a new function's inert decorator is part of that function, not a module-level change
+    old_ids = {f.id for f in before}
+    own_lines = frozenset(
+        n
+        for f in now
+        if f.language == "python"
+        and f.id not in old_ids
+        and all(_inert(d, f) for d in f.decorators)
+        for n in range(f.decorator_line or f.start_line, f.start_line)
+    )
     module = _module_code(path, old, before)
-    if module is not None and module == _module_code(path, new, now):
+    if module is not None and module == _module_code(path, new, now, own_lines):
         return False
     return not own_tests or _may_be_imported(path, root)
 
 
-def _is_documentation(path: PurePosixPath) -> bool:
-    """README, CHANGELOG, LICENSE, CONTRIBUTING and the top-level docs/ tree. Nothing else.
+_PYTEST_CONFIGS = ("pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml")
+# `--doctest-glob=x`, `--doctest-glob x`, and the quoted and TOML list forms of both
+_DOCTEST_GLOB = re.compile(r"""--doctest-glob(?:=|[\\"',\s]+)[\\"']*([^\\"',\s\]]+)""")
+
+
+def _doctest_globs(root: str) -> set[str]:
+    """Patterns of the text files pytest runs as doctests; `test*.txt` it always does."""
+    globs = {"test*.txt"}
+    for name in _PYTEST_CONFIGS:
+        try:
+            text = (Path(root) / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        globs.update(_DOCTEST_GLOB.findall(text))
+    return globs
+
+
+def _is_documentation(path: PurePosixPath, doctests: set[str]) -> bool:
+    """README, CHANGELOG, LICENSE, CONTRIBUTING and the top-level docs/ tree. Nothing else,
+    and none of those that pytest runs (`doctests`, matched the way pytest matches them).
 
     Other text files (VERSION.txt, fixtures, prompts) can be read by tests, and neither source
     code nor dependency lists are prose wherever they sit.
@@ -169,6 +223,8 @@ def _is_documentation(path: PurePosixPath) -> bool:
     if suffix in EXT_TO_LANG or any(
         fnmatch(path.name, g) for g in ("requirements*", "constraints*")
     ):
+        return False
+    if any(fnmatch(f"/{path}", f"*/{g}") if "/" in g else fnmatch(path.name, g) for g in doctests):
         return False
     if [d for d in path.parts[:-1] if d != ".."][:1] == ["docs"]:  # ".." = above the root
         return True
@@ -202,10 +258,11 @@ def changed_ids(
         by_file[rel(f.file_path)].append(f)
     tested = {rel(p) for p in files_with_tests(functions, is_test)}
     out = set(ids)
+    doctests = _doctest_globs(root)
     for name, ranges in changes.items():
         path = rel(name).removeprefix("./")
         pure = PurePosixPath(path)
-        if _is_documentation(pure):
+        if _is_documentation(pure, doctests):
             continue
         in_file = by_file.get(path, [])
         if pure.suffix.lower() not in EXT_TO_LANG or pure.name == "conftest.py" or not in_file:

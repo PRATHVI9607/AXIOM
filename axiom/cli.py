@@ -1632,11 +1632,12 @@ def load_project(
     use_cache: bool = False,
     failed: list[tuple[str, str]] | None = None,
     canonical_root: bool = False,
+    facts: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[Any], Any]:
     """Parse every source file under `root` (tests included: test-only callers keep code alive).
 
     Files that could not be scanned are appended to `failed` as (path, reason).
-    `canonical_root`: see `collect_source_files`.
+    `canonical_root`: see `collect_source_files`. `facts`: filled for test selection.
     """
     from axiom.services.ast_service import collect_source_files
     from axiom.services.gc_pause import gc_paused
@@ -1649,7 +1650,8 @@ def load_project(
         if (r := Path(p).resolve()).is_relative_to(root)
     }  # a symlink pointing outside the project is skipped
     tasks = [(p, False, t) for p, t in test_of.items()]
-    scanned = scan_files(tasks, jobs, _cache_dir(root) if use_cache else None, failed)
+    cache = _cache_dir(root) if use_cache else None
+    scanned = scan_files(tasks, jobs, cache, failed, facts)
     functions = [f for fns, _ in scanned for f in fns]
     with gc_paused():
         graph = get_gnn().build_graph(
@@ -2152,7 +2154,8 @@ def cmd_impact(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     failed: list[tuple[str, str]] = []
-    functions, graph = load_project(root, failed=failed)
+    facts: dict[str, dict[str, Any]] = {}
+    functions, graph = load_project(root, failed=failed, facts=facts, **scan_opts(args))
     r = str(root)
     rel = stripper(r)
 
@@ -2160,11 +2163,27 @@ def cmd_impact(args: argparse.Namespace) -> int:
         return is_test_path(rel(path))
 
     changed = changed_ids(functions, files, set(), r, is_test=is_test, base=before)
-    res = present_impact(ins.test_impact(graph, functions, changed, is_test=is_test), r)
     recorded = _read_coverage(root, args.coverage)
-    res = coverage_select.apply(
-        res, recorded, commit, functions, changed, before, root=r, is_test=is_test
-    )
+    res, mode, note = None, "safe", None
+    if args.mode == "fast":
+        direct = present_impact(ins.direct_impact(graph, functions, changed, is_test=is_test), r)
+        picked = coverage_select.fast(
+            direct, recorded, commit, functions, changed, before, root=r, is_test=is_test
+        )
+        if isinstance(picked, str):
+            note = f"{picked}: using safe mode"
+        else:
+            res, mode, note = picked, "fast", coverage_select.FAST_NOTE
+    if res is None:
+        res = present_impact(
+            ins.test_impact(graph, functions, changed, is_test=is_test, root=r, facts=facts), r
+        )
+        res = coverage_select.apply(
+            res, recorded, commit, functions, changed, before, root=r, is_test=is_test
+        )
+    res["mode"], res["mode_note"] = mode, note
+    if note:
+        print(note, file=sys.stderr)
     if res["coverage"]["reason"]:
         print(f"coverage not used: {res['coverage']['reason']}", file=sys.stderr)
     names = {f.id: f"{f.function_name} in {rel(f.file_path)}:{f.start_line}" for f in functions}
@@ -2197,7 +2216,8 @@ def cmd_impact(args: argparse.Namespace) -> int:
             print("\n".join(_failed_lines(broken)))
             print("Run the full suite: the selection above is incomplete.")
         elif res["run_all"]:
-            print("Some changed code has no tests at all: run the full suite to be safe.")
+            why = res["reason"] or "Some changed code has no tests at all"
+            print(f"{why}: run the full suite to be safe.")
     return EXIT_ERROR if broken else EXIT_OK
 
 
@@ -2297,6 +2317,13 @@ def main(argv: list[str] | None = None) -> int:
     p_imp.add_argument(
         "--fail-safe", action="store_true", help="Print ALL when a change has no test"
     )
+    p_imp.add_argument(
+        "--mode",
+        choices=["safe", "fast"],
+        default="safe",
+        help="safe (default): never drop an affected test. fast: narrow with recorded coverage",
+    )
+    _add_scan_flags(p_imp)
     p_imp.set_defaults(func=cmd_impact)
 
     p_ver = sub.add_parser("version", help="Print version")

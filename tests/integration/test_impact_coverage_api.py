@@ -151,3 +151,12 @@ def test_the_slot_is_held_until_the_data_has_been_used(project, monkeypatch):
     monkeypatch.setattr(cov, "apply", spy)
     assert post(BODY).json()["coverage"]["used"] is True
     assert free_during_use == [(True, False)]
+
+
+def test_fast_mode_and_a_bad_mode(project):
+    _, post = project
+    body = post({**BODY, "mode": "fast"}).json()
+    assert body["mode"] == "fast" and body["mode_note"] == cov.FAST_NOTE
+    assert body["run_all"] is False
+    assert post(BODY).json()["mode"] == "safe"
+    assert post({**BODY, "mode": "quick"}).status_code == 422

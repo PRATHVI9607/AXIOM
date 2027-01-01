@@ -95,14 +95,17 @@ def test_import_time_code_still_runs_all(repo, capsys):
     """`_op_start` also runs at import: any test may depend on what it returns."""
     edit(repo, "return 1", "return 2")
     res = against_main(repo, capsys)
-    assert AGAIN in chosen(res) and res["run_all"] is True
+    assert set(chosen(res)) == {DIRECT, DISPATCH, AGAIN}
+    assert res["run_all"] is True and "import/collection" in res["reason"]
 
 
 def test_a_value_cached_by_an_earlier_test_still_runs_all(tmp_path, capsys):
     """Only test_a executes `load`, yet test_b fails too: coverage may never lift `run_all`."""
     files = {
-        "m.py": "_cache = {}\n\n\ndef load():\n    value = 1\n    return value\n\n\n"
-        'def get():\n    if "v" not in _cache:\n        _cache["v"] = globals()["load"]()\n'
+        "loader.txt": "load",
+        "m.py": "import sys\nfrom pathlib import Path\n\n_cache = {}\n"
+        "NAME = (Path(__file__).parent / 'loader.txt').read_text()\n\n\ndef load():\n    value = 1\n    return value\n\n\n"
+        'def get():\n    if "v" not in _cache:\n        _cache["v"] = getattr(sys.modules[__name__], NAME)()\n'
         '    return _cache["v"]\n',
         "test_m.py": "from m import get\n\n\ndef test_a():\n    assert get() == 1\n\n\n"
         "def test_b():\n    assert get() == 1\n",
@@ -414,3 +417,70 @@ def test_only_two_loads_hold_data_at_once(monkeypatch):
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda _: use(), range(8)))
     assert most[0] == 2
+
+
+def test_fast_mode_needs_a_recording(repo, capsys):
+    edit(repo, "return x + 1", "return x + 2")
+    (repo / ".coverage").unlink()
+    res = against_main(repo, capsys, "--mode", "fast")
+    assert res["mode"] == "safe" and cov.FAST_NEEDS_RECORDING in res["mode_note"]
+
+
+def test_fast_mode_narrows_and_lifts_run_all(repo, capsys):
+    edit(repo, "y = x * 2", "y = x * 3")
+    res = against_main(repo, capsys, "--mode", "fast")
+    assert res["mode"] == "fast" and res["mode_note"] == cov.FAST_NOTE
+    assert set(chosen(res)) == {DISPATCH} and res["run_all"] is False
+
+
+def test_fast_mode_misses_a_cached_value_and_safe_mode_does_not(tmp_path, capsys):
+    """The known blind spot: only test_a executes `load`, yet test_b fails too."""
+    files = {
+        "m.py": "_cache = {}\n\n\ndef load():\n    value = 1\n    return value\n\n\n"
+        'def get():\n    if "v" not in _cache:\n        _cache["v"] = globals()["load"]()\n'
+        '    return _cache["v"]\n',
+        "test_m.py": "from m import get\n\n\ndef test_a():\n    assert get() == 1\n\n\n"
+        "def test_b():\n    assert get() == 1\n",
+        ".gitignore": "__pycache__/\n",
+    }
+    root = make_repo(tmp_path, files)
+    edit(root, "value = 1", "value = 2")
+    assert set(chosen(against_main(root, capsys, "--mode", "fast"))) == {"test_m.py::test_a"}
+    assert set(chosen(against_main(root, capsys))) == {"test_m.py::test_a", "test_m.py::test_b"}
+
+
+def test_fast_mode_runs_all_for_a_collection_hook(tmp_path, capsys):
+    """The hook runs outside every test context: no list of tests covers it."""
+    files = {
+        "conftest.py": "def pytest_collection_modifyitems(items):\n    for item in items:\n"
+        "        item.name\n",
+        "m.py": "def helper(x):\n    return x + 1\n",
+        "test_m.py": "from m import helper\n\n\ndef test_a():\n    assert helper(1)\n",
+        ".gitignore": "__pycache__/\n",
+    }
+    root = make_repo(tmp_path, files)
+    edit(root, "item.name", "raise RuntimeError", "conftest.py")
+    res = against_main(root, capsys, "--mode", "fast")
+    assert res["mode"] == "fast" and res["run_all"] is True
+    assert "import/collection" in res["reason"]
+
+
+def test_fast_mode_selects_test_files_that_no_longer_collect(tmp_path, capsys):
+    files = {
+        "m.py": "def helper(x):\n    return x + 1\n\n\ndef other():\n    return 1\n",
+        "test_m.py": "from m import helper, other\n\n\ndef test_a():\n    assert helper(1)\n\n\n"
+        "def test_b():\n    assert True\n",
+        ".gitignore": "__pycache__/\n",
+    }
+    root = make_repo(tmp_path, files)
+    edit(root, "\n\ndef other():\n    return 1\n", "")
+    assert set(chosen(against_main(root, capsys, "--mode", "fast"))) >= {
+        "test_m.py::test_a",
+        "test_m.py::test_b",
+    }
+
+
+def test_fast_mode_does_not_run_all_for_a_new_function(repo, capsys):
+    edit(repo, "def dispatch", "def fresh():\n    return 3\n\n\ndef dispatch")
+    res = against_main(repo, capsys, "--mode", "fast")
+    assert res["mode"] == "fast" and res["run_all"] is False

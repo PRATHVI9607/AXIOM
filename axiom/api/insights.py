@@ -335,6 +335,7 @@ async def post_impact(
         before: dict[str, str | None] | None = None
         failed: list[tuple[str, str]] = []
         commit: str | None = None
+        facts: dict[str, dict[str, Any]] = {}
         if snapshot is None:
             assert body.base is not None and repo is not None
             try:
@@ -344,7 +345,9 @@ async def post_impact(
             except RuntimeError as exc:
                 raise _unusable(body.base, exc) from exc
             with untrusted_repo():  # not pinned: discovery visits submodules too
-                functions, graph = load_project(Path(root), failed=failed, canonical_root=True)
+                functions, graph = load_project(
+                    Path(root), failed=failed, canonical_root=True, facts=facts
+                )
         else:
             graph, functions = snapshot
             changes = dict.fromkeys(body.changed_files)  # names only: no lines, no old source
@@ -360,19 +363,46 @@ async def post_impact(
             is_test=is_test,
             base=before,
         )
-        res = present_impact(insights.test_impact(graph, functions, ids, is_test=is_test), root)
+        fast = body.mode == "fast"
         recorded: coverage_select.Recorded | str | None = None
-        wanted = body.coverage and body.base is not None
+        wanted = (body.coverage or fast) and body.base is not None
         if body.coverage and not wanted:
             recorded = "coverage needs `base` to tell which commit changed"
+        res: dict[str, Any] | None = None
+        mode, note = "safe", None
         with coverage_select.slot() if wanted else nullcontext(False) as free:
             if wanted:  # parsed here: inside the sandbox whenever there is one
                 recorded = _recorded_coverage(root) if free else coverage_select.BUSY
-            res = coverage_select.apply(
-                res, recorded, commit, functions, ids, before or {}, root=root, is_test=is_test
-            )
+            if fast:
+                direct = present_impact(
+                    insights.direct_impact(graph, functions, ids, is_test=is_test), root
+                )
+                picked = coverage_select.fast(
+                    direct,
+                    recorded,
+                    commit,
+                    functions,
+                    ids,
+                    before or {},
+                    root=root,
+                    is_test=is_test,
+                )
+                if isinstance(picked, str):
+                    note = f"{picked}: using safe mode"
+                else:
+                    res, mode, note = picked, "fast", coverage_select.FAST_NOTE
+            if res is None:
+                res = present_impact(
+                    insights.test_impact(
+                        graph, functions, ids, is_test=is_test, root=root, facts=facts
+                    ),
+                    root,
+                )
+                res = coverage_select.apply(
+                    res, recorded, commit, functions, ids, before or {}, root=root, is_test=is_test
+                )
             recorded = None  # the loaded data must be gone before the place is given up
-        res["reason"] = None
+        res["mode"], res["mode_note"] = mode, note
         if body.base is None and any(
             Path(f).suffix.lower() in EXT_TO_LANG for f in body.changed_files
         ):

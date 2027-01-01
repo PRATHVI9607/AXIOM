@@ -143,6 +143,13 @@ describe("workingTreeChanges", () => {
   });
 });
 
+describe("runAllMessage", () => {
+  it("shows the backend's reason when there is one", () => {
+    const r = { tests: [], unmapped: [], run_all: true, reason: "changed code runs at import/collection" };
+    expect(runAllMessage(r)).toBe("Run the full suite: changed code runs at import/collection.");
+  });
+});
+
 describe("impactWithFallback", () => {
   it("asks again without a base when the server cannot sandbox git", async () => {
     const bases: (string | undefined)[] = [];

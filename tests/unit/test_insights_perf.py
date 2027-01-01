@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import random
 import sys
+import threading
 import time
+from functools import partial
 
 import numpy as np
 
@@ -59,8 +61,6 @@ def test_insights_perf_10k_functions_30k_edges():
     g = get_gnn().build_graph(fns)
     assert len(g.nodes) == N and len(g.edges) > 25_000
     timed("dead_code", lambda: ins.dead_code(g, fns), 3)
-    timed("cycles(file)", lambda: ins.cycles(g, level="file"), 3)
-    timed("cycles(function)", lambda: ins.cycles(g, level="function"), 3)
     top = timed("hotspots", lambda: ins.hotspots(g, top=20), 3)
     assert len(top) == 20
     timed("articulation_points", lambda: ins.articulation_points(g), 3)
@@ -69,6 +69,45 @@ def test_insights_perf_10k_functions_30k_edges():
     # 11 s: the fixture now carries 30k imports (import-aware coupling), like real code
     s = timed("summary", lambda: ins.summary(g, fns), 11)
     print(f"insights summary result: {s['dead']} cycles={s['cycles']} clones={s['clones']}")
+
+
+def count_lines(fn) -> int:  # type: ignore[no-untyped-def]
+    """Lines of insights.py executed by `fn()`: its work, whatever the machine or its load.
+
+    Traced in a thread of its own so that a coverage tracer on this one stays in place.
+    """
+    lines = 0
+
+    def local(frame, event, arg):  # type: ignore[no-untyped-def]
+        nonlocal lines
+        lines += event == "line"
+        return local
+
+    def run() -> None:
+        sys.settrace(lambda f, e, a: local if f.f_code.co_filename == ins.__file__ else None)
+        fn()
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join()
+    return lines
+
+
+# about twice today's 7.6M and 12.3M lines. Ten times the minimality budget gives 64M and 100M,
+# a linear scan in the edge ordering about 500M
+CAP_FILE, CAP_FUNCTION = 15_000_000, 25_000_000
+
+
+def test_cycles_work_10k_functions_30k_edges() -> None:
+    fns = synth()
+    g = get_gnn().build_graph(fns)
+    for level, cap in (("file", CAP_FILE), ("function", CAP_FUNCTION)):
+        found: list = []  # type: ignore[type-arg]
+        lines = count_lines(
+            partial(lambda out, lv: out.extend(ins.cycles(g, level=lv)), found, level)
+        )
+        print(f"insights cycles({level}): {lines} lines (limit {cap})")
+        assert found and 0 < lines < cap
 
 
 def family() -> list[ParsedFunction]:

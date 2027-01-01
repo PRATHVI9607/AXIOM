@@ -25,7 +25,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-FAULT = 'raise type("AxiomFault", (BaseException,), {})()'
+# an Exception: a BaseException skips `finally`-style resets and leaks state into later tests
+FAULT = 'raise type("AxiomFault", (Exception,), {})()'
 _OUTCOME = re.compile(r"^(PASSED|FAILED|ERROR) ([^\[ ]+)")
 _HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 
@@ -118,6 +119,9 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
 
     static = impact(repo, parent, "--coverage", os.devnull + ".none")
     union = impact(repo, parent)
+    fast = impact(repo, parent, "--mode", "fast")
+    if fast["mode"] != "fast":
+        raise RuntimeError(f"{commit}: fast mode unused: {fast['mode_note']}")
     if not union["coverage"]["used"]:
         raise RuntimeError(f"{commit}: coverage unused: {union['coverage']['reason']}")
     broken = universe - run_suite(repo, python, src)
@@ -136,6 +140,8 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
         "static": ids(static),
         "coverage": ids(union, "coverage"),
         "union": ids(union),
+        "fast": ids(fast),
+        "fast_listed": ids({**fast, "run_all": False}),
         # without --fail-safe the CLI prints only the listed tests, whatever run_all says
         "static_listed": ids(static, "static"),
         "union_listed": ids({**union, "run_all": False}),
@@ -146,7 +152,7 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
         "tests": len(universe),
         "affected": len(truth),
         "faults": faults,
-        "run_all": {"static": static["run_all"], "union": union["run_all"]},
+        "run_all": {k: r["run_all"] for k, r in zip(RUNS, (static, fast, union), strict=True)},
         "dropped_from_static": sorted((selections["static"] & truth) - selections["union"]),
     }
     for name, chosen in selections.items():
@@ -158,7 +164,8 @@ def evaluate(repo: Path, commit: str, python: str, src: str) -> dict[str, Any] |
     return row
 
 
-SELECTORS = ("static", "coverage", "union", "static_listed", "union_listed")
+RUNS = ("static", "fast", "union")
+SELECTORS = ("static", "fast", "fast_listed", "coverage", "union", "static_listed", "union_listed")
 
 
 def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -170,7 +177,16 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
             for key in ("recall", "selected")
         }
         out[name]["commits_missing_tests"] = sum(r[name]["recall"] < 1 for r in rows)
-    out["run_all"] = {k: sum(r["run_all"][k] for r in rows) for k in ("static", "union")}
+    for name in SELECTORS:  # recall says nothing about a commit whose whole suite was selected
+        narrow = [r for r in rows if r[name]["selected"] < 1]
+        out[name]["narrowed"] = {
+            "commits": len(narrow),
+            "recall": (
+                round(sum(r[name]["recall"] for r in narrow) / len(narrow), 4) if narrow else None
+            ),
+            "worst": min((r[name]["recall"] for r in narrow), default=None),
+        }
+    out["run_all"] = {k: sum(r["run_all"][k] for r in rows) for k in RUNS}
     out["gate_passed"] = all(
         r["union"]["recall"] >= r["static"]["recall"]
         and r["union_listed"]["recall"] >= r["static_listed"]["recall"]
@@ -180,6 +196,16 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def save(out: Path, name: str, head: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merge one repository's rows into the results file; its summary."""
+    results = json.loads(out.read_text()) if out.is_file() else {}
+    results[name] = {"head": head, "summary": summarise(rows), "commits": rows}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(results, indent=2) + "\n")
+    summary: dict[str, Any] = results[name]["summary"]
+    return summary
+
+
 def main() -> int:
     """Evaluate one repository and merge its rows into the results file; 1 if the gate fails."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -187,12 +213,18 @@ def main() -> int:
     parser.add_argument("--python", required=True)
     parser.add_argument("--src", default="src", help="Directory of the code under test")
     parser.add_argument("-n", type=int, default=15, help="Commits with ground truth wanted")
+    parser.add_argument(
+        "--skip", type=int, default=0, help="Commits with ground truth to pass over"
+    )
+    parser.add_argument("--label", default="", help="Suffix of the results entry, e.g. held-out")
     parser.add_argument("--out", type=Path, default=Path("eval/test_selection/results.json"))
     args = parser.parse_args()
     name = args.repo.resolve().name
+    name = f"{name} ({args.label})" if args.label else name
     # the interpreter's path as given: resolving a venv's symlink would leave the venv
     python = os.path.abspath(args.python)
     rows: list[dict[str, Any]] = []
+    skipped = 0
     with tempfile.TemporaryDirectory(prefix="axiom-select-") as tmp:
         clone = Path(tmp) / name
         git(Path(tmp), "clone", "-q", str(args.repo.resolve()), str(clone))
@@ -210,8 +242,11 @@ def main() -> int:
             except (subprocess.CalledProcessError, SyntaxError) as exc:
                 print(f"{commit[:10]} skipped: {exc}", file=sys.stderr)
                 continue
-            if row is not None:
+            if row is not None and skipped < args.skip:
+                skipped += 1
+            elif row is not None:
                 rows.append(row)
+                summary = save(args.out, name, head, rows)
                 print(
                     f"{row['commit']} affected={row['affected']:4d} "
                     + " ".join(
@@ -222,12 +257,8 @@ def main() -> int:
     if not rows:
         print("no commit gave ground truth", file=sys.stderr)
         return 1
-    results = json.loads(args.out.read_text()) if args.out.is_file() else {}
-    results[name] = {"head": head, "summary": summarise(rows), "commits": rows}
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(results, indent=2) + "\n")
-    print(json.dumps(results[name]["summary"], indent=2))
-    return 0 if results[name]["summary"]["gate_passed"] else 1
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["gate_passed"] else 1
 
 
 if __name__ == "__main__":

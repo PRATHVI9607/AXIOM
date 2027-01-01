@@ -5,10 +5,13 @@ coverage.py does not say which code a data file was recorded on, so `axiom impac
 hash, root) next to the data. Without a sidecar that matches both the data file and the commit
 being compared with, coverage is not used.
 
-The result is the union with the static selection: coverage only ADDS tests. It never removes one
-and never lifts `run_all`, because a recording cannot show every dependency (values cached by an
-earlier test or a session fixture, subprocesses, code imported before coverage started, another
-test order).
+The result is the union with the static selection: coverage only ADDS tests, and `run_all` when
+changed code ran outside every test. It never removes a test and never lifts `run_all`, because a
+recording cannot show every dependency (values cached by an earlier test or a session fixture,
+subprocesses, code imported before coverage started, another test order).
+
+`fast` is the exception the user has to ask for: it narrows the selection to what the recording
+ran plus the direct callers, and may lift `run_all`, so it can miss tests (see `FAST_NOTE`).
 
 No other language has a standard per-test coverage format, so their changes stay with the call
 graph.
@@ -16,6 +19,7 @@ graph.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import re
@@ -47,6 +51,13 @@ MAX_LINE_HITS = 5_000_000  # rows plus (line, test) pairs
 MAX_LINES = 1_000_000  # distinct (file, line): each costs a few hundred bytes
 MAX_NAMES = 200_000  # test contexts, and files
 _SET_BYTE = re.compile(rb"[^\x00]")
+FAST_NOTE = (
+    "fast mode can miss affected tests. On 41 held-out commits, honouring run_all, it missed none "
+    "(95% lower bound: 91% of commits fully caught; safe mode also none). Running only the listed "
+    "tests: mean recall 0.96, worst commit 0.00. Blind spots: state cached across tests, session "
+    "and module fixtures, subprocesses, test order, names looked up at run time."
+)
+FAST_NEEDS_RECORDING = "fast mode needs a coverage recording"
 TOO_LARGE = "coverage file too large"
 BUSY = "coverage busy"
 # a loaded file can take a few hundred MiB, and requests run in parallel
@@ -261,7 +272,8 @@ def select(
 ) -> dict[str, Any]:
     """The static `test_impact` result (paths relative to `root`) united with coverage evidence.
 
-    Only `tests` grows; `unmapped` and `run_all` stay the static ones.
+    `tests` grows, and `run_all` is set when changed code ran at import or collection; `unmapped`
+    stays the static one.
 
     `changed` is what `changed_ids` returned and `before` the old source of the changed files.
     Raises CoverageUnusable if the recorded test ids do not name files of this project.
@@ -299,6 +311,7 @@ def select(
         return [o for o in old(rel(fn.file_path)) if (o.class_name, o.function_name) == key]
 
     hit: set[str] = set()
+    at_import = ""  # a changed file some of whose changed code ran outside every test
     for item in changed:
         fn = by_id.get(item)
         file = rel(fn.file_path if fn else item)
@@ -313,9 +326,15 @@ def select(
         if near:
             spans = [n for o in near for n in range(o.start_line, o.end_line + 1)]
             ran = {at for n in spans for at in covered.get(n, ())}
+            # the `def` line runs at import; only a one-liner has its body there
+            body = [n for o in near for n in range(o.start_line + 1, o.end_line + 1)]
+            called = {at for n in (body or spans) for at in covered.get(n, ())}
         else:  # module-level change, removed function: anything that ran the file
-            ran = {at for held in covered.values() for at in held}
+            ran = called = {at for held in covered.values() for at in held}
         hit |= _tests_in(recorded.contexts[at] for at in ran)
+        # a brand-new function has no old span, so no old code of it can have run anywhere
+        if (near or fn is None) and any(_node_of(recorded.contexts[at]) is None for at in called):
+            at_import = at_import or file
 
     if changed:
         hit |= _unrecorded(recorded.tests, files_with_tests(functions, is_test), rel)
@@ -347,7 +366,11 @@ def select(
             "node_id": node,
             "sources": ["coverage"],
         }
-    return {**result, "tests": [tests[n] for n in sorted(tests)]}
+    out = {**result, "tests": [tests[n] for n in sorted(tests)]}
+    if at_import:  # whoever imports or collects it depends on it: no list of tests is enough
+        out["run_all"] = True
+        out["reason"] = f"changed code runs at import/collection ({at_import})"
+    return out
 
 
 def apply(
@@ -382,3 +405,116 @@ def apply(
             reason = str(exc)
     tests = [{**t, "sources": ["static"]} for t in result["tests"]]
     return {**result, "tests": tests, "coverage": {"used": False, "reason": reason}}
+
+
+def _defined(source: str) -> set[str]:
+    """Names a module defines or imports, methods included."""
+    out: set[str] = set()
+    todo: list[ast.AST] = [ast.parse(source)]
+    while todo:
+        for node in ast.iter_child_nodes(todo.pop()):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                out.add(node.name)
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                out.add(node.id)
+            elif isinstance(node, ast.alias):
+                out.add(node.asname or node.name.split(".")[0])
+            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                todo.append(node)
+    return out
+
+
+def _collection_names(source: str) -> set[str]:
+    """Names used while a module is imported: outside every function body."""
+    out: set[str] = set()
+    todo: list[ast.AST] = [ast.parse(source)]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            todo.extend((*node.decorator_list, node.args))
+            continue
+        if isinstance(node, ast.Name):
+            out.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            out.add(node.attr)
+        elif isinstance(node, ast.alias):
+            out.add(node.name.split(".")[-1])
+        todo.extend(ast.iter_child_nodes(node))
+    return out
+
+
+def _broken_collection(
+    functions: list[ParsedFunction],
+    before: Mapping[str, str | None],
+    root: str,
+    is_test: Callable[[str], bool],
+) -> Iterator[ParsedFunction]:
+    """Tests of files that no longer collect: at import they name something the change removed
+    or renamed (a `conftest.py` doing so takes every test below it)."""
+    gone: set[str] = set()
+    for file, old in before.items():
+        if old is None or not file.endswith((".py", ".pyi")):
+            continue
+        path = Path(root) / file
+        try:
+            new = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+            gone |= _defined(old) - _defined(new)
+        except (OSError, SyntaxError, ValueError):
+            continue  # a file that cannot be parsed already forces run_all
+    if not gone:
+        return
+    tests = files_with_tests(functions, is_test)
+    conftests = {f.file_path for f in functions if Path(f.file_path).name == "conftest.py"}
+    for path_ in {*tests, *conftests}:
+        try:
+            used = _collection_names(Path(path_).read_text(encoding="utf-8", errors="replace"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        if not gone & used:
+            continue
+        if Path(path_).name == "conftest.py":
+            below = str(Path(path_).parent) + "/"
+            yield from (f for p, fns in tests.items() if p.startswith(below) for f in fns)
+        else:
+            yield from tests[path_]
+
+
+def fast(
+    direct: dict[str, Any],
+    recorded: Recorded | str | None,
+    commit: str | None,
+    functions: list[ParsedFunction],
+    changed: set[str],
+    before: Mapping[str, str | None],
+    *,
+    root: str,
+    is_test: Callable[[str], bool],
+) -> dict[str, Any] | str:
+    """`direct` (the changed tests and direct callers) united with the recorded tests that ran the
+    change, or why fast mode cannot be used (the caller then selects the safe way).
+
+    `run_all` is kept only for changes the recording cannot speak about: other languages and files
+    no recorded test ran.
+    """
+    prefix = root.rstrip("/") + "/"
+    have = {t["function_id"] for t in direct["tests"]}
+    extra = []
+    for f in _broken_collection(functions, before, root, is_test):
+        if f.id not in have:
+            file = f.file_path.removeprefix(prefix)
+            node = "::".join(p for p in (file, f.class_name, f.function_name) if p)
+            entry = {"function_id": f.id, "name": f.function_name}
+            extra.append({**entry, "file_path": file, "node_id": node})
+    direct = {**direct, "tests": [*direct["tests"], *extra]}
+    result = apply(direct, recorded, commit, functions, changed, before, root=root, is_test=is_test)
+    if not result["coverage"]["used"]:
+        why = result["coverage"]["reason"]
+        return f"{FAST_NEEDS_RECORDING} ({why})" if why else FAST_NEEDS_RECORDING
+    assert isinstance(recorded, Recorded)
+    paths = {f.id: f.file_path for f in functions}
+    for item in sorted(changed):
+        file = paths.get(item, item).removeprefix(prefix)
+        if not file.endswith((".py", ".pyi")) or file not in recorded.lines:
+            result["run_all"], result["reason"] = True, f"no recorded test ran {file}"
+            break
+    return result

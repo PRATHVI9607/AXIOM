@@ -177,6 +177,11 @@ export interface ImpactResult {
   /** Human labels (`name in file:line`) for `unmapped`; absent on older backends. */
   unmapped_names?: string[];
   run_all: boolean;
+  /** Why everything must run, when the backend can tell. */
+  reason?: string | null;
+  mode?: "safe" | "fast";
+  /** Fast mode blind spots, or why fast fell back to safe. */
+  mode_note?: string | null;
 }
 export interface DeadDiagnostic {
   file: string;
@@ -243,6 +248,7 @@ export function insightsUrl(dashboardUrl: string): string {
 /** Warning for a run-everything impact result; prefers readable labels over raw function ids. */
 export function runAllMessage(r: ImpactResult): string {
   const names = r.unmapped_names ?? r.unmapped;
+  if (r.reason) return `Run the full suite: ${r.reason}.`;
   return `Run the full suite. ${names.length} changed function(s) have no covering test (${names.slice(0, 3).join(", ")}).`;
 }
 

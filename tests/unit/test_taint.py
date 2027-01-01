@@ -88,7 +88,7 @@ def test_class_bases_roundtrip_and_langs():
         "a.cpp": "class A : public B { void f(){} };",
     }
     want = {
-        "a.py": ["B", "C"],
+        "a.py": ["B", "m.C"],  # Python keeps the module: it decides which C
         "a.java": ["B", "C"],
         "a.ts": ["B", "C"],
         "a.rs": ["T"],

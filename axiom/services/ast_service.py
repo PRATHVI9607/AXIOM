@@ -1862,14 +1862,22 @@ def is_stub(f: ParsedFunction) -> bool:
     return bool(_STUB_RE.search(f.source_text))
 
 
+# `X: TypeAlias = A | B`, also under `if TYPE_CHECKING:`
+_TYPE_ALIAS = re.compile(
+    r"^[ \t]*([A-Za-z_]\w*)[ \t]*:[ \t]*(?:\w+\.)?TypeAlias[ \t]*=[ \t]*([^#\n]+)", re.M
+)
+
+
 def _module_vars(source: str) -> dict[str, str]:
     """Top-level `x = f(..)` / `x: T` of a Python module: x -> "f()" or "T". A name bound two
-    different ways is left out."""
+    different ways is left out. A type alias is "=" and what it names."""
     found: dict[str, set[str]] = {}
     for m in _MODULE_VAR.finditer(source):
         name, annotation, callee = m.groups()
         if annotation or callee:
             found.setdefault(name, set()).add(annotation or f"{callee}()")
+    for name, named in _TYPE_ALIAS.findall(source):
+        found[name] = {"=" + named.strip().strip("\"'")}
     return {name: kinds.pop() for name, kinds in found.items() if len(kinds) == 1}
 
 

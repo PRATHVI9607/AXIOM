@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -353,3 +354,115 @@ def test_flow_edges_are_facts_of_their_own_provider(tmp_path: Path) -> None:
 
 def test_a_module_variable_named_like_a_builtin_still_carries_its_value(tmp_path: Path) -> None:
     assert ("go", "f") in one(tmp_path, "format = f\n\n\ndef go():\n    format()\n")
+
+
+def _module(rng: Any, n: int, modules: int) -> str:
+    """A module whose functions make, pass, store, return and call functions of others."""
+
+    def other() -> str:
+        return f"m{rng.choice([n, n, (n + 1) % modules, rng.randrange(modules)])}"
+
+    def fn() -> str:
+        return f"{other()}.f{rng.randrange(3)}"
+
+    body = [
+        "    x()",
+        "    return x",
+        f"    return {fn()}",
+        f"    {other()}.run({fn()})",
+        f"    {other()}.run(x)",
+        f"    {other()}.SLOT = x",
+        f"    {other()}.SLOT()",
+        f"    {fn()}()()",
+        f"    {fn()}({fn()})",
+        f"    {other()}.Box(x).go()",
+        "    y = x\n    y()",
+        f"    {other()}.keep(x=x)",
+        "    pass",
+    ]
+    out = [f"import m{k}\n" for k in range(modules)]
+    out.append(f"\nSLOT = {fn() if rng.random() < 0.3 else 'None'}\n")
+    for k in range(3):
+        if rng.random() < 0.9:
+            default = f"={fn()}" if rng.random() < 0.15 else "=None"
+            lines = rng.sample(body, rng.randrange(1, 3))
+            out.append(f"\n\ndef f{k}(x{default}):\n" + "\n".join(lines) + "\n")
+    out.append(f"\n\ndef run({rng.choice(['h', 'h', 'g'])}=None):\n    h()\n")
+    if rng.random() < 0.7:
+        out.append("\n\ndef keep(x=None, **rest):\n    return x\n")
+    stored = rng.choice(["self.cb", "self.cb", "self.other"])
+    out.append(
+        "\n\nclass Box:\n    def __init__(self, cb=None):\n"
+        f"        {stored} = cb\n\n    def go(self):\n        self.cb()\n"
+    )
+    return "".join(out)
+
+
+def test_solving_only_what_changed_equals_solving_everything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """100 seeded edits: rewritten, removed and restored modules."""
+    import random
+
+    from axiom.core.config import get_settings
+    from axiom.services import gnn_service
+
+    monkeypatch.setenv("AXIOM_CACHE_DIR", str(tmp_path / "cache"))
+    get_settings.cache_clear()
+    root = tmp_path / "p"
+    root.mkdir()
+    partial = []
+    update = gnn_service.update
+
+    def spy(load: Any, order: Any, changed: Any, state: Any) -> Any:
+        found, after = update(load, order, changed, state)
+        partial.append(len(found) < len(order))
+        return found, after
+
+    monkeypatch.setattr(gnn_service, "update", spy)
+
+    def edges(cached: bool) -> set[tuple[str, str, str, str, float]]:
+        functions, graph = load_project(root, use_cache=cached)
+        name = {fn.id: f"{Path(fn.file_path).stem}.{fn.qualified_name}" for fn in functions}
+        return {
+            (name[e.source], name[e.target], e.type, e.confidence, round(e.weight, 6))
+            for e in graph.edges
+        }
+
+    modules = 6
+    rng = random.Random(11)
+    for n in range(modules):
+        (root / f"m{n}.py").write_text(_module(rng, n, modules))
+    flowed = 0
+    for step in range(100):
+        n = rng.randrange(modules)
+        path = root / f"m{n}.py"
+        roll = rng.random()
+        if roll < 0.05 and path.exists():
+            path.unlink()
+        elif roll < 0.5 or not path.exists():
+            path.write_text(_module(rng, n, modules))
+        else:  # one function gains a use of its own
+            path.write_text(path.read_text() + f"\n\ndef e{step}(x=None):\n    m{n}.run(m{n}.f0)\n")
+        got = edges(True)
+        assert got == edges(False), step
+        flowed += any(c in ("flow", "may") for _, _, _, c, _ in got)
+    assert flowed > 80 and sum(partial) > 10
+    get_settings.cache_clear()
+
+
+def test_a_class_passed_as_a_type_alias_is_any_of_the_classes_it_names(tmp_path: Path) -> None:
+    """A parameter `type[Alias]`, returned through a stub class that only declares a shape."""
+    impl = (
+        "class H11:\n    def data_received(self, d):\n        pass\n\n\n"
+        "class Tools:\n    def data_received(self, d):\n        pass\n"
+    )
+    use = (
+        "from typing import TYPE_CHECKING, TypeAlias\n\nfrom impl import H11, Tools\n\n"
+        "if TYPE_CHECKING:\n    Proto: TypeAlias = H11 | Tools\n\n\n"
+        "class Mock:\n    loop: int\n\n\n"
+        "def make(cls: type[Proto]) -> Mock:\n    made = cls()\n    return made\n\n\n"
+        "def go(cls: type[Proto]):\n    make(cls).data_received(1)\n"
+    )
+    found = calls(tmp_path, {"impl.py": impl, "use.py": use})
+    assert {("go", "H11.data_received"), ("go", "Tools.data_received")} <= found

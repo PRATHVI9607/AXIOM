@@ -50,7 +50,7 @@ from axiom.services.taint import (
     wrapper_sinks,
 )
 from axiom.services.type_flow import TypeFlow
-from axiom.services.value_flow import Extractor, Facts, inert, solve
+from axiom.services.value_flow import Extractor, Facts, inert, solve, update
 
 logger = logging.getLogger(__name__)
 
@@ -1625,24 +1625,22 @@ class _Resolver:
             return extractor.facts(i) if self.functions[i].source_text else []
 
         order = [self.functions[i].id for i in python]
-        if cache is None:
-            facts = {self.functions[i].id: extract(i) for i in python}
-        elif (changed := cache.flow_facts(self.functions, python, extract, inert)) is not None:
-            facts = changed
-        else:  # nothing a value moves through changed
-            ids = {f.id: i for i, f in enumerate(self.functions)}
-            for i in python:
-                kept = cache.flow_links.get(self.functions[i].id, [])
-                for cands, conf, kind, weight in kept:
-                    self.link(i, [ids[c] for c in cands], conf, kind=kind, weight=weight)
-                cache.put(self.functions[i], 2, kept)
-            return
-        found = solve(facts, order)
         ids = {f.id: i for i, f in enumerate(self.functions)}
+        if cache is None:
+            found = solve({self.functions[i].id: extract(i) for i in python}, order)
+        elif moved := cache.flow_facts(self.functions, python, extract, inert):
+            load, changed, state = moved
+            found, state = update(load, order, changed, state)
+            cache.save_flow(state)
+        else:
+            found = {}  # nothing a value moves through changed
         for i in python:
-            targets = found.get(self.functions[i].id, [])
+            targets = found.get(self.functions[i].id)
             self.log = [] if cache else None
-            for t, n, kind in targets:
+            if targets is None and cache:  # not solved again: its links stand
+                for cands, conf, kind, weight in cache.flow_links.get(self.functions[i].id, []):
+                    self.link(i, [ids[c] for c in cands], conf, kind=kind, weight=weight)
+            for t, n, kind in targets or []:
                 self.link(i, [ids[t]], FLOW if n == 1 else MAY, kind=kind, weight=1 / n)
             if cache:
                 cache.put(self.functions[i], 2, self.log or [])

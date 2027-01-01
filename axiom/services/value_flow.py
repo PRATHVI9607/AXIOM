@@ -6,7 +6,7 @@ from __future__ import annotations
 import ast
 import builtins
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any
 
 from axiom.services.ast_service import is_stub
@@ -722,6 +722,7 @@ class Solver:
 
     def __init__(self, facts: dict[str, Facts]) -> None:
         self.facts = facts
+        self.calls: list[tuple[str, list[Any]]] = []  # (caller, fact)
         self.params = {i: fs[0][1:] for i, fs in facts.items() if fs and fs[0][0] == "P"}
         self.points: dict[str, dict[str, None]] = {}  # ordered sets: same answer every run
         self.top: set[str] = set()
@@ -811,8 +812,7 @@ class Solver:
             self.edge(f"r{fid}", dst)
 
     def solve(self) -> None:
-        calls: list[list[Any]] = []
-        for facts in self.facts.values():
+        for caller, facts in self.facts.items():
             for fact in facts:
                 if fact[0] == "=":
                     fid = fact[1][1:]
@@ -825,12 +825,12 @@ class Solver:
                         if src not in handed:
                             self.edge(src, fact[1])
                 elif fact[0] == "c":
-                    calls.append(fact)
-        for n, call in enumerate(calls):
+                    self.calls.append((caller, fact))
+        for n, (_, call) in enumerate(self.calls):
             for src in call[2]:
                 if not is_const(src):
                     self.waiting.setdefault(src, []).append([n, call])
-        for n, call in enumerate(calls):
+        for n, (_, call) in enumerate(self.calls):
             for src in call[2]:
                 if is_const(src):
                     self.apply(n, call, src)
@@ -847,6 +847,26 @@ class Solver:
             for n, call in self.waiting.get(node, ()):
                 for value in held:
                     self.apply(n, call, value)
+
+    def held(self, node: str) -> bool:
+        return node in self.top or bool(self.points.get(node))
+
+    def heldall(self) -> Iterator[str]:
+        yield from self.top
+        yield from (node for node, values in self.points.items() if values)
+
+    def bindings(self) -> Iterator[tuple[str, str, list[Any]]]:
+        """(caller, function it was found to run, the call)."""
+        for n, value in self.done:
+            caller, call = self.calls[n]
+            yield caller, value.partition("\t")[2], call
+
+    def passes(self, call: list[Any], fid: str, returned: Callable[[str], bool]) -> bool:
+        """A function value goes into `fid` through this call, or may come back out."""
+        _, mode, _, args, kws, stars, dst = call
+        if dst and (mode == 2 or returned(f"r{fid}")):
+            return True
+        return any(is_const(s) or self.held(s) for a in (*args, *kws.values(), stars) for s in a)
 
     def apply(self, n: int, call: list[Any], value: str) -> None:
         if (n, value) not in self.done:
@@ -891,3 +911,117 @@ def solve(facts: dict[str, Facts], order: Sequence[str]) -> dict[str, list[list[
     solver = Solver({i: facts[i] for i in order if i in facts})
     solver.solve()
     return {i: found for i in order if (found := solver.links(i))}
+
+
+# What a solved run leaves for the next. Functions that share a node holding a value, or pass
+# one to each other, form a group whose solution depends on no function outside it.
+#   "comp": function -> group, "nodes": node holding a value -> group,
+#   "reads": node holding none -> the functions that would see one appear
+State = dict[str, Any]
+
+
+def _owner(node: str) -> str:
+    return node[1:].partition("\t")[0] if node[0] in "vrcd" else ""
+
+
+def _mentioned(facts: Facts) -> Iterator[str]:
+    for fact in facts:
+        if fact[0] == "=":
+            groups: Iterable[_Srcs] = ([fact[1]], fact[2])
+        elif fact[0] == "c":
+            groups = (fact[2], *fact[3], *fact[4].values(), fact[5], [fact[6]])
+        else:
+            continue
+        yield from (node for group in groups for node in group if node and not is_const(node))
+
+
+def _regroup(solver: Solver, solved: set[str], state: State) -> State:
+    """`state` with the groups of the `solved` functions made again from `solver`."""
+    dropped = {state["comp"][i] for i in solved if i in state["comp"]}
+    comp = {i: n for i, n in state["comp"].items() if i not in solved}
+    nodes = {node: n for node, n in state["nodes"].items() if n not in dropped}
+    reads = {
+        node: kept
+        for node, readers in state["reads"].items()
+        if (kept := [i for i in readers if i not in solved])
+    }
+    parent: dict[str, str] = {}
+
+    def find(key: str) -> str:
+        while (up := parent.setdefault(key, key)) != key:
+            parent[key] = key = parent.setdefault(up, up)
+        return key
+
+    held: dict[str, str] = {}  # node -> a function of its group
+    for fid, facts in solver.facts.items():
+        for node in _mentioned(facts):
+            if solver.held(node):
+                held[node] = fid
+                parent[find(fid)] = find(node)
+            elif _owner(node) != fid:
+                reads.setdefault(node, []).append(fid)
+    for caller, fid, call in solver.bindings():
+        if fid in solver.facts and solver.passes(call, fid, solver.held):
+            parent[find(caller)] = find(fid)
+        if call[6] and not solver.held(f"r{fid}"):  # would see it return something
+            reads.setdefault(f"r{fid}", []).append(caller)
+    number = max([0, *comp.values()]) + 1
+    numbers: dict[str, int] = {}
+    for key in [*parent]:
+        if key in solver.facts:
+            comp[key] = numbers.setdefault(find(key), number + len(numbers))
+    for node, fid in held.items():
+        nodes[node] = comp[fid]
+    return {"comp": comp, "nodes": nodes, "reads": reads}
+
+
+def update(
+    load: Callable[[str], Facts],
+    order: Sequence[str],
+    changed: set[str],
+    state: State | None,
+) -> tuple[dict[str, list[list[Any]]], State]:
+    """Solve again only what the `changed` functions (new, removed, or moving values
+    differently) can reach since `state` was made; all of `order` without one. Returns the
+    links of every function solved (the others keep theirs) and the state for the next run."""
+    known = set(order)
+    solved: set[str] = set()
+    members: dict[int, list[str]] = {}
+    old: State = state or {"comp": {}, "nodes": {}, "reads": {}}
+    for fid, n in old["comp"].items():
+        members.setdefault(n, []).append(fid)
+    facts: dict[str, Facts] = {}
+
+    def grow(ids: Iterable[str]) -> None:
+        for fid in ids:
+            if fid not in solved:
+                solved.update(members.get(old["comp"].get(fid, 0), ()), (fid,))
+
+    grow(changed if state else order)
+    looked: set[str] = set()
+    while True:
+        for fid in order:
+            if fid in solved and fid not in facts:
+                facts[fid] = load(fid)
+        solver = Solver({i: facts[i] for i in order if i in solved})
+        solver.solve()
+        pull: set[str] = set()
+        if len(solved & known) < len(known):
+            # a value where another function looks: its group must be solved with this one
+            for node in solver.heldall():
+                pull.add(_owner(node))
+                pull.update(members.get(old["nodes"].get(node, 0), ()))
+                pull.update(old["reads"].get(node, ()))
+            # a value another function put where this one looks
+            for fid in solver.facts.keys() - looked:
+                looked.add(fid)
+                for node in _mentioned(facts[fid]):
+                    pull.update(members.get(old["nodes"].get(node, 0), ()))
+            for _, fid, call in solver.bindings():
+                if fid not in solved and solver.passes(call, fid, old["nodes"].__contains__):
+                    pull.add(fid)
+        if not (pull := (pull & known) - solved):
+            break
+        grow(pull)
+    logger.debug("value flow solved %d of %d functions", len(solver.facts), len(order))
+    return {i: solver.links(i) for i in solver.facts}, _regroup(solver, solved, old)

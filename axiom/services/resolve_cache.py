@@ -115,6 +115,9 @@ class ResolveCache:
                 del self.links[i]
         self.resave = bool(self.stale) or old_hashes.keys() != self.hashes.keys()
         self.flows: dict[str, str] = stored.get("flows", {})  # id -> digest of its flow facts
+        # names the facts file written with these digests: any other one is not believed
+        self.flow_stamp: str = stored.get("flow_stamp", "")
+        self.flow_lines: dict[str, bytes] = {}
 
     def dependants(self, dirty: set[str]) -> set[str]:
         """`dirty` and every node of the stored graph that reaches one of them."""
@@ -183,41 +186,64 @@ class ResolveCache:
         wanted: Sequence[int],
         extract: Callable[[int], list[Any]],
         inert: Callable[[str, list[Any]], bool],
-    ) -> dict[str, list[Any]] | None:
-        """The value-flow facts of `wanted`, extracted again where stale; None when no value
-        moves differently, so the stored solution stands. The facts live in their own file,
-        read only when something has to be solved."""
+    ) -> tuple[Callable[[str], list[Any]], set[str], dict[str, Any] | None] | None:
+        """None when no value moves differently, so the stored solution stands. Else the
+        value-flow facts of any function of `wanted` (extracted again where stale), the ids
+        whose facts changed or went away, and the stored solver state. The facts live in their
+        own file, read only when something has to be solved; `save_flow` writes it back."""
         index = {functions[i].id: i for i in wanted}
-        fresh: dict[str, str] = {}
+        fresh: dict[str, bytes] = {}
         digests: dict[str, str] = {}  # "-" first: inert facts
 
-        def add(fid: str) -> None:
+        def add(fid: str) -> bytes:
             facts = extract(index[fid])
-            fresh[fid] = json.dumps(facts, separators=(",", ":"))
-            digests[fid] = ("-" if inert(fid, facts) else "+") + _sha(fresh[fid])[:16]
+            text = json.dumps(facts, separators=(",", ":"))
+            digests[fid] = ("-" if inert(fid, facts) else "+") + _sha(text)[:16]
+            fresh[fid] = text.encode()
+            return fresh[fid]
 
         for fid in index:
             if fid in self.stale or fid not in self.flows:
                 add(fid)
-        changed = any(
-            d != self.flows[fid] if fid in self.flows else d[0] != "-" for fid, d in digests.items()
-        ) or any(d[0] != "-" for fid, d in self.flows.items() if fid not in index)
-        if digests or self.flows.keys() != index.keys():
+        moved = {fid for fid, d in digests.items() if d != self.flows.get(fid)}
+        gone = self.flows.keys() - index.keys()
+        changed = any(fid in self.flows or digests[fid][0] != "-" for fid in moved) or any(
+            self.flows[fid][0] != "-" for fid in gone
+        )
+        if digests or gone:
             self.resave = True
         if not changed:
             self.flows = {fid: digests.get(fid) or self.flows[fid] for fid in index}
             return None
+        state, lines = None, {}
         try:
-            stored: dict[str, str] = json.loads(self.facts_path.read_bytes())
-        except (OSError, ValueError):
-            stored = {}
+            head, *rows = self.facts_path.read_bytes().split(b"\n")
+            stored = json.loads(head)
+            if stored["stamp"] == self.flow_stamp:
+                state = stored["state"]
+                for row in rows:
+                    key, _, text = row.partition(b"\t")
+                    lines[key.decode()] = text
+        except (OSError, ValueError, KeyError):
+            pass  # missing, corrupt or not ours: extract and solve everything
         for fid in index:
-            if fid not in fresh and fid not in stored:
+            if fid not in fresh and fid not in lines:
                 add(fid)
-        texts = {fid: fresh.get(fid) or stored[fid] for fid in index}
+        self.flow_lines = {fid: fresh.get(fid) or lines[fid] for fid in index}
         self.flows = {fid: digests.get(fid) or self.flows[fid] for fid in index}
-        self._write(self.facts_path, texts)
-        return {fid: json.loads(text) for fid, text in texts.items()}
+
+        def load(fid: str) -> list[Any]:
+            out: list[Any] = json.loads(self.flow_lines[fid])
+            return out
+
+        return load, moved | gone, state
+
+    def save_flow(self, state: dict[str, Any]) -> None:
+        """The facts and the solver state the next run starts from."""
+        self.flow_stamp = os.urandom(8).hex()
+        head = json.dumps({"stamp": self.flow_stamp, "state": state}, separators=(",", ":"))
+        rows = (fid.encode() + b"\t" + text for fid, text in self.flow_lines.items())
+        self._write(self.facts_path, b"\n".join((head.encode(), *rows)))
 
     def save(self, reads: dict[str, set[str]]) -> None:
         """Store what was resolved again, with the dependency graph the resolver recorded."""
@@ -247,18 +273,19 @@ class ResolveCache:
             "graph": graph,
             "keys": list(table),
             "flows": self.flows,
+            "flow_stamp": self.flow_stamp,
         }
-        self._write(self.path, blob)
+        self._write(self.path, json.dumps(blob, separators=(",", ":")).encode())
 
     @property
     def facts_path(self) -> Path:
         return self.path.with_name(f"{self.path.name}.flow")
 
-    def _write(self, path: Path, blob: dict[str, Any]) -> None:
+    def _write(self, path: Path, data: bytes) -> None:
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_bytes(json.dumps(blob, separators=(",", ":")).encode())
+            tmp.write_bytes(data)
             os.replace(tmp, path)
         except OSError as exc:
             logger.warning("cache write failed: %s", exc)

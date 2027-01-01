@@ -63,6 +63,11 @@ def join(values: Any) -> Value | None:
     return Value("union", "", tuple(ordered))
 
 
+def as_classes(value: Value | None) -> Value | None:
+    """The classes whose instances `value` is."""
+    return join(Value("class", p.where, p.name) for p in parts(value))
+
+
 def agreement(values: set[Value | None]) -> Value | None:
     """`join` where one unknown value makes the whole unknown."""
     return None if None in values else join(values)
@@ -348,6 +353,8 @@ class TypeFlow:
 
     def variable(self, path: str, name: str, typed: str) -> Value | None:
         """A module variable typed by `f()` (a class or an annotated function) or by `T`."""
+        if typed.startswith("="):  # a type alias names classes
+            return as_classes(self.annotation(path, ast.Constant(typed[1:]), None))
         if not typed.endswith("()"):
             return self.annotation(path, ast.Constant(typed), None)
         head, *rest = typed[:-2].split(".")
@@ -658,8 +665,7 @@ class TypeFlow:
             if head == "Union":
                 return self.union(path, args, owner)
             if head in ("type", "Type"):
-                of = self.annotation(path, args[0], owner)
-                return Value("class", of.where, of.name) if of else None
+                return as_classes(self.annotation(path, args[0], owner))
             node = node.value  # a generic class of ours: `Box[int]` is a Box
         dotted = _dotted(node)
         if not dotted:
@@ -670,8 +676,8 @@ class TypeFlow:
         found = self.lookup(path, head)
         for part in rest:
             found = self.attribute(found, part) if found and found.kind == "module" else None
-        if found and found.kind == "class":
-            return Value("inst", found.where, found.name)
+        if found and all(p.kind == "class" for p in parts(found)):
+            return join(Value("inst", p.where, p.name) for p in parts(found))
         return None
 
     def union(self, path: str, members: list[Any], owner: Value | None) -> Value | None:
@@ -704,6 +710,7 @@ class TypeFlow:
         if f.class_name and (owner is None or owner.kind not in ("inst", "class")):
             owner = Value("inst", f.file_path, f.class_name)
         returns: Any = node.returns
+        declared: Value | None = None
         if returns is not None:
             if (
                 unwrap
@@ -712,25 +719,29 @@ class TypeFlow:
             ):
                 sl = returns.slice
                 returns = sl.elts[0] if isinstance(sl, ast.Tuple) else sl
-            if found := self.annotation(f.file_path, returns, owner):
-                return found
+            declared = self.annotation(f.file_path, returns, owner)
+            # a class with no methods only declares a shape: the returns say what it is
+            if declared and (
+                declared.kind != "inst" or (declared.where, declared.name) in self.members_of
+            ):
+                return declared
         own = self.nodes(j)
         yields = [n for n in own if isinstance(n, ast.Yield)]
         if yields and not unwrap:
-            return None  # a generator object
+            return declared  # a generator object
         exits: Sequence[ast.Return | ast.Yield] = yields or [
             n for n in own if isinstance(n, ast.Return)
         ]
         frame = self.frame(j)
         if frame is None:
-            return None
+            return declared
         values: set[Value | None] = set()
         for out in exits:
             value = out.value
             if value is None or (isinstance(value, ast.Constant) and value.value is None):
                 continue
             values.add(self.expr(frame, value))
-        return agreement(values)
+        return join([declared, agreement(values)])
 
     def enter(self, manager: Value | None) -> Value | None:
         """What `with manager as x` binds."""

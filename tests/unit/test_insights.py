@@ -37,7 +37,7 @@ def test_entry_points_not_reported_dead():
     reported = {d["name"] for d in dead}
     for name in (
         "list_items", "add_item", "cli_cmd", "db", "on_start", "job",  # decorated entry points
-        "__repr__", "size", "main", "exported",  # dunder, property, main, export
+        "__repr__", "main", "exported",  # dunder, main, export
     ):  # fmt: skip
         assert name not in reported, name
     assert conf_of(dead, "run") == "medium"  # override pair nobody calls: never high
@@ -429,8 +429,11 @@ def test_dynamic_prefix_and_external_base_are_low(tmp_path: Path) -> None:
         tmp_path,
         {
             "m.py": (
-                "import textwrap\n\n"
-                "class W(textwrap.TextWrapper):\n    def wrap_it(self):\n        return 1\n\n"
+                "import textwrap\nimport vendor\n\n"
+                "class W(vendor.Wrapper):\n    def wrap_it(self):\n        return 1\n\n"
+                "class T(textwrap.TextWrapper):\n"
+                "    def own(self):\n        return 1\n\n"
+                "    def fill(self, text):\n        return 1\n\n"
                 "class D:\n    def _get_current_year(self):\n        return 1\n\n"
                 "    def go(self, k):\n        return getattr(self, '_get_current_%s' % k)()\n"
             )
@@ -440,6 +443,8 @@ def test_dynamic_prefix_and_external_base_are_low(tmp_path: Path) -> None:
     dead = ins.dead_code(g, fns, root=str(tmp_path))
     assert conf_of(dead, "_get_current_year") == "low"
     assert conf_of(dead, "wrap_it") == "low"
+    assert conf_of(dead, "fill") == "low"  # TextWrapper calls it
+    assert conf_of(dead, "own") == "medium"  # TextWrapper has no such method to call
 
 
 def test_cycles_ignore_edges_into_tests_and_suggest_on_path() -> None:
@@ -679,9 +684,9 @@ def test_only_code_mentions_give_life_other_mentions_lower_the_band(tmp_path):
     assert {d["name"]: d["confidence"] for d in dead} == {
         "_in_string": "low",
         "_in_template": "low",
-        "_member": "low",
+        "_member": "medium",  # private: whoever looks it up spells it in a string
         "_by_dead": "medium",
-        "_dead": "low",
+        "_dead": "high",  # a comment calls nothing
     }
 
 

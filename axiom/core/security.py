@@ -8,8 +8,9 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import logging
+import multiprocessing
 import secrets
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -59,6 +60,9 @@ def hash_api_key(raw: str) -> str:
 
 
 # Startup validation ---------------------------------------
+MIN_SECRET_LENGTH = 32  # RFC 7518: an HS256 key has at least 256 bits
+
+
 def is_loopback(host: str) -> bool:
     """True if `host` binds only the local machine."""
     if host == "localhost":
@@ -72,9 +76,11 @@ def is_loopback(host: str) -> bool:
 def validate_startup(settings: Settings, host: str) -> None:
     """Fail fast on unsafe or broken auth configuration.
 
-    Raises RuntimeError with an actionable message when RS256 keys are half-set or
-    unparsable, or when binding beyond loopback without auth + RS256 (unless
-    AXIOM_ALLOW_INSECURE=true).
+    Raises RuntimeError with an actionable message when RS256 keys are half-set or unparsable,
+    when several workers would sign with different keys, when auth is on without allowed roots,
+    or when others can reach the server without auth + RS256. Others can reach it when it binds
+    beyond loopback or answers to a public name, which means a proxy fronts the loopback port.
+    AXIOM_ALLOW_INSECURE=true lifts the last two.
     """
     if settings.web_concurrency > 1 and settings.database_url.startswith("sqlite"):
         raise RuntimeError(
@@ -96,8 +102,12 @@ def validate_startup(settings: Settings, host: str) -> None:
             serialization.load_pem_public_key(pub.encode())
         except (ValueError, TypeError) as exc:
             raise RuntimeError(f"Invalid RS256 PEM key: {exc}") from exc
-    if is_loopback(host):
-        return
+    elif settings.auth_required:
+        _check_dev_secret(settings)
+    names = [h for h in settings.host_list if not is_loopback(h)]
+    exposed = not is_loopback(host) or bool(names)
+    if not exposed and not settings.auth_required:
+        return  # local single-user mode
     if settings.allow_insecure:
         logger.warning("AXIOM_ALLOW_INSECURE set: serving on %s without safeguards", host)
         return
@@ -106,13 +116,33 @@ def validate_startup(settings: Settings, host: str) -> None:
         problems.append("set AXIOM_ALLOWED_ROOTS (directories projects may live under)")
     if not settings.auth_required:
         problems.append("set AXIOM_AUTH_REQUIRED=true")
-    if not priv:
+    if exposed and not priv:
         problems.append("configure RS256 keys (AXIOM_JWT_PRIVATE_KEY/AXIOM_JWT_PUBLIC_KEY)")
     if problems:
+        if not is_loopback(host):
+            what = f"Refusing to bind to non-loopback host {host!r}"
+        elif names:
+            what = f"Refusing to serve the public name {names[0]!r} (base URL or allowed hosts)"
+        else:
+            what = "Refusing to start a multi-user server"
         raise RuntimeError(
-            f"Refusing to bind to non-loopback host {host!r}: "
-            + " and ".join(problems)
-            + ". Bind to 127.0.0.1, or set AXIOM_ALLOW_INSECURE=true to override."
+            f"{what}: " + " and ".join(problems) + ". AXIOM_ALLOW_INSECURE=true overrides."
+        )
+
+
+def _check_dev_secret(settings: Settings) -> None:
+    """RuntimeError if the HS256 secret is guessable, or random in each of several workers."""
+    if "jwt_dev_secret" in settings.model_fields_set:
+        if len(settings.jwt_dev_secret) < MIN_SECRET_LENGTH:
+            raise RuntimeError(
+                f"AXIOM_JWT_DEV_SECRET needs at least {MIN_SECRET_LENGTH} characters: whoever "
+                "guesses it can sign in as anyone. Unset it to get a random one."
+            )
+    # uvicorn exports nothing for `--workers N`, but its workers are spawned children
+    elif settings.web_concurrency > 1 or multiprocessing.parent_process() is not None:
+        raise RuntimeError(
+            "Each worker process would sign tokens with its own random key, so logins would fail "
+            "at random. Configure RS256 keys or set one AXIOM_JWT_DEV_SECRET (also for --reload)."
         )
 
 
@@ -277,17 +307,6 @@ async def get_current_user(
     if not token:
         raise _unauthorized("Missing authentication credentials")
     return await authenticate_token(token, settings, db)
-
-
-def require_role(role: str) -> Callable[..., Awaitable[CurrentUser]]:
-    """Dependency factory: allow users whose role equals `role` (admins always pass)."""
-
-    async def _dep(current: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-        if current.role != role and not current.is_admin:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, f"Requires role '{role}'")
-        return current
-
-    return _dep
 
 
 async def consume_refresh_jti(db: AsyncSession, payload: dict[str, Any]) -> bool:

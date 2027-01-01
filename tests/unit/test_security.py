@@ -86,7 +86,10 @@ def _rsa_pair() -> tuple[str, str]:
 def _settings(**kw):
     from axiom.core.config import Settings
 
-    kw.setdefault("AXIOM_ALLOW_INSECURE", False)  # conftest sets it for TestClient
+    # conftest sets these for TestClient
+    kw.setdefault("AXIOM_ALLOW_INSECURE", False)
+    kw.setdefault("AXIOM_AUTH_REQUIRED", False)
+    kw.setdefault("AXIOM_ALLOWED_HOSTS", "localhost")
     return Settings(_env_file=None, **kw)
 
 

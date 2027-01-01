@@ -701,3 +701,25 @@ def test_library_public_api_is_a_root(tmp_path):
     assert ins.is_library(str(tmp_path))
     dead = ins.dead_code(g, fns, root=str(tmp_path))
     assert {d["name"] for d in dead} == {"_hidden", "internal"}
+
+
+def test_insights_never_pause_gc_themselves(tmp_path, monkeypatch):
+    """The API runs them in a pool thread, and gc is process wide: only the CLI may pause it."""
+    import gc
+
+    from axiom.services import insights
+    from axiom.services.ast_service import get_parser
+    from axiom.services.gnn_service import get_gnn
+
+    path = tmp_path / "a.py"
+    path.write_text("def f():\n    return 1\n\n\ndef g():\n    return f()\n")
+    functions = get_parser().parse_file(str(path), path.read_text())
+    graph = get_gnn().build_graph(functions)
+    paused = []
+    monkeypatch.setattr(gc, "disable", lambda: paused.append(True))
+    insights.summary(graph, functions, root=str(tmp_path))
+    insights.dead_code(graph, functions, root=str(tmp_path))
+    insights.test_impact(
+        graph, functions, {functions[0].id}, is_test=lambda p: False, root=str(tmp_path)
+    )
+    assert not paused

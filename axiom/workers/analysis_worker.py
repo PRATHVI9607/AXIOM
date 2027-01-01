@@ -131,6 +131,15 @@ def _runtime_sig(mapped: dict[str, dict[str, Any]]) -> str:
     return hashlib.sha256("\n".join(sorted(feats)).encode()).hexdigest()
 
 
+def split_existing(paths: list[str]) -> tuple[list[str], list[str]]:
+    """`paths` as (files that exist, the others), each in order."""
+    existing: list[str] = []
+    removed: list[str] = []
+    for p in paths:
+        (existing if os.path.isfile(p) else removed).append(p)
+    return existing, removed
+
+
 class AnalysisWorker:
     """Coordinates incremental analysis for projects."""
 
@@ -589,10 +598,7 @@ class AnalysisWorker:
         abs_paths = list(dict.fromkeys(os.path.abspath(p) for p in paths))  # noqa: ASYNC240
 
         # 1) Parse changed files concurrently.
-        existing = await loop.run_in_executor(
-            None, lambda: [p for p in abs_paths if os.path.isfile(p)]
-        )
-        removed = [p for p in abs_paths if p not in set(existing)]
+        existing, removed = await loop.run_in_executor(None, split_existing, abs_paths)
         parsed: list[tuple[str, str, list[ParsedFunction]] | None] = [None] * len(existing)
         try:  # one handle per job; it closes when the last parse thread lets go of it
             project = await loop.run_in_executor(None, ProjectDir, root) if root else None

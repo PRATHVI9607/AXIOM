@@ -1,5 +1,41 @@
 # Changelog
 
+## 3.1.0 — 2027-01-01
+
+Security release. Items marked **BREAKING** may need action before the server starts.
+
+### Security
+- **BREAKING. A `.env` in the working directory may set only `AXIOM_PORT` and `AXIOM_LOG_LEVEL`.**
+  Starting the server inside a cloned repository let that repository's `.env` choose the token secret
+  (and so forge an admin login), the database, the GitHub OAuth client, the URL that receives the
+  login token and the embedding server. The old list of blocked keys was incomplete; now every other
+  key is ignored and named in a warning. Export your own file: `set -a; . ./.env; set +a`.
+  `docker compose` is not affected.
+- **BREAKING. GitHub sign-up is closed by default**, also behind a proxy on loopback, where it was open
+  to anyone. Use `AXIOM_GITHUB_ALLOWED_USERS` / `_ORGS`, invite with `axiom user add`, or set
+  `AXIOM_OPEN_SIGNUP=true`.
+- **Account takeover:** GitHub sign-in linked an existing account by the profile email, which proves
+  nothing. It now links only by the primary address GitHub reports as verified.
+- **BREAKING. With auth on, `AXIOM_ALLOWED_ROOTS` is required on loopback too**, and a public name in
+  `AXIOM_BASE_URL` or `AXIOM_ALLOWED_HOSTS` requires auth, RS256 keys and allowed roots.
+- **BREAKING. Several workers without RS256 keys or a shared `AXIOM_JWT_DEV_SECRET` are refused** (each
+  signed with its own random key), and that secret needs 32 characters or more.
+- Login limits: added limits per email (30/min) and per address (60/min), so neither many addresses
+  nor password spraying get around the old one. Only failures count, parallel guesses cannot slip
+  past, and an IPv6 /64 counts as one address.
+- Test selection (`impact`) read a few project files without confining them to the project root, so a
+  symlink swapped in during a request could be followed.
+
+### Fixed
+- Emails are stored and compared trimmed and in lower case; `Bob@x.io` could not log in as `bob@x.io`.
+  The migration stops, naming the user ids, if two accounts differ only in case: change or delete one.
+- The migrated schema allowed NULL in 20 columns that the models declare NOT NULL. Jobs, functions,
+  patches and API keys without a project or user, which the API could not reach, are deleted.
+- Finding removed files took quadratic time in the number of changed files.
+- `GET /graph/{id}/runtime` answered 500 on a malformed tracer counter.
+- A history limit of 1 point crashed.
+- The server paused Python's garbage collection for the whole process while it computed insights.
+
 ## 3.0.2 — 2027-01-01
 
 ### Fixed

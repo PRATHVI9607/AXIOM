@@ -9,6 +9,7 @@ import signal
 import socket
 import stat
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -453,3 +454,131 @@ def test_connection_cut_after_authentication_is_not_called_foreign(partial):
         thread.start()
         assert cli._ask_tracer(listener.getsockname()[1], "tok", "stop") == "silent"
         thread.join(2)
+
+
+def _fake_bcc(monkeypatch) -> list[SimpleNamespace]:
+    """A `bcc` module whose BPF records how it was compiled and what its maps hold."""
+    built: list[SimpleNamespace] = []
+
+    class Table(dict):
+        Key, Leaf = SimpleNamespace, staticmethod(lambda n: n)
+
+        def __setitem__(self, key, leaf):
+            super().__setitem__(key.comm, leaf)
+
+    class BPF(SimpleNamespace):
+        def __init__(self, text, cflags):
+            super().__init__(text=text, cflags=cflags, tables={"allowed_comms": Table()})
+            built.append(self)
+
+        def __getitem__(self, name):
+            return self.tables[name]
+
+    monkeypatch.setitem(sys.modules, "bcc", SimpleNamespace(BPF=BPF))
+    return built
+
+
+def test_probe_is_compiled_with_the_requested_scope(monkeypatch):
+    built = _fake_bcc(monkeypatch)
+    ebpf_worker.build_bpf(1000, [])
+    ebpf_worker.build_bpf(None, ["python", "a-very-long-process-name"])
+    assert built[0].cflags == ["-DFILTER_UID=1000"] and "sys_hist" in built[0].text
+    assert built[1].cflags == ["-DFILTER_COMMS=1"]
+    # the kernel keeps 15 bytes of a process name
+    assert dict(built[1]["allowed_comms"]) == {b"python": 1, b"a-very-long-pro": 1}
+
+
+def test_histograms_add_up_per_process_and_category():
+    names = {v: k for k, v in ebpf_worker.HIST_NAMES.items()}
+    rows = [
+        (SimpleNamespace(comm=b"py", cat=names["file"]), SimpleNamespace(value=2)),
+        (SimpleNamespace(comm=b"py", cat=names["net"]), SimpleNamespace(value=3)),
+        (SimpleNamespace(comm=b"\xff", cat=999), SimpleNamespace(value=1)),
+        (SimpleNamespace(comm=b"\xff", cat=998), SimpleNamespace(value=4)),
+    ]
+    got = ebpf_worker.read_histograms({"sys_hist": dict_items(rows)})
+    assert got == {"py": {"file": 2, "net": 3}, "\ufffd": {"other": 5}}
+
+
+def dict_items(rows):
+    return SimpleNamespace(items=lambda: rows)
+
+
+def test_kernel_events_reach_the_client_decoded(monkeypatch):
+    """perf buffer -> ring -> authenticated reply, with a fake perf buffer."""
+    port, got = _free_port(), []
+    etype, name = next(iter(ebpf_worker.ETYPE_NAMES.items()))
+    raw = SimpleNamespace(
+        etype=etype, pid=1, tid=2, uid=3, ts_ns=4, comm=b"py", arg=b"/etc/\xff"
+    )  # fmt: skip
+
+    class Bpf:
+        def __getitem__(self, table):
+            if table == "sys_hist":
+                return dict_items([])
+            return SimpleNamespace(
+                event=lambda data: data,
+                open_perf_buffer=lambda cb, page_cnt: setattr(self, "cb", cb),
+            )
+
+        def perf_buffer_poll(self, timeout):
+            self.cb(0, raw, 0)
+            got.append(asyncio.run(tracer_protocol.request("127.0.0.1", port, "abc", "events")))
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(ebpf_worker, "build_bpf", lambda *_a: Bpf())
+    ebpf_worker.run_tracer("127.0.0.1", port, 1, [], "abc")
+    assert json.loads(got[0])["events"] == [
+        {"event_type": name, "pid": 1, "tid": 2, "uid": 3, "timestamp_ns": 4,
+         "comm": "py", "arg": "/etc/\ufffd"}
+    ]  # fmt: skip
+    _assert_closed(port)
+
+
+@pytest.mark.parametrize(
+    ("argv", "env", "scope"),
+    [
+        (["--uid", "7"], {}, (7, [])),
+        ([], {"SUDO_UID": "1000"}, (1000, [])),
+        (["--comm", "py"], {"SUDO_UID": "1000"}, (None, ["py"])),
+        (["--all-users", "--uid", "7"], {}, (None, [])),
+        ([], {"SUDO_UID": "junk"}, None),
+        ([], {}, None),
+        (["--uid", "7", "--host", "10.0.0.1", "--allow-remote"], {}, (7, [])),
+    ],
+)
+def test_tracer_scope_is_always_explicit(monkeypatch, set_env, argv, env, scope):
+    set_env(AXIOM_EBPF_TOKEN="abc", SUDO_UID=env.get("SUDO_UID"))
+    started = []
+    monkeypatch.setattr(
+        ebpf_worker, "run_tracer", lambda h, p, uid, comms, t: started.append((uid, comms))
+    )
+    monkeypatch.setattr("sys.argv", ["x", *argv])
+    old = signal.getsignal(signal.SIGTERM)
+    try:
+        if scope is None:
+            with pytest.raises(SystemExit):
+                ebpf_worker.main()
+        else:
+            ebpf_worker.main()
+    finally:
+        signal.signal(signal.SIGTERM, old)
+    assert started == ([] if scope is None else [scope])
+
+
+def test_missing_bcc_or_root_is_reported_and_raised(monkeypatch, set_env, caplog):
+    set_env(AXIOM_EBPF_TOKEN="abc")
+    monkeypatch.setattr("sys.argv", ["x", "--uid", "1"])
+    old = signal.getsignal(signal.SIGTERM)
+    try:
+        for exc, hint in ((ImportError("bcc"), "setup_ebpf"), (PermissionError("bpf"), "sudo")):
+
+            def fail(*_a, exc=exc):
+                raise exc
+
+            monkeypatch.setattr(ebpf_worker, "build_bpf", fail)
+            with pytest.raises(type(exc)):
+                ebpf_worker.main()
+            assert hint in caplog.text
+    finally:
+        signal.signal(signal.SIGTERM, old)

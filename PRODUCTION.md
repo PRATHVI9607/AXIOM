@@ -8,7 +8,8 @@ in production, work through this checklist. Items are ordered by priority.
 ## 1. Turn auth ON (required before exposing beyond localhost)
 
 ```bash
-# .env on the server
+# the server's real environment (compose `env_file`, systemd `EnvironmentFile`, a secret manager);
+# a `.env` in the working directory may set only AXIOM_PORT and AXIOM_LOG_LEVEL
 AXIOM_AUTH_REQUIRED=true
 AXIOM_AUTH_PROVIDER=github
 GITHUB_CLIENT_ID=...
@@ -31,7 +32,7 @@ With auth on, the dashboard uses the GitHub OAuth flow and CI uses API keys
 
 ### Access restrictions
 
-- `AXIOM_ALLOWED_ROOTS`: required when exposed beyond loopback with auth on; projects must live under these directories.
+- `AXIOM_ALLOWED_ROOTS`: required with auth on, on any bind address; projects must live under these directories.
   Use `{user}` (for example `/srv/repos/{user}`) to confine each user to their own subtree. It
   expands to the user's id (`id` in `GET /api/v1/auth/me`), not the username, so create the
   directory under that name. Roots are re-checked on every access: a project outside its owner's
@@ -47,7 +48,17 @@ With auth on, the dashboard uses the GitHub OAuth flow and CI uses API keys
 - Server-side git ignores `GIT_*` variables. If it reports "dubious ownership", set
   `safe.directory` in `/etc/gitconfig` or the server user's `~/.gitconfig`.
 - `AXIOM_ALLOWED_HOSTS`: accepted Host headers.
-- `AXIOM_GITHUB_ALLOWED_USERS` / `AXIOM_GITHUB_ALLOWED_ORGS`: who may sign in via GitHub (empty = anyone with a GitHub account).
+- `AXIOM_GITHUB_ALLOWED_USERS` / `AXIOM_GITHUB_ALLOWED_ORGS`: who may sign up via GitHub. With both
+  empty nobody new can, unless `AXIOM_OPEN_SIGNUP=true`. Users made with `axiom user add` can sign in
+  with GitHub when their email is the primary, verified address of that GitHub account.
+- **Behind a reverse proxy** AXIOM listens on loopback but is public. Set `AXIOM_BASE_URL` to the
+  public URL: with a public name there or in `AXIOM_ALLOWED_HOSTS`, startup demands auth, RS256 keys
+  and allowed roots, as for a public bind. A proxy that rewrites `Host` to `localhost` cannot be
+  detected, so never put one in front of a server with auth off.
+- **Login limits** per 60 s, failures only, shared by all replicas through the database: 10 per
+  address and email, 30 per email, 60 per address (an IPv6 /64 counts as one). The address comes from
+  `X-Forwarded-For` only when the proxy is in `FORWARDED_ALLOW_IPS` (default `127.0.0.1`). If your
+  proxy has another address, set it, or all users share one limit.
 - `AXIOM_EBPF_TOKEN`: shared secret for the tracer daemon; set the same value on both sides. With Helm GitOps (ArgoCD, `helm template`) set `secrets.values.ebpfToken` explicitly; otherwise every render generates a new token.
 - `axiom check --base` reads `.axiomignore` from the base commit, so a PR cannot exempt itself.
 
@@ -63,8 +74,9 @@ There is no `create_all` fallback; a failed migration stops startup.
 **Multiple replicas:** `replicaCount > 1` (Helm) requires Postgres, never SQLite. The worker uses
 advisory locks, snapshot version checks and optimistic saves there; `/ready` reports
 `mode: multi-replica-safe`. Helm then uses RollingUpdate (maxUnavailable 0, maxSurge 1) and adds a
-PodDisruptionBudget (minAvailable 1). The login rate limit is per pod (effective limit = N x
-configured). CI runs the integration suite against real Postgres 16.
+PodDisruptionBudget (minAvailable 1). Login limits are shared through the database. All workers and
+replicas must sign with the same key: use RS256. Without it `WEB_CONCURRENCY > 1` and `uvicorn
+--workers` are refused unless `AXIOM_JWT_DEV_SECRET` is set; separate hosts cannot be detected. CI runs the integration suite against real Postgres 16.
 
 ## 3. Deploy with Docker Compose or Kubernetes
 
@@ -81,7 +93,7 @@ with the server's `DATABASE_URL` (the default SQLite path is relative to the wor
 **Kubernetes (Helm):**
 ```bash
 helm install axiom k8s/helm/axiom \
-  --set image.repository=ghcr.io/prathvi9607/axiom --set image.tag=3.0.2 \
+  --set image.repository=ghcr.io/prathvi9607/axiom --set image.tag=3.1.0 \
   --set env.AXIOM_AUTH_REQUIRED=true --set ingress.enabled=true --set ingress.host=axiom.yourco.com
 ```
 Put the DB password and JWT keys in a Kubernetes Secret, not `values.yaml`.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -27,7 +28,6 @@ from axiom.core.security import (
     decode_token,
     generate_api_key,
     get_current_user,
-    is_public_bind,
     verify_password,
 )
 from axiom.models.api_models import (
@@ -39,7 +39,7 @@ from axiom.models.api_models import (
     TokenResponse,
     UserOut,
 )
-from axiom.models.db_models import ApiKey, LoginAttempt, User
+from axiom.models.db_models import ApiKey, LoginAttempt, User, canonical_email
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -48,39 +48,66 @@ GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize"
 GITHUB_TOKEN = "https://github.com/login/oauth/access_token"  # noqa: S105
 GITHUB_USER = "https://api.github.com/user"
 GITHUB_ORGS = "https://api.github.com/user/orgs"
+GITHUB_EMAILS = "https://api.github.com/user/emails"
 _STATE_COOKIE = "axiom_oauth_state"
 
 # bcrypt cost-12 hash of a throwaway string, verified when the email is unknown (timing parity).
 _DUMMY_HASH = "$2b$12$waF3in1HF01H/8LmO1bItuyWH6ItyicsLLMVxCEkiwCrsJccpmRUS"
-_LOGIN_LIMIT, _LOGIN_WINDOW = 10, timedelta(seconds=60)
+_LOGIN_WINDOW = timedelta(seconds=60)
+# Failed password logins allowed per window. The last two are higher: a shared address must not
+# lock out its other users quickly, nor a stranger the owner of an email.
+_PAIR_LIMIT, _EMAIL_LIMIT, _IP_LIMIT = 10, 30, 60
 
 
-async def _rate_limit_login(request: Request, email: str, db: AsyncSession) -> None:
-    """Sliding-window limit on password login attempts per (client IP, email); 429 when exceeded.
+def client_key(request: Request) -> str:
+    """The client as the login limiter counts it: an IPv4 address or an IPv6 /64 (one subscriber).
 
-    Keyed by email too so one noisy client behind a shared proxy IP cannot lock out everyone.
-
-    Attempts live in the database, so every replica enforces the same limit.
+    Behind a proxy this is the forwarded address, which uvicorn accepts only from the proxies in
+    FORWARDED_ALLOW_IPS (default 127.0.0.1).
     """
-    ip = (request.client.host if request.client else "unknown")[:64]
-    email = email.strip().lower()[:320]
+    host = request.client.host if request.client else "unknown"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host[:64]
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is None:
+            return str(ipaddress.ip_network((ip, 64), strict=False))
+        ip = ip.ipv4_mapped
+    return str(ip)
+
+
+async def _reserve_login(request: Request, email: str, db: AsyncSession) -> int:
+    """Count one login attempt as failed and return its id (delete it on success); 429 over a limit.
+
+    Written before the password is checked, so parallel guesses cannot all slip under the limit.
+    Attempts live in the database, so every replica enforces the same limits.
+    """
+    ip, email = client_key(request), email[:320]
     now = datetime.now(UTC)
-    cutoff = now - _LOGIN_WINDOW
-    await db.execute(delete(LoginAttempt).where(LoginAttempt.at < cutoff))
-    recent = await db.scalar(
-        select(func.count())
-        .select_from(LoginAttempt)
-        .where(LoginAttempt.ip == ip, LoginAttempt.email == email)
-    )
-    if (recent or 0) >= _LOGIN_LIMIT:
+    await db.execute(delete(LoginAttempt).where(LoginAttempt.at < now - _LOGIN_WINDOW))
+    attempt = LoginAttempt(ip=ip, email=email, at=now)
+    db.add(attempt)
+    await db.commit()
+    by_ip, by_email = LoginAttempt.ip == ip, LoginAttempt.email == email
+    pair, same_email, same_ip = (
+        await db.execute(
+            select(
+                func.count().filter(by_ip, by_email),
+                func.count().filter(by_email),
+                func.count().filter(by_ip),
+            ).where(LoginAttempt.id <= attempt.id)
+        )
+    ).one()
+    if pair > _PAIR_LIMIT or same_email > _EMAIL_LIMIT or same_ip > _IP_LIMIT:
+        await db.delete(attempt)  # a refused attempt must not prolong the block
         await db.commit()
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many login attempts",
             headers={"Retry-After": str(int(_LOGIN_WINDOW.total_seconds()))},
         )
-    db.add(LoginAttempt(ip=ip, email=email, at=now))
-    await db.commit()
+    return attempt.id
 
 
 def _issue_tokens(user: User) -> TokenResponse:
@@ -160,6 +187,10 @@ async def callback(
                 if getattr(org_resp, "status_code", 200) != 200 or not isinstance(data, list):
                     raise HTTPException(status.HTTP_502_BAD_GATEWAY, "GitHub org lookup failed")
                 orgs = [str(o.get("login", "")).lower() for o in data]
+            mail_resp = await client.get(
+                GITHUB_EMAILS, headers={"Authorization": f"Bearer {access}"}
+            )
+            email = _verified_email(mail_resp)
     except (httpx.HTTPError, ValueError, KeyError) as exc:
         logger.warning("GitHub OAuth failed: %s", exc)
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "GitHub OAuth failed") from exc
@@ -167,17 +198,23 @@ async def callback(
     login_name = str(gh.get("login", "unknown"))
     user = (await db.execute(select(User).where(User.github_id == github_id))).scalar_one_or_none()
     if user is None:
-        _check_signup_allowed(settings, request, login_name, orgs)
-        email = gh.get("email") or f"{login_name}@users.noreply.github.com"
-        existing = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
-        if existing is not None and existing.github_id is None and gh.get("email"):
-            user = existing  # link by verified GitHub email
+        users, allowed_orgs = settings.github_users, settings.github_orgs
+        listed = login_name.lower() in users or bool(set(orgs) & set(allowed_orgs))
+        if (users or allowed_orgs) and not listed:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "GitHub account is not allowed")
+        if email:  # an invited account: only its verified owner may claim it
+            user = await db.scalar(select(User).where(User.email == email))
+        if user is not None:
+            if user.github_id is not None:
+                raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email exists")
             user.github_id = github_id
-        elif existing is not None:
-            raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email exists")
-        else:
+        elif listed or settings.open_signup:
+            # GitHub's own no-reply form; the id keeps it unique when a login changes hands
+            email = email or f"{github_id}+{login_name}@users.noreply.github.com"
             user = User(github_id=github_id, username=login_name, email=email, role="developer")
             db.add(user)
+        else:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "New sign-ups are disabled")
     user.last_login = datetime.now(UTC)
     await db.flush()
     tokens = _issue_tokens(user)
@@ -187,18 +224,19 @@ async def callback(
     return resp
 
 
-def _check_signup_allowed(
-    settings: Settings, request: Request, login_name: str, orgs: list[str]
-) -> None:
-    """Gate new GitHub sign-ups: allowlists if set; closed on non-loopback servers if unset."""
-    users, allowed_orgs = settings.github_users, settings.github_orgs
-    if not users and not allowed_orgs:
-        if not is_public_bind(request.scope):
-            return
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "New sign-ups are disabled")
-    if login_name.lower() in users or set(orgs) & set(allowed_orgs):
-        return
-    raise HTTPException(status.HTTP_403_FORBIDDEN, "GitHub account is not allowed")
+def _verified_email(resp: httpx.Response) -> str | None:
+    """The primary address GitHub verified, or None.
+
+    The profile's `email` is not used: it is a display field, so it proves nothing.
+    """
+    data = resp.json() if resp.status_code == 200 else None
+    if not isinstance(data, list):
+        logger.warning("GitHub did not list the user's email addresses (%s)", resp.status_code)
+        return None
+    for item in data:
+        if isinstance(item, dict) and item.get("primary") is True and item.get("verified") is True:
+            return canonical_email(str(item.get("email") or "")) or None
+    return None
 
 
 @router.post("/local", response_model=TokenResponse)
@@ -208,9 +246,9 @@ async def local_login(
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
     """Local password login (air-gapped mode / no OAuth)."""
-    await _rate_limit_login(request, body.email, db)
-    result = await db.execute(select(User).where(User.email == body.email))
-    user = result.scalar_one_or_none()
+    email = canonical_email(body.email)
+    attempt_id = await _reserve_login(request, email, db)
+    user = await db.scalar(select(User).where(User.email == email))
     # Always run one bcrypt check (off the event loop) so timing does not reveal known emails.
     stored = user.password_hash if user and user.password_hash else _DUMMY_HASH
     ok = await asyncio.get_running_loop().run_in_executor(
@@ -218,6 +256,7 @@ async def local_login(
     )
     if user is None or not user.password_hash or not ok:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+    await db.execute(delete(LoginAttempt).where(LoginAttempt.id == attempt_id))
     user.last_login = datetime.now(UTC)
     return _issue_tokens(user)
 

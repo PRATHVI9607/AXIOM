@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "loki-axiom"
-version = "3.0.2"
+version = "3.1.0"
 description = "AXIOM — Semantic Runtime Code Intelligence Platform"
 authors = [{ name = "Rakshak S", email = "rakshaksujith@gmail.com" }]
 readme = "README.md"
@@ -148,10 +148,12 @@ filterwarnings = [
 
 [tool.coverage.run]
 source = ["axiom"]
-omit = ["axiom/workers/ebpf_worker.py"]  # needs root + BCC
+branch = true
+# SQLAlchemy runs the database driver in greenlets; untraced, code after an `await` looks unrun
+concurrency = ["thread", "greenlet"]
 
 [tool.coverage.report]
-# CI enforces the gate: pytest --cov=axiom --cov-fail-under=80
+# CI enforces the gate: pytest --cov=axiom --cov-fail-under=91
 show_missing = true
 skip_covered = true
 

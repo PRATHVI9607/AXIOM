@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
@@ -108,10 +109,12 @@ def _utc(dt: datetime) -> datetime:
 
 
 def downsample(rows: list[HealthHistory], limit: int = MAX_HISTORY_POINTS) -> list[HealthHistory]:
-    """Evenly thin ``rows`` to at most ``limit`` points, always keeping the first and last."""
+    """Evenly thin ``rows`` to at most ``limit`` points, always keeping the last (and first)."""
     n = len(rows)
     if n <= limit:
         return rows
+    if limit < 2:
+        return rows[n - max(limit, 0) :]
     return [rows[round(i * (n - 1) / (limit - 1))] for i in range(limit)]
 
 
@@ -344,8 +347,14 @@ async def overview(
     )
 
 
+def _is_number(value: Any) -> bool:
+    """True for a finite int or float. Features also come from the tracer and stored snapshots."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _count(value: Any) -> int | None:
-    return int(value) if isinstance(value, (int, float)) else None
+    """`value` as an integer; None unless it is a finite number."""
+    return int(value) if _is_number(value) else None
 
 
 @router.get("/{project_id}/runtime", response_model=RuntimeResponse)
@@ -372,12 +381,12 @@ async def runtime_info(
             function_id=n.id,
             label=n.label,
             file_path=n.file_path,
-            syscall_count=int(n.features["syscall_count"]),
+            syscall_count=_count(n.features["syscall_count"]) or 0,
             categories={k: int(v) for k, v in _float_map(n.features.get("syscall_hist")).items()},
-            file_access_count=int(n.features.get("file_access_count", 0)),
-            net_connect_count=int(n.features.get("net_connect_count", 0)),
-            spawn_count=int(n.features.get("spawn_count", 0)),
-            priv_esc_count=int(n.features.get("priv_esc_count", 0)),
+            file_access_count=_count(n.features.get("file_access_count")) or 0,
+            net_connect_count=_count(n.features.get("net_connect_count")) or 0,
+            spawn_count=_count(n.features.get("spawn_count")) or 0,
+            priv_esc_count=_count(n.features.get("priv_esc_count")) or 0,
             top_paths=[str(p) for p in n.features.get("top_paths") or []] if user.is_admin else [],
         )
         for n in nodes
@@ -391,7 +400,7 @@ def _float_map(raw: Any) -> dict[str, float]:
     """Numeric entries of a feature dict ({} when absent or not a dict)."""
     if not isinstance(raw, dict):
         return {}
-    return {str(k): float(v) for k, v in raw.items() if isinstance(v, (int, float))}
+    return {str(k): float(v) for k, v in raw.items() if _is_number(v)}
 
 
 def _str_map(raw: Any) -> dict[str, str]:

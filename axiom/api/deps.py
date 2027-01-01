@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from axiom.cli import GitRepo, find_repository
 from axiom.core.config import get_settings
 from axiom.core.database import get_db, is_postgres
-from axiom.core.security import CurrentUser, get_current_user, require_role
+from axiom.core.security import CurrentUser, get_current_user
 from axiom.models.db_models import Project
 from axiom.services import graph_store
 from axiom.services.ast_service import EXT_TO_LANG
@@ -25,7 +25,6 @@ __all__ = [
     "ensure_root_unclaimed",
     "get_owned_project",
     "get_owned_project_row",
-    "require_role",
     "resolve_in_project",
     "validate_root_path",
 ]

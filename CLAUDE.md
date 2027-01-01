@@ -40,7 +40,7 @@ Skills: ponytail for UI work and the smallest complete change; caveman for terse
 
 ## Testing (gates)
 ```bash
-.venv/bin/pytest --cov=axiom --cov-fail-under=80        # backend, incl. e2e + wheel
+.venv/bin/pytest --cov=axiom --cov-fail-under=91        # backend, incl. e2e + wheel
 cd dashboard && npm run lint && npm test && npm run test:e2e
 cd vscode-extension && npm run compile && npm test
 ```

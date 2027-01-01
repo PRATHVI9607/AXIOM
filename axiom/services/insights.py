@@ -22,7 +22,6 @@ import numpy as np
 
 from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.services.ast_service import ParsedFunction, collect_source_files
-from axiom.services.gc_pause import gc_paused
 from axiom.services.gnn_service import IntentGraph
 from axiom.services.static_select import MayReach
 from axiom.services.static_select import tarjan as _tarjan
@@ -418,7 +417,6 @@ def _named_in_files(files: _Files, names: set[str]) -> set[str]:
     return found
 
 
-@gc_paused()  # a fact per edge: all live until the walk ends, so collecting mid-way frees nothing
 def dead_code(
     graph: IntentGraph,
     functions: list[ParsedFunction],
@@ -1616,14 +1614,13 @@ def test_impact(
     for name in ("pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml") if root else ():
         if (text := files.text(os.path.join(root or "", name))) is not None:
             sources[os.path.join(root or "", name)] = text
-    with gc_paused():  # millions of short-lived syntax nodes and sets
-        reach = MayReach(
-            functions,
-            ((e.source, e.target) for e in graph.call_edges()),
-            sources,
-            is_test,
-            scanned,
-        )
+    reach = MayReach(
+        functions,
+        ((e.source, e.target) for e in graph.call_edges()),
+        sources,
+        is_test,
+        scanned,
+    )
     own_tests = files_with_tests(functions, is_test)
     tests_at = {index[f.id] for fns in own_tests.values() for f in fns}
 

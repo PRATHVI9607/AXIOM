@@ -41,6 +41,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from axiom import __version__
 
 if TYPE_CHECKING:
+    from alembic.config import Config
+
     from axiom.services.ast_service import Binding, ParsedFunction
 
 logger = logging.getLogger("axiom.cli")
@@ -49,13 +51,8 @@ EXIT_OK, EXIT_GATE, EXIT_ERROR = 0, 1, 2
 
 
 # --------------------------------------------------------------------------- migrations
-def run_migrations() -> None:
-    """Upgrade the database to head using the migrations packaged inside `axiom/`.
-
-    Raises RuntimeError with an actionable message on failure — there is deliberately no
-    create_all fallback, so a broken schema never goes unnoticed.
-    """
-    from alembic import command
+def _alembic_config() -> Config:
+    """Alembic configuration for the packaged migrations and the configured database."""
     from alembic.config import Config
 
     from axiom.core.config import get_settings
@@ -66,6 +63,21 @@ def run_migrations() -> None:
     cfg = Config()
     cfg.set_main_option("script_location", str(script_dir))
     cfg.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
+    return cfg
+
+
+def run_migrations() -> None:
+    """Upgrade the database to head using the migrations packaged inside `axiom/`.
+
+    Raises RuntimeError with an actionable message on failure — there is deliberately no
+    create_all fallback, so a broken schema never goes unnoticed.
+    """
+    from alembic import command
+
+    from axiom.core.config import warn_ignored_dotenv
+
+    warn_ignored_dotenv()  # a dropped DATABASE_URL would otherwise migrate the wrong database
+    cfg = _alembic_config()
     try:
         command.upgrade(cfg, "head")
     except Exception as exc:  # alembic/SQLAlchemy/driver errors are all fatal here
@@ -108,16 +120,14 @@ def _read_password(from_stdin: bool) -> str:
 
 async def _user_add(args: argparse.Namespace, email: str, password_hash: str) -> None:
     """Create the user, or replace their hash with --reset-password; ValueError if refused."""
-    from sqlalchemy import func, select
+    from sqlalchemy import select
     from sqlalchemy.exc import IntegrityError
 
     from axiom.core.database import AsyncSessionLocal
     from axiom.models.db_models import User
 
     async with AsyncSessionLocal() as db:
-        # case-insensitive, so no look-alike second account; an exact match wins
-        query = select(User).where(func.lower(User.email) == email.lower())
-        user = (await db.scalars(query.order_by((User.email == email).desc()))).first()
+        user = await db.scalar(select(User).where(User.email == email))
         if args.reset_password:
             if user is None:
                 raise ValueError(f"no user with email {email}")
@@ -158,6 +168,7 @@ def cmd_user(args: argparse.Namespace) -> int:
 
     from axiom.core.database import engine
     from axiom.core.security import hash_password
+    from axiom.models.db_models import canonical_email
 
     async def run(work: Coroutine[Any, Any, None]) -> None:
         try:
@@ -170,7 +181,7 @@ def cmd_user(args: argparse.Namespace) -> int:
             run_migrations()
             asyncio.run(run(_user_list()))
             return EXIT_OK
-        email = args.email.strip()
+        email = canonical_email(args.email)
         if "@" not in email:
             raise ValueError(f"not an email address: {email!r}")
         if args.reset_password and (args.username or args.role):
@@ -1806,6 +1817,7 @@ def compute_insights(
 ) -> dict[str, Any]:
     """Run the requested analyses; every path in the result is relative to `root`."""
     from axiom.services import insights as ins
+    from axiom.services.gc_pause import gc_paused
     from axiom.services.insights_view import present_cycles, present_dead, present_paths, stripper
 
     r = str(root)
@@ -1819,7 +1831,8 @@ def compute_insights(
 
     out: dict[str, Any] = {}
     if only & {"dead"}:
-        dead = ins.dead_code(graph, functions, root=r)
+        with gc_paused():
+            dead = ins.dead_code(graph, functions, root=r)
         out["dead"] = [d for d in present_dead(dead, functions) if keep(d["file_path"])]
         out["dead_files"] = [
             d for d in ins.dead_files(graph, functions, dead, root=r) if keep(d["file_path"])
@@ -2259,6 +2272,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
     """Tests that exercise code changed vs --base. Exit 2 on git or scan errors, else 0."""
     from axiom.services import coverage_select
     from axiom.services import insights as ins
+    from axiom.services.gc_pause import gc_paused
     from axiom.services.insights_view import changed_ids, present_impact, stripper
 
     root = _insight_root(args.path)
@@ -2308,9 +2322,11 @@ def cmd_impact(args: argparse.Namespace) -> int:
         else:
             res, mode, note = picked, "fast", coverage_select.FAST_NOTE
     if res is None:
-        res = present_impact(
-            ins.test_impact(graph, functions, changed, is_test=is_test, root=r, facts=facts), r
-        )
+        with gc_paused():
+            picked = ins.test_impact(
+                graph, functions, changed, is_test=is_test, root=r, facts=facts
+            )
+        res = present_impact(picked, r)
         res = coverage_select.apply(
             res, recorded, commit, functions, changed, before, root=r, is_test=is_test
         )

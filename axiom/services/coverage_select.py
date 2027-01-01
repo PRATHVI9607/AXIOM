@@ -34,7 +34,8 @@ from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from axiom.services.ast_service import ParsedFunction, get_parser
+from axiom.core.safe_open import ProjectDir
+from axiom.services.ast_service import MAX_FILE_BYTES, ParsedFunction, get_parser
 from axiom.services.insights import files_with_tests
 
 try:  # the `coverage` extra; imported here so a sandboxed thread never has to
@@ -452,24 +453,35 @@ def _broken_collection(
     """Tests of files that no longer collect: at import they name something the change removed
     or renamed (a `conftest.py` doing so takes every test below it)."""
     gone: set[str] = set()
-    for file, old in before.items():
-        if old is None or not file.endswith((".py", ".pyi")):
-            continue
-        path = Path(root) / file
-        try:
-            new = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
-            gone |= _defined(old) - _defined(new)
-        except (OSError, SyntaxError, ValueError):
-            continue  # a file that cannot be parsed already forces run_all
-    if not gone:
-        return
-    tests = files_with_tests(functions, is_test)
-    conftests = {f.file_path for f in functions if Path(f.file_path).name == "conftest.py"}
-    for path_ in {*tests, *conftests}:
-        try:
-            used = _collection_names(Path(path_).read_text(encoding="utf-8", errors="replace"))
-        except (OSError, SyntaxError, ValueError):
-            continue
+    try:
+        project = ProjectDir(root)
+    except OSError:
+        return  # an unreadable root already forces run_all
+    with project:
+        for file, old in before.items():
+            if old is None or not file.endswith((".py", ".pyi")):
+                continue
+            try:
+                new = project.read_text(file, MAX_FILE_BYTES)
+            except FileNotFoundError:
+                new = ""
+            except OSError:
+                continue  # a file that cannot be read already forces run_all
+            try:
+                gone |= _defined(old) - _defined(new)
+            except (SyntaxError, ValueError):
+                continue  # nor one that cannot be parsed
+        if not gone:
+            return
+        tests = files_with_tests(functions, is_test)
+        conftests = {f.file_path for f in functions if Path(f.file_path).name == "conftest.py"}
+        names: dict[str, set[str]] = {}
+        for path in {*tests, *conftests}:
+            try:
+                names[path] = _collection_names(project.read_text(path, MAX_FILE_BYTES))
+            except (OSError, SyntaxError, ValueError):
+                continue
+    for path_, used in names.items():
         if not gone & used:
             continue
         if Path(path_).name == "conftest.py":

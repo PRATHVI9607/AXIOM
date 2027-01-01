@@ -77,6 +77,4 @@ def test_up_down_up_rules_and_no_drift() -> None:
         return compare_metadata(MigrationContext.configure(conn), Base.metadata)
 
     diffs = _inspect(_check)
-    # Only table/index/column-presence drift counts; type/nullable/default noise is not asserted.
-    structural = [d for d in diffs if isinstance(d, tuple) and not d[0].startswith("modify_")]
-    assert not structural, structural
+    assert not diffs, diffs  # alembic groups column changes (type, nullable) in lists

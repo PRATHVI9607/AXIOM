@@ -1,0 +1,108 @@
+"""The API on the real analysis worker, and FakeWorker held to the real one's interface."""
+
+from __future__ import annotations
+
+import inspect
+import time
+
+import pytest
+
+from axiom.workers.analysis_worker import AnalysisWorker
+from tests.conftest import FakeWorker, write_files
+
+FILES = {
+    "core.py": "def helper(x):\n    return x * 2\n\n\ndef handle(x):\n    return helper(x) + 1\n",
+    "other.py": "from core import handle\n\n\ndef entry(v):\n    return handle(v)\n",
+    "vuln.py": (
+        "import sqlite3\nfrom flask import request\n\n\ndef find():\n"
+        "    cur = sqlite3.connect('x').cursor()\n"
+        "    cur.execute(f\"SELECT * FROM t WHERE n = '{request.args['n']}'\")\n"
+    ),
+}
+
+
+def test_fake_worker_matches_the_real_interface():
+    """Every public FakeWorker method exists on the real worker and takes the same arguments."""
+    for name, fake in inspect.getmembers(FakeWorker, inspect.isfunction):
+        if name.startswith("_"):
+            continue
+        real = getattr(AnalysisWorker, name, None)
+        assert real is not None, f"FakeWorker.{name} does not exist on AnalysisWorker"
+        assert inspect.iscoroutinefunction(fake) == inspect.iscoroutinefunction(real), name
+        want = {p.name: p.kind for p in inspect.signature(real).parameters.values()}
+        for p in inspect.signature(fake).parameters.values():
+            if p.name != "self" and p.kind is not p.VAR_KEYWORD:
+                assert want.get(p.name) == p.kind, f"{name}({p.name})"
+
+
+@pytest.fixture
+def real(make_user, tmp_path):
+    """(client, headers, project id, root) of a project analysed by the real worker."""
+    from fastapi.testclient import TestClient
+
+    from axiom.main import app
+
+    root = tmp_path / "proj"
+    write_files(root, FILES)
+    _, headers = make_user()
+    with TestClient(app, base_url="http://127.0.0.1", headers=headers) as c:
+        body = {"name": "real", "root_path": str(root), "languages": []}
+        pid = c.post("/api/v1/projects", json=body).json()["id"]
+        job = c.post("/api/v1/analyze/workspace", params={"project_id": pid}).json()["job_id"]
+        deadline = time.monotonic() + 30
+        while (state := c.get(f"/api/v1/analyze/jobs/{job}").json())["status"] not in {
+            "done",
+            "failed",
+        }:
+            assert time.monotonic() < deadline, state
+            time.sleep(0.05)
+        assert state["status"] == "done", state
+        yield c, pid, root
+
+
+def _by_label(graph):
+    return {n["label"].split(".")[-1]: n for n in graph["nodes"]}
+
+
+def test_graph_edges_and_risk_come_from_the_code(real):
+    c, pid, _ = real
+    graph = c.get(f"/api/v1/graph/{pid}").json()
+    nodes = _by_label(graph)
+    assert set(nodes) == {"helper", "handle", "entry", "find"}
+    edges = {(e["source"], e["target"]) for e in graph["edges"]}
+    assert edges == {
+        (nodes["handle"]["id"], nodes["helper"]["id"]),
+        (nodes["entry"]["id"], nodes["handle"]["id"]),
+    }
+    assert max(nodes.values(), key=lambda n: n["risk_score"])["id"] == nodes["find"]["id"]
+
+
+def test_blast_radius_names_the_callers(real):
+    c, pid, _ = real
+    nodes = _by_label(c.get(f"/api/v1/graph/{pid}").json())
+    r = c.post(
+        "/api/v1/analyze/function",
+        json={"project_id": pid, "function_id": nodes["helper"]["id"]},
+    )
+    assert r.status_code == 200, r.text
+    hit = {b["function_id"] for b in r.json()["blast_radius"]}
+    assert hit == {nodes["handle"]["id"], nodes["entry"]["id"]}
+
+
+def test_edits_and_deletions_update_the_graph(real):
+    c, pid, root = real
+    (root / "core.py").write_text("def handle(x):\n    return x\n\n\ndef extra():\n    return 0\n")
+    (root / "other.py").unlink()
+    for name in ("core.py", "other.py"):
+        r = c.post("/api/v1/analyze/file", json={"project_id": pid, "file_path": name})
+        assert r.status_code == 200, r.text
+    assert set(_by_label(c.get(f"/api/v1/graph/{pid}").json())) == {"handle", "extra", "find"}
+
+
+def test_search_patches_and_runtime_answer_on_real_data(real):
+    c, pid, _ = real
+    assert c.get(f"/api/v1/graph/{pid}/runtime").json()["functions"] == []
+    patches = c.post(f"/api/v1/patches/{pid}/generate", json={"file_path": "vuln.py"})
+    assert patches.status_code == 200 and patches.json(), patches.text
+    assert c.delete(f"/api/v1/projects/{pid}").status_code in {200, 204}
+    assert c.get(f"/api/v1/graph/{pid}").status_code == 404

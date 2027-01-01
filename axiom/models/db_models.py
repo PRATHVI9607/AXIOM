@@ -18,7 +18,7 @@ from sqlalchemy import (
     Text,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from axiom.core.database import Base
 
@@ -28,6 +28,11 @@ from axiom.core.database import Base
 
 def _uuid() -> str:
     return str(uuid.uuid4())
+
+
+def canonical_email(email: str) -> str:
+    """The one stored spelling of an address: no surrounding spaces, lower case."""
+    return email.strip().lower()
 
 
 class User(Base):
@@ -43,6 +48,10 @@ class User(Base):
     last_login: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     projects: Mapped[list[Project]] = relationship(back_populates="owner")
+
+    @validates("email")
+    def _canonical_email(self, _key: str, email: str) -> str:
+        return canonical_email(email)
 
 
 class Project(Base):

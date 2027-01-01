@@ -250,6 +250,16 @@ def test_a_damaged_recording_is_not_used(
     assert "not used" in caplog.text
 
 
+def test_a_test_number_that_is_no_number_is_refused(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    functions, _ = cli.load_project(root)
+    body = next(f.content_hash for f in functions if f.function_name == "target")
+    for bad in ("Infinity", "NaN", '"x"', "null", "[]"):
+        text = f'{{"version":1,"functions":[["app.py","target",0,"{body}",[{bad}],[],[]]]}}'
+        with pytest.raises(ValueError):
+            rec.match(text.encode(), functions, str(root))
+
+
 def test_a_recording_is_never_read_or_written_through_a_link(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

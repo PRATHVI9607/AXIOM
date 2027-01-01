@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from axiom.services import graph_store
+from axiom.services import graph_store, recorded_calls
 from axiom.workers import analysis_worker
 from axiom.workers.analysis_worker import AnalysisWorker, ProjectState
 from tests.conftest import insert_project, write_files
@@ -40,6 +40,39 @@ def test_save_answers_with_risk_and_blast_radius(client, auth_headers, make_proj
     assert "eval_exec" in load["signals"] or load["signals"]
     assert (load["affected"], load["callers"]) == (1, ["main"])
     assert (other["affected"], other["callers"]) == (0, [])  # not edited: not computed
+
+
+def test_recorded_calls_reach_the_blast_radius_and_the_save(
+    client, auth_headers, make_project, project_dir, worker
+):
+    """`.axiom/calls.json` counts from the next request on, without a new analysis."""
+    hidden = {"lib.py": FILES["lib.py"], "app.py": "def main(x):\n    return TABLE['load'](x)\n"}
+    write_files(project_dir, hidden)
+    pid = make_project(auth_headers)
+    client.post(f"/api/v1/analyze/workspace?project_id={pid}", headers=auth_headers)
+    functions = worker._states[pid].functions()
+    target = next(f.id for f in functions if f.function_name == "load")
+
+    def listed() -> list[str]:
+        body = {"project_id": pid, "function_id": target}
+        res = client.post("/api/v1/analyze/function", json=body, headers=auth_headers)
+        assert res.status_code == 200, res.text
+        return [r["function_name"] for r in res.json()["blast_radius"]]
+
+    assert listed() == []
+    names = [["lib.py:1", [1]], ["app.py:1", [1]]]
+    raw = {"tests": 1, "functions": names, "callers": [[1, 0]], "above": [[1, 0]]}
+    (project_dir / ".axiom").mkdir()
+    text = recorded_calls.merge([raw], functions, str(project_dir.resolve()))
+    (project_dir / recorded_calls.NAME).write_text(text)
+    assert listed() == ["main"]
+    (project_dir / "lib.py").write_text(EDITED)
+    body = {"project_id": pid, "file_path": "lib.py", "version": 1}
+    out = client.post("/api/v1/analyze/save", json=body, headers=auth_headers).json()
+    edited = next(f for f in out["functions"] if f["label"] == "load")
+    assert (edited["affected"], edited["callers"]) == (1, ["main"])
+    (project_dir / recorded_calls.NAME).write_text("{}")
+    assert listed() == []
 
 
 @pytest.mark.parametrize(

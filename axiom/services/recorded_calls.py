@@ -136,7 +136,7 @@ def match(data: bytes, functions: list[ParsedFunction], root: str) -> Observed:
             for into, found in ((out.callers, row[5]), (out.above, row[6])):
                 if ups := {up for n in found if (up := ids[_index(n)]) is not None}:
                     into[i] = ups
-    except (KeyError, TypeError, IndexError, AttributeError, RecursionError) as exc:
+    except (LookupError, TypeError, ArithmeticError, AttributeError, RecursionError) as exc:
         raise ValueError("not a recording of `axiom record`") from exc
     return Observed(digest, out.callers, out.above, out.tests, frozenset(current))
 

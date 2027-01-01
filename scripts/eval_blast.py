@@ -98,9 +98,10 @@ def recorded_half(ran: dict[str, list[str]]) -> set[str]:
 
 def record(a: argparse.Namespace, files: set[str]) -> list[dict[str, Any]]:
     """What `axiom record` sees while the tests in `files` run."""
-    cmd = [str(a.python), "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:randomly"]
-    cmd += ["--continue-on-collection-errors", *a.pytest_arg, *sorted(files)]
-    return recorded_calls.run(a.repo, cmd)
+    with tempfile.TemporaryDirectory() as tmp:
+        cmd = [str(a.python), "-m", "pytest", "-q", "-o", f"cache_dir={tmp}", "-p", "no:randomly"]
+        cmd += ["--continue-on-collection-errors", *a.pytest_arg, *sorted(files)]
+        return recorded_calls.run(a.repo, cmd)
 
 
 def name_match(functions: list[ParsedFunction], target: ParsedFunction) -> set[str]:

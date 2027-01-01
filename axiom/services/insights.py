@@ -16,19 +16,19 @@ from collections.abc import Callable, Mapping, Sequence
 from graphlib import TopologicalSorter
 from itertools import groupby
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from axiom.core.safe_open import ProjectDir, read_beneath
-from axiom.facts.build import build_store
-from axiom.facts.providers import ResolverProvider
-from axiom.facts.store import FactStore
 from axiom.services.ast_service import ParsedFunction, collect_source_files
 from axiom.services.gc_pause import gc_paused
 from axiom.services.gnn_service import GUESS, IntentGraph
 from axiom.services.static_select import MayReach
 from axiom.services.static_select import tarjan as _tarjan
+
+if TYPE_CHECKING:  # imported when dead code runs: a plain scan never loads the fact store
+    from axiom.facts.store import FactStore
 
 logger = logging.getLogger(__name__)
 _CONF_ORDER = {"high": 0, "medium": 1, "low": 2}
@@ -374,6 +374,9 @@ def dead_code(
 
     # (source, target, kind, guessed): guessed ones too, as dead means nothing at all may reach it
     if store is None:
+        from axiom.facts.build import build_store
+        from axiom.facts.providers import ResolverProvider
+
         store = build_store(functions, graph, (ResolverProvider(),))
     relations = [
         (f.subject, f.object, kind, f.confidence == GUESS)

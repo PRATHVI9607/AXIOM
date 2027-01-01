@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 3.2.0 — 2027-01-01
+
+Better graphs: Python values and types, JavaScript and TypeScript, blast radius, dead code, and faster
+editor saves.
 
 ### Added
 - Python calls through function values are now in the call graph: callbacks, factories, registries
@@ -25,7 +28,11 @@
 - **Dead code reads Python names by Python's scoping rules.** A local variable, `json.load` or
   `self.close` of an unrelated class no longer keeps your function of the same name alive; unused
   properties are reported; and a base class imported from your own project or the standard library
-  no longer makes its methods doubtful. @@ORPHANS@@
+  no longer makes its methods doubtful.
+  Measured on 405 real functions orphaned in 11 unseen repositories (`eval/orphans`): 75% are in the
+  high band (52% before) and 91% are listed (84% before; vulture 82%). Of 8,631 functions their tests
+  run, it lists 10, none as high; vulture lists 638. Whether that meets the 90% goal is not proven:
+  the interval is 84% to 97%.
 - A JavaScript edit follows the values of the whole JavaScript program again: 0.4 s in a project of
   600 functions, 3.4 s in one of 7,000.
 - Saving a file in the editor now answers with updated risk and blast radius from an incremental

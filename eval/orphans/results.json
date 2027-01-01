@@ -1,0 +1,4761 @@
+{
+ "date": "2027-01-01",
+ "axiom_commit": "b4fc1dc",
+ "preregistered": {
+  "flake8": {
+   "url": "https://github.com/PyCQA/flake8",
+   "commit": "cf1542cefa3e766670b2066dd75c4571d682a649"
+  },
+  "sphinx": {
+   "url": "https://github.com/sphinx-doc/sphinx",
+   "commit": "a1510de4777eaa2e569435f95b05f6f3293d7035"
+  },
+  "black": {
+   "url": "https://github.com/psf/black",
+   "commit": "1b2427a2b785cc4aac97c19bb4b9a0de063f9547"
+  },
+  "starlette": {
+   "url": "https://github.com/encode/starlette",
+   "commit": "1a8efba9c802c0631c827ce431af9b0546e34ccd"
+  },
+  "tornado": {
+   "url": "https://github.com/tornadoweb/tornado",
+   "commit": "a5ecfab15e52202a46d34638aad93cddca86d87b"
+  },
+  "scrapy": {
+   "url": "https://github.com/scrapy/scrapy",
+   "commit": "b1f9e56693cd2000ddcea922306f726f3e9339af"
+  },
+  "jsonschema": {
+   "url": "https://github.com/python-jsonschema/jsonschema",
+   "commit": "cfe8a4071672b9652c8f083faed1c4ffa7d67705"
+  },
+  "lark": {
+   "url": "https://github.com/lark-parser/lark",
+   "commit": "acfe33d943a1310f3ca26145eb2896bc5c4955c9"
+  },
+  "cookiecutter": {
+   "url": "https://github.com/cookiecutter/cookiecutter",
+   "commit": "da0df9d3a09205749307c403f06a1b4ca3af4cb8"
+  },
+  "paramiko": {
+   "url": "https://github.com/paramiko/paramiko",
+   "commit": "23f92003898b060df0e2b8b1d889455264e63a3e"
+  },
+  "gunicorn": {
+   "url": "https://github.com/benoitc/gunicorn",
+   "commit": "411986d6191114dd1d1bbb9c72c948dbf0ef0425"
+  },
+  "kombu": {
+   "url": "https://github.com/celery/kombu",
+   "commit": "8957e557bbe794e2d1d1fa142e63359844de543b"
+  }
+ },
+ "not_run": [
+  "scrapy"
+ ],
+ "tools": [
+  "coverage==7.10.7",
+  "jedi==0.19.2",
+  "vulture==2.14"
+ ],
+ "summary": {
+  "recall": {
+   "high": {
+    "value": 0.7555555555555555,
+    "lo": 0.608275951110346,
+    "hi": 0.8790219616601527,
+    "k": 306,
+    "n": 405
+   },
+   "medium": {
+    "value": 0.8049382716049382,
+    "lo": 0.6476657956856748,
+    "hi": 0.9329112554112554,
+    "k": 326,
+    "n": 405
+   },
+   "low": {
+    "value": 0.9160493827160494,
+    "lo": 0.8388131366723259,
+    "hi": 0.9699122139165745,
+    "k": 371,
+    "n": 405
+   },
+   "vulture": {
+    "value": 0.8222222222222222,
+    "lo": 0.7286794019933555,
+    "hi": 0.9054063734221327,
+    "k": 333,
+    "n": 405
+   }
+  },
+  "live_called_dead": {
+   "high": {
+    "value": 0.0,
+    "lo": 0.0,
+    "hi": 0.000444895248570628,
+    "k": 0,
+    "n": 8631
+   },
+   "medium": {
+    "value": 0.00023172285946008574,
+    "lo": 0.0,
+    "hi": 0.0012045474325678527,
+    "k": 2,
+    "n": 8631
+   },
+   "low": {
+    "value": 0.0030123971729811147,
+    "lo": 0.0007040363594825903,
+    "hi": 0.004429377547812478,
+    "k": 26,
+    "n": 8631
+   },
+   "vulture": {
+    "value": 0.07391959216776735,
+    "lo": 0.005466877417337506,
+    "hi": 0.12311410928199268,
+    "k": 638,
+    "n": 8631
+   }
+  }
+ },
+ "rescored": {
+  "3.1.0": {
+   "recall": {
+    "high": {
+     "value": 0.5160493827160494,
+     "lo": 0.34729210932972765,
+     "hi": 0.6604169451871658,
+     "k": 209,
+     "n": 405
+    },
+    "medium": {
+     "value": 0.5234567901234568,
+     "lo": 0.3533548423297049,
+     "hi": 0.6676763505955123,
+     "k": 212,
+     "n": 405
+    },
+    "low": {
+     "value": 0.8395061728395061,
+     "lo": 0.7545185638514892,
+     "hi": 0.9166666666666666,
+     "k": 340,
+     "n": 405
+    }
+   },
+   "live_called_dead": {
+    "high": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.000444895248570628,
+     "k": 0,
+     "n": 8631
+    },
+    "medium": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.000444895248570628,
+     "k": 0,
+     "n": 8631
+    },
+    "low": {
+     "value": 0.0030123971729811147,
+     "lo": 0.0007040363594825903,
+     "hi": 0.004429377547812478,
+     "k": 26,
+     "n": 8631
+    }
+   }
+  },
+  "final": {
+   "recall": {
+    "high": {
+     "value": 0.7506172839506173,
+     "lo": 0.6069425599276346,
+     "hi": 0.8714676540647626,
+     "k": 304,
+     "n": 405
+    },
+    "medium": {
+     "value": 0.8,
+     "lo": 0.645674486803519,
+     "hi": 0.9266091567813942,
+     "k": 324,
+     "n": 405
+    },
+    "low": {
+     "value": 0.9111111111111111,
+     "lo": 0.8359906763936429,
+     "hi": 0.9660497318585554,
+     "k": 369,
+     "n": 405
+    }
+   },
+   "live_called_dead": {
+    "high": {
+     "value": 0.0,
+     "lo": 0.0,
+     "hi": 0.000444895248570628,
+     "k": 0,
+     "n": 8631
+    },
+    "medium": {
+     "value": 0.00023172285946008574,
+     "lo": 0.0,
+     "hi": 0.0012045474325678527,
+     "k": 2,
+     "n": 8631
+    },
+    "low": {
+     "value": 0.000926891437840343,
+     "lo": 0.0004401343913923423,
+     "hi": 0.0018980365222700068,
+     "k": 8,
+     "n": 8631
+    }
+   }
+  }
+ },
+ "repos": {
+  "flake8": {
+   "commit": "cf1542cefa3e766670b2066dd75c4571d682a649",
+   "judged_as": "library",
+   "tests": "464 passed in 1.48s",
+   "tests_orphaned": "244 failed, 220 passed in 4.94s",
+   "functions": 213,
+   "live": 198,
+   "eligible": 28,
+   "sampled": 28,
+   "moved": 28,
+   "false_alarms": {
+    "high": [],
+    "medium": [],
+    "low": [],
+    "vulture": [
+     "src/flake8/plugins/pycodestyle.py:40 pycodestyle_logical",
+     "src/flake8/plugins/pycodestyle.py:87 pycodestyle_physical"
+    ]
+   },
+   "labels": [
+    {
+     "repo": "flake8",
+     "function": "_find_noqa",
+     "at": "src/flake8/violation.py:18",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_parse_option",
+     "at": "src/flake8/plugins/finder.py:108",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_select_ignore",
+     "at": "src/flake8/style_guide.py:54",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_flake8_plugins",
+     "at": "src/flake8/plugins/finder.py:150",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "Manager._job_count",
+     "at": "src/flake8/checker.py:132",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "Application._run",
+     "at": "src/flake8/main/application.py:185",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_check_required_plugins",
+     "at": "src/flake8/plugins/finder.py:228",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_find_local_plugins",
+     "at": "src/flake8/plugins/finder.py:213",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_tokenize_files_to_codes_mapping",
+     "at": "src/flake8/utils.py:61",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_stat_key",
+     "at": "src/flake8/options/config.py:16",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_classify_plugins",
+     "at": "src/flake8/plugins/finder.py:310",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_flake8_normalize",
+     "at": "src/flake8/options/manager.py:22",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_filenames_from",
+     "at": "src/flake8/discover_files.py:15",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "FileProcessor._noqa_line_mapping",
+     "at": "src/flake8/processor.py:280",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "Manager._handle_results",
+     "at": "src/flake8/checker.py:162",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "FileChecker._extract_syntax_information",
+     "at": "src/flake8/checker.py:357",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "StyleGuideManager._style_guide_for",
+     "at": "src/flake8/style_guide.py:248",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_explicitly_chosen",
+     "at": "src/flake8/style_guide.py:45",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_load_plugin",
+     "at": "src/flake8/plugins/finder.py:289",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_import_plugins",
+     "at": "src/flake8/plugins/finder.py:302",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "FileProcessor._noqa_line_range",
+     "at": "src/flake8/processor.py:274",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "BaseFormatter._write",
+     "at": "src/flake8/formatting/base.py:173",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "Manager._process_statistics",
+     "at": "src/flake8/checker.py:126",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_try_initialize_processpool",
+     "at": "src/flake8/checker.py:583",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_parameters_for",
+     "at": "src/flake8/plugins/finder.py:262",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_find_config_file",
+     "at": "src/flake8/options/config.py:22",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "_find_importlib_plugins",
+     "at": "src/flake8/plugins/finder.py:176",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "flake8",
+     "function": "FileChecker._make_processor",
+     "at": "src/flake8/checker.py:297",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": true
+    }
+   ]
+  },
+  "sphinx": {
+   "commit": "a1510de4777eaa2e569435f95b05f6f3293d7035",
+   "judged_as": "library",
+   "tests": "2251 passed, 28 skipped, 6 warnings in 154.49s (0:02:34)",
+   "tests_orphaned": "5 failed, 2246 passed, 28 skipped, 386090 warnings in 97.34s (0:01:37)",
+   "functions": 4712,
+   "live": 3779,
+   "eligible": 924,
+   "sampled": 60,
+   "moved": 30,
+   "false_alarms": {
+    "high": [],
+    "medium": [],
+    "low": [
+     "sphinx/ext/doctest.py:254 SphinxDocTestRunner._DocTestRunner__patched_linecache_getlines",
+     "sphinx/pycode/ast.py:59 _UnparseVisitor.visit_arg",
+     "sphinx/pycode/ast.py:75 _UnparseVisitor.visit_arguments",
+     "sphinx/pycode/ast.py:111 _UnparseVisitor.visit_Attribute",
+     "sphinx/pycode/ast.py:114 _UnparseVisitor.visit_BinOp",
+     "sphinx/pycode/ast.py:120 _UnparseVisitor.visit_BoolOp",
+     "sphinx/pycode/ast.py:124 _UnparseVisitor.visit_Call",
+     "sphinx/pycode/ast.py:131 _UnparseVisitor.visit_Constant",
+     "sphinx/pycode/ast.py:142 _UnparseVisitor.visit_Dict",
+     "sphinx/pycode/ast.py:148 _UnparseVisitor.visit_Lambda",
+     "sphinx/pycode/ast.py:151 _UnparseVisitor.visit_List",
+     "sphinx/pycode/ast.py:154 _UnparseVisitor.visit_Name",
+     "sphinx/pycode/ast.py:157 _UnparseVisitor.visit_Set",
+     "sphinx/pycode/ast.py:160 _UnparseVisitor.visit_Slice",
+     "sphinx/pycode/ast.py:174 _UnparseVisitor.visit_Subscript",
+     "sphinx/pycode/ast.py:187 _UnparseVisitor.visit_UnaryOp",
+     "sphinx/pycode/ast.py:194 _UnparseVisitor.visit_Tuple",
+     "sphinx/pycode/ast.py:202 _UnparseVisitor.generic_visit",
+     "sphinx/writers/text.py:273 TextWrapper._wrap_chunks"
+    ],
+    "vulture": [
+     "sphinx/application.py:440 Sphinx.require_sphinx",
+     "sphinx/builders/latex/transforms.py:177 FootnoteCollector.unknown_visit",
+     "sphinx/builders/latex/transforms.py:180 FootnoteCollector.unknown_departure",
+     "sphinx/builders/latex/transforms.py:190 FootnoteCollector.visit_footnote_reference",
+     "sphinx/builders/latex/transforms.py:383 LaTeXFootnoteVisitor.unknown_visit",
+     "sphinx/builders/latex/transforms.py:386 LaTeXFootnoteVisitor.unknown_departure",
+     "sphinx/builders/latex/transforms.py:432 LaTeXFootnoteVisitor.visit_thead",
+     "sphinx/builders/latex/transforms.py:435 LaTeXFootnoteVisitor.depart_thead",
+     "sphinx/builders/latex/transforms.py:451 LaTeXFootnoteVisitor.depart_footnote",
+     "sphinx/builders/latex/transforms.py:454 LaTeXFootnoteVisitor.visit_footnote_reference",
+     "sphinx/builders/linkcheck.py:682 AnchorCheckParser.handle_starttag",
+     "sphinx/ext/autodoc/mock.py:109 MockLoader.create_module",
+     "sphinx/ext/autodoc/mock.py:114 MockLoader.exec_module",
+     "sphinx/ext/autodoc/mock.py:127 MockFinder.find_spec",
+     "sphinx/ext/doctest.py:254 SphinxDocTestRunner._DocTestRunner__patched_linecache_getlines",
+     "sphinx/pycode/ast.py:202 _UnparseVisitor.generic_visit",
+     "sphinx/pycode/parser.py:417 VariableCommentPicker.visit_AnnAssign",
+     "sphinx/transforms/__init__.py:414 SphinxSmartQuotes.get_tokens",
+     "sphinx/transforms/compact_bullet_list.py:32 RefOnlyListChecker.visit_list_item",
+     "sphinx/transforms/post_transforms/code.py:55 HighlightLanguageVisitor.unknown_visit",
+     "sphinx/transforms/post_transforms/code.py:58 HighlightLanguageVisitor.unknown_departure",
+     "sphinx/transforms/post_transforms/code.py:61 HighlightLanguageVisitor.visit_document",
+     "sphinx/transforms/post_transforms/code.py:64 HighlightLanguageVisitor.depart_document",
+     "sphinx/transforms/post_transforms/code.py:67 HighlightLanguageVisitor.visit_start_of_file",
+     "sphinx/transforms/post_transforms/code.py:70 HighlightLanguageVisitor.depart_start_of_file",
+     "sphinx/transforms/post_transforms/code.py:73 HighlightLanguageVisitor.visit_highlightlang",
+     "sphinx/util/__init__.py:99 __getattr__",
+     "sphinx/util/logging.py:236 MemoryHandler.shouldFlush",
+     "sphinx/util/typing.py:597 __getattr__",
+     "sphinx/writers/html5.py:70 HTML5Translator.visit_start_of_file",
+     "sphinx/writers/html5.py:75 HTML5Translator.depart_start_of_file",
+     "sphinx/writers/html5.py:85 HTML5Translator.visit_desc",
+     "sphinx/writers/html5.py:88 HTML5Translator.depart_desc",
+     "sphinx/writers/html5.py:91 HTML5Translator.visit_desc_signature",
+     "sphinx/writers/html5.py:96 HTML5Translator.depart_desc_signature",
+     "sphinx/writers/html5.py:102 HTML5Translator.visit_desc_signature_line",
+     "sphinx/writers/html5.py:105 HTML5Translator.depart_desc_signature_line",
+     "sphinx/writers/html5.py:111 HTML5Translator.visit_desc_content",
+     "sphinx/writers/html5.py:114 HTML5Translator.depart_desc_content",
+     "sphinx/writers/html5.py:120 HTML5Translator.depart_desc_inline",
+     "sphinx/writers/html5.py:126 HTML5Translator.visit_desc_name",
+     "sphinx/writers/html5.py:129 HTML5Translator.depart_desc_name",
+     "sphinx/writers/html5.py:132 HTML5Translator.visit_desc_addname",
+     "sphinx/writers/html5.py:135 HTML5Translator.depart_desc_addname",
+     "sphinx/writers/html5.py:144 HTML5Translator.visit_desc_returns",
+     "sphinx/writers/html5.py:149 HTML5Translator.depart_desc_returns",
+     "sphinx/writers/html5.py:190 HTML5Translator.visit_desc_parameterlist",
+     "sphinx/writers/html5.py:193 HTML5Translator.depart_desc_parameterlist",
+     "sphinx/writers/html5.py:196 HTML5Translator.visit_desc_type_parameter_list",
+     "sphinx/writers/html5.py:199 HTML5Translator.depart_desc_type_parameter_list",
+     "sphinx/writers/html5.py:251 HTML5Translator.visit_desc_type_parameter",
+     "sphinx/writers/html5.py:254 HTML5Translator.depart_desc_type_parameter",
+     "sphinx/writers/html5.py:257 HTML5Translator.visit_desc_optional",
+     "sphinx/writers/html5.py:283 HTML5Translator.depart_desc_optional",
+     "sphinx/writers/html5.py:300 HTML5Translator.visit_desc_annotation",
+     "sphinx/writers/html5.py:303 HTML5Translator.depart_desc_annotation",
+     "sphinx/writers/html5.py:308 HTML5Translator.visit_versionmodified",
+     "sphinx/writers/html5.py:311 HTML5Translator.depart_versionmodified",
+     "sphinx/writers/html5.py:350 HTML5Translator.visit_number_reference",
+     "sphinx/writers/html5.py:353 HTML5Translator.depart_number_reference",
+     "sphinx/writers/html5.py:357 HTML5Translator.visit_comment",
+     "sphinx/writers/html5.py:369 HTML5Translator.visit_seealso",
+     "sphinx/writers/html5.py:372 HTML5Translator.depart_seealso",
+     "sphinx/writers/html5.py:456 HTML5Translator.visit_classifier",
+     "sphinx/writers/html5.py:460 HTML5Translator.depart_classifier",
+     "sphinx/writers/html5.py:627 HTML5Translator.visit_doctest_block",
+     "sphinx/writers/html5.py:631 HTML5Translator.visit_block_quote",
+     "sphinx/writers/html5.py:634 HTML5Translator.depart_block_quote",
+     "sphinx/writers/html5.py:638 HTML5Translator.visit_literal",
+     "sphinx/writers/html5.py:665 HTML5Translator.depart_literal",
+     "sphinx/writers/html5.py:672 HTML5Translator.visit_productionlist",
+     "sphinx/writers/html5.py:693 HTML5Translator.visit_production",
+     "sphinx/writers/html5.py:696 HTML5Translator.depart_production",
+     "sphinx/writers/html5.py:705 HTML5Translator.visit_compact_paragraph",
+     "sphinx/writers/html5.py:708 HTML5Translator.depart_compact_paragraph",
+     "sphinx/writers/html5.py:711 HTML5Translator.visit_download_reference",
+     "sphinx/writers/html5.py:731 HTML5Translator.depart_download_reference",
+     "sphinx/writers/html5.py:777 HTML5Translator.visit_toctree",
+     "sphinx/writers/html5.py:782 HTML5Translator.visit_index",
+     "sphinx/writers/html5.py:785 HTML5Translator.visit_tabular_col_spec",
+     "sphinx/writers/html5.py:788 HTML5Translator.visit_glossary",
+     "sphinx/writers/html5.py:791 HTML5Translator.depart_glossary",
+     "sphinx/writers/html5.py:794 HTML5Translator.visit_acks",
+     "sphinx/writers/html5.py:797 HTML5Translator.depart_acks",
+     "sphinx/writers/html5.py:800 HTML5Translator.visit_hlist",
+     "sphinx/writers/html5.py:803 HTML5Translator.depart_hlist",
+     "sphinx/writers/html5.py:806 HTML5Translator.visit_hlistcol",
+     "sphinx/writers/html5.py:809 HTML5Translator.depart_hlistcol",
+     "sphinx/writers/html5.py:834 HTML5Translator.visit_note",
+     "sphinx/writers/html5.py:837 HTML5Translator.depart_note",
+     "sphinx/writers/html5.py:840 HTML5Translator.visit_warning",
+     "sphinx/writers/html5.py:843 HTML5Translator.depart_warning",
+     "sphinx/writers/html5.py:846 HTML5Translator.visit_attention",
+     "sphinx/writers/html5.py:849 HTML5Translator.depart_attention",
+     "sphinx/writers/html5.py:852 HTML5Translator.visit_caution",
+     "sphinx/writers/html5.py:855 HTML5Translator.depart_caution",
+     "sphinx/writers/html5.py:858 HTML5Translator.visit_danger",
+     "sphinx/writers/html5.py:861 HTML5Translator.depart_danger",
+     "sphinx/writers/html5.py:864 HTML5Translator.visit_error",
+     "sphinx/writers/html5.py:867 HTML5Translator.depart_error",
+     "sphinx/writers/html5.py:870 HTML5Translator.visit_hint",
+     "sphinx/writers/html5.py:873 HTML5Translator.depart_hint",
+     "sphinx/writers/html5.py:876 HTML5Translator.visit_important",
+     "sphinx/writers/html5.py:879 HTML5Translator.depart_important",
+     "sphinx/writers/html5.py:882 HTML5Translator.visit_tip",
+     "sphinx/writers/html5.py:885 HTML5Translator.depart_tip",
+     "sphinx/writers/html5.py:894 HTML5Translator.visit_literal_strong",
+     "sphinx/writers/html5.py:897 HTML5Translator.depart_literal_strong",
+     "sphinx/writers/html5.py:900 HTML5Translator.visit_abbreviation",
+     "sphinx/writers/html5.py:906 HTML5Translator.depart_abbreviation",
+     "sphinx/writers/html5.py:909 HTML5Translator.visit_manpage",
+     "sphinx/writers/html5.py:912 HTML5Translator.depart_manpage",
+     "sphinx/writers/html5.py:917 HTML5Translator.visit_table",
+     "sphinx/writers/html5.py:936 HTML5Translator.visit_row",
+     "sphinx/writers/html5.py:953 HTML5Translator.visit_field",
+     "sphinx/writers/html5.py:960 HTML5Translator.visit_math",
+     "sphinx/writers/html5.py:973 HTML5Translator.visit_math_block",
+     "sphinx/writers/html5.py:988 HTML5Translator.visit_footnote_reference",
+     "sphinx/writers/latex.py:177 Table.get_colspec",
+     "sphinx/writers/latex.py:609 LaTeXTranslator.visit_document",
+     "sphinx/writers/latex.py:623 LaTeXTranslator.depart_document",
+     "sphinx/writers/latex.py:626 LaTeXTranslator.visit_start_of_file",
+     "sphinx/writers/latex.py:630 LaTeXTranslator.depart_start_of_file",
+     "sphinx/writers/latex.py:633 LaTeXTranslator.visit_section",
+     "sphinx/writers/latex.py:638 LaTeXTranslator.depart_section",
+     "sphinx/writers/latex.py:660 LaTeXTranslator.visit_sidebar",
+     "sphinx/writers/latex.py:667 LaTeXTranslator.visit_glossary",
+     "sphinx/writers/latex.py:670 LaTeXTranslator.depart_glossary",
+     "sphinx/writers/latex.py:673 LaTeXTranslator.visit_productionlist",
+     "sphinx/writers/latex.py:678 LaTeXTranslator.depart_productionlist",
+     "sphinx/writers/latex.py:682 LaTeXTranslator.visit_production",
+     "sphinx/writers/latex.py:690 LaTeXTranslator.depart_production",
+     "sphinx/writers/latex.py:693 LaTeXTranslator.visit_transition",
+     "sphinx/writers/latex.py:696 LaTeXTranslator.depart_transition",
+     "sphinx/writers/latex.py:764 LaTeXTranslator.visit_subtitle",
+     "sphinx/writers/latex.py:771 LaTeXTranslator.depart_subtitle",
+     "sphinx/writers/latex.py:781 LaTeXTranslator.visit_desc",
+     "sphinx/writers/latex.py:791 LaTeXTranslator.depart_desc",
+     "sphinx/writers/latex.py:864 LaTeXTranslator.visit_desc_signature",
+     "sphinx/writers/latex.py:878 LaTeXTranslator.depart_desc_signature",
+     "sphinx/writers/latex.py:884 LaTeXTranslator.visit_desc_signature_line",
+     "sphinx/writers/latex.py:887 LaTeXTranslator.depart_desc_signature_line",
+     "sphinx/writers/latex.py:890 LaTeXTranslator.visit_desc_content",
+     "sphinx/writers/latex.py:895 LaTeXTranslator.depart_desc_content",
+     "sphinx/writers/latex.py:901 LaTeXTranslator.depart_desc_inline",
+     "sphinx/writers/latex.py:907 LaTeXTranslator.visit_desc_name",
+     "sphinx/writers/latex.py:911 LaTeXTranslator.depart_desc_name",
+     "sphinx/writers/latex.py:915 LaTeXTranslator.visit_desc_addname",
+     "sphinx/writers/latex.py:919 LaTeXTranslator.depart_desc_addname",
+     "sphinx/writers/latex.py:929 LaTeXTranslator.visit_desc_returns",
+     "sphinx/writers/latex.py:932 LaTeXTranslator.depart_desc_returns",
+     "sphinx/writers/latex.py:960 LaTeXTranslator.visit_desc_parameterlist",
+     "sphinx/writers/latex.py:972 LaTeXTranslator.depart_desc_parameterlist",
+     "sphinx/writers/latex.py:977 LaTeXTranslator.visit_desc_type_parameter_list",
+     "sphinx/writers/latex.py:982 LaTeXTranslator.depart_desc_type_parameter_list",
+     "sphinx/writers/latex.py:1034 LaTeXTranslator.visit_desc_type_parameter",
+     "sphinx/writers/latex.py:1037 LaTeXTranslator.depart_desc_type_parameter",
+     "sphinx/writers/latex.py:1040 LaTeXTranslator.visit_desc_optional",
+     "sphinx/writers/latex.py:1058 LaTeXTranslator.depart_desc_optional",
+     "sphinx/writers/latex.py:1069 LaTeXTranslator.visit_desc_annotation",
+     "sphinx/writers/latex.py:1072 LaTeXTranslator.depart_desc_annotation",
+     "sphinx/writers/latex.py:1077 LaTeXTranslator.visit_seealso",
+     "sphinx/writers/latex.py:1086 LaTeXTranslator.depart_seealso",
+     "sphinx/writers/latex.py:1129 LaTeXTranslator.depart_footnote",
+     "sphinx/writers/latex.py:1137 LaTeXTranslator.visit_label",
+     "sphinx/writers/latex.py:1140 LaTeXTranslator.visit_tabular_col_spec",
+     "sphinx/writers/latex.py:1144 LaTeXTranslator.visit_table",
+     "sphinx/writers/latex.py:1199 LaTeXTranslator.visit_colspec",
+     "sphinx/writers/latex.py:1207 LaTeXTranslator.depart_colspec",
+     "sphinx/writers/latex.py:1210 LaTeXTranslator.visit_tgroup",
+     "sphinx/writers/latex.py:1213 LaTeXTranslator.depart_tgroup",
+     "sphinx/writers/latex.py:1216 LaTeXTranslator.visit_thead",
+     "sphinx/writers/latex.py:1221 LaTeXTranslator.depart_thead",
+     "sphinx/writers/latex.py:1226 LaTeXTranslator.visit_tbody",
+     "sphinx/writers/latex.py:1231 LaTeXTranslator.depart_tbody",
+     "sphinx/writers/latex.py:1236 LaTeXTranslator.visit_row",
+     "sphinx/writers/latex.py:1258 LaTeXTranslator.depart_row",
+     "sphinx/writers/latex.py:1290 LaTeXTranslator.visit_entry",
+     "sphinx/writers/latex.py:1349 LaTeXTranslator.depart_entry",
+     "sphinx/writers/latex.py:1386 LaTeXTranslator.visit_acks",
+     "sphinx/writers/latex.py:1406 LaTeXTranslator.visit_enumerated_list",
+     "sphinx/writers/latex.py:1440 LaTeXTranslator.depart_enumerated_list",
+     "sphinx/writers/latex.py:1443 LaTeXTranslator.visit_list_item",
+     "sphinx/writers/latex.py:1448 LaTeXTranslator.depart_list_item",
+     "sphinx/writers/latex.py:1462 LaTeXTranslator.depart_definition_list_item",
+     "sphinx/writers/latex.py:1500 LaTeXTranslator.visit_field",
+     "sphinx/writers/latex.py:1503 LaTeXTranslator.depart_field",
+     "sphinx/writers/latex.py:1543 LaTeXTranslator.visit_hlist",
+     "sphinx/writers/latex.py:1556 LaTeXTranslator.depart_hlist",
+     "sphinx/writers/latex.py:1560 LaTeXTranslator.visit_hlistcol",
+     "sphinx/writers/latex.py:1563 LaTeXTranslator.depart_hlistcol",
+     "sphinx/writers/latex.py:1739 LaTeXTranslator.visit_legend",
+     "sphinx/writers/latex.py:1742 LaTeXTranslator.depart_legend",
+     "sphinx/writers/latex.py:1787 LaTeXTranslator.visit_versionmodified",
+     "sphinx/writers/latex.py:1790 LaTeXTranslator.depart_versionmodified",
+     "sphinx/writers/latex.py:1793 LaTeXTranslator.visit_target",
+     "sphinx/writers/latex.py:1864 LaTeXTranslator.depart_target",
+     "sphinx/writers/latex.py:1867 LaTeXTranslator.visit_attribution",
+     "sphinx/writers/latex.py:1871 LaTeXTranslator.depart_attribution",
+     "sphinx/writers/latex.py:1874 LaTeXTranslator.visit_index",
+     "sphinx/writers/latex.py:1938 LaTeXTranslator.visit_raw",
+     "sphinx/writers/latex.py:2009 LaTeXTranslator.visit_number_reference",
+     "sphinx/writers/latex.py:2033 LaTeXTranslator.visit_download_reference",
+     "sphinx/writers/latex.py:2036 LaTeXTranslator.depart_download_reference",
+     "sphinx/writers/latex.py:2039 LaTeXTranslator.visit_pending_xref",
+     "sphinx/writers/latex.py:2042 LaTeXTranslator.depart_pending_xref",
+     "sphinx/writers/latex.py:2063 LaTeXTranslator.visit_literal_strong",
+     "sphinx/writers/latex.py:2066 LaTeXTranslator.depart_literal_strong",
+     "sphinx/writers/latex.py:2069 LaTeXTranslator.visit_abbreviation",
+     "sphinx/writers/latex.py:2079 LaTeXTranslator.depart_abbreviation",
+     "sphinx/writers/latex.py:2082 LaTeXTranslator.visit_manpage",
+     "sphinx/writers/latex.py:2085 LaTeXTranslator.depart_manpage",
+     "sphinx/writers/latex.py:2088 LaTeXTranslator.visit_title_reference",
+     "sphinx/writers/latex.py:2091 LaTeXTranslator.depart_title_reference",
+     "sphinx/writers/latex.py:2094 LaTeXTranslator.visit_thebibliography",
+     "sphinx/writers/latex.py:2106 LaTeXTranslator.depart_thebibliography",
+     "sphinx/writers/latex.py:2109 LaTeXTranslator.visit_citation",
+     "sphinx/writers/latex.py:2116 LaTeXTranslator.depart_citation",
+     "sphinx/writers/latex.py:2119 LaTeXTranslator.visit_citation_reference",
+     "sphinx/writers/latex.py:2126 LaTeXTranslator.depart_citation_reference",
+     "sphinx/writers/latex.py:2129 LaTeXTranslator.visit_literal",
+     "sphinx/writers/latex.py:2150 LaTeXTranslator.depart_literal",
+     "sphinx/writers/latex.py:2156 LaTeXTranslator.visit_footnotemark",
+     "sphinx/writers/latex.py:2159 LaTeXTranslator.depart_footnotemark",
+     "sphinx/writers/latex.py:2162 LaTeXTranslator.visit_footnotetext",
+     "sphinx/writers/latex.py:2168 LaTeXTranslator.depart_footnotetext",
+     "sphinx/writers/latex.py:2173 LaTeXTranslator.visit_captioned_literal_block",
+     "sphinx/writers/latex.py:2176 LaTeXTranslator.depart_captioned_literal_block",
+     "sphinx/writers/latex.py:2240 LaTeXTranslator.visit_line",
+     "sphinx/writers/latex.py:2243 LaTeXTranslator.depart_line",
+     "sphinx/writers/latex.py:2246 LaTeXTranslator.visit_line_block",
+     "sphinx/writers/latex.py:2255 LaTeXTranslator.depart_line_block",
+     "sphinx/writers/latex.py:2258 LaTeXTranslator.visit_block_quote",
+     "sphinx/writers/latex.py:2272 LaTeXTranslator.depart_block_quote",
+     "sphinx/writers/latex.py:2283 LaTeXTranslator.visit_option",
+     "sphinx/writers/latex.py:2288 LaTeXTranslator.depart_option",
+     "sphinx/writers/latex.py:2299 LaTeXTranslator.visit_option_group",
+     "sphinx/writers/latex.py:2304 LaTeXTranslator.depart_option_group",
+     "sphinx/writers/latex.py:2308 LaTeXTranslator.visit_option_list",
+     "sphinx/writers/latex.py:2313 LaTeXTranslator.depart_option_list",
+     "sphinx/writers/latex.py:2316 LaTeXTranslator.visit_option_list_item",
+     "sphinx/writers/latex.py:2319 LaTeXTranslator.depart_option_list_item",
+     "sphinx/writers/latex.py:2322 LaTeXTranslator.visit_option_string",
+     "sphinx/writers/latex.py:2327 LaTeXTranslator.visit_description",
+     "sphinx/writers/latex.py:2330 LaTeXTranslator.depart_description",
+     "sphinx/writers/latex.py:2345 LaTeXTranslator.visit_inline",
+     "sphinx/writers/latex.py:2362 LaTeXTranslator.depart_inline",
+     "sphinx/writers/latex.py:2371 LaTeXTranslator.visit_compound",
+     "sphinx/writers/latex.py:2374 LaTeXTranslator.depart_compound",
+     "sphinx/writers/latex.py:2377 LaTeXTranslator.visit_container",
+     "sphinx/writers/latex.py:2382 LaTeXTranslator.depart_container",
+     "sphinx/writers/latex.py:2430 LaTeXTranslator.depart_Text",
+     "sphinx/writers/latex.py:2433 LaTeXTranslator.visit_comment",
+     "sphinx/writers/latex.py:2436 LaTeXTranslator.visit_meta",
+     "sphinx/writers/latex.py:2446 LaTeXTranslator.visit_math",
+     "sphinx/writers/latex.py:2453 LaTeXTranslator.visit_math_block",
+     "sphinx/writers/latex.py:2471 LaTeXTranslator.visit_math_reference",
+     "sphinx/writers/latex.py:2484 LaTeXTranslator.depart_math_reference",
+     "sphinx/writers/manpage.py:123 ManualPageTranslator.visit_start_of_file",
+     "sphinx/writers/manpage.py:126 ManualPageTranslator.depart_start_of_file",
+     "sphinx/writers/manpage.py:136 ManualPageTranslator.visit_desc",
+     "sphinx/writers/manpage.py:139 ManualPageTranslator.depart_desc",
+     "sphinx/writers/manpage.py:142 ManualPageTranslator.visit_desc_signature",
+     "sphinx/writers/manpage.py:146 ManualPageTranslator.depart_desc_signature",
+     "sphinx/writers/manpage.py:149 ManualPageTranslator.visit_desc_signature_line",
+     "sphinx/writers/manpage.py:152 ManualPageTranslator.depart_desc_signature_line",
+     "sphinx/writers/manpage.py:155 ManualPageTranslator.visit_desc_content",
+     "sphinx/writers/manpage.py:158 ManualPageTranslator.depart_desc_content",
+     "sphinx/writers/manpage.py:164 ManualPageTranslator.depart_desc_inline",
+     "sphinx/writers/manpage.py:170 ManualPageTranslator.visit_desc_name",
+     "sphinx/writers/manpage.py:173 ManualPageTranslator.depart_desc_name",
+     "sphinx/writers/manpage.py:176 ManualPageTranslator.visit_desc_addname",
+     "sphinx/writers/manpage.py:179 ManualPageTranslator.depart_desc_addname",
+     "sphinx/writers/manpage.py:188 ManualPageTranslator.visit_desc_returns",
+     "sphinx/writers/manpage.py:191 ManualPageTranslator.depart_desc_returns",
+     "sphinx/writers/manpage.py:194 ManualPageTranslator.visit_desc_parameterlist",
+     "sphinx/writers/manpage.py:198 ManualPageTranslator.depart_desc_parameterlist",
+     "sphinx/writers/manpage.py:223 ManualPageTranslator.visit_desc_optional",
+     "sphinx/writers/manpage.py:226 ManualPageTranslator.depart_desc_optional",
+     "sphinx/writers/manpage.py:229 ManualPageTranslator.visit_desc_annotation",
+     "sphinx/writers/manpage.py:232 ManualPageTranslator.depart_desc_annotation",
+     "sphinx/writers/manpage.py:237 ManualPageTranslator.visit_versionmodified",
+     "sphinx/writers/manpage.py:240 ManualPageTranslator.depart_versionmodified",
+     "sphinx/writers/manpage.py:251 ManualPageTranslator.visit_comment",
+     "sphinx/writers/manpage.py:270 ManualPageTranslator.visit_seealso",
+     "sphinx/writers/manpage.py:273 ManualPageTranslator.depart_seealso",
+     "sphinx/writers/manpage.py:276 ManualPageTranslator.visit_productionlist",
+     "sphinx/writers/manpage.py:299 ManualPageTranslator.visit_production",
+     "sphinx/writers/manpage.py:302 ManualPageTranslator.depart_production",
+     "sphinx/writers/manpage.py:342 ManualPageTranslator.visit_number_reference",
+     "sphinx/writers/manpage.py:360 ManualPageTranslator.visit_download_reference",
+     "sphinx/writers/manpage.py:363 ManualPageTranslator.depart_download_reference",
+     "sphinx/writers/manpage.py:369 ManualPageTranslator.visit_index",
+     "sphinx/writers/manpage.py:372 ManualPageTranslator.visit_tabular_col_spec",
+     "sphinx/writers/manpage.py:375 ManualPageTranslator.visit_glossary",
+     "sphinx/writers/manpage.py:378 ManualPageTranslator.depart_glossary",
+     "sphinx/writers/manpage.py:381 ManualPageTranslator.visit_acks",
+     "sphinx/writers/manpage.py:391 ManualPageTranslator.visit_hlist",
+     "sphinx/writers/manpage.py:394 ManualPageTranslator.depart_hlist",
+     "sphinx/writers/manpage.py:397 ManualPageTranslator.visit_hlistcol",
+     "sphinx/writers/manpage.py:400 ManualPageTranslator.depart_hlistcol",
+     "sphinx/writers/manpage.py:409 ManualPageTranslator.visit_literal_strong",
+     "sphinx/writers/manpage.py:412 ManualPageTranslator.depart_literal_strong",
+     "sphinx/writers/manpage.py:415 ManualPageTranslator.visit_abbreviation",
+     "sphinx/writers/manpage.py:418 ManualPageTranslator.depart_abbreviation",
+     "sphinx/writers/manpage.py:421 ManualPageTranslator.visit_manpage",
+     "sphinx/writers/manpage.py:424 ManualPageTranslator.depart_manpage",
+     "sphinx/writers/manpage.py:466 ManualPageTranslator.visit_raw",
+     "sphinx/writers/manpage.py:471 ManualPageTranslator.visit_meta",
+     "sphinx/writers/manpage.py:474 ManualPageTranslator.visit_inline",
+     "sphinx/writers/manpage.py:477 ManualPageTranslator.depart_inline",
+     "sphinx/writers/manpage.py:480 ManualPageTranslator.visit_math",
+     "sphinx/writers/manpage.py:483 ManualPageTranslator.depart_math",
+     "sphinx/writers/manpage.py:486 ManualPageTranslator.visit_math_block",
+     "sphinx/writers/manpage.py:489 ManualPageTranslator.depart_math_block",
+     "sphinx/writers/texinfo.py:573 TexinfoTranslator.visit_document",
+     "sphinx/writers/texinfo.py:579 TexinfoTranslator.depart_document",
+     "sphinx/writers/texinfo.py:592 TexinfoTranslator.depart_Text",
+     "sphinx/writers/texinfo.py:595 TexinfoTranslator.visit_section",
+     "sphinx/writers/texinfo.py:614 TexinfoTranslator.depart_section",
+     "sphinx/writers/texinfo.py:673 TexinfoTranslator.visit_subtitle",
+     "sphinx/writers/texinfo.py:676 TexinfoTranslator.depart_subtitle",
+     "sphinx/writers/texinfo.py:681 TexinfoTranslator.visit_target",
+     "sphinx/writers/texinfo.py:705 TexinfoTranslator.depart_target",
+     "sphinx/writers/texinfo.py:774 TexinfoTranslator.visit_number_reference",
+     "sphinx/writers/texinfo.py:779 TexinfoTranslator.visit_title_reference",
+     "sphinx/writers/texinfo.py:792 TexinfoTranslator.visit_block_quote",
+     "sphinx/writers/texinfo.py:795 TexinfoTranslator.depart_block_quote",
+     "sphinx/writers/texinfo.py:809 TexinfoTranslator.visit_line_block",
+     "sphinx/writers/texinfo.py:814 TexinfoTranslator.depart_line_block",
+     "sphinx/writers/texinfo.py:819 TexinfoTranslator.visit_line",
+     "sphinx/writers/texinfo.py:822 TexinfoTranslator.depart_line",
+     "sphinx/writers/texinfo.py:848 TexinfoTranslator.visit_literal",
+     "sphinx/writers/texinfo.py:853 TexinfoTranslator.depart_literal",
+     "sphinx/writers/texinfo.py:875 TexinfoTranslator.visit_collected_footnote",
+     "sphinx/writers/texinfo.py:879 TexinfoTranslator.depart_collected_footnote",
+     "sphinx/writers/texinfo.py:883 TexinfoTranslator.visit_footnote_reference",
+     "sphinx/writers/texinfo.py:893 TexinfoTranslator.visit_citation",
+     "sphinx/writers/texinfo.py:899 TexinfoTranslator.depart_citation",
+     "sphinx/writers/texinfo.py:918 TexinfoTranslator.visit_enumerated_list",
+     "sphinx/writers/texinfo.py:925 TexinfoTranslator.depart_enumerated_list",
+     "sphinx/writers/texinfo.py:929 TexinfoTranslator.visit_list_item",
+     "sphinx/writers/texinfo.py:932 TexinfoTranslator.depart_list_item",
+     "sphinx/writers/texinfo.py:937 TexinfoTranslator.visit_option_list",
+     "sphinx/writers/texinfo.py:940 TexinfoTranslator.depart_option_list",
+     "sphinx/writers/texinfo.py:944 TexinfoTranslator.visit_option_list_item",
+     "sphinx/writers/texinfo.py:947 TexinfoTranslator.depart_option_list_item",
+     "sphinx/writers/texinfo.py:950 TexinfoTranslator.visit_option_group",
+     "sphinx/writers/texinfo.py:953 TexinfoTranslator.depart_option_group",
+     "sphinx/writers/texinfo.py:956 TexinfoTranslator.visit_option",
+     "sphinx/writers/texinfo.py:961 TexinfoTranslator.depart_option",
+     "sphinx/writers/texinfo.py:964 TexinfoTranslator.visit_option_string",
+     "sphinx/writers/texinfo.py:967 TexinfoTranslator.depart_option_string",
+     "sphinx/writers/texinfo.py:976 TexinfoTranslator.visit_description",
+     "sphinx/writers/texinfo.py:979 TexinfoTranslator.depart_description",
+     "sphinx/writers/texinfo.py:994 TexinfoTranslator.depart_definition_list_item",
+     "sphinx/writers/texinfo.py:1025 TexinfoTranslator.visit_table",
+     "sphinx/writers/texinfo.py:1031 TexinfoTranslator.visit_tabular_col_spec",
+     "sphinx/writers/texinfo.py:1034 TexinfoTranslator.depart_tabular_col_spec",
+     "sphinx/writers/texinfo.py:1037 TexinfoTranslator.visit_colspec",
+     "sphinx/writers/texinfo.py:1045 TexinfoTranslator.depart_colspec",
+     "sphinx/writers/texinfo.py:1048 TexinfoTranslator.visit_tgroup",
+     "sphinx/writers/texinfo.py:1052 TexinfoTranslator.depart_tgroup",
+     "sphinx/writers/texinfo.py:1055 TexinfoTranslator.visit_thead",
+     "sphinx/writers/texinfo.py:1058 TexinfoTranslator.depart_thead",
+     "sphinx/writers/texinfo.py:1061 TexinfoTranslator.visit_tbody",
+     "sphinx/writers/texinfo.py:1064 TexinfoTranslator.depart_tbody",
+     "sphinx/writers/texinfo.py:1067 TexinfoTranslator.visit_row",
+     "sphinx/writers/texinfo.py:1070 TexinfoTranslator.depart_row",
+     "sphinx/writers/texinfo.py:1073 TexinfoTranslator.visit_entry",
+     "sphinx/writers/texinfo.py:1077 TexinfoTranslator.depart_entry",
+     "sphinx/writers/texinfo.py:1089 TexinfoTranslator.visit_field",
+     "sphinx/writers/texinfo.py:1092 TexinfoTranslator.depart_field",
+     "sphinx/writers/texinfo.py:1095 TexinfoTranslator.visit_field_name",
+     "sphinx/writers/texinfo.py:1099 TexinfoTranslator.depart_field_name",
+     "sphinx/writers/texinfo.py:1102 TexinfoTranslator.visit_field_body",
+     "sphinx/writers/texinfo.py:1105 TexinfoTranslator.depart_field_body",
+     "sphinx/writers/texinfo.py:1157 TexinfoTranslator.visit_container",
+     "sphinx/writers/texinfo.py:1161 TexinfoTranslator.depart_container",
+     "sphinx/writers/texinfo.py:1183 TexinfoTranslator.visit_transition",
+     "sphinx/writers/texinfo.py:1186 TexinfoTranslator.depart_transition",
+     "sphinx/writers/texinfo.py:1189 TexinfoTranslator.visit_attribution",
+     "sphinx/writers/texinfo.py:1192 TexinfoTranslator.depart_attribution",
+     "sphinx/writers/texinfo.py:1195 TexinfoTranslator.visit_raw",
+     "sphinx/writers/texinfo.py:1245 TexinfoTranslator.visit_compound",
+     "sphinx/writers/texinfo.py:1248 TexinfoTranslator.depart_compound",
+     "sphinx/writers/texinfo.py:1251 TexinfoTranslator.visit_sidebar",
+     "sphinx/writers/texinfo.py:1254 TexinfoTranslator.depart_sidebar",
+     "sphinx/writers/texinfo.py:1257 TexinfoTranslator.visit_label",
+     "sphinx/writers/texinfo.py:1263 TexinfoTranslator.depart_label",
+     "sphinx/writers/texinfo.py:1266 TexinfoTranslator.visit_legend",
+     "sphinx/writers/texinfo.py:1269 TexinfoTranslator.depart_legend",
+     "sphinx/writers/texinfo.py:1278 TexinfoTranslator.visit_substitution_definition",
+     "sphinx/writers/texinfo.py:1287 TexinfoTranslator.visit_comment",
+     "sphinx/writers/texinfo.py:1302 TexinfoTranslator.unknown_departure",
+     "sphinx/writers/texinfo.py:1307 TexinfoTranslator.visit_productionlist",
+     "sphinx/writers/texinfo.py:1337 TexinfoTranslator.visit_literal_strong",
+     "sphinx/writers/texinfo.py:1340 TexinfoTranslator.depart_literal_strong",
+     "sphinx/writers/texinfo.py:1343 TexinfoTranslator.visit_index",
+     "sphinx/writers/texinfo.py:1353 TexinfoTranslator.visit_versionmodified",
+     "sphinx/writers/texinfo.py:1356 TexinfoTranslator.depart_versionmodified",
+     "sphinx/writers/texinfo.py:1359 TexinfoTranslator.visit_start_of_file",
+     "sphinx/writers/texinfo.py:1365 TexinfoTranslator.depart_start_of_file",
+     "sphinx/writers/texinfo.py:1374 TexinfoTranslator.visit_seealso",
+     "sphinx/writers/texinfo.py:1377 TexinfoTranslator.depart_seealso",
+     "sphinx/writers/texinfo.py:1380 TexinfoTranslator.visit_meta",
+     "sphinx/writers/texinfo.py:1383 TexinfoTranslator.visit_glossary",
+     "sphinx/writers/texinfo.py:1386 TexinfoTranslator.depart_glossary",
+     "sphinx/writers/texinfo.py:1389 TexinfoTranslator.visit_acks",
+     "sphinx/writers/texinfo.py:1404 TexinfoTranslator.visit_desc",
+     "sphinx/writers/texinfo.py:1408 TexinfoTranslator.depart_desc",
+     "sphinx/writers/texinfo.py:1413 TexinfoTranslator.visit_desc_signature",
+     "sphinx/writers/texinfo.py:1433 TexinfoTranslator.depart_desc_signature",
+     "sphinx/writers/texinfo.py:1438 TexinfoTranslator.visit_desc_signature_line",
+     "sphinx/writers/texinfo.py:1441 TexinfoTranslator.depart_desc_signature_line",
+     "sphinx/writers/texinfo.py:1444 TexinfoTranslator.visit_desc_content",
+     "sphinx/writers/texinfo.py:1447 TexinfoTranslator.depart_desc_content",
+     "sphinx/writers/texinfo.py:1453 TexinfoTranslator.depart_desc_inline",
+     "sphinx/writers/texinfo.py:1459 TexinfoTranslator.visit_desc_name",
+     "sphinx/writers/texinfo.py:1462 TexinfoTranslator.depart_desc_name",
+     "sphinx/writers/texinfo.py:1465 TexinfoTranslator.visit_desc_addname",
+     "sphinx/writers/texinfo.py:1468 TexinfoTranslator.depart_desc_addname",
+     "sphinx/writers/texinfo.py:1477 TexinfoTranslator.visit_desc_returns",
+     "sphinx/writers/texinfo.py:1480 TexinfoTranslator.depart_desc_returns",
+     "sphinx/writers/texinfo.py:1483 TexinfoTranslator.visit_desc_parameterlist",
+     "sphinx/writers/texinfo.py:1487 TexinfoTranslator.depart_desc_parameterlist",
+     "sphinx/writers/texinfo.py:1511 TexinfoTranslator.visit_desc_optional",
+     "sphinx/writers/texinfo.py:1514 TexinfoTranslator.depart_desc_optional",
+     "sphinx/writers/texinfo.py:1517 TexinfoTranslator.visit_desc_annotation",
+     "sphinx/writers/texinfo.py:1529 TexinfoTranslator.depart_desc_annotation",
+     "sphinx/writers/texinfo.py:1534 TexinfoTranslator.visit_inline",
+     "sphinx/writers/texinfo.py:1537 TexinfoTranslator.depart_inline",
+     "sphinx/writers/texinfo.py:1540 TexinfoTranslator.visit_abbreviation",
+     "sphinx/writers/texinfo.py:1549 TexinfoTranslator.depart_abbreviation",
+     "sphinx/writers/texinfo.py:1552 TexinfoTranslator.visit_manpage",
+     "sphinx/writers/texinfo.py:1555 TexinfoTranslator.depart_manpage",
+     "sphinx/writers/texinfo.py:1558 TexinfoTranslator.visit_download_reference",
+     "sphinx/writers/texinfo.py:1561 TexinfoTranslator.depart_download_reference",
+     "sphinx/writers/texinfo.py:1564 TexinfoTranslator.visit_hlist",
+     "sphinx/writers/texinfo.py:1567 TexinfoTranslator.depart_hlist",
+     "sphinx/writers/texinfo.py:1570 TexinfoTranslator.visit_hlistcol",
+     "sphinx/writers/texinfo.py:1573 TexinfoTranslator.depart_hlistcol",
+     "sphinx/writers/texinfo.py:1582 TexinfoTranslator.visit_math",
+     "sphinx/writers/texinfo.py:1586 TexinfoTranslator.visit_math_block",
+     "sphinx/writers/text.py:273 TextWrapper._wrap_chunks",
+     "sphinx/writers/text.py:466 TextTranslator.visit_document",
+     "sphinx/writers/text.py:469 TextTranslator.depart_document",
+     "sphinx/writers/text.py:478 TextTranslator.visit_section",
+     "sphinx/writers/text.py:482 TextTranslator.depart_section",
+     "sphinx/writers/text.py:502 TextTranslator.visit_compound",
+     "sphinx/writers/text.py:505 TextTranslator.depart_compound",
+     "sphinx/writers/text.py:508 TextTranslator.visit_glossary",
+     "sphinx/writers/text.py:511 TextTranslator.depart_glossary",
+     "sphinx/writers/text.py:546 TextTranslator.visit_subtitle",
+     "sphinx/writers/text.py:549 TextTranslator.depart_subtitle",
+     "sphinx/writers/text.py:552 TextTranslator.visit_attribution",
+     "sphinx/writers/text.py:555 TextTranslator.depart_attribution",
+     "sphinx/writers/text.py:565 TextTranslator.visit_desc",
+     "sphinx/writers/text.py:568 TextTranslator.depart_desc",
+     "sphinx/writers/text.py:571 TextTranslator.visit_desc_signature",
+     "sphinx/writers/text.py:574 TextTranslator.depart_desc_signature",
+     "sphinx/writers/text.py:578 TextTranslator.visit_desc_signature_line",
+     "sphinx/writers/text.py:581 TextTranslator.depart_desc_signature_line",
+     "sphinx/writers/text.py:584 TextTranslator.visit_desc_content",
+     "sphinx/writers/text.py:588 TextTranslator.depart_desc_content",
+     "sphinx/writers/text.py:594 TextTranslator.depart_desc_inline",
+     "sphinx/writers/text.py:600 TextTranslator.visit_desc_name",
+     "sphinx/writers/text.py:603 TextTranslator.depart_desc_name",
+     "sphinx/writers/text.py:606 TextTranslator.visit_desc_addname",
+     "sphinx/writers/text.py:609 TextTranslator.depart_desc_addname",
+     "sphinx/writers/text.py:618 TextTranslator.visit_desc_returns",
+     "sphinx/writers/text.py:621 TextTranslator.depart_desc_returns",
+     "sphinx/writers/text.py:657 TextTranslator.visit_desc_parameterlist",
+     "sphinx/writers/text.py:660 TextTranslator.depart_desc_parameterlist",
+     "sphinx/writers/text.py:663 TextTranslator.visit_desc_type_parameter_list",
+     "sphinx/writers/text.py:666 TextTranslator.depart_desc_type_parameter_list",
+     "sphinx/writers/text.py:710 TextTranslator.visit_desc_type_parameter",
+     "sphinx/writers/text.py:713 TextTranslator.visit_desc_optional",
+     "sphinx/writers/text.py:739 TextTranslator.depart_desc_optional",
+     "sphinx/writers/text.py:757 TextTranslator.visit_desc_annotation",
+     "sphinx/writers/text.py:760 TextTranslator.depart_desc_annotation",
+     "sphinx/writers/text.py:777 TextTranslator.visit_productionlist",
+     "sphinx/writers/text.py:798 TextTranslator.depart_footnote",
+     "sphinx/writers/text.py:801 TextTranslator.visit_citation",
+     "sphinx/writers/text.py:808 TextTranslator.depart_citation",
+     "sphinx/writers/text.py:811 TextTranslator.visit_label",
+     "sphinx/writers/text.py:814 TextTranslator.visit_legend",
+     "sphinx/writers/text.py:817 TextTranslator.depart_legend",
+     "sphinx/writers/text.py:822 TextTranslator.visit_option_list",
+     "sphinx/writers/text.py:825 TextTranslator.depart_option_list",
+     "sphinx/writers/text.py:828 TextTranslator.visit_option_list_item",
+     "sphinx/writers/text.py:831 TextTranslator.depart_option_list_item",
+     "sphinx/writers/text.py:834 TextTranslator.visit_option_group",
+     "sphinx/writers/text.py:837 TextTranslator.depart_option_group",
+     "sphinx/writers/text.py:840 TextTranslator.visit_option",
+     "sphinx/writers/text.py:846 TextTranslator.depart_option",
+     "sphinx/writers/text.py:849 TextTranslator.visit_option_string",
+     "sphinx/writers/text.py:852 TextTranslator.depart_option_string",
+     "sphinx/writers/text.py:861 TextTranslator.visit_description",
+     "sphinx/writers/text.py:864 TextTranslator.depart_description",
+     "sphinx/writers/text.py:867 TextTranslator.visit_tabular_col_spec",
+     "sphinx/writers/text.py:870 TextTranslator.visit_colspec",
+     "sphinx/writers/text.py:874 TextTranslator.visit_tgroup",
+     "sphinx/writers/text.py:877 TextTranslator.depart_tgroup",
+     "sphinx/writers/text.py:880 TextTranslator.visit_thead",
+     "sphinx/writers/text.py:883 TextTranslator.depart_thead",
+     "sphinx/writers/text.py:886 TextTranslator.visit_tbody",
+     "sphinx/writers/text.py:889 TextTranslator.depart_tbody",
+     "sphinx/writers/text.py:892 TextTranslator.visit_row",
+     "sphinx/writers/text.py:896 TextTranslator.depart_row",
+     "sphinx/writers/text.py:899 TextTranslator.visit_entry",
+     "sphinx/writers/text.py:906 TextTranslator.depart_entry",
+     "sphinx/writers/text.py:913 TextTranslator.visit_table",
+     "sphinx/writers/text.py:925 TextTranslator.visit_acks",
+     "sphinx/writers/text.py:939 TextTranslator.visit_transition",
+     "sphinx/writers/text.py:952 TextTranslator.visit_enumerated_list",
+     "sphinx/writers/text.py:955 TextTranslator.depart_enumerated_list",
+     "sphinx/writers/text.py:964 TextTranslator.visit_list_item",
+     "sphinx/writers/text.py:976 TextTranslator.depart_list_item",
+     "sphinx/writers/text.py:987 TextTranslator.depart_definition_list_item",
+     "sphinx/writers/text.py:997 TextTranslator.visit_classifier",
+     "sphinx/writers/text.py:1000 TextTranslator.depart_classifier",
+     "sphinx/writers/text.py:1017 TextTranslator.visit_field",
+     "sphinx/writers/text.py:1020 TextTranslator.depart_field",
+     "sphinx/writers/text.py:1023 TextTranslator.visit_field_name",
+     "sphinx/writers/text.py:1026 TextTranslator.depart_field_name",
+     "sphinx/writers/text.py:1030 TextTranslator.visit_field_body",
+     "sphinx/writers/text.py:1033 TextTranslator.depart_field_body",
+     "sphinx/writers/text.py:1042 TextTranslator.visit_hlist",
+     "sphinx/writers/text.py:1045 TextTranslator.depart_hlist",
+     "sphinx/writers/text.py:1048 TextTranslator.visit_hlistcol",
+     "sphinx/writers/text.py:1051 TextTranslator.depart_hlistcol",
+     "sphinx/writers/text.py:1100 TextTranslator.visit_versionmodified",
+     "sphinx/writers/text.py:1103 TextTranslator.depart_versionmodified",
+     "sphinx/writers/text.py:1112 TextTranslator.visit_doctest_block",
+     "sphinx/writers/text.py:1115 TextTranslator.depart_doctest_block",
+     "sphinx/writers/text.py:1118 TextTranslator.visit_line_block",
+     "sphinx/writers/text.py:1122 TextTranslator.depart_line_block",
+     "sphinx/writers/text.py:1128 TextTranslator.visit_line",
+     "sphinx/writers/text.py:1131 TextTranslator.depart_line",
+     "sphinx/writers/text.py:1134 TextTranslator.visit_block_quote",
+     "sphinx/writers/text.py:1137 TextTranslator.depart_block_quote",
+     "sphinx/writers/text.py:1140 TextTranslator.visit_compact_paragraph",
+     "sphinx/writers/text.py:1143 TextTranslator.depart_compact_paragraph",
+     "sphinx/writers/text.py:1160 TextTranslator.visit_target",
+     "sphinx/writers/text.py:1163 TextTranslator.visit_index",
+     "sphinx/writers/text.py:1169 TextTranslator.visit_substitution_definition",
+     "sphinx/writers/text.py:1187 TextTranslator.visit_number_reference",
+     "sphinx/writers/text.py:1192 TextTranslator.visit_download_reference",
+     "sphinx/writers/text.py:1195 TextTranslator.depart_download_reference",
+     "sphinx/writers/text.py:1216 TextTranslator.visit_literal_strong",
+     "sphinx/writers/text.py:1219 TextTranslator.depart_literal_strong",
+     "sphinx/writers/text.py:1222 TextTranslator.visit_abbreviation",
+     "sphinx/writers/text.py:1225 TextTranslator.depart_abbreviation",
+     "sphinx/writers/text.py:1229 TextTranslator.visit_manpage",
+     "sphinx/writers/text.py:1232 TextTranslator.depart_manpage",
+     "sphinx/writers/text.py:1235 TextTranslator.visit_title_reference",
+     "sphinx/writers/text.py:1238 TextTranslator.depart_title_reference",
+     "sphinx/writers/text.py:1241 TextTranslator.visit_literal",
+     "sphinx/writers/text.py:1244 TextTranslator.depart_literal",
+     "sphinx/writers/text.py:1259 TextTranslator.visit_footnote_reference",
+     "sphinx/writers/text.py:1270 TextTranslator.depart_Text",
+     "sphinx/writers/text.py:1279 TextTranslator.visit_inline",
+     "sphinx/writers/text.py:1283 TextTranslator.depart_inline",
+     "sphinx/writers/text.py:1287 TextTranslator.visit_container",
+     "sphinx/writers/text.py:1290 TextTranslator.depart_container",
+     "sphinx/writers/text.py:1293 TextTranslator.visit_problematic",
+     "sphinx/writers/text.py:1296 TextTranslator.depart_problematic",
+     "sphinx/writers/text.py:1299 TextTranslator.visit_system_message",
+     "sphinx/writers/text.py:1305 TextTranslator.visit_comment",
+     "sphinx/writers/text.py:1308 TextTranslator.visit_meta",
+     "sphinx/writers/text.py:1312 TextTranslator.visit_raw",
+     "sphinx/writers/text.py:1319 TextTranslator.visit_math",
+     "sphinx/writers/text.py:1322 TextTranslator.depart_math",
+     "sphinx/writers/text.py:1325 TextTranslator.visit_math_block",
+     "sphinx/writers/text.py:1328 TextTranslator.depart_math_block"
+    ]
+   },
+   "labels": [
+    {
+     "repo": "sphinx",
+     "function": "stable_hash",
+     "at": "sphinx/util/_serialise.py:14",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "GoogleDocstring._format_field",
+     "at": "sphinx/ext/napoleon/docstring.py:476",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "LaTeXTranslator._visit_sig_parameter",
+     "at": "sphinx/writers/latex.py:991",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "StandaloneHTMLBuilder._get_local_toctree",
+     "at": "sphinx/builders/html/__init__.py:1001",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "ASTTemplateKeyParamPackIdDefault.describe_signature",
+     "at": "sphinx/domains/cpp/_ast.py:3769",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "GoogleDocstring._parse_receives_section",
+     "at": "sphinx/ext/napoleon/docstring.py:806",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "_calculate_translation_progress",
+     "at": "sphinx/transforms/__init__.py:139",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "DefinitionParser._parse_declarator_name_suffix",
+     "at": "sphinx/domains/cpp/_parser.py:1309",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "LaTeXTranslator._visit_named_admonition",
+     "at": "sphinx/writers/latex.py:1755",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "Symbol._children",
+     "at": "sphinx/domains/c/_symbol.py:123",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "GoogleDocstring._format_admonition",
+     "at": "sphinx/ext/napoleon/docstring.py:425",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "ASTNestedName.describe_signature",
+     "at": "sphinx/domains/cpp/_ast.py:247",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "ASTTemplateIntroductionParameter.name",
+     "at": "sphinx/domains/cpp/_ast.py:4048",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "_determine_py_coverage_modules",
+     "at": "sphinx/ext/coverage.py:104",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "_format_rfc_target",
+     "at": "sphinx/roles.py:373",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "DefinitionParser.parse_xref_object",
+     "at": "sphinx/domains/cpp/_parser.py:2069",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "TextTranslator._depart_admonition",
+     "at": "sphinx/writers/text.py:1063",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "ASTType.function_params",
+     "at": "sphinx/domains/c/_ast.py:1476",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "IntersphinxRole._get_domain_role",
+     "at": "sphinx/ext/intersphinx/_resolve.py:472",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "CObject._add_enumerator_to_parent",
+     "at": "sphinx/domains/c/__init__.py:121",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "TextTranslator._visit_sig_parameter_list",
+     "at": "sphinx/writers/text.py:624",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "PropertyDocumenter._get_property_getter",
+     "at": "sphinx/ext/autodoc/__init__.py:2821",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "DefinitionParser._parse_fold_or_paren_expression",
+     "at": "sphinx/domains/cpp/_parser.py:227",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "Symbol.children_recurse_anon",
+     "at": "sphinx/domains/cpp/_symbol.py:243",
+     "non_public": true,
+     "band": "medium",
+     "reason": "unmentioned, but a public method goes where its object goes",
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "DefinitionParser._parse_declarator",
+     "at": "sphinx/domains/c/_parser.py:747",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "_evaluate_forwardref",
+     "at": "sphinx/util/inspect.py:706",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "ObjectDescription._object_hierarchy_parts",
+     "at": "sphinx/directives/__init__.py:147",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "_todim",
+     "at": "sphinx/jinja2glue.py:40",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "sphinx",
+     "function": "ASTDeclaration.clone",
+     "at": "sphinx/domains/cpp/_ast.py:4263",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "sphinx",
+     "function": "EpubBuilder.get_refnodes",
+     "at": "sphinx/builders/_epub_base.py:189",
+     "non_public": true,
+     "band": "medium",
+     "reason": "unmentioned, but a public method goes where its object goes",
+     "vulture": false
+    }
+   ]
+  },
+  "black": {
+   "commit": "1b2427a2b785cc4aac97c19bb4b9a0de063f9547",
+   "judged_as": "library",
+   "tests": "377 passed, 3 skipped in 179.61s (0:02:59)",
+   "tests_orphaned": "305 failed, 72 passed, 3 skipped in 65.43s (0:01:05)",
+   "functions": 633,
+   "live": 467,
+   "eligible": 68,
+   "sampled": 60,
+   "moved": 58,
+   "false_alarms": {
+    "high": [],
+    "medium": [],
+    "low": [
+     "src/black/ranges.py:211 _TopLevelStatementsVisitor.visit_simple_stmt",
+     "src/black/ranges.py:228 _TopLevelStatementsVisitor.visit_suite"
+    ],
+    "vulture": [
+     "src/black/linegen.py:160 LineGenerator.visit_test",
+     "src/black/linegen.py:179 LineGenerator.visit_INDENT",
+     "src/black/linegen.py:185 LineGenerator.visit_DEDENT",
+     "src/black/linegen.py:222 LineGenerator.visit_typeparams",
+     "src/black/linegen.py:226 LineGenerator.visit_typevartuple",
+     "src/black/linegen.py:230 LineGenerator.visit_paramspec",
+     "src/black/linegen.py:234 LineGenerator.visit_dictsetmaker",
+     "src/black/linegen.py:254 LineGenerator.visit_funcdef",
+     "src/black/linegen.py:288 LineGenerator.visit_suite",
+     "src/black/linegen.py:295 LineGenerator.visit_simple_stmt",
+     "src/black/linegen.py:341 LineGenerator.visit_power",
+     "src/black/linegen.py:365 LineGenerator.visit_SEMI",
+     "src/black/linegen.py:369 LineGenerator.visit_ENDMARKER",
+     "src/black/linegen.py:374 LineGenerator.visit_STANDALONE_COMMENT",
+     "src/black/linegen.py:379 LineGenerator.visit_factor",
+     "src/black/linegen.py:396 LineGenerator.visit_tname",
+     "src/black/linegen.py:505 LineGenerator.visit_NUMBER",
+     "src/black/linegen.py:509 LineGenerator.visit_fstring",
+     "src/black/ranges.py:211 _TopLevelStatementsVisitor.visit_simple_stmt",
+     "src/black/ranges.py:228 _TopLevelStatementsVisitor.visit_suite",
+     "src/black/schema.py:6 get_schema"
+    ]
+   },
+   "labels": [
+    {
+     "repo": "black",
+     "function": "StringSplitter._get_illegal_split_indices",
+     "at": "src/black/trans.py:1771",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringSplitter._get_string_operator_leaves",
+     "at": "src/black/trans.py:1898",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_load_toml",
+     "at": "src/black/files.py:43",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_get_line_range",
+     "at": "src/black/ranges.py:385",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_newer",
+     "at": "src/blib2to3/pgen2/driver.py:271",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_normalize",
+     "at": "src/black/parsing.py:159",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringParenWrapper._dict_or_lambda_match",
+     "at": "src/black/trans.py:2141",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringSplitter._get_break_idx",
+     "at": "src/black/trans.py:1782",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "EmptyLineTracker._maybe_empty_lines",
+     "at": "src/black/lines.py:599",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_convert_node_to_standalone_comment",
+     "at": "src/black/ranges.py:306",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_can_omit_closing_paren",
+     "at": "src/black/lines.py:1045",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "CustomSplitMapMixin._get_key",
+     "at": "src/black/trans.py:393",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_get_last_non_comment_leaf",
+     "at": "src/black/linegen.py:1189",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_leaf_line_end",
+     "at": "src/black/ranges.py:376",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_hugging_power_ops_line_to_string",
+     "at": "src/black/linegen.py:590",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "Line._is_triple_quoted_string",
+     "at": "src/black/lines.py:192",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringSplitter._normalize_f_string",
+     "at": "src/black/trans.py:1871",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringSplitter._iter_fexpr_slices",
+     "at": "src/black/trans.py:1760",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_cached_resolve",
+     "at": "src/black/files.py:49",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringMerger._merge_string_group",
+     "at": "src/black/trans.py:582",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_normalize_import_from",
+     "at": "src/black/linegen.py:1457",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_calculate_lines_mappings",
+     "at": "src/black/ranges.py:430",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringMerger._remove_backslash_line_continuation_chars",
+     "at": "src/black/trans.py:541",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_first_right_hand_split",
+     "at": "src/black/linegen.py:829",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_generate_pickle_name",
+     "at": "src/blib2to3/pgen2/driver.py:235",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_contains_fmt_skip_comment",
+     "at": "src/black/comments.py:393",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_can_omit_opening_paren",
+     "at": "src/black/lines.py:1020",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringParenWrapper._assign_match",
+     "at": "src/black/trans.py:2094",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_find_lines_mapping_index",
+     "at": "src/black/ranges.py:509",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringMerger._validate_msg",
+     "at": "src/black/trans.py:792",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringParenWrapper._assert_match",
+     "at": "src/black/trans.py:2059",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_stringify_ast",
+     "at": "src/black/parsing.py:182",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "EmptyLineTracker._maybe_empty_lines_for_class_or_def",
+     "at": "src/black/lines.py:683",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringParenWrapper._return_match",
+     "at": "src/black/trans.py:2007",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "BaseStringSplitter._get_max_string_length",
+     "at": "src/black/trans.py:1173",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_can_add_trailing_comma",
+     "at": "src/black/linegen.py:1196",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "BaseStringSplitter._prefer_paren_wrap_match",
+     "at": "src/black/trans.py:1283",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_toggle_fexpr_quotes",
+     "at": "src/black/trans.py:1379",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "Driver._partially_consume_prefix",
+     "at": "src/blib2to3/pgen2/driver.py:205",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_contains_asexpr",
+     "at": "src/black/__init__.py:1427",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "black",
+     "function": "Parser._addtoken",
+     "at": "src/blib2to3/pgen2/parse.py:278",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_maybe_wrap_cms_in_parens",
+     "at": "src/black/linegen.py:1506",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_format_str_once",
+     "at": "src/black/__init__.py:1215",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_black_info",
+     "at": "src/black/__init__.py:1503",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_ensure_trailing_comma",
+     "at": "src/black/linegen.py:1082",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_combinations",
+     "at": "src/blib2to3/pgen2/tokenize.py:85",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_splitlines_no_ff",
+     "at": "src/black/output.py:62",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_safe_add_trailing_comma",
+     "at": "src/black/linegen.py:1204",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_maybe_split_omitting_optional_parens",
+     "at": "src/black/linegen.py:932",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "black",
+     "function": "_path_is_ignored",
+     "at": "src/black/files.py:299",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_parse_single_version",
+     "at": "src/black/parsing.py:125",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_prefer_split_rhs_oop_over_rhs",
+     "at": "src/black/linegen.py:1015",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringParser._next_state",
+     "at": "src/black/trans.py:2393",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_stringify_ast_with_new_parent",
+     "at": "src/black/parsing.py:174",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_generate_ignored_nodes_from_fmt_skip",
+     "at": "src/black/comments.py:314",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "BaseStringSplitter._validate",
+     "at": "src/black/trans.py:1130",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "_convert_nodes_to_standalone_comment",
+     "at": "src/black/ranges.py:346",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "black",
+     "function": "StringSplitter._maybe_normalize_string_quotes",
+     "at": "src/black/trans.py:1867",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    }
+   ]
+  },
+  "starlette": {
+   "commit": "1a8efba9c802c0631c827ce431af9b0546e34ccd",
+   "judged_as": "library",
+   "tests": "861 passed, 2 xfailed in 25.64s",
+   "tests_orphaned": "685 failed, 98 passed, 80 errors in 22.01s",
+   "functions": 512,
+   "live": 465,
+   "eligible": 27,
+   "sampled": 27,
+   "moved": 27,
+   "false_alarms": {
+    "high": [],
+    "medium": [],
+    "low": [
+     "starlette/testclient.py:246 _TestClientTransport.handle_request"
+    ],
+    "vulture": [
+     "starlette/exceptions.py:47 __getattr__",
+     "starlette/status.py:184 __getattr__",
+     "starlette/testclient.py:246 _TestClientTransport.handle_request",
+     "starlette/testclient.py:727 TestClient.__enter__.reset_portal"
+    ]
+   },
+   "labels": [
+    {
+     "repo": "starlette",
+     "function": "TestClient._portal_factory",
+     "at": "starlette/testclient.py:441",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "FileResponse._parse_range_header",
+     "at": "starlette/responses.py:439",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "collapse_excgroups",
+     "at": "starlette/_utils.py:74",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "Request._get_form",
+     "at": "starlette/requests.py:252",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "Jinja2Templates._create_env",
+     "at": "starlette/templating.py:106",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "BaseSchemaGenerator._remove_converter",
+     "at": "starlette/schemas.py:88",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "WebSocket._raise_on_disconnect",
+     "at": "starlette/websockets.py:111",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "FileResponse._handle_simple",
+     "at": "starlette/responses.py:367",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "WebSocketTestSession._run",
+     "at": "starlette/testclient.py:138",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "FileResponse._handle_multiple_ranges",
+     "at": "starlette/responses.py:397",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "UploadFile._in_memory",
+     "at": "starlette/datastructures.py:432",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "WebSocketTestSession._asgi_send",
+     "at": "starlette/testclient.py:165",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "get_route_path",
+     "at": "starlette/_utils.py:85",
+     "non_public": true,
+     "band": "low",
+     "reason": "a template, config or document names it",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "Config._read_file",
+     "at": "starlette/config.py:109",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "TestClient._choose_redirect_arg",
+     "at": "starlette/testclient.py:448",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "WebSocketTestSession._raise_on_close",
+     "at": "starlette/testclient.py:168",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "_is_asgi3",
+     "at": "starlette/testclient.py:50",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "WebSocketTestSession._notify_close",
+     "at": "starlette/testclient.py:124",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "WebSocketTestSession._asgi_receive",
+     "at": "starlette/testclient.py:159",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "_user_safe_decode",
+     "at": "starlette/formparsers.py:44",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "_lookup_exception_handler",
+     "at": "starlette/_exception_handler.py:16",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "Config._perform_cast",
+     "at": "starlette/config.py:121",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "Jinja2Templates._setup_env_defaults",
+     "at": "starlette/templating.py:117",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "_wrap_gen_lifespan_context",
+     "at": "starlette/routing.py:552",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "starlette",
+     "function": "_next",
+     "at": "starlette/concurrency.py:46",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    }
+   ]
+  },
+  "tornado": {
+   "commit": "a5ecfab15e52202a46d34638aad93cddca86d87b",
+   "judged_as": "library",
+   "tests": "61 failed, 1152 passed, 51 skipped, 15 warnings in 18.79s",
+   "tests_orphaned": "180 failed, 1033 passed, 51 skipped, 15 warnings in 597.06s (0:09:57)",
+   "functions": 1256,
+   "live": 919,
+   "eligible": 190,
+   "sampled": 60,
+   "moved": 53,
+   "false_alarms": {
+    "high": [],
+    "medium": [],
+    "low": [
+     "tornado/testing.py:253 AsyncTestCase._callTestMethod"
+    ],
+    "vulture": [
+     "tornado/testing.py:253 AsyncTestCase._callTestMethod",
+     "tornado/web.py:2680 StaticFileHandler.head"
+    ]
+   },
+   "labels": [
+    {
+     "repo": "tornado",
+     "function": "Queue._put",
+     "at": "tornado/queues.py:312",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_oauth10a_signature",
+     "at": "tornado/auth.py:1210",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "BaseIOStream._check_closed",
+     "at": "tornado/iostream.py:996",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_HTTPConnection._on_end_request",
+     "at": "tornado/simple_httpclient.py:689",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_TimeoutGarbageCollector._garbage_collect",
+     "at": "tornado/locks.py:45",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_HTTPConnection._handle_exception",
+     "at": "tornado/simple_httpclient.py:544",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "SelectorThread._wake_selector",
+     "at": "tornado/platform/asyncio.py:525",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "RequestHandler._log",
+     "at": "tornado/web.py:1816",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": false
+    },
+    {
+     "repo": "tornado",
+     "function": "BaseIOStream._read_to_buffer_loop",
+     "at": "tornado/iostream.py:730",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_normalize_header",
+     "at": "tornado/httputil.py:70",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "WebSocketProtocol13._challenge_response",
+     "at": "tornado/websocket.py:892",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "HTTP1Connection._finish_request",
+     "at": "tornado/http1connection.py:567",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "StaticFileHandler._stat",
+     "at": "tornado/web.py:2962",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "BaseIOStream._handle_write",
+     "at": "tornado/iostream.py:947",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "Configurable._save_configuration",
+     "at": "tornado/util.py:343",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "RequestHandler._clear_representation_headers",
+     "at": "tornado/web.py:1896",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_parse_request_range",
+     "at": "tornado/httputil.py:675",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_resolve_addr",
+     "at": "tornado/netutil.py:386",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "HTTP1Connection._parse_headers",
+     "at": "tornado/http1connection.py:578",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "HTTP1Connection._read_message",
+     "at": "tornado/http1connection.py:185",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "tornado",
+     "function": "_Option._parse_timedelta",
+     "at": "tornado/options.py:656",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_HTTPConnection._release",
+     "at": "tornado/simple_httpclient.py:531",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "RequestHandler._get_argument",
+     "at": "tornado/web.py:529",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_create_signature_v1",
+     "at": "tornado/web.py:3702",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "SimpleAsyncHTTPClient._handle_request",
+     "at": "tornado/simple_httpclient.py:202",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "ThreadedResolver._create_threadpool",
+     "at": "tornado/netutil.py:525",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "Application._load_ui_methods",
+     "at": "tornado/web.py:2240",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "tornado",
+     "function": "PeriodicCallback._update_next",
+     "at": "tornado/ioloop.py:950",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "RequestHandler._unimplemented_method",
+     "at": "tornado/web.py:268",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "WebSocketProtocol13._create_compressors",
+     "at": "tornado/websocket.py:997",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "SimpleAsyncHTTPClient._remove_timeout",
+     "at": "tornado/simple_httpclient.py:223",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "tornado",
+     "function": "WebSocketProtocol13._handle_message",
+     "at": "tornado/websocket.py:1195",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "WaitIterator._done_callback",
+     "at": "tornado/gen.py:406",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "RequestHandler._initialize",
+     "at": "tornado/web.py:240",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": false
+    },
+    {
+     "repo": "tornado",
+     "function": "OAuthMixin._on_request_token",
+     "at": "tornado/auth.py:433",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "HTTP1Connection._can_keep_alive",
+     "at": "tornado/http1connection.py:547",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "OpenIdMixin._openid_args",
+     "at": "tornado/auth.py:165",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "TCPServer._handle_connection",
+     "at": "tornado/tcpserver.py:340",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_Option._parse_bool",
+     "at": "tornado/options.py:675",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "BaseIOStream._find_read_pos",
+     "at": "tornado/iostream.py:901",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "_Option._parse_datetime",
+     "at": "tornado/options.py:630",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "WaitIterator._return_result",
+     "at": "tornado/gen.py:412",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "IOLoop._register_task",
+     "at": "tornado/ioloop.py:818",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "BaseIOStream._handle_read",
+     "at": "tornado/iostream.py:771",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "BaseIOStream._read_from_buffer",
+     "at": "tornado/iostream.py:891",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "HTTPServerRequest._parse_body",
+     "at": "tornado/httputil.py:454",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "SimpleAsyncHTTPClient._on_timeout",
+     "at": "tornado/simple_httpclient.py:230",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "tornado",
+     "function": "RequestHandler._decode_xsrf_token",
+     "at": "tornado/web.py:1539",
+     "non_public": true,
+     "band": "low",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "HTTP1Connection._on_connection_close",
+     "at": "tornado/http1connection.py:333",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "OptionParser._normalize_name",
+     "at": "tornado/options.py:151",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "WebSocketProtocol13._receive_frame",
+     "at": "tornado/websocket.py:1112",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "tornado",
+     "function": "TCPClient._create_stream",
+     "at": "tornado/tcpclient.py:297",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    }
+   ]
+  },
+  "jsonschema": {
+   "commit": "cfe8a4071672b9652c8f083faed1c4ffa7d67705",
+   "judged_as": "library",
+   "tests": "7676 passed, 50 skipped in 15.71s",
+   "tests_orphaned": "1 failed, 7675 passed, 50 skipped in 14.37s",
+   "functions": 240,
+   "live": 210,
+   "eligible": 97,
+   "sampled": 60,
+   "moved": 55,
+   "false_alarms": {
+    "high": [],
+    "medium": [
+     "jsonschema/cli.py:94 _PrettyFormatter.filenotfound_error",
+     "jsonschema/cli.py:128 _PlainFormatter.filenotfound_error"
+    ],
+    "low": [],
+    "vulture": [
+     "jsonschema/__init__.py:27 __getattr__",
+     "jsonschema/_format.py:238 is_email",
+     "jsonschema/_format.py:253 is_ipv4",
+     "jsonschema/_format.py:260 is_ipv6",
+     "jsonschema/_format.py:278 is_host_name",
+     "jsonschema/_format.py:294 is_idn_host_name",
+     "jsonschema/_format.py:333 is_iri",
+     "jsonschema/_format.py:344 is_iri_reference",
+     "jsonschema/_format.py:350 is_uri",
+     "jsonschema/_format.py:362 is_uri_reference",
+     "jsonschema/_format.py:382 is_time",
+     "jsonschema/_format.py:389 is_regex",
+     "jsonschema/_format.py:402 is_date",
+     "jsonschema/_format.py:409 is_draft3_time",
+     "jsonschema/_format.py:419 is_css21_color",
+     "jsonschema/_format.py:438 is_json_pointer",
+     "jsonschema/_format.py:453 is_relative_json_pointer",
+     "jsonschema/_format.py:488 is_uri_template",
+     "jsonschema/_format.py:502 is_duration",
+     "jsonschema/_format.py:515 is_uuid",
+     "jsonschema/exceptions.py:37 __getattr__",
+     "jsonschema/validators.py:44 __getattr__",
+     "jsonschema/validators.py:251 create.Validator.__init_subclass__"
+    ]
+   },
+   "labels": [
+    {
+     "repo": "jsonschema",
+     "function": "minimum_draft3_draft4",
+     "at": "jsonschema/_legacy_keywords.py:138",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "contains_draft6_draft7",
+     "at": "jsonschema/_legacy_keywords.py:220",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "patternProperties",
+     "at": "jsonschema/_keywords.py:16",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "allOf",
+     "at": "jsonschema/_keywords.py:332",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "is_object",
+     "at": "jsonschema/_types.py:48",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "is_integer",
+     "at": "jsonschema/_types.py:30",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "properties_draft3",
+     "at": "jsonschema/_legacy_keywords.py:170",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "unevaluatedItems",
+     "at": "jsonschema/_keywords.py:392",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "is_bool",
+     "at": "jsonschema/_types.py:26",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "extends_draft3",
+     "at": "jsonschema/_legacy_keywords.py:84",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "find_additional_properties",
+     "at": "jsonschema/_utils.py:69",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "dynamicRef",
+     "at": "jsonschema/_keywords.py:278",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "is_number",
+     "at": "jsonschema/_types.py:41",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "maxItems",
+     "at": "jsonschema/_keywords.py:200",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "not_",
+     "at": "jsonschema/_keywords.py:376",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "find_evaluated_property_keys_by_schema",
+     "at": "jsonschema/_utils.py:261",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "exclusiveMaximum",
+     "at": "jsonschema/_keywords.py:138",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "equal",
+     "at": "jsonschema/_utils.py:127",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "maxProperties",
+     "at": "jsonschema/_keywords.py:321",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "TypeChecker.is_type",
+     "at": "jsonschema/_types.py:90",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "uniqueItems",
+     "at": "jsonschema/_keywords.py:206",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "unevaluatedProperties",
+     "at": "jsonschema/_keywords.py:407",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "unbool",
+     "at": "jsonschema/_utils.py:145",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "const",
+     "at": "jsonschema/_keywords.py:85",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "dependencies_draft3",
+     "at": "jsonschema/_legacy_keywords.py:24",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "is_array",
+     "at": "jsonschema/_types.py:22",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "_pretty",
+     "at": "jsonschema/exceptions.py:30",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "find_evaluated_item_indexes_by_schema",
+     "at": "jsonschema/_legacy_keywords.py:242",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "prefixItems",
+     "at": "jsonschema/_keywords.py:439",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "ref",
+     "at": "jsonschema/_keywords.py:274",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "unevaluatedItems_draft2019",
+     "at": "jsonschema/_legacy_keywords.py:320",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "_RefResolver._find_in_subschemas",
+     "at": "jsonschema/validators.py:1081",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "_warn_for_remote_retrieve",
+     "at": "jsonschema/validators.py:109",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "unevaluatedProperties_draft2019",
+     "at": "jsonschema/_legacy_keywords.py:420",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "oneOf",
+     "at": "jsonschema/_keywords.py:351",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "TypeChecker.remove",
+     "at": "jsonschema/_types.py:152",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "FormatChecker.checks",
+     "at": "jsonschema/_format.py:59",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "_match_keyword",
+     "at": "jsonschema/validators.py:1239",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "items_draft3_draft4",
+     "at": "jsonschema/_legacy_keywords.py:92",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "_match_subschema_keywords",
+     "at": "jsonschema/validators.py:1248",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "enum",
+     "at": "jsonschema/_keywords.py:269",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "maximum_draft3_draft4",
+     "at": "jsonschema/_legacy_keywords.py:154",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "URIDict.normalize",
+     "at": "jsonschema/_utils.py:12",
+     "non_public": true,
+     "band": "medium",
+     "reason": "unmentioned, but a public method goes where its object goes",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "is_any",
+     "at": "jsonschema/_types.py:56",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "find_evaluated_property_keys_by_schema",
+     "at": "jsonschema/_legacy_keywords.py:335",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "extras_msg",
+     "at": "jsonschema/_utils.py:87",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "minProperties",
+     "at": "jsonschema/_keywords.py:312",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "minLength",
+     "at": "jsonschema/_keywords.py:231",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "multipleOf",
+     "at": "jsonschema/_keywords.py:167",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "format",
+     "at": "jsonschema/_keywords.py:223",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "_checks_drafts",
+     "at": "jsonschema/_format.py:190",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "find_evaluated_item_indexes_by_schema",
+     "at": "jsonschema/_utils.py:184",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "maximum",
+     "at": "jsonschema/_keywords.py:158",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": false
+    },
+    {
+     "repo": "jsonschema",
+     "function": "disallow_draft3",
+     "at": "jsonschema/_legacy_keywords.py:77",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "jsonschema",
+     "function": "format_as_index",
+     "at": "jsonschema/_utils.py:47",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    }
+   ]
+  },
+  "lark": {
+   "commit": "acfe33d943a1310f3ca26145eb2896bc5c4955c9",
+   "judged_as": "library",
+   "tests": "1014 passed, 101 skipped, 1 warning in 19.19s",
+   "tests_orphaned": "12 failed, 1002 passed, 101 skipped, 1 warning in 21.04s",
+   "functions": 634,
+   "live": 508,
+   "eligible": 103,
+   "sampled": 60,
+   "moved": 57,
+   "false_alarms": {
+    "high": [],
+    "medium": [],
+    "low": [],
+    "vulture": [
+     "lark/load_grammar.py:375 EBNF_to_BNF.maybe",
+     "lark/load_grammar.py:506 _ReplaceSymbols.template_usage",
+     "lark/load_grammar.py:521 ApplyTemplates.template_usage",
+     "lark/load_grammar.py:657 TerminalTreeToPattern.maybe",
+     "lark/parsers/earley_forest.py:137 PackedNode.sort_key",
+     "lark/visitors.py:70 _Decoratable.__class_getitem__"
+    ]
+   },
+   "labels": [
+    {
+     "repo": "lark",
+     "function": "_should_expand",
+     "at": "lark/parse_tree_builder.py:158",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "Interpreter._visit_tree",
+     "at": "lark/visitors.py:425",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "ParsingFrontend._verify_start",
+     "at": "lark/parser_frontends.py:86",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "Lark._prepare_callbacks",
+     "at": "lark/lark.py:467",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_translate_parser_exception",
+     "at": "lark/load_grammar.py:957",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_split",
+     "at": "lark/parsers/cyk.py:255",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "Parser._to_tree",
+     "at": "lark/parsers/cyk.py:109",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "lark",
+     "function": "_wrap_lexer",
+     "at": "lark/parser_frontends.py:17",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_mangle_definition_tree",
+     "at": "lark/load_grammar.py:1043",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "Parser._to_rule",
+     "at": "lark/parsers/cyk.py:88",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "GrammarBuilder._unpack_import",
+     "at": "lark/load_grammar.py:1180",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "ForestToParseTree._call_ambig_func",
+     "at": "lark/parsers/earley_forest.py:562",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "SimplifyRule_Visitor._flatten",
+     "at": "lark/load_grammar.py:385",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_remove_unit_rule",
+     "at": "lark/parsers/cyk.py:247",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_check_regex_collisions",
+     "at": "lark/lexer.py:469",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_search_interactive_parser",
+     "at": "lark/load_grammar.py:991",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_serialize",
+     "at": "lark/utils.py:280",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "lark",
+     "function": "Token._future_update",
+     "at": "lark/lexer.py:245",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_best_from_group",
+     "at": "lark/tree_matcher.py:28",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_get_parser",
+     "at": "lark/load_grammar.py:921",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "lark",
+     "function": "_unit",
+     "at": "lark/parsers/cyk.py:291",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "BasicLexer._build_scanner",
+     "at": "lark/lexer.py:568",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_make_rule_tuple",
+     "at": "lark/load_grammar.py:1054",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_get_template_name",
+     "at": "lark/tree_templates.py:179",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "Pattern._get_flags",
+     "at": "lark/lexer.py:70",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "GrammarBuilder._define",
+     "at": "lark/load_grammar.py:1127",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_construct_parsing_frontend",
+     "at": "lark/parser_frontends.py:246",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "ForestToParseTree._check_cycle",
+     "at": "lark/parsers/earley_forest.py:539",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "Reconstructor._reconstruct",
+     "at": "lark/reconstruct.py:85",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "lark",
+     "function": "Transformer._transform_children",
+     "at": "lark/visitors.py:143",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_validate_frontend_args",
+     "at": "lark/parser_frontends.py:116",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "GrammarBuilder._grammar_error",
+     "at": "lark/load_grammar.py:1102",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "EBNF_to_BNF._generate_repeats",
+     "at": "lark/load_grammar.py:315",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "Transformer._transform_tree",
+     "at": "lark/visitors.py:155",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "lark",
+     "function": "_get_lexer_callbacks",
+     "at": "lark/parser_frontends.py:127",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_term",
+     "at": "lark/parsers/cyk.py:265",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_apply_v_args",
+     "at": "lark/visitors.py:456",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "lark",
+     "function": "Lark._deserialize_lexer_conf",
+     "at": "lark/lark.py:514",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "UnexpectedInput._format_expected",
+     "at": "lark/exceptions.py:140",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_vargs_inline",
+     "at": "lark/visitors.py:503",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "GrammarBuilder._unpack_definition",
+     "at": "lark/load_grammar.py:1219",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_vargs_meta_inline",
+     "at": "lark/visitors.py:505",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "EBNF_to_BNF._add_repeat_opt_rule",
+     "at": "lark/load_grammar.py:278",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "ForestToParseTree._collapse_ambig",
+     "at": "lark/parsers/earley_forest.py:547",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_deserialize_parsing_frontend",
+     "at": "lark/parser_frontends.py:30",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "ParseTreeBuilder._init_builders",
+     "at": "lark/parse_tree_builder.py:340",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "ForestTransformer._visit_node_out_helper",
+     "at": "lark/parsers/earley_forest.py:428",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "TemplateConf._match_tree_template",
+     "at": "lark/tree_templates.py:64",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "lark",
+     "function": "_find_used_symbols",
+     "at": "lark/load_grammar.py:915",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "EBNF_to_BNF._name_rule",
+     "at": "lark/load_grammar.py:235",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "Scanner._build_mres",
+     "at": "lark/lexer.py:368",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "lark",
+     "function": "TreeMatcher._build_recons_rules",
+     "at": "lark/tree_matcher.py:106",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "FindRuleSize._args_as_int",
+     "at": "lark/load_grammar.py:210",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "CYK_FrontEnd._transform",
+     "at": "lark/parser_frontends.py:231",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "Lark._build_lexer",
+     "at": "lark/lark.py:459",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "ForestToParseTree._call_rule_func",
+     "at": "lark/parsers/earley_forest.py:556",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "lark",
+     "function": "_test_unicode_category",
+     "at": "lark/utils.py:167",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    }
+   ]
+  },
+  "cookiecutter": {
+   "commit": "da0df9d3a09205749307c403f06a1b4ca3af4cb8",
+   "judged_as": "library",
+   "tests": "367 passed, 4 skipped, 1 warning in 6.08s",
+   "tests_orphaned": "367 passed, 4 skipped, 1 warning in 2.48s",
+   "functions": 82,
+   "live": 82,
+   "eligible": 7,
+   "sampled": 7,
+   "moved": 5,
+   "false_alarms": {
+    "high": [],
+    "medium": [],
+    "low": [
+     "cookiecutter/extensions.py:83 TimeExtension._datetime",
+     "cookiecutter/extensions.py:97 TimeExtension._now"
+    ],
+    "vulture": [
+     "cookiecutter/extensions.py:83 TimeExtension._datetime",
+     "cookiecutter/extensions.py:97 TimeExtension._now"
+    ]
+   },
+   "labels": [
+    {
+     "repo": "cookiecutter",
+     "function": "_prompts_from_options",
+     "at": "cookiecutter/prompt.py:227",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "cookiecutter",
+     "function": "_run_hook_from_repo_dir",
+     "at": "cookiecutter/generate.py:266",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "cookiecutter",
+     "function": "_get_version",
+     "at": "cookiecutter/__init__.py:6",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "cookiecutter",
+     "function": "_expand_path",
+     "at": "cookiecutter/config.py:30",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "cookiecutter",
+     "function": "ExtensionLoaderMixin._read_extensions",
+     "at": "cookiecutter/environment.py:40",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    }
+   ]
+  },
+  "paramiko": {
+   "commit": "23f92003898b060df0e2b8b1d889455264e63a3e",
+   "judged_as": "library",
+   "tests": "552 passed, 26 skipped, 1 warning in 77.37s (0:01:17)",
+   "tests_orphaned": "552 passed, 26 skipped, 1 warning in 72.83s (0:01:12)",
+   "functions": 982,
+   "live": 669,
+   "eligible": 199,
+   "sampled": 60,
+   "moved": 52,
+   "false_alarms": {
+    "high": [],
+    "medium": [],
+    "low": [],
+    "vulture": [
+     "paramiko/pkey.py:931 PublicBlob.from_message"
+    ]
+   },
+   "labels": [
+    {
+     "repo": "paramiko",
+     "function": "Packetizer._check_keepalive",
+     "at": "paramiko/packet.py:646",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "Transport._parse_channel_open_failure",
+     "at": "paramiko/transport.py:3001",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "PKey._uint32_cstruct_unpack",
+     "at": "paramiko/pkey.py:686",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "AuthHandler._finalize_pubkey_algorithm",
+     "at": "paramiko/auth_handler.py:307",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPClient._transfer_with_callback",
+     "at": "paramiko/sftp_client.py:675",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPAttributes._from_msg",
+     "at": "paramiko/sftp_attr.py:88",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "PKey._read_private_key_file",
+     "at": "paramiko/pkey.py:487",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "BaseSFTP._send_packet",
+     "at": "paramiko/sftp.py:204",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "KexGex._parse_kexdh_gex_init",
+     "at": "paramiko/kex_gex.py:211",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SSHClient._log",
+     "at": "paramiko/client.py:821",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPClient._log",
+     "at": "paramiko/sftp_client.py:172",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "paramiko",
+     "function": "Channel._handle_request",
+     "at": "paramiko/channel.py:1071",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "ECDSAKey._from_private_key",
+     "at": "paramiko/ecdsakey.py:286",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "paramiko",
+     "function": "Transport._parse_kex_init",
+     "at": "paramiko/transport.py:2499",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "AuthSource._repr",
+     "at": "paramiko/auth_strategy.py:27",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPServer._check_file",
+     "at": "paramiko/sftp_server.py:291",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SSHConfig._get_matches",
+     "at": "paramiko/config.py:514",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPClient._adjust_cwd",
+     "at": "paramiko/sftp_client.py:944",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPServer._send_handle_response",
+     "at": "paramiko/sftp_server.py:243",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "Channel._handle_close",
+     "at": "paramiko/channel.py:1176",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "BufferedFile._write_all",
+     "at": "paramiko/file.py:502",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "BufferedPipe._buffer_frombytes",
+     "at": "paramiko/buffered_pipe.py:53",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "AuthHandler._parse_userauth_info_response",
+     "at": "paramiko/auth_handler.py:792",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "KexCurve25519._parse_kexecdh_reply",
+     "at": "paramiko/kex_curve25519.py:104",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "paramiko",
+     "function": "BaseSFTP._write_all",
+     "at": "paramiko/sftp.py:171",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "Transport._sanitize_window_size",
+     "at": "paramiko/transport.py:2099",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "KexGex._parse_kexdh_gex_group",
+     "at": "paramiko/kex_gex.py:191",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "ProxyCommand._closed",
+     "at": "paramiko/proxy.py:129",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "paramiko",
+     "function": "BufferedFile._record_newline",
+     "at": "paramiko/file.py:517",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPServer._open_folder",
+     "at": "paramiko/sftp_server.py:266",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "Transport._next_channel",
+     "at": "paramiko/transport.py:1950",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SSHClient._families_and_addresses",
+     "at": "paramiko/client.py:193",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "Transport._parse_newkeys",
+     "at": "paramiko/transport.py:2898",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "RSAKey._from_private_key_file",
+     "at": "paramiko/rsakey.py:195",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPClient._read_response",
+     "at": "paramiko/sftp_client.py:884",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SecurityOptions._set",
+     "at": "paramiko/transport.py:3205",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "paramiko",
+     "function": "AuthHandler._parse_userauth_success",
+     "at": "paramiko/auth_handler.py:726",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPFile._read_prefetch",
+     "at": "paramiko/sftp_file.py:149",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "AuthHandler._request_auth",
+     "at": "paramiko/auth_handler.py:187",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "_unpad_openssh",
+     "at": "paramiko/pkey.py:63",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "AgentSSH._close",
+     "at": "paramiko/agent.py:97",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "paramiko",
+     "function": "KexNistp256._parse_kexecdh_init",
+     "at": "paramiko/kex_ecdh_nist.py:65",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SSHConfig._expand_variables",
+     "at": "paramiko/config.py:484",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "KexCurve25519._parse_kexecdh_init",
+     "at": "paramiko/kex_curve25519.py:69",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "AuthHandler._parse_userauth_failure",
+     "at": "paramiko/auth_handler.py:735",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPFile._prefetch_thread",
+     "at": "paramiko/sftp_file.py:548",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SSHConfig._lookup",
+     "at": "paramiko/config.py:249",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SSHConfig._allowed_tokens",
+     "at": "paramiko/config.py:473",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "Channel._handle_eof",
+     "at": "paramiko/channel.py:1163",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "SFTPFile._data_in_prefetch_buffers",
+     "at": "paramiko/sftp_file.py:132",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "paramiko",
+     "function": "RSAKey._from_private_key",
+     "at": "paramiko/rsakey.py:199",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "paramiko",
+     "function": "Transport._enforce_strict_kex",
+     "at": "paramiko/transport.py:2147",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    }
+   ]
+  },
+  "gunicorn": {
+   "commit": "411986d6191114dd1d1bbb9c72c948dbf0ef0425",
+   "judged_as": "library",
+   "tests": "260 passed in 8.86s",
+   "tests_orphaned": "260 passed in 6.39s",
+   "functions": 422,
+   "live": 193,
+   "eligible": 7,
+   "sampled": 7,
+   "moved": 7,
+   "false_alarms": {
+    "high": [],
+    "medium": [],
+    "low": [],
+    "vulture": []
+   },
+   "labels": [
+    {
+     "repo": "gunicorn",
+     "function": "_called_with_wrong_args",
+     "at": "gunicorn/util.py:336",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "gunicorn",
+     "function": "Logger._get_user",
+     "at": "gunicorn/glogging.py:459",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "gunicorn",
+     "function": "_sock_type",
+     "at": "gunicorn/sock.py:129",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "gunicorn",
+     "function": "Arbiter._set_num_workers",
+     "at": "gunicorn/arbiter.py:81",
+     "non_public": true,
+     "band": "medium",
+     "reason": "its class looks members up by name (getattr)",
+     "vulture": true
+    },
+    {
+     "repo": "gunicorn",
+     "function": "Logger._get_gunicorn_handler",
+     "at": "gunicorn/glogging.py:404",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "gunicorn",
+     "function": "Logger._set_handler",
+     "at": "gunicorn/glogging.py:409",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "gunicorn",
+     "function": "Statsd._sock_send",
+     "at": "gunicorn/instrument/statsd.py:122",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    }
+   ]
+  },
+  "kombu": {
+   "commit": "8957e557bbe794e2d1d1fa142e63359844de543b",
+   "judged_as": "library",
+   "tests": "1183 passed, 169 skipped, 45 warnings in 32.87s",
+   "tests_orphaned": "23 failed, 1160 passed, 169 skipped, 45 warnings in 33.39s",
+   "functions": 1427,
+   "live": 1141,
+   "eligible": 249,
+   "sampled": 60,
+   "moved": 36,
+   "false_alarms": {
+    "high": [],
+    "medium": [],
+    "low": [
+     "kombu/resource.py:29 LifoQueue._init"
+    ],
+    "vulture": [
+     "kombu/resource.py:29 LifoQueue._init"
+    ]
+   },
+   "labels": [
+    {
+     "repo": "kombu",
+     "function": "Channel._handle_sts_session",
+     "at": "kombu/transport/SQS.py:768",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "AsyncQueue._on_message_sent",
+     "at": "kombu/asynchronous/aws/sqs/queue.py:93",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Mailbox._get_exchange",
+     "at": "kombu/pidbox.py:395",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._purge",
+     "at": "kombu/transport/etcd.py:202",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._key_prefix",
+     "at": "kombu/transport/etcd.py:77",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._filter_tcp_connparams",
+     "at": "kombu/transport/redis.py:1134",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._get_or_create",
+     "at": "kombu/transport/sqlalchemy/__init__.py:137",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "SimpleBase._consume",
+     "at": "kombu/simple.py:106",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._purge",
+     "at": "kombu/transport/consul.py:249",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "kombu",
+     "function": "Producer._get_channel",
+     "at": "kombu/messaging.py:215",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._get",
+     "at": "kombu/transport/etcd.py:168",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "kombu",
+     "function": "Connection._do_close_self",
+     "at": "kombu/connection.py:350",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Resource._shrink_down",
+     "at": "kombu/resource.py:203",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._new_queue",
+     "at": "kombu/transport/redis.py:1034",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "kombu",
+     "function": "Hub._pop_ready",
+     "at": "kombu/asynchronous/hub.py:252",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._get_client",
+     "at": "kombu/transport/redis.py:1229",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Mailbox._broadcast",
+     "at": "kombu/pidbox.py:312",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._get_subscribe_topic",
+     "at": "kombu/transport/redis.py:877",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "SentinelChannel._sentinel_managed_pool",
+     "at": "kombu/transport/redis.py:1406",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Connection._do_close_transport",
+     "at": "kombu/connection.py:369",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._validate_predifined_queues",
+     "at": "kombu/transport/SQS.py:279",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Hub._discard",
+     "at": "kombu/asynchronous/hub.py:277",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "_raise_stop_error",
+     "at": "kombu/asynchronous/hub.py:36",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._disconnect_pools",
+     "at": "kombu/transport/redis.py:763",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._create_queue",
+     "at": "kombu/transport/SQS.py:411",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._put",
+     "at": "kombu/transport/consul.py:206",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._lock_key",
+     "at": "kombu/transport/consul.py:84",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._update_queue_cache",
+     "at": "kombu/transport/SQS.py:299",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._prepare_client_options",
+     "at": "kombu/transport/mongodb.py:329",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Message._decode",
+     "at": "kombu/message.py:204",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._get_or_create_session",
+     "at": "kombu/transport/consul.py:90",
+     "non_public": true,
+     "band": "low",
+     "reason": "a base class outside the project may call it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "LRUCache._iterate_items",
+     "at": "kombu/utils/functional.py:88",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "CurlClient._set_timeout",
+     "at": "kombu/asynchronous/http/curl.py:104",
+     "non_public": true,
+     "band": "low",
+     "reason": "nothing reached uses it, but a string or comment names it",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "AsyncAWSQueryConnection._on_list_ready",
+     "at": "kombu/asynchronous/aws/connection.py:230",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": true
+    },
+    {
+     "repo": "kombu",
+     "function": "Hub._unregister",
+     "at": "kombu/asynchronous/hub.py:246",
+     "non_public": true,
+     "band": "high",
+     "reason": "unreachable and mentioned nowhere else",
+     "vulture": false
+    },
+    {
+     "repo": "kombu",
+     "function": "Channel._get_asb_receiver",
+     "at": "kombu/transport/azureservicebus.py:199",
+     "non_public": true,
+     "band": null,
+     "reason": null,
+     "vulture": false
+    }
+   ]
+  }
+ }
+}

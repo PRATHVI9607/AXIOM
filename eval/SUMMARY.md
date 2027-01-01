@@ -24,15 +24,12 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | core | test selection: commits with no missed test (coverage+static, listed only) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 83% of the suite |
 | core | dead code precision, high | - | - | 0 | 0.9 | NOT MEASURED | - | eval/dead_code/results.json (2027-01-01) | 0 flagged, 0 ambiguous |
 | core | dead code precision, medium | - | - | 0 | 0.9 | NOT MEASURED | - | eval/dead_code/results.json (2027-01-01) | 0 flagged, 0 ambiguous |
-| core | dead code precision, low | 0.000 | 0.000-0.243 | 12 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | 12 flagged, 0 ambiguous; 0.00 if ambiguous counts as wrong |
+| core | dead code precision, low | 0.000 | 0.000-0.793 | 1 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | 1 flagged, 0 ambiguous; 0.00 if ambiguous counts as wrong |
 | core | dead code recall, coverage snapshots (all bands) | - | - | 0 | 0.9 | NOT MEASURED | - | eval/dead_code/results.json (2027-01-01) | packaging, structlog, prompt_toolkit: coverage + reference oracle |
-| core | dead code recall on directly-unreferenced deletions (high+medium) | 0.000 | 0.000-0.161 | 20 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | truth filtered to names nothing mentions, AXIOM's own signal |
-| core | dead code recall on directly-unreferenced deletions (high+medium), held-out repos | 0.000 | 0.000-0.161 | 20 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | truth filtered to names nothing mentions, AXIOM's own signal |
-| core | dead code recall on directly-unreferenced deletions, any band | 0.450 | 0.083-1.000 | 20 | - | info | - | eval/dead_code/results.json (2027-01-01) | information only: every band is shown as unproven candidates |
-| core | dead code recall on declared dead-code removals (high+medium) | 0.000 | 0.000-0.658 | 2 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | commit message says unused/dead; no reference filter |
-| core | dead code recall on declared dead-code removals (high+medium), held-out repos | 0.000 | 0.000-0.658 | 2 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | commit message says unused/dead; no reference filter |
-| core | dead code recall on declared dead-code removals, any band | 0.000 | 0.000-0.658 | 2 | - | info | - | eval/dead_code/results.json (2027-01-01) | information only: every band is shown as unproven candidates |
 | core | dead files precision (never executed) | - | - | 0 | 0.9 | NOT MEASURED | - | eval/dead_code/results.json (2027-01-01) |  |
+| core | dead code recall on orphaned functions, any band | 0.911 | 0.836-0.966 | 405 | 0.9 | INSUFFICIENT | not met | eval/orphans/results.json (2027-01-01) | 11 repos; before the last two fixes 0.916, AXIOM 3.1.0 0.840, vulture 0.822 |
+| core | dead code recall on orphaned functions, high band | 0.751 | 0.607-0.871 | 405 | - | info | - | eval/orphans/results.json (2027-01-01) | 11 repos; before the last two fixes 0.756, AXIOM 3.1.0 0.516, vulture 0.822 |
+| core | dead code: functions the tests run that are not called dead | 0.999 | 0.998-0.999 | 8631 | 0.9 | PASS | met | eval/orphans/results.json (2027-01-01) | wrong: 0 high, 2 medium, 8 low; vulture 638 |
 | core | clone spec conformance, precision | 0.985 | 0.946-1.000 | 130 | 0.9 | PASS | met | eval/clones/results.json (2026-12-31) | the oracle re-implements AXIOM's definition with an independent tokenizer |
 | core | clone spec conformance, precision, exact | 0.974 | 0.909-1.000 | 76 | 0.9 | PASS | not met | eval/clones/results.json (2026-12-31) | 76 pairs reported |
 | core | clone spec conformance, precision, near 0.85-0.90 | 1.000 | 0.879-1.000 | 28 | 0.9 | INSUFFICIENT | not met | eval/clones/results.json (2026-12-31) | 28 pairs reported |
@@ -90,8 +87,8 @@ CVE dataset filters:
 
 - INSUFFICIENT is not a pass. It means fewer than 30 cases, no interval, or an interval that
   straddles the target. With two to six repositories the cluster intervals are wide on purpose.
-- Held out: the CVE rows use only repos hashed into the test split. Dead-code history uses jinja,
-  werkzeug, httpx and flask as held-out repos. Corpus and call-graph rows are tuning repos.
+- Held out: the CVE rows use only repos hashed into the test split. Dead-code recall
+  uses the repos of `eval/orphans/PROTOCOL.md`. Corpus and call-graph rows are tuning repos.
 - Clone "spec conformance" compares AXIOM with a second implementation of its own definition.
   Only the jscpd row is independent of AXIOM.
 - The hand-label rows are UNREVIEWED: an AI agent wrote them (`eval/clones/labels.json`), not
@@ -129,21 +126,17 @@ the precision of what is flagged; report ROC-AUC without gating on it.
 
 ### 2. Dead code
 
-- Recall on removals that commit messages call unused or dead is the honest number, and it is
-  low at high+medium. Misses are listed in `eval/dead_code/results.json` (`history_cases`):
-  `click/core.py:Command._format_extra_help`, `click/_optparse.py:OptionParser.get_option_group`,
-  `httpx/concurrency/base.py:BaseEvent.is_set`,
-  `click/utils.py:_get_binary_stream`. Causes: the name exists elsewhere, so a name match
-  keeps it alive or demotes it to low. Resolve the receiver type instead of matching names.
-  Commits that only say "unused imports" are left out of this set.
-- medium precision: wrong on methods the standard library calls by protocol
-  (`click/_compat.py:_FixupStream.read1`, `requests/cookies.py:MockRequest.has_header`,
-  `click/testing.py:EchoingStdin.read1`). Treat duck-typed protocols as entry points.
-- medium is mostly undecidable: public API the tests never run. Report those as low when the
-  package exports the class.
-- low is unusable: most low flags were executed by the test suite (registration decorators,
-  `Scaffold.before_request`). Hide low by default.
-- Only 2 functions in the three pinned repos are provably dead, so snapshot recall says little.
+- Recall is measured on real functions orphaned by pointing every use at a copy
+  (`eval/orphans/PROTOCOL.md`), in repositories AXIOM had never seen. What is still missed: a name
+  that an untyped receiver or an override pair may mean stays silent, and a method under a base class
+  of an unseen third-party package is never more than low.
+- Precision on natural code stays unproven: mature repositories hold so little dead code that almost
+  nothing is flagged. So every surface calls the results candidates.
+- The rows "recall on deletions" are gone from the table. Their 20 held-out cases were functions that
+  disappeared in a commit, taken for dead. Reading them showed that most were methods moved to another module
+  (`Specifier._compare_*`), names fixed for spelling, and key handlers registered by a decorator and
+  renamed: alive, so a detector was marked down for being right. The cases stay in
+  `eval/dead_code/results.json` (`history_cases`).
 - `dead_files` flagged nothing: not measured.
 
 ### 3. LLM patches
@@ -183,7 +176,4 @@ rules were never tuned on. `eval/PRECISION.md` reports CVE recall 0.24 on its ow
 - Safe mode caught every measured commit, but on click, flask and requests it selected the whole
   suite, so it saved no time there (`eval/test_selection/README.md`). Narrowing is the gap.
 - Fast mode's listed tests alone can miss tests. Never advertise that as safe.
-- Dead code: liveness over-approximates, so on the fresh held-out repos (packaging, structlog,
-  prompt_toolkit) nothing is flagged high or medium, 12 low results are all alive, and recall on
-  real removals is 0 of 20 (9 of 20 counting low). Precision cannot be shown, so every surface
-  calls the results candidates. `eval/dead_code/dev.json` holds the dev-repo run.
+- Dead code: on packaging, structlog and prompt_toolkit one function is listed (low) and it is alive.

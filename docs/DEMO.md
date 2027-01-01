@@ -1,4 +1,4 @@
-# AXIOM demo guide (v3.1.0)
+# AXIOM demo guide (v3.2.0)
 
 A 10-minute live demo, plus the numbers, honest limits and likely questions.
 
@@ -14,7 +14,7 @@ dashboard together. They use port **8100**, because a local k3s app already hold
 
 ```bash
 cd ~/Desktop/AXIOM
-.venv/bin/axiom version                        # AXIOM 3.1.0
+.venv/bin/axiom version                        # AXIOM 3.2.0
 ls /tmp/claude-1000/corpus                     # demo repos; if missing:
 .venv/bin/python scripts/eval_corpus.py --cache /tmp/claude-1000/corpus   # re-clones them (~2 min)
 axiom-up                                       # API on 127.0.0.1:8100 + dashboard on http://localhost:5173
@@ -121,5 +121,5 @@ before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profil
 - **"What languages?"** Python, JavaScript/TypeScript (incl. JSX/TSX), Go, Java, C, C++ and Rust for
   parsing and the graph. Security rules are deepest for Python and JS/TS.
 - **"Can I install it?"** Yes: the GitHub Release has the wheel and the `.vsix`, the Docker image
-  is `ghcr.io/prathvi9607/axiom:3.1.0`, and the extension is on the Marketplace as
+  is `ghcr.io/prathvi9607/axiom:3.2.0`, and the extension is on the Marketplace as
   `LokiPrathvi.axiom-intelligence`.

@@ -46,4 +46,14 @@ A first attempt was stopped: with today's dependency releases the tests of starl
 kombu did not start, and cleaning the checkout deleted generated files. Lark, gunicorn and kombu had
 already printed a result. Since then dependencies are installed as of each commit's date, ignored
 files are kept, coverage ignores the repositories' own settings, and three install recipes changed.
-Every baseline was run before AXIOM was. The detector, the repositories and the method are the same.
+Every baseline except scrapy's was run to the end before AXIOM was. The detector, the repositories and the method are the same.
+
+## After the run
+
+Each repository had 50 minutes. Scrapy's tests take 26 minutes and the method runs them up to five
+times, so it was stopped without a result.
+
+Refreshing another benchmark on packaging and prompt_toolkit then showed two errors: a `#` inside a
+string hid the call after it, and methods looked up by a built name were listed. Both were fixed, and
+the same orphans judged again ("final" in `results.json`; "summary" is the detector as frozen). No
+function of the twelve repositories was read for this, only the counts.

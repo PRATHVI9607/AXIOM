@@ -137,7 +137,7 @@ Targets are not reached for CVE detection, call-graph recall, code-search R@10, 
 find a given CVE.
 
 <!-- accuracy:start (scripts/eval_all.py) -->
-Of 42 metrics: 11 PASS, 22 not reached, 3 not proven, 2 unreviewed, 4 unmeasured.
+Of 40 metrics: 12 PASS, 18 not reached, 4 not proven, 2 unreviewed, 4 unmeasured.
 
 | Metric | Value | 95% CI | n | Target | Result | Note |
 |---|---|---|---|---|---|---|
@@ -157,13 +157,11 @@ Of 42 metrics: 11 PASS, 22 not reached, 3 not proven, 2 unreviewed, 4 unmeasured
 | test selection: commits with no missed test (coverage+static, listed only) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 83% of the suite |
 | dead code precision, high | - | - | 0 | 0.9 | unmeasured | 0 flagged, 0 ambiguous |
 | dead code precision, medium | - | - | 0 | 0.9 | unmeasured | 0 flagged, 0 ambiguous |
-| dead code precision, low | 0.000 | 0.000-0.243 | 12 | 0.9 | not reached | 12 flagged, 0 ambiguous; 0.00 if ambiguous counts as wrong |
+| dead code precision, low | 0.000 | 0.000-0.793 | 1 | 0.9 | not reached | 1 flagged, 0 ambiguous; 0.00 if ambiguous counts as wrong |
 | dead code recall, coverage snapshots (all bands) | - | - | 0 | 0.9 | unmeasured | packaging, structlog, prompt_toolkit: coverage + reference oracle |
-| dead code recall on directly-unreferenced deletions (high+medium) | 0.000 | 0.000-0.161 | 20 | 0.9 | not reached | truth filtered to names nothing mentions, AXIOM's own signal |
-| dead code recall on directly-unreferenced deletions (high+medium), held-out repos | 0.000 | 0.000-0.161 | 20 | 0.9 | not reached | truth filtered to names nothing mentions, AXIOM's own signal |
-| dead code recall on declared dead-code removals (high+medium) | 0.000 | 0.000-0.658 | 2 | 0.9 | not reached | commit message says unused/dead; no reference filter |
-| dead code recall on declared dead-code removals (high+medium), held-out repos | 0.000 | 0.000-0.658 | 2 | 0.9 | not reached | commit message says unused/dead; no reference filter |
 | dead files precision (never executed) | - | - | 0 | 0.9 | unmeasured |  |
+| dead code recall on orphaned functions, any band | 0.911 | 0.836-0.966 | 405 | 0.9 | not proven | 11 repos; before the last two fixes 0.916, AXIOM 3.1.0 0.840, vulture 0.822 |
+| dead code: functions the tests run that are not called dead | 0.999 | 0.998-0.999 | 8631 | 0.9 | PASS | wrong: 0 high, 2 medium, 8 low; vulture 638 |
 | clone spec conformance, precision | 0.985 | 0.946-1.000 | 130 | 0.9 | PASS | the oracle re-implements AXIOM's definition with an independent tokenizer |
 | clone spec conformance, precision, exact | 0.974 | 0.909-1.000 | 76 | 0.9 | PASS | 76 pairs reported |
 | clone spec conformance, recall | 0.778 | 0.692-0.887 | 167 | 0.9 | not reached | the oracle re-implements AXIOM's definition with an independent tokenizer |

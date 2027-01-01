@@ -172,13 +172,18 @@ def _base_name(b: str) -> str:
     return re.split(r"[\[<(]", b)[0].split(".")[-1].strip()
 
 
-_PY_NOISE = re.compile(r'''("""|\'\'\')[\s\S]*?\1|#[^\n]*''')
-_JS_NOISE = re.compile(r"/\*[\s\S]*?\*/|(?<![:\\])//[^\n]*")
+# separate literal-prefixed patterns: one alternation is tried at every character
+_PY_NOISE = (re.compile(r'"""[\s\S]*?"""'), re.compile(r"'''[\s\S]*?'''"), re.compile(r"#[^\n]*"))
+_JS_NOISE = (re.compile(r"/\*[\s\S]*?\*/"), re.compile(r"//(?<![:\\]//)[^\n]*"))
 _IMPORT_STMT = re.compile(
     r"^[ \t]*(?:(?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+(?:\([^)]*\)|\{[^}]*\}|[^\n]*))", re.M
 )
 _DUNDER_ALL = re.compile(r"__all__[^=\n]*=\s*[\[(]([^\])]*)")
-_DEF_NAME = re.compile(r"\b(?:def|class|function|func|fn)[ \t]+\*?[ \t]*[A-Za-z_$][\w$]*")
+_DEF_NAME = re.compile(
+    r"^[ \t]*(?:(?:export|default|pub|async)[ \t]+)*(?:def|class|function|func|fn)\b"
+    r"[ \t]*\*?[ \t]*[A-Za-z_$][\w$]*",
+    re.M,
+)
 _QUALIFIED = re.compile(r"\.([A-Za-z_]\w*)")
 _ENTRY_POINT = re.compile(r"[\w.]+:([A-Za-z_]\w*)")
 # Liveness runs over calls and values only (a new value-flow kind belongs here). PRODUCES and
@@ -203,10 +208,15 @@ def _module_roots(
             outside += lines[done : max(first - 1, done)]
             done = max(done, last)
         outside += lines[done:]
-        noise = _PY_NOISE if path.endswith(".py") else _JS_NOISE
-        code = noise.sub(" ", "\n".join(outside))
-        imported = set(_WORD.findall(" ".join(_IMPORT_STMT.findall(text))))
-        code = _DEF_NAME.sub(" ", _IMPORT_STMT.sub(" ", code))  # stubs define, not use
+        code = "\n".join(outside)
+        for noise in _PY_NOISE if path.endswith(".py") else _JS_NOISE:
+            code = noise.sub(" ", code)
+        imported: set[str] = set()
+        if "import" in text:
+            found = _IMPORT_STMT.findall(text)
+            imported = set(_WORD.findall(" ".join(found)))
+            code = _IMPORT_STMT.sub(" ", code) if found else code
+        code = _DEF_NAME.sub(" ", code)  # stubs define, not use
         used[path] = set(_WORD.findall(code))
         shared |= used[path] & imported
         shared.update(_QUALIFIED.findall(code))

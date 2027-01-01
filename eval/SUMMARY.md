@@ -16,17 +16,17 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | core | test selection: commits with no missed test (static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 85% of the suite |
 | core | test selection: commits with no missed test (coverage+static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 85% of the suite |
 | core | test selection: commits with no missed test (coverage+static, listed only) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 83% of the suite |
-| core | dead code precision, high | 1.000 | 0.207-1.000 | 1 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | 1 flagged, 0 ambiguous; 1.00 if ambiguous counts as wrong |
-| core | dead code precision, medium | 0.000 | 0.000-0.434 | 5 | 0.9 | FAIL | not met | eval/dead_code/results.json (2026-12-31) | 21 flagged, 16 ambiguous; 0.00 if ambiguous counts as wrong |
-| core | dead code precision, low | 0.009 | 0.000-0.059 | 106 | 0.9 | FAIL | not met | eval/dead_code/results.json (2026-12-31) | 117 flagged, 11 ambiguous; 0.01 if ambiguous counts as wrong |
-| core | dead code recall, pinned repos (all bands) | 1.000 | 0.342-1.000 | 2 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | click, requests, flask: coverage + reference oracle |
-| core | dead code recall on directly-unreferenced deletions (high+medium) | 0.480 | 0.182-0.812 | 25 | 0.9 | FAIL | not met | eval/dead_code/results.json (2026-12-31) | truth filtered to names nothing mentions, AXIOM's own signal |
-| core | dead code recall on directly-unreferenced deletions (high+medium), held-out repos | 0.611 | 0.250-0.917 | 18 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | truth filtered to names nothing mentions, AXIOM's own signal |
-| core | dead code recall on directly-unreferenced deletions, any band | 0.840 | 0.500-1.000 | 25 | - | info | - | eval/dead_code/results.json (2026-12-31) | information only: low-band precision is near 0 |
-| core | dead code recall on declared dead-code removals (high+medium) | 0.267 | 0.109-1.000 | 15 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | commit message says unused/dead; no reference filter |
-| core | dead code recall on declared dead-code removals (high+medium), held-out repos | 0.600 | 0.231-1.000 | 5 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | commit message says unused/dead; no reference filter |
-| core | dead code recall on declared dead-code removals, any band | 0.600 | 0.357-1.000 | 15 | - | info | - | eval/dead_code/results.json (2026-12-31) | information only: low-band precision is near 0 |
-| core | dead files precision (never executed) | - | - | 0 | 0.9 | NOT MEASURED | - | eval/dead_code/results.json (2026-12-31) |  |
+| core | dead code precision, high | 0.000 | 0.000-0.658 | 2 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | 2 flagged, 0 ambiguous; 0.00 if ambiguous counts as wrong |
+| core | dead code precision, medium | 0.000 | 0.000-0.092 | 38 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | 48 flagged, 10 ambiguous; 0.00 if ambiguous counts as wrong |
+| core | dead code precision, low | 0.000 | 0.000-0.194 | 16 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | 16 flagged, 0 ambiguous; 0.00 if ambiguous counts as wrong |
+| core | dead code recall, coverage snapshots (all bands) | - | - | 0 | 0.9 | NOT MEASURED | - | eval/dead_code/results.json (2027-01-01) | marshmallow, urllib3, attrs: coverage + reference oracle |
+| core | dead code recall on directly-unreferenced deletions (high+medium) | 0.846 | 0.578-1.000 | 13 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2027-01-01) | truth filtered to names nothing mentions, AXIOM's own signal |
+| core | dead code recall on directly-unreferenced deletions (high+medium), held-out repos | 0.846 | 0.578-1.000 | 13 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2027-01-01) | truth filtered to names nothing mentions, AXIOM's own signal |
+| core | dead code recall on directly-unreferenced deletions, any band | 0.846 | 0.578-1.000 | 13 | - | info | - | eval/dead_code/results.json (2027-01-01) | information only: every band is shown as unproven candidates |
+| core | dead code recall on declared dead-code removals (high+medium) | 0.636 | 0.354-0.848 | 11 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | commit message says unused/dead; no reference filter |
+| core | dead code recall on declared dead-code removals (high+medium), held-out repos | 0.636 | 0.354-0.848 | 11 | 0.9 | FAIL | not met | eval/dead_code/results.json (2027-01-01) | commit message says unused/dead; no reference filter |
+| core | dead code recall on declared dead-code removals, any band | 0.636 | 0.354-0.848 | 11 | - | info | - | eval/dead_code/results.json (2027-01-01) | information only: every band is shown as unproven candidates |
+| core | dead files precision (never executed) | 1.000 | 0.207-1.000 | 1 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2027-01-01) |  |
 | core | clone spec conformance, precision | 0.985 | 0.946-1.000 | 130 | 0.9 | PASS | met | eval/clones/results.json (2026-12-31) | the oracle re-implements AXIOM's definition with an independent tokenizer |
 | core | clone spec conformance, precision, exact | 0.974 | 0.909-1.000 | 76 | 0.9 | PASS | not met | eval/clones/results.json (2026-12-31) | 76 pairs reported |
 | core | clone spec conformance, precision, near 0.85-0.90 | 1.000 | 0.879-1.000 | 28 | 0.9 | INSUFFICIENT | not met | eval/clones/results.json (2026-12-31) | 28 pairs reported |
@@ -40,11 +40,12 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | core | clone recall, hand labels | 0.339 | 0.194-0.733 | 56 | 0.9 | UNREVIEWED (not independent) | - | eval/clones/results.json (2026-12-31) | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
 | ai | code search R@10 | 0.887 | 0.875-0.897 | 3070 | 0.9 | FAIL | not met | eval/embed/results.json (2026-12-31) | qwen3-embedding:0.6b; docstring-as-query proxy |
 | ai | code search MRR@10 | 0.676 | 0.662-0.689 | 3070 | 0.9 | FAIL | not met | eval/embed/results.json (2026-12-31) | qwen3-embedding:0.6b; docstring-as-query proxy |
+| - | similar_edges | - | - | - | - | PENDING MERGE | - | - | its branch has not merged |
 | ai | LLM patch verified, first answer | 0.054 | 0.000-0.177 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b |
 | ai | LLM patch gates, first answer | 0.919 | 0.787-1.000 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b |
 | ai | LLM patch verified (gates and benign-input property check) | 0.054 | 0.000-0.177 | 37 | 0.9 | FAIL | not met | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b; with one repair round; a skipped property check counts as not verified |
 | ai | LLM patch gates (compiles, finding gone, nothing new) | 0.946 | 0.823-1.000 | 37 | 0.9 | INSUFFICIENT | not met | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b; of 57 findings not sent: 10 function already sent once (one call per function); 10 module level: no function to rewrite |
-| ai | LLM answers within the product's 120 s limit | 0.811 | 0.585-0.972 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | depends on hardware and load |
+| ai | LLM answers within the product's 120 s limit | 0.757 | 0.559-0.912 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | depends on hardware and load |
 | ai | GNN ROC-AUC, CVE functions | 0.673 | 0.606-0.753 | - | 0.9 | FAIL | not met | eval/cve/manifest.json (2026-12-31) | held-out repos; the GNN was removed, a record of its last run |
 | ai | logistic regression ROC-AUC, CVE functions | 0.717 | 0.673-0.771 | - | 0.9 | FAIL | not met | eval/cve/manifest.json (2026-12-31) | held-out repos; the GNN was removed, a record of its last run |
 | cve | rule risk ROC-AUC, CVE functions | 0.706 | 0.673-0.748 | 205 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | published function-level detectors: about 0.7-0.8 |
@@ -65,11 +66,6 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | cve |   detected: xss | 0.294 | 0.111-0.531 | 17 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
 | cve | rule risk ROC-AUC, single-function fixes | 0.740 | 0.674-0.797 | 83 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | less label noise |
 | cve | CVE function detected, single-function fixes | 0.033 | 0.000-0.167 | 30 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | less label noise |
-| cve | calibrated fusion ROC-AUC, CVE functions, noisy labels | 0.715 | 0.652-0.791 | 833 | 0.85 | FAIL | - | eval/cve/fusion.json (2027-01-01) | held-out repos; not shipped |
-| cve | calibrated fusion ROC-AUC, CVE functions, clean labels | 0.760 | 0.684-0.828 | 532 | 0.85 | FAIL | - | eval/cve/fusion.json (2027-01-01) | held-out repos; not shipped |
-| core | semantic clone recall, BigCloneBench ST3 | 0.837 | 0.785-0.882 | - | 0.9 | FAIL | not met | eval/clones/SEMANTIC.md (2026-12-31) | verifier not wired into the product |
-| core | semantic clone recall, BigCloneBench MT3 | 0.055 | 0.042-0.070 | - | 0.9 | FAIL | not met | eval/clones/SEMANTIC.md (2026-12-31) | verifier not wired into the product |
-| core | semantic clone recall, BigCloneBench T4 | 0.000 | - | - | 0.9 | FAIL | not met | eval/clones/SEMANTIC.md (2026-12-31) | verifier not wired into the product |
 
 CVE dataset filters:
 
@@ -92,7 +88,7 @@ CVE dataset filters:
   blind. They count once the owner fills every verdict in `eval/clones/to_label.md`, which names
   no sample.
 - The LLM gates are AXIOM's own gates, by definition of the metric.
-- The GNN rows are the
+- Embed and SIMILAR-edge benchmarks have not merged: pending, no numbers. The GNN rows are the
   recorded result of a model that has since been removed (`eval/cve/manifest.json`).
 
 ## Backlog, weakest first
@@ -142,11 +138,17 @@ the precision of what is flagged; report ROC-AUC without gating on it.
 
 ### 3. LLM patches
 
-- Verified acceptance is 2 of 37. A skipped property check counts as not verified, and most are
-  skipped: a generated input reaches a sink, the method's class cannot be built, or the patch drops
-  the sink so its input cannot be followed. It needs a request-context harness.
-- Each finding's outcome and skip reason is in `eval/llm_patch/results.json` (`cases`).
-- The gates row is AXIOM's own checks and says nothing about behaviour.
+- Verified acceptance is not measurable: the property check runs only pure module-level
+  functions, and every finding sits in a route handler, a method or code with side effects, or is
+  a class of fix that changes behaviour on purpose. It needs a request-context harness.
+- Each finding's outcome and rejecting gate is in `eval/llm_patch/results.json` (`cases`).
+  Rejected: two replies that were not one function with the same signature
+  (`Vulnerable-Flask-App app/app.py:setup_users`, PyGoat `lab1`), and
+  DSVW `ReqHandler.do_GET`, which did not answer within 600 s on this machine. Ask for a smaller
+  edit than a whole long handler.
+- Never sent: module-level secrets (no function to rewrite) and the other findings inside a
+  function already sent once.
+- n is small; a larger labelled finding set is needed.
 
 ### 4. Clone recall
 
@@ -174,6 +176,12 @@ rules were never tuned on. `eval/PRECISION.md` reports CVE recall 0.24 on its ow
 
 ### 7. Test selection
 
-- Safe mode caught every measured commit, but on click, flask and requests it selected the whole
-  suite, so it saved no time there (`eval/test_selection/README.md`). Narrowing is the gap.
-- Fast mode's listed tests alone can miss tests. Never advertise that as safe.
+- The share of commits with no missed test is the gate. The fail-safe union misses none but 23
+  commits cannot prove 0.90: run more commits and more repos.
+- Listed-only misses tests on many commits (`tests/test_compat.py::test_is_jupyter_kernel_output`).
+  Never advertise it as safe.
+- static alone: `click 74f0191909`, `b15f28270a`, `flask d73fa1cdcb` miss most affected tests.
+- The cached rows predate the newest selector; re-run `eval_test_selection.py` after it merges.
+- Dead code: held-out precision is 0 in every band (high 0/2), so every surface calls the results
+  candidates. Most false positives are methods called on receivers the call graph cannot type, or by
+  a library (duck typing). `eval/dead_code/dev.json` holds the dev-repo run.

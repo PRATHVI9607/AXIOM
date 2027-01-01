@@ -175,8 +175,8 @@ def dead_rows(d: dict[str, Any]) -> list[Row]:
         if strict is not None:
             note += f"; {strict:.2f} if ambiguous counts as wrong"
         out.append(prop("core", f"dead code precision, {band}", b["precision"], CORE, note))
-    out.append(prop("core", "dead code recall, pinned repos (all bands)", snap["all"]["recall"],
-                    CORE, "click, requests, flask: coverage + reference oracle"))  # fmt: skip
+    out.append(prop("core", "dead code recall, coverage snapshots (all bands)", snap["all"]["recall"],
+                    CORE, f"{', '.join(d['repos'])}: coverage + reference oracle"))  # fmt: skip
     truths = {
         "unreferenced": ("recall on directly-unreferenced deletions",
                          "truth filtered to names nothing mentions, AXIOM's own signal"),
@@ -190,7 +190,7 @@ def dead_rows(d: dict[str, Any]) -> list[Row]:
         out.append(prop("core", f"dead code {label} (high+medium), held-out repos",
                         past["held_out"]["high_medium"], CORE, note))  # fmt: skip
         out.append(prop("core", f"dead code {label}, any band", past["all"]["any"], None,
-                        "information only: low-band precision is near 0"))  # fmt: skip
+                        "information only: every band is shown as unproven candidates"))  # fmt: skip
     files = [ran for r in d["repos"].values() for ran in r["dead_files"].values()]
     out.append(prop("core", "dead files precision (never executed)",
                     proportion(sum(not x for x in files), len(files)), CORE))  # fmt: skip

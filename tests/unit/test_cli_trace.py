@@ -371,7 +371,11 @@ def test_flood_of_trickling_clients_cannot_shut_out_the_token_holder(server, com
         start = time.monotonic()
         assert _ask(port, command) == {"ok": True}
         assert time.monotonic() - start < 1.0
-        assert held[0].recv(1) == b""  # the oldest made room
+        # the oldest made room; TCP says so with a reset if its byte was still unread, else with EOF
+        try:
+            assert held[0].recv(1) == b""
+        except ConnectionResetError:
+            pass
     finally:
         for s in held:
             s.close()

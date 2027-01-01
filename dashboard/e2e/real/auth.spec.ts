@@ -62,3 +62,21 @@ test("paths outside the project or the allowed roots are rejected", async ({ pag
   await form.getByRole("button", { name: "Add and analyze" }).click();
   await expect(form.getByRole("alert")).toContainText("outside the allowed roots");
 });
+
+test("the sign-in page: wrong password, then the right one, with live updates", async ({ page }) => {
+  await page.addInitScript((pid) => localStorage.setItem("axiom_project", pid), state().pid);
+  await page.goto("/");
+  await page.getByRole("dialog").getByRole("link", { name: "Sign in with a password" }).click();
+  const form = page.getByRole("form", { name: "Sign in" });
+  await form.getByLabel("Email").fill("owner@example.com");
+  await form.getByLabel("Password").fill(`${PASSWORD}x`);
+  await form.getByRole("button", { name: "Sign in" }).click();
+  await expect(form.getByRole("alert")).toHaveText("Invalid email or password");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await form.getByLabel("Password").fill(PASSWORD);
+  await form.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByTestId("top-risk").first()).toBeVisible();
+  await expect(page.getByText("Live: open")).toBeVisible(); // the socket refused before sign-in reconnects
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});

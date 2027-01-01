@@ -10,6 +10,8 @@ export interface AppCtx {
   epoch: number;
   /** Re-run every page fetch (after a token change). */
   refresh: () => void;
+  /** Use this access token from now on: refetch and reconnect. */
+  signIn: (token: string) => void;
   /** The function selected in the URL (`fn`). */
   panel: FunctionPanelState;
   openFunction: (id: string) => void;

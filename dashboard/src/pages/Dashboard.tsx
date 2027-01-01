@@ -1,5 +1,5 @@
 // Dashboard.tsx — Overview: health with trend, risk distribution, top 5 functions (risk or complexity) with reasons, insight counts, last analysis time.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CaretRightIcon, GraphIcon } from "@phosphor-icons/react";
 import AddProject from "../components/AddProject";
@@ -26,7 +26,9 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [notAnalyzed, setNotAnalyzed] = useState(false);
 
+  const latest = useRef(0); // a slower, older load must not overwrite a newer one
   const load = useCallback(async () => {
+    const mine = ++latest.current;
     setLoading(true);
     setError(null);
     setNotAnalyzed(false);
@@ -34,6 +36,7 @@ export default function Dashboard() {
       const system = api.health().then(setSys);
       if (projectId) {
         const o = await api.overview(projectId);
+        if (mine !== latest.current) return;
         setFirst(o);
         setScore(o.health);
         setSummary(o.insights);
@@ -42,10 +45,11 @@ export default function Dashboard() {
       }
       await system;
     } catch (e) {
+      if (mine !== latest.current) return;
       if (isNoGraph(e)) setNotAnalyzed(true);
       else setError(describeError(e));
     } finally {
-      setLoading(false);
+      if (mine === latest.current) setLoading(false);
     }
   }, [projectId]);
 

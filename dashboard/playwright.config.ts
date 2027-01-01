@@ -1,14 +1,14 @@
 // playwright.config.ts — e2e config: builds the app and serves it with `vite preview`; mocked specs plus specs against a real backend started here.
 import { execSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { defineConfig } from "@playwright/test";
+import { findPython } from "./e2e/python";
 
 const REPO = resolve(import.meta.dirname, "..");
-const venv = join(REPO, ".venv/bin/python");
 const freePort = () =>
   new Promise<string>((done) => {
     const s = createServer().listen(0, "127.0.0.1", () => {
@@ -26,7 +26,7 @@ if (!process.env.AXIOM_E2E_PORT) {
   process.env.AXIOM_E2E_REAL_PORT = await freePort();
   process.env.AXIOM_E2E_API_PORT = await freePort();
   process.env.AXIOM_E2E_TRACER_PORT = await freePort(); // nothing listens: the runtime pages see no tracer
-  process.env.AXIOM_E2E_PYTHON ??= existsSync(venv) ? venv : "python";
+  process.env.AXIOM_E2E_PYTHON = findPython(REPO);
   process.env.AXIOM_E2E_JWT_SECRET = randomBytes(32).toString("hex");
   process.env.AXIOM_E2E_PASSWORD = randomBytes(18).toString("base64url");
   const tmp = mkdtempSync(join(tmpdir(), "axiom-e2e-"));

@@ -13,6 +13,7 @@ export const PAGES: Record<string, Page> = {
   "/insights": splitPage(() => import("./pages/Insights"), Loading, LoadFailed),
   "/security": splitPage(() => import("./pages/Security"), Loading, LoadFailed),
   "/settings": splitPage(() => import("./pages/Settings"), Loading, LoadFailed),
+  "/login": splitPage(() => import("./pages/Login"), Loading, LoadFailed),
 };
 
 export const preloadPage = (path: string): Promise<void> => PAGES[path]?.preload() ?? Promise.resolve();

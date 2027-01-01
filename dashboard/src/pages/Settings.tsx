@@ -1,23 +1,23 @@
 // Settings.tsx — API token entry/clear, current project info and adding another project.
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import AddProject from "../components/AddProject";
 import { RuntimeCard } from "../components/Runtime";
 import { Card, PageHeader } from "../components/ui";
 import { useApp } from "../context";
-import { clearToken, getToken, setToken } from "../lib/session";
+import { clearToken, getToken } from "../lib/session";
 
 export default function Settings() {
-  const { projectId, refresh } = useApp();
+  const { projectId, refresh, signIn } = useApp();
   const [saved, setSaved] = useState(getToken() !== null);
 
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const v = String(new FormData(e.currentTarget).get("token") ?? "").trim();
     if (!v) return;
-    setToken(v);
-    setSaved(true);
     e.currentTarget.reset();
-    refresh();
+    setSaved(true);
+    signIn(v);
   };
   const clear = () => {
     clearToken();
@@ -45,6 +45,9 @@ export default function Settings() {
               <span className="text-xs text-slate-400">{saved ? "A token is saved for this tab." : "No token saved."}</span>
             </div>
           </form>
+          <Link to="/login" className="mt-3 inline-block text-xs text-accent hover:underline">
+            Sign in with a password instead
+          </Link>
         </Card>
         <Card title="Project" subtitle="Switch projects from the sidebar." className="col-span-12 lg:col-span-6">
           <dl className="text-sm">

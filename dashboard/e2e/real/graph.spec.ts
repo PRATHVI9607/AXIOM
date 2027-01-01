@@ -57,7 +57,7 @@ test("function panel: callers, blast radius, and related functions without an em
   await expect(related.getByTestId("similar-entry").first()).toBeVisible();
 });
 
-test("test impact in safe and fast mode (the dashboard has no view of it: API only)", async ({ request }) => {
+test("test impact API: safe and fast mode select by what changed", async ({ request }) => {
   type Impact = { mode: string; mode_note: string | null; run_all: boolean; tests: { file_path: string }[] };
   for (const mode of ["safe", "fast"]) {
     const res = await request.post(`${API}/insights/${state().pid}/impact`, { headers: bearer(), data: { base: "HEAD~1", mode } });
@@ -69,6 +69,39 @@ test("test impact in safe and fast mode (the dashboard has no view of it: API on
     expect(files).toContain("test_net.py");
     expect(files).not.toContain("test_other.py");
   }
+});
+
+test("function panel: test impact in safe and fast mode, and when everything must run", async ({ page, request }) => {
+  const net = await fn(request, "net", "pkg/prices.py");
+  await page.goto(`/graph?fn=${encodeURIComponent(net.id)}`);
+  const impact = panel(page).getByRole("region", { name: "Test impact" });
+  const tests = impact.getByTestId("impact-test");
+  const find = impact.getByRole("button", { name: "Find tests" });
+  await find.click();
+  await expect(impact.getByTestId("impact-mode")).toHaveText("Safe mode.");
+  await expect(tests).toHaveText(["tests/test_net.py::test_invoice"]);
+
+  await impact.getByLabel("Mode").selectOption("fast");
+  await find.click(); // without a ref there is no coverage to narrow with: says so
+  await expect(impact.getByTestId("impact-mode")).toContainText("using safe mode");
+
+  await impact.getByLabel("Changes since git ref").fill("HEAD~1");
+  await find.click();
+  await expect(impact.getByTestId("impact-mode")).toContainText("fast mode can miss affected tests");
+  await expect(tests).toHaveText(["tests/test_net.py::test_invoice"]);
+  await expect(impact.getByRole("alert")).toHaveCount(0);
+
+  // no recorded test ever ran this file: nothing can vouch for a narrow selection
+  const job = await fn(request, "job_00", "extra/mod00.py");
+  await page.goto(`/graph?fn=${encodeURIComponent(job.id)}`);
+  await impact.getByLabel("Mode").selectOption("fast");
+  await impact.getByLabel("Changes since git ref").fill("HEAD~1");
+  await find.click();
+  await expect(impact.getByRole("alert")).toContainText("Run the whole test suite: no recorded test ran extra/mod00.py");
+
+  await impact.getByLabel("Changes since git ref").fill("no-such-ref");
+  await find.click();
+  await expect(impact).toContainText("Backend error 422");
 });
 
 test("search without a model ranks by words and says so", async ({ page }) => {

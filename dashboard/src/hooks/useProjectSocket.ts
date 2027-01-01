@@ -1,4 +1,4 @@
-// useProjectSocket.ts — live project events over /ws/{project_id}: auth frame, backoff reconnect, 25 s ping.
+// useProjectSocket.ts — live project events over /ws/{project_id}: auth frame, resync on ready, backoff reconnect, 25 s ping.
 import { useEffect, useState } from "react";
 import { authEvents } from "../api";
 import { backoffDelay } from "../lib/backoff";
@@ -22,7 +22,8 @@ export interface SocketState {
 const INITIAL: SocketState = { status: "idle", analyzing: false, progress: null, version: 0, health: null, failure: null, skipped: null, blocked: null };
 const PING_MS = 25_000;
 
-export function useProjectSocket(projectId: string | null): SocketState {
+/** `session` changes on sign-in: a socket refused for its old token connects again. */
+export function useProjectSocket(projectId: string | null, session: number): SocketState {
   const [state, setState] = useState<SocketState>(INITIAL);
 
   useEffect(() => {
@@ -53,7 +54,8 @@ export function useProjectSocket(projectId: string | null): SocketState {
         switch (ev.type) {
           case "ready":
             attempt = 0;
-            patch({ status: "open" });
+            // Events sent while we were not listening are gone: forget the job we were following and refetch.
+            setState((s) => ({ ...s, status: "open", analyzing: false, progress: null, version: s.version + 1 }));
             break;
           case "analysis_started":
             patch({ analyzing: true, progress: { stage: "parse", done: 0, total: ev.files } });
@@ -97,7 +99,7 @@ export function useProjectSocket(projectId: string | null): SocketState {
       clearInterval(ping);
       ws?.close();
     };
-  }, [projectId]);
+  }, [projectId, session]);
 
   return state;
 }

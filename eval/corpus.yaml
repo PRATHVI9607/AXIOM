@@ -93,6 +93,10 @@ repos:
       - {file: app/routes/index.js, line: 72, class: open_redirect, note: A10 res.redirect(req.query.url)}
       - {file: app/routes/research.js, line: 16, class: ssrf, note: needle.get(req.query.url + symbol)}
       - {file: app/data/allocations-dao.js, line: 78, class: nosql_injection, note: A1 $where with threshold}
+      # bodyParser.json() (server.js:71) lets a body field be an object; tutorial a1.html:225-237
+      - {file: app/routes/session.js, line: 58, class: nosql_injection, note: req.body userName unchecked into findOne (user-dao.js:91)}
+      - {file: app/routes/session.js, line: 208, class: nosql_injection, note: req.body userName into findOne (user-dao.js:104); USER_RE coerces an object}
+      - {file: app/routes/allocations.js, line: 23, class: nosql_injection, note: req.query.threshold into $where (allocations-dao.js:78); tutorial a1.html:290-297}
       - {file: artifacts/db-reset.js, line: 18, class: hardcoded_secret, note: seeded admin password Admin_123}
       - {file: artifacts/db-reset.js, line: 27, class: hardcoded_secret, note: seeded user password}
       - {file: artifacts/db-reset.js, line: 35, class: hardcoded_secret, note: seeded user password}

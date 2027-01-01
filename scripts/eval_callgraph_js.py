@@ -3,8 +3,8 @@
 
 express, koa and commander are the tuning repos; ky and zod are held out (chosen before any run,
 never used to write a rule). Recall is over the runtime pairs of `scripts/trace_calls_js.py`.
-Precision counts an edge as proven when it ran or the TypeScript compiler resolves a call to it
-(`--record-oracle`), so it is a lower bound. `--typescript DIR` measures the boosted tier."""
+`precision` counts an edge only when it ran (untested paths count against it: a lower bound);
+`precision_or_tsc` also counts calls the TypeScript compiler resolves (`--record-oracle`). `--typescript DIR` measures the boosted tier."""
 
 from __future__ import annotations
 
@@ -90,8 +90,9 @@ def measure(root: Path, name: str) -> dict[str, tuple[int, int]]:
         "recall": (len(default & ran), len(ran)),
         "recall_all": (len(every & ran), len(ran)),
         "recall_any_edge": (len(linked & ran), len(ran)),
-        "precision": (len(default & proven), len(default)),
-        "precision_all": (len(every & proven), len(every)),
+        "precision": (len(default & ran), len(default)),
+        "precision_all": (len(every & ran), len(every)),
+        "precision_or_tsc": (len(default & proven), len(default)),
     }
 
 

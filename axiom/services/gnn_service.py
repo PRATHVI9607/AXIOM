@@ -10,20 +10,20 @@ from __future__ import annotations
 import io
 import itertools
 import logging
-import os
 import re
 import tokenize
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import Enum
+from operator import is_
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from axiom.core.config import get_settings
-from axiom.services import ts_provider
-from axiom.services.ast_service import ParsedFunction, c3_merge
+from axiom.services.ast_service import ParsedFunction, c3_merge, is_stub
 from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
 from axiom.services.js_flow import JSFlow
 from axiom.services.module_paths import (
@@ -53,6 +53,7 @@ from axiom.services.taint import (
     wrapper_sinks,
 )
 from axiom.services.type_flow import TypeFlow
+from axiom.services.value_flow import Extractor, Facts, inert, solve, update
 
 logger = logging.getLogger(__name__)
 
@@ -688,8 +689,10 @@ CALLS = "CALLS"
 REF = "REF"
 # How an edge was resolved: same file/class or a known receiver type; through an import; or a
 # guess (unique method name on an unknown receiver, several candidates).
-EXACT, IMPORT, GUESS = "exact", "import", "guess"
-_CONFIDENCE_RANK = {GUESS: 0, IMPORT: 1, EXACT: 2}
+# `flow`: a function value was followed from where it is made to this call site
+# `may`: the same, but the site may run any of several: its weight is 1/how many
+EXACT, IMPORT, FLOW, MAY, GUESS = "exact", "import", "flow", "may", "guess"
+_CONFIDENCE_RANK = {GUESS: 0, MAY: 1, FLOW: 2, IMPORT: 3, EXACT: 4}
 # Relation types beyond calls; the call-graph analyses ignore them (see IntentGraph.call_edges).
 TOUCHES_SAME_FILE = "TOUCHES_SAME_FILE"
 SHARES_SYSCALL_PATTERN = "SHARES_SYSCALL_PATTERN"
@@ -703,6 +706,32 @@ EDGE_TYPES = (
     SHARES_SYSCALL_PATTERN,
     DATA_FLOWS_TO,
 )
+
+
+class Use(Enum):
+    """Who reads the edges. One inferred from function values, overrides or a library's
+    callbacks (`flow`, `may`) is less precise than a proven one, so risk, taint and metrics do
+    not read it. Blast radius does: without them it missed most of what really breaks
+    (eval/blast)."""
+
+    TESTS = "test selection"
+    DEAD = "dead-code liveness"
+    VIEW = "graph view, which marks it inferred"
+    RISK = "risk scoring"
+    BLAST = "blast radius"
+    TAINT = "taint and sink paths"
+    METRICS = "hotspots, cycles and module metrics"
+
+
+_TAKES_INFERRED = frozenset({Use.TESTS, Use.DEAD, Use.VIEW, Use.BLAST})
+
+
+_INFERRED = (FLOW, MAY)
+
+
+def takes(use: Use, confidence: str) -> bool:
+    """Whether `use` reads an edge of this confidence: the one place that decides it."""
+    return confidence not in _INFERRED or use in _TAKES_INFERRED
 
 
 @dataclass
@@ -756,9 +785,6 @@ class IntentGraph:
     nodes: dict[str, GraphNode] = field(default_factory=dict)
     edges: list[GraphEdge] = field(default_factory=list)
     version: int = 0
-    # CALLS pairs the TypeScript compiler proved, and its version: a provider of their own
-    compiled: set[tuple[str, str]] = field(default_factory=set)
-    compiler: str = ""
     uid: int = field(default_factory=lambda: next(_uid), init=False, repr=False, compare=False)
     _rev: int = field(default=0, init=False, repr=False, compare=False)
     _idx: dict[bool, _Index] = field(default_factory=dict, init=False, repr=False, compare=False)
@@ -778,16 +804,38 @@ class IntentGraph:
         """Changes whenever the graph is mutated (size change or touch())."""
         return (self.uid, len(self.nodes), len(self.edges), self._rev)
 
-    def call_edges(self, *, include_guessed: bool = True, refs: bool = True) -> list[GraphEdge]:
+    def edges_for(self, use: Use) -> list[GraphEdge]:
+        """Every edge `use` may read. A pair holds a second, inferred edge when that says more
+        than the proven one (a call, not a reference or a guess): readers of both get it alone."""
+        if use not in _TAKES_INFERRED:
+            return [e for e in self.edges if takes(use, e.confidence)]
+        said = {(e.source, e.target) for e in self.edges if e.confidence in _INFERRED}
+        return [
+            e for e in self.edges if e.confidence in _INFERRED or (e.source, e.target) not in said
+        ]
+
+    def call_edges(
+        self, use: Use = Use.BLAST, *, include_guessed: bool = True, refs: bool = True
+    ) -> list[GraphEdge]:
         """Edges where the source depends on the target: CALLS, plus REF unless `refs` is False.
 
         `include_guessed=False` drops guess-confidence edges (blast radius, cycles, hotspots
         and dead code do; test impact keeps them, running a test too many is the safe side).
+        A failure travels along calls: where value flow finds the call a handed-around function
+        ends in (Python), the blast radius does not read the mere reference as well.
         """
         types = (CALLS, REF) if refs else (CALLS,)
         return [
-            e for e in self.edges if e.type in types and (include_guessed or e.confidence != GUESS)
+            e
+            for e in self.edges_for(use)
+            if e.type in types
+            and (include_guessed or e.confidence != GUESS)
+            and not (use is Use.BLAST and e.type == REF and self._python(e.source))
         ]
+
+    def _python(self, node_id: str) -> bool:
+        node = self.nodes.get(node_id)
+        return node is not None and node.file_path.endswith((".py", ".pyi"))
 
     def index(self, include_guessed: bool = False) -> _Index:
         """Lazily built adjacency index over `call_edges`."""
@@ -912,28 +960,6 @@ _Cands = tuple[list[int], str]  # candidate callee indexes and how they were fou
 _Ancestor = tuple[str, str, str]  # (file, class, confidence)
 
 
-# A `def` whose first statement, after comments and a docstring, does nothing. Anchored at the
-# signature: `except: pass` further down is not an abstract body. (A regex: parsing each
-# candidate with `ast` cost 2% of a whole run.)
-_STUB_RE = re.compile(
-    r"\A(?:[ \t]*(?:@(?:[^\n(]|\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\))*+|#[^\n]*+)?\n)*+"
-    r"[ \t]*(?:async[ \t]+)?def\s+\w+\s*(?:\[[^\]]*+\])?"
-    r"\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\)(?:\s*->[^:]*+)?:"
-    r"(?:\s|#[^\n]*+)*+"
-    r"(?:[rRuU]?(?:\"\"\"(?:[^\"]|\"(?!\"\"))*+\"\"\"|'''(?:[^']|'(?!''))*+'''|\"[^\"\n]*+\"|'[^'\n]*+')"
-    r"(?:\s|;|#[^\n]*+)*+)?+"
-    r"(?:pass\b|\.\.\.|raise\s+NotImplementedError\b)",
-)
-
-
-def _is_stub(f: ParsedFunction) -> bool:
-    """`f` is abstract: decorated so, or its first statement after the docstring is `pass`,
-    `...` or `raise NotImplementedError`."""
-    if any("abstractmethod" in d for d in f.decorators):
-        return True
-    return bool(_STUB_RE.search(f.source_text))
-
-
 class _Resolver:
     """Resolves call and function references to (caller, callee) edges. Never crosses languages."""
 
@@ -987,6 +1013,8 @@ class _Resolver:
         self._shared: dict[tuple[str, str], int] = {}
         self.edges: dict[tuple[int, int], tuple[str, float, str]] = {}
         self.out: dict[int, dict[int, tuple[str, float, str]]] = {}  # the same, by caller
+        # kept apart: an inferred link never displaces a proven one, which more consumers read
+        self.inferred: dict[tuple[int, int], tuple[str, float, str]] = {}
         self._overrides: dict[int, tuple[list[int], set[str]]] = {}  # + files read for them
         self.reads: dict[str, set[str]] = {}  # dependency graph for `ResolveCache.save`
         self.tracking = False  # record dependencies, for `ResolveCache`
@@ -994,8 +1022,11 @@ class _Resolver:
         self.log: list[list[Any]] | None = None  # link calls of the function being resolved
         self._subclasses: dict[tuple[str, str], list[tuple[str, str]]] = {}
         self.js: JSFlow | None = None  # built on the first JS/TS function resolved
+        self._extends: dict[str, list[tuple[str, str]]] | None = None  # base name -> classes
         self.module_vars = {f.file_path: f.module_vars for f in functions}
-        for f in functions:  # classes without methods still take part in every MRO
+        self.value_refs = {f.file_path: f.value_refs for f in functions}
+        # classes without methods still take part in every MRO; file level, so once a file
+        for f in {f.file_path: f for f in functions}.values():
             lang = _link_lang(f.language)
             for cls, bases in f.bare_classes.items():
                 self.class_names.add((lang, cls))
@@ -1034,6 +1065,7 @@ class _Resolver:
         self.classes = TrackedSet(self.classes, self, names)
         self.imports = Tracked(self.imports, self, files)
         self.module_vars = Tracked(self.module_vars, self, files)
+        self.value_refs = Tracked(self.value_refs, self, files)
         find, parts = self.modules.files, re.compile(r"[./:\\]+")
         modules: dict[str, list[str]] = {}
 
@@ -1112,6 +1144,8 @@ class _Resolver:
         target = imports.get(module) or imports.get(module.split(".")[0] if module else short)
         if target is not None:
             mod, real = target, short
+            if module and module not in imports:  # `import pkg`, `pkg.sub.Cls`
+                mod = target + module[len(module.split(".")[0]) :]
             if not module and "." in target:
                 mod, real = split_target(target)
             found = self.class_files.get((lang, real), set())
@@ -1128,7 +1162,7 @@ class _Resolver:
             }
             if base and not starred:
                 files = self.closest(path, found)[0]
-                # `import pkg` and a base inside pkg: `pkg.Base`, which `class_bases` shortens
+                # `import pkg` and a base inside pkg: `pkg.Base`, which parsers may shorten
                 packages = [
                     p.rsplit("/", 1)[0] + "/"
                     for m in imports.values()
@@ -1425,6 +1459,13 @@ class _Resolver:
         if self.log is not None:
             self.log.append([[self.functions[j].id for j in cands], conf, kind, weight])
         if len(cands) > 1:
+            fns = [self.functions[j] for j in cands]
+            same = len({(f.file_path, f.qualified_name) for f in fns}) == 1
+            accessor = any(d.endswith((".setter", ".deleter")) for f in fns for d in f.decorators)
+            if fns[0].language == "python" and same and not accessor and conf not in _INFERRED:
+                # `if a: def f(): .. else: def f(): ..` runs one of them, which is no guess
+                for j in cands:
+                    self.link(i, [j], MAY, kind, weight / len(cands))
             conf, weight = GUESS, weight / len(cands)
 
         def rank(kind: str, conf: str, weight: float) -> tuple[bool, bool, int, float]:
@@ -1433,9 +1474,12 @@ class _Resolver:
 
         new = rank(kind, conf, weight)
         for j in cands:
-            old = self.edges.get((i, j))
+            held = self.inferred if conf in _INFERRED else self.edges
+            old = held.get((i, j))
             if old is None or new > rank(old[0], old[2], old[1]):
-                self.edges[(i, j)] = self.out.setdefault(i, {})[j] = (kind, weight, conf)
+                held[(i, j)] = (kind, weight, conf)
+                if held is self.edges:
+                    self.out.setdefault(i, {})[j] = (kind, weight, conf)
 
     def overrides(self, j: int) -> tuple[list[int], set[str]]:
         """Subclass methods that run when abstract method `j` is called (`j` itself has no
@@ -1445,31 +1489,55 @@ class _Resolver:
             f = self.functions[j]
             found: list[int] = []
             read = {f.id}
-            if f.language == "python" and f.class_name and _is_stub(f):
+            if f.language == "python" and f.class_name and is_stub(f):
                 lang = self.lang[j]
                 if self.tracking:  # a subclass that overrides it defines this name
                     self.note(f"?N {f.function_name}")
                     self.note(f"?N {f.class_name}")
-                if not self._subclasses:
-                    self.index_subclasses(lang)
-                for path, cls in sorted(self._subclasses.get((f.file_path, f.class_name), [])):
+                for path, cls in sorted(self.subclasses(f.file_path, f.class_name)):
                     methods = self.members(lang, cls, f.function_name, [path])
                     read |= {self.functions[k].id for k in methods}
-                    found += [k for k in methods if not _is_stub(self.functions[k])]
+                    found += [k for k in methods if not is_stub(self.functions[k])]
             self._overrides[j] = (found, read)
         if self.tracking:
             self.seen = previous
         return self._overrides[j]
 
-    def index_subclasses(self, lang: str) -> None:
-        """(file, class) -> the classes that have it as a certain ancestor."""
+    def subclasses(self, path: str, cls: str) -> list[tuple[str, str]]:
+        """(file, class) of every Python class that has `cls` of `path` as a certain ancestor."""
+        if (path, cls) in self._subclasses:
+            return self._subclasses[(path, cls)]
         previous, self.seen = self.seen, set()  # no one function's lookups
-        for path, cls in self.classes:
-            if (path, lang, cls) in self.bases_file:
-                for where, ancestor, conf in self.mro(lang, path, cls):
-                    if conf != GUESS:
-                        self._subclasses.setdefault((where, ancestor), []).append((path, cls))
+        if self._extends is None:
+            self._extends = {}
+            for (where, lang, name), bases in self.bases_file.items():
+                if lang != "python" or (where, name) not in self.classes:
+                    continue
+                imports = self.imports[where]
+                for written in bases:
+                    short = written.split("[")[0].split("(")[0].strip().rpartition(".")[2]
+                    # as written, and under its own name when imported `as` another
+                    for base in {short, split_target(imports.get(short, short))[1]}:
+                        self._extends.setdefault(base, []).append((where, name))
+        # whatever extends a class of this name, directly or not; its real ancestors decide
+        todo, named = [cls], {cls}
+        reached: dict[tuple[str, str], None] = {}
+        while todo:
+            for sub in self._extends.get(todo.pop(), ()):
+                reached[sub] = None
+                if sub[1] not in named:
+                    named.add(sub[1])
+                    todo.append(sub[1])
+        found = self._subclasses[(path, cls)] = [
+            sub
+            for sub in reached
+            if any(
+                (where, name) == (path, cls) and conf != GUESS
+                for where, name, conf in self.mro("python", *sub)
+            )
+        ]
         self.seen = previous
+        return found
 
     def dispatch(self, i: int, cands: list[int], kind: str = CALLS) -> None:
         """Link what calling an abstract candidate really runs: every override of it."""
@@ -1480,15 +1548,25 @@ class _Resolver:
                 self.link(i, [k], IMPORT, kind=kind)
 
     def typed_link(
-        self, i: int, cands: list[int], kind: str, declared: bool = True, virtual: bool = True
+        self,
+        i: int,
+        cands: list[int],
+        kind: str,
+        declared: bool = True,
+        virtual: bool = True,
+        flow: bool = False,
     ) -> None:
         """An edge type propagation proved: the receiver's class is inferred, so never exact."""
         cands = self.visible(i, cands)
         self.reads.setdefault(f"L{self.functions[i].id}", set()).update(
             self.functions[j].id for j in cands
         )
-        linked = cands if declared else [j for j in cands if not _is_stub(self.functions[j])]
-        self.link(i, linked, IMPORT, kind=kind)
+        linked = cands if declared else [j for j in cands if not is_stub(self.functions[j])]
+        if flow:
+            for j in linked:
+                self.link(i, [j], MAY, kind=kind, weight=1 / max(len(linked), 2))
+        else:
+            self.link(i, linked, IMPORT, kind=kind)
         if virtual:  # not for `Foo()`, which is exactly a Foo
             self.dispatch(i, cands, kind)
 
@@ -1588,11 +1666,13 @@ class _Resolver:
             self.link(i, cands, conf, kind=REF)
 
     def resolve(
-        self, cache_dir: Path | None = None
+        self, cache_dir: Path | None = None, memory: dict[str, Any] | None = None
     ) -> dict[tuple[int, int], tuple[str, float, str]]:
-        """(caller index, callee index) -> (edge type, weight, confidence). With `cache_dir`,
-        files whose links cannot have changed are replayed instead of resolved."""
-        cache = ResolveCache(cache_dir, self.functions) if cache_dir else None
+        """(caller index, callee index) -> (edge type, weight, confidence). With `cache_dir` or
+        `memory`, functions whose links cannot have changed are replayed instead of resolved."""
+        cache = None
+        if cache_dir or memory is not None:
+            cache = ResolveCache(cache_dir, self.functions, memory)
         if cache and cache.stale:
             self.track()
         ids = {f.id: i for i, f in enumerate(self.functions)} if cache else {}
@@ -1628,60 +1708,86 @@ class _Resolver:
             run(i, 0, names)
         flow: TypeFlow | None = None  # after the name pass: it skips what that already settled
 
-        def types(i: int) -> None:
+        def typing() -> TypeFlow:
             nonlocal flow
             flow = flow or TypeFlow(self)
-            flow.run(i)
+            return flow
 
-        for i, f in enumerate(self.functions):
-            if f.language == "python" and f.source_text:
+        def types(i: int) -> None:
+            typing().run(i)
+
+        python = [i for i, f in enumerate(self.functions) if f.language == "python"]
+        for i in python:
+            if self.functions[i].source_text:
                 run(i, 1, types)
+        self.value_flow(python, cache, typing)
         if cache:
             cache.save(self.reads)
         return self.edges
 
+    def value_flow(
+        self, python: list[int], cache: ResolveCache | None, typing: Callable[[], TypeFlow]
+    ) -> None:
+        """Link the calls of function values. Each function's facts are cached like its links;
+        while none of them changes, neither does the solution, and it is replayed."""
+        extractor: Extractor | None = None
 
-def _typescript_links(
-    functions: list[ParsedFunction],
-    resolved: dict[tuple[int, int], tuple[str, float, str]],
-    cache_dir: Path | None,
-) -> tuple[set[tuple[int, int]], str]:
-    """Boosted tier: add what the TypeScript compiler resolves, and drop the unproven JS/TS
-    edges it contradicts (same caller, same callee name, another target). Returns the pairs the
-    compiler proved and its version."""
-    paths = [f.file_path for f in functions if f.language in _JS]
-    if not paths:
-        return set(), ""
-    ts = ts_provider.package(os.path.commonpath([os.path.dirname(p) for p in paths]))
-    if ts is None:
-        return set(), ""
-    by_file: dict[str, list[int]] = {}
-    for i, f in enumerate(functions):
-        if f.language in _JS:
-            by_file.setdefault(os.path.realpath(f.file_path), []).append(i)
-    proven: dict[int, dict[str, set[int]]] = {}
-    for path, calls in ts_provider.resolve_calls(list(by_file), ts, cache_dir).items():
-        for line, name, target, first, last in calls:
-            owners = [
-                i
-                for i in by_file.get(path, [])
-                if functions[i].start_line <= line <= functions[i].end_line
-            ]
-            hits = [j for j in by_file.get(target, []) if functions[j].end_line == last]
-            if not owners or not hits:
-                continue
-            i = max(owners, key=lambda i: functions[i].start_line)
-            j = min(hits, key=lambda j: abs(functions[j].start_line - first))
-            if i != j:
-                proven.setdefault(i, {}).setdefault(name, set()).add(j)
-    for i, j in [k for k, (kind, _, conf) in resolved.items() if conf != EXACT and kind == CALLS]:
-        found = proven.get(i, {}).get(functions[j].function_name)
-        if found and j not in found:
-            del resolved[(i, j)]
-    pairs = {(i, j) for i, names in proven.items() for found in names.values() for j in found}
-    for pair in sorted(pairs):
-        resolved[pair] = (CALLS, 1.0, EXACT)
-    return pairs, ts_provider.version(ts)
+        def extract(i: int) -> Facts:
+            nonlocal extractor
+            extractor = extractor or Extractor(typing())
+            if cache:
+                self.seen = self.reads.setdefault(f"L{self.functions[i].id}", set())
+            return extractor.facts(i) if self.functions[i].source_text else []
+
+        order = [self.functions[i].id for i in python]
+        ids = {f.id: i for i, f in enumerate(self.functions)}
+        if cache is None:
+            found = solve({self.functions[i].id: extract(i) for i in python}, order)
+        elif moved := cache.flow_facts(self.functions, python, extract, inert):
+            load, changed, state = moved
+            found, state = update(load, order, changed, state)
+            cache.save_flow(state)
+        else:
+            found = {}  # nothing a value moves through changed
+        for i in python:
+            targets = found.get(self.functions[i].id)
+            self.log = [] if cache else None
+            if targets is None and cache:  # not solved again: its links stand
+                for cands, conf, kind, weight in cache.flow_links.get(self.functions[i].id, []):
+                    self.link(i, [ids[c] for c in cands], conf, kind=kind, weight=weight)
+            for t, n, kind in targets or []:
+                self.link(i, [ids[t]], FLOW if n == 1 else MAY, kind=kind, weight=1 / n)
+            if cache:
+                cache.put(self.functions[i], 2, self.log or [])
+            self.log = None
+
+
+@dataclass
+class _FileMemo:
+    """One file's per-function analysis, reusable while its function objects are the same."""
+
+    functions: list[ParsedFunction]
+    names: list[list[str]]
+    sevs: list[list[float]]
+    taints: list[dict[str, str]]
+    dropped: list[list[str]]
+    loc: list[int]
+    branches: list[int]
+    flows: list[GraphEdge]  # cross-function flows inside the file
+
+
+@dataclass
+class BuildMemo:
+    """What one build of a project's graph leaves for the next, so that the next one redoes only
+    the files whose functions changed and the call sites whose lookups did."""
+
+    files: dict[str, _FileMemo] = field(default_factory=dict)
+    links: dict[str, Any] = field(default_factory=dict)  # `ResolveCache` memory
+
+    def clear(self) -> None:
+        """Forget everything: the next build is a full one."""
+        self.files.clear()
+        self.links.clear()
 
 
 class GNNEngine:
@@ -1697,38 +1803,101 @@ class GNNEngine:
         runtime: dict[str, dict[str, Any]] | None = None,
         is_test: Callable[[str], bool] | None = None,
         cache_dir: Path | None = None,
+        memo: BuildMemo | None = None,
     ) -> IntentGraph:
         """Build nodes + resolved CALLS edges, fill `called_by`, and score risk.
 
         ``is_test(file_path)`` marks test/fixture files: their credential literals are fixtures,
-        not secrets, so `hardcoded_secret` is dropped there.
+        not secrets, so `hardcoded_secret` is dropped there. `memo` carries the last build of the
+        same project over: the result is that of a build without it.
         """
-        runtime = runtime or {}
-        n = len(functions)
-        graph = IntentGraph()
-        sev_lists: list[list[float]] = []
-        loc = np.zeros(n, np.float32)
-        branches = np.zeros(n, np.float32)
-        rt = np.zeros((n, 4), np.float32)
-        rt_keys = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
-        signal_names: list[list[str]] = []
-        dropped: list[list[str]] = []
-        taints: list[dict[str, str]] = []
-        for i, fn in enumerate(functions):
+        try:
+            return self._build(functions, runtime, is_test, cache_dir, memo)
+        except BaseException:
+            if memo:  # half updated
+                memo.clear()
+            raise
+
+    def _file_memo(
+        self,
+        functions: list[ParsedFunction],
+        is_test: Callable[[str], bool] | None,
+    ) -> _FileMemo:
+        """Signals and sizes of one file's functions (all of them when wrappers cross files)."""
+        m = _FileMemo(functions, [], [], [], [], [], [], [])
+        for fn in functions:
             names, sevs, taint, gone = self._signals(fn)
-            dropped.append(gone)
-            taints.append(taint)
-            in_test = bool(is_test and is_test(fn.file_path))
-            if in_test and "hardcoded_secret" in names:
+            if "hardcoded_secret" in names and is_test and is_test(fn.file_path):
                 k = names.index("hardcoded_secret")
                 del names[k], sevs[k]
-            signal_names.append(names)
-            sev_lists.append(sevs)
-            loc[i] = fn.end_line - fn.start_line + 1
-            branches[i] = len(_BRANCH_RE.findall(fn.source_text)) if fn.source_text else 0
+            m.names.append(names)
+            m.sevs.append(sevs)
+            m.taints.append(taint)
+            m.dropped.append(gone)
+            m.loc.append(fn.end_line - fn.start_line + 1)
+            m.branches.append(len(_BRANCH_RE.findall(fn.source_text)) if fn.source_text else 0)
+        return m
+
+    def _scan(
+        self,
+        functions: list[ParsedFunction],
+        is_test: Callable[[str], bool] | None,
+        memo: BuildMemo | None,
+    ) -> list[_FileMemo]:
+        """Per-file signals, in the order of `functions`' files; unchanged files are reused."""
+        by_file: dict[str, list[ParsedFunction]] = {}
+        for fn in functions:
+            by_file.setdefault(fn.file_path, []).append(fn)
+        cross_file = get_settings().cross_file_taint
+        old = memo.files if memo and not cross_file else {}
+        out: list[_FileMemo] = []
+        for path, fns in by_file.items():
+            m = old.get(path)
+            if m is None or len(m.functions) != len(fns) or not all(map(is_, m.functions, fns)):
+                m = self._file_memo(fns, is_test)
+                if not cross_file:
+                    m.flows = self._wrapper_sinks(fns, m.names, m.sevs, m.taints, m.dropped)
+            out.append(m)
+        if memo:
+            memo.files = dict(zip(by_file, out, strict=True))
+        return out
+
+    def _build(
+        self,
+        functions: list[ParsedFunction],
+        runtime: dict[str, dict[str, Any]] | None,
+        is_test: Callable[[str], bool] | None,
+        cache_dir: Path | None,
+        memo: BuildMemo | None,
+    ) -> IntentGraph:
+        """`build_graph` without the memo's failure handling."""
+        runtime = runtime or {}
+        parts = self._scan(functions, is_test, memo)
+        # `functions` is grouped by file, so the parts concatenate back into its order
+        functions = [fn for m in parts for fn in m.functions]
+        n = len(functions)
+        graph = IntentGraph()
+        loc = np.array([v for m in parts for v in m.loc], np.float32)
+        branches = np.array([v for m in parts for v in m.branches], np.float32)
+        rt = np.zeros((n, 4), np.float32)
+        rt_keys = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
+        # copies: the cross-file passes below add to them
+        signal_names = [list(v) for m in parts for v in m.names]
+        sev_lists = [list(v) for m in parts for v in m.sevs]
+        taints = [dict(v) for m in parts for v in m.taints]
+        dropped = [v for m in parts for v in m.dropped]
+        if get_settings().cross_file_taint:
+            flows = self._wrapper_sinks(functions, signal_names, sev_lists, taints, dropped, True)
+        else:
+            flows = [e for m in parts for e in m.flows]
+        tested: dict[str, bool] = {}
+        for i, fn in enumerate(functions):
+            in_test = tested.get(fn.file_path)
+            if in_test is None:
+                in_test = tested[fn.file_path] = bool(is_test and is_test(fn.file_path))
             extra = runtime.get(fn.id) or {}
-            for c, key in enumerate(rt_keys):
-                rt[i, c] = float(extra.get(key, 0) or 0)
+            if extra:
+                rt[i] = [float(extra.get(key, 0) or 0) for key in rt_keys]
             graph.nodes[fn.id] = GraphNode(
                 id=fn.id,
                 label=fn.function_name,
@@ -1739,36 +1908,31 @@ class GNNEngine:
                 features={
                     "loc": int(loc[i]),
                     "branches": int(branches[i]),
-                    "signals": names,
-                    **({"taint": taint} if taint else {}),
+                    "signals": signal_names[i],
+                    **({"taint": taints[i]} if taints[i] else {}),
                     **({"test": True} if in_test else {}),
                     **extra,
                 },
             )
 
-        flows = self._wrapper_sinks(
-            functions,
-            graph,
-            signal_names,
-            sev_lists,
-            taints,
-            dropped,
-            get_settings().cross_file_taint,
-        )
-        resolved = _Resolver(functions).resolve(cache_dir)
-        compiled, graph.compiler = _typescript_links(functions, resolved, cache_dir)
+        links = memo.links if memo else None
+        resolver = _Resolver(functions)
+        resolved = resolver.resolve(cache_dir, links)
         ids = [f.id for f in functions]
-        graph.compiled = {(ids[s], ids[t]) for s, t in compiled}
         graph.edges = [
             GraphEdge(ids[s], ids[t], kind, w, conf) for (s, t), (kind, w, conf) in resolved.items()
         ]
+        for (s, t), (kind, w, conf) in resolver.inferred.items():
+            old = resolved.get((s, t))
+            if old is None or old[2] == GUESS or (old[0], kind) == (REF, CALLS):
+                graph.edges.append(GraphEdge(ids[s], ids[t], kind, w, conf))
         graph.edges += flows
         self._js_wrapper_sinks(functions, graph, resolved, signal_names, sev_lists, taints, dropped)
         callers: list[list[str]] = [[] for _ in range(n)]
         fan_in = np.zeros(n, np.int64)
         fan_out = np.zeros(n, np.int64)
         for (s, t), (_, _, conf) in resolved.items():
-            if conf != GUESS:
+            if conf != GUESS:  # proven links only: `resolved` holds no inferred one
                 callers[t].append(ids[s])
                 fan_in[t] += 1
                 fan_out[s] += 1
@@ -1880,7 +2044,6 @@ class GNNEngine:
     @staticmethod
     def _wrapper_sinks(
         functions: list[ParsedFunction],
-        graph: IntentGraph,
         signal_names: list[list[str]],
         sev_lists: list[list[float]],
         taints: list[dict[str, str]],
@@ -1938,7 +2101,6 @@ class GNNEngine:
                     signal_names[i].append(kind)
                     sev_lists[i].append(sev[kind])
                 taints[i][kind] = "tainted"
-            graph.nodes[functions[i].id].features["taint"] = taints[i]
 
         segs: dict[str, list[str]] = {}
         index = ModuleIndex(by_file if cross_file else ())  # only cross-file lookups use it

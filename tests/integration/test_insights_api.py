@@ -60,7 +60,9 @@ def test_summary(client, pid):
     r = _get(client, pid)
     body = r.json()
     assert r.status_code == 200, body
-    assert body["cycles"] == 1 and "groups" in body["clones"] and body["dead"]["high"] == 1
+    assert (
+        body["cycles"] == 1 and "groups" in body["clones"] and body["dead"]["high"] == 4
+    )  # an application: public is not used from outside
 
 
 def test_deadcode_has_end_line_and_unused_imports(client, pid):
@@ -69,7 +71,7 @@ def test_deadcode_has_end_line_and_unused_imports(client, pid):
     assert old["file_path"] == "b.py" and old["end_line"] > old["line"]
     assert [(u["file_path"], u["name"]) for u in body["unused_imports"]] == [("b.py", "os")]
     only_high = _get(client, pid, "/deadcode", min_confidence="high").json()["functions"]
-    assert [f["name"] for f in only_high] == ["_old_parse"]
+    assert [f["name"] for f in only_high] == ["start", "_old_parse", "total_a", "total_b"]
 
 
 def test_cycles_relative_and_consistent(client, pid):

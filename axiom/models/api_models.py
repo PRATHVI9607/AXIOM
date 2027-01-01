@@ -117,6 +117,37 @@ class AnalyzeFileRequest(BaseModel):
     force_reembed: bool = False
 
 
+class AnalyzeSaveRequest(BaseModel):
+    project_id: str
+    file_path: str
+    version: int = Field(ge=0)  # the editor's document version, echoed back
+
+
+class SavedFunction(BaseModel):
+    id: str
+    label: str
+    start_line: int
+    end_line: int
+    risk_score: float
+    signals: list[str]
+    affected: int  # functions in the blast radius; 0 when not computed (not edited)
+    callers: list[str]  # the most at risk of them
+
+
+class RiskChange(BaseModel):
+    id: str
+    file_path: str
+    risk_score: float
+
+
+class AnalyzeSaveResponse(BaseModel):
+    version: int
+    graph_version: int
+    failed: bool  # the file did not read or parse: these are its previous functions
+    functions: list[SavedFunction]
+    risk_changes: list[RiskChange]  # functions of other files whose risk moved
+
+
 class AnalyzeFunctionRequest(BaseModel):
     project_id: str
     function_id: str
@@ -183,7 +214,7 @@ class GraphEdge(BaseModel):
     target: str
     type: str
     weight: float = 1.0
-    confidence: str = "exact"  # exact | import | guess
+    confidence: str = "exact"  # exact | import | flow | may | guess
 
 
 class GraphResponse(BaseModel):

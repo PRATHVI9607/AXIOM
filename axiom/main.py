@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -16,7 +17,7 @@ from axiom import __version__
 from axiom.api import analysis, auth, fs, graph, health, insights, patches, projects, search
 from axiom.api.deps import get_owned_project
 from axiom.core import database
-from axiom.core.config import configure_logging, get_settings
+from axiom.core.config import Settings, configure_logging, get_settings, warn_ignored_dotenv
 from axiom.core.security import (
     BindGuardMiddleware,
     authenticate_token,
@@ -26,11 +27,10 @@ from axiom.core.security import (
 from axiom.core.websocket import manager
 from axiom.services import graph_store
 
-_boot = get_settings()
-configure_logging(_boot.log_level)
 logger = logging.getLogger("axiom")
 
 WS_AUTH_TIMEOUT = 5.0
+GC_THRESHOLDS = (50_000, 10, 20)
 WS_UNAUTHORIZED, WS_FORBIDDEN, WS_NOT_FOUND = 4401, 4403, 4404
 WS_ROOT_DISALLOWED = 4430  # signed in and owner, but the project root is no longer allowed
 
@@ -49,6 +49,7 @@ class _ProbeAwareTrustedHost(TrustedHostMiddleware):
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Startup/shutdown hooks (PRD §7.7 startup sequence)."""
     settings = get_settings()
+    warn_ignored_dotenv()
     validate_startup(settings, settings.host)  # raises RuntimeError on unsafe config
     logger.info(
         "AXIOM v%s starting — embed=%s eBPF=%s air_gapped=%s auth=%s jwt=%s",
@@ -70,47 +71,49 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         from axiom.workers.analysis_worker import get_worker
 
         worker = get_worker()
+        # A build makes a million objects beside a graph that stays: at the default
+        # (700, 10, 10) each editor save walked that whole graph once or twice. Collection stays
+        # on, in larger steps.
+        thresholds = gc.get_threshold()
+        gc.set_threshold(*GC_THRESHOLDS)
         yield
+        gc.set_threshold(*thresholds)
         logger.info("AXIOM shutting down.")
         await worker.aclose()
         await database.engine.dispose()
 
 
-app = FastAPI(
-    title="AXIOM",
-    description="Semantic Runtime Code Intelligence Platform",
-    version=__version__,
-    lifespan=lifespan,
-)
+def create_app(settings: Settings) -> FastAPI:
+    """The application with the CORS origins and accepted hosts of `settings`."""
+    app = FastAPI(
+        title="AXIOM",
+        description="Semantic Runtime Code Intelligence Platform",
+        version=__version__,
+        lifespan=lifespan,
+    )
 
-# Auth uses bearer headers, not cookies, so credentials mode is not needed.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_boot.cors_origins,
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
-    expose_headers=["X-Total-Count", "X-Graph-Version"],
-)
+    # Auth uses bearer headers, not cookies, so credentials mode is not needed.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+        expose_headers=["X-Total-Count", "X-Graph-Version"],
+    )
 
-# Added last = outermost: bind check runs first, then Host validation (DNS rebinding).
-app.add_middleware(_ProbeAwareTrustedHost, allowed_hosts=_boot.host_list)
-app.add_middleware(BindGuardMiddleware)
+    # Added last = outermost: bind check runs first, then Host validation (DNS rebinding).
+    app.add_middleware(_ProbeAwareTrustedHost, allowed_hosts=settings.host_list)
+    app.add_middleware(BindGuardMiddleware)
 
-# ── REST routers ─────────────────────────────────────────
-app.include_router(health.router)  # /health, /ready, /metrics
-API = "/api/v1"
-app.include_router(auth.router, prefix=API)  # /api/v1/auth/*
-app.include_router(projects.router, prefix=API)  # /api/v1/projects/*
-app.include_router(analysis.router, prefix=API)  # /api/v1/analyze/*
-app.include_router(graph.router, prefix=API)  # /api/v1/graph/*
-app.include_router(patches.router, prefix=API)  # /api/v1/patches/*
-app.include_router(insights.router, prefix=API)  # /api/v1/insights/*
-app.include_router(search.router, prefix=API)  # /api/v1/search/*
-app.include_router(fs.router, prefix=API)  # /api/v1/fs/*
+    app.include_router(health.router)  # /health, /ready, /metrics
+    for module in (auth, projects, analysis, graph, patches, insights, search, fs):
+        app.include_router(module.router, prefix="/api/v1")
+    app.add_api_route("/", root)
+    app.add_api_websocket_route("/ws/{project_id}", websocket_endpoint)
+    return app
 
 
-@app.get("/")
 async def root() -> dict[str, str]:
     """Service banner."""
     return {"name": "AXIOM", "version": __version__, "docs": "/docs"}
@@ -154,7 +157,6 @@ async def _ws_authorize(websocket: WebSocket, project_id: str) -> bool:
     return True
 
 
-@app.websocket("/ws/{project_id}")
 async def websocket_endpoint(websocket: WebSocket, project_id: str) -> None:
     """Real-time channel: first-frame auth (no URL token: it leaks into logs), ownership, ping."""
     await websocket.accept()
@@ -182,3 +184,8 @@ async def websocket_endpoint(websocket: WebSocket, project_id: str) -> None:
         logger.debug("WS %s ended: %s", project_id, exc)
     finally:
         await manager.disconnect(project_id, websocket)
+
+
+_boot = get_settings()
+configure_logging(_boot.log_level)
+app = create_app(_boot)

@@ -18,7 +18,7 @@ The extension starts `axiom serve` on 127.0.0.1 for you (`axiom.autoStartBackend
 - Blast radius: which callers break if a function fails
 - Quick fixes for Python: preview an AXIOM patch as a diff, apply it if verified (see below)
 - Dead-code hints and tests affected by your changes
-- Re-analyzes files on save (needs a running backend; never starts one)
+- On save, shows the file's updated risk and what each edited function can break (needs a running backend; never starts one)
 
 ## Commands
 | Command | What it does |

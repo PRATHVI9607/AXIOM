@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
@@ -34,10 +35,10 @@ from axiom.models.api_models import (
     TracerStatus,
 )
 from axiom.models.db_models import HealthHistory, Project
-from axiom.services import graph_store, insight_cache
+from axiom.services import gnn_service, graph_store, insight_cache
 from axiom.services.ebpf_service import get_tracer
 from axiom.services.gnn_service import GraphNode as Function
-from axiom.services.gnn_service import IntentGraph, prod_nodes
+from axiom.services.gnn_service import IntentGraph, Use, prod_nodes
 from axiom.services.graph_view import (
     file_findings,
     matching,
@@ -84,13 +85,22 @@ def _edges(graph: IntentGraph, ids: set[str], wanted: set[str]) -> list[GraphEdg
             weight=e.weight,
             confidence=e.confidence,
         )
-        for e in graph.edges
+        for e in graph.edges_for(Use.VIEW)
         if e.type.upper() in wanted and e.source in ids and e.target in ids
     ]
 
 
-def _types(edge_types: str) -> set[str]:
-    return {t.strip().upper() for t in edge_types.split(",") if t.strip()}
+def _edge_types(
+    edge_types: str = Query("CALLS,REF", max_length=200, description="Comma-separated edge types"),
+) -> set[str]:
+    """The requested edge types, upper-cased; an unknown one is a 422."""
+    wanted = {t.strip().upper() for t in edge_types.split(",") if t.strip()}
+    if unknown := sorted(wanted - set(gnn_service.EDGE_TYPES)):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Unknown edge types: {', '.join(unknown)}. Known: {', '.join(gnn_service.EDGE_TYPES)}",
+        )
+    return wanted
 
 
 def _utc(dt: datetime) -> datetime:
@@ -99,10 +109,12 @@ def _utc(dt: datetime) -> datetime:
 
 
 def downsample(rows: list[HealthHistory], limit: int = MAX_HISTORY_POINTS) -> list[HealthHistory]:
-    """Evenly thin ``rows`` to at most ``limit`` points, always keeping the first and last."""
+    """Evenly thin ``rows`` to at most ``limit`` points, always keeping the last (and first)."""
     n = len(rows)
     if n <= limit:
         return rows
+    if limit < 2:
+        return rows[n - max(limit, 0) :]
     return [rows[round(i * (n - 1) / (limit - 1))] for i in range(limit)]
 
 
@@ -121,8 +133,8 @@ async def get_graph(
     risk_max: float = Query(1.0, ge=0.0, le=1.0),
     q: str = Query("", max_length=200),
     include_tests: bool = Query(False, description="Also list test/fixture functions"),
-    edge_types: str = Query("CALLS,REF", max_length=200, description="Comma-separated edge types"),
     project: Project = Depends(get_owned_project),
+    wanted: set[str] = Depends(_edge_types),
 ) -> GraphResponse:
     """Return one page of the intent graph, riskiest first. Edges only join nodes on the page."""
     graph = await _graph_or_404(project.id)
@@ -136,7 +148,7 @@ async def get_graph(
         page_nodes = matched[start : start + page_size]
         return GraphResponse(
             nodes=[_node(n) for n in page_nodes],
-            edges=_edges(graph, {n.id for n in page_nodes}, _types(edge_types)),
+            edges=_edges(graph, {n.id for n in page_nodes}, wanted),
             total_nodes=len(matched),
             page=page,
             page_size=page_size,
@@ -222,8 +234,8 @@ async def get_subgraph(
     min_risk: float = Query(0.0, ge=0.0, le=1.0),
     q: str = Query("", max_length=200),
     include_tests: bool = Query(False),
-    edge_types: str = Query("CALLS,REF", max_length=200),
     project: Project = Depends(get_owned_project),
+    wanted: set[str] = Depends(_edge_types),
 ) -> GraphResponse:
     """The riskiest matching functions plus their neighbourhoods, never the whole graph."""
     graph = await _graph_or_404(project.id)
@@ -232,7 +244,6 @@ async def get_subgraph(
         matched = sorted(
             matching(graph, q=q, min_risk=min_risk, include_tests=include_tests), key=risk_order
         )
-        wanted = _types(edge_types)
         nodes = neighbourhood(
             graph, matched[:seeds], focus=focus, include=include, wanted=wanted, limit=limit
         )
@@ -251,7 +262,8 @@ async def get_subgraph(
 
 @router.get("/{project_id}/health", response_model=HealthScoreResponse)
 async def graph_health(
-    project: Project = Depends(get_owned_project), db: AsyncSession = Depends(get_db)
+    project: Project = Depends(get_owned_project),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HealthScoreResponse:
     """Codebase health, risk buckets, 7/30-day score deltas and the last 30 days of history."""
     graph = await _graph_or_404(project.id)
@@ -303,7 +315,8 @@ async def graph_health(
 
 @router.get("/{project_id}/overview", response_model=OverviewResponse)
 async def overview(
-    project: Project = Depends(get_owned_project), db: AsyncSession = Depends(get_db)
+    project: Project = Depends(get_owned_project),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> OverviewResponse:
     """Everything the dashboard's first screen needs, in one request.
 
@@ -336,8 +349,14 @@ async def overview(
     )
 
 
+def _is_number(value: Any) -> bool:
+    """True for a finite int or float. Features also come from the tracer and stored snapshots."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def _count(value: Any) -> int | None:
-    return int(value) if isinstance(value, (int, float)) else None
+    """`value` as an integer; None unless it is a finite number."""
+    return int(value) if _is_number(value) else None
 
 
 @router.get("/{project_id}/runtime", response_model=RuntimeResponse)
@@ -364,12 +383,12 @@ async def runtime_info(
             function_id=n.id,
             label=n.label,
             file_path=n.file_path,
-            syscall_count=int(n.features["syscall_count"]),
+            syscall_count=_count(n.features["syscall_count"]) or 0,
             categories={k: int(v) for k, v in _float_map(n.features.get("syscall_hist")).items()},
-            file_access_count=int(n.features.get("file_access_count", 0)),
-            net_connect_count=int(n.features.get("net_connect_count", 0)),
-            spawn_count=int(n.features.get("spawn_count", 0)),
-            priv_esc_count=int(n.features.get("priv_esc_count", 0)),
+            file_access_count=_count(n.features.get("file_access_count")) or 0,
+            net_connect_count=_count(n.features.get("net_connect_count")) or 0,
+            spawn_count=_count(n.features.get("spawn_count")) or 0,
+            priv_esc_count=_count(n.features.get("priv_esc_count")) or 0,
             top_paths=[str(p) for p in n.features.get("top_paths") or []] if user.is_admin else [],
         )
         for n in nodes
@@ -383,7 +402,7 @@ def _float_map(raw: Any) -> dict[str, float]:
     """Numeric entries of a feature dict ({} when absent or not a dict)."""
     if not isinstance(raw, dict):
         return {}
-    return {str(k): float(v) for k, v in raw.items() if isinstance(v, (int, float))}
+    return {str(k): float(v) for k, v in raw.items() if _is_number(v)}
 
 
 def _str_map(raw: Any) -> dict[str, str]:
@@ -449,7 +468,7 @@ async def function_detail(
         )
 
     def neighbours() -> tuple[list[FunctionRef], list[FunctionRef]]:
-        calls = graph.call_edges(include_guessed=False)
+        calls = graph.call_edges(Use.BLAST, include_guessed=False)
         return (
             [r for e in calls if e.target == function_id and (r := ref(e.source))],
             [r for e in calls if e.source == function_id and (r := ref(e.target))],

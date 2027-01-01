@@ -88,7 +88,7 @@ def test_class_bases_roundtrip_and_langs():
         "a.cpp": "class A : public B { void f(){} };",
     }
     want = {
-        "a.py": ["B", "C"],
+        "a.py": ["B", "m.C"],  # Python keeps the module: it decides which C
         "a.java": ["B", "C"],
         "a.ts": ["B", "C"],
         "a.rs": ["T"],
@@ -144,15 +144,16 @@ def test_super_call_and_cycle_and_diamond():
     assert edges(build({"d.py": dia})[0]) == {("run", "h")}
 
 
+@pytest.mark.timed
 def test_build_graph_10k_fast():
     fns = [
         fn(f"f{i}", f"def f{i}(a):\n    return g{i % 50}(a)", calls=[f"g{i % 50}"])
         for i in range(10000)
     ]
     fns[0].source_text = "def f0(a):\n    os.system(a)"
-    t = time.perf_counter()
+    t = time.process_time()
     get_gnn().build_graph(fns)
-    assert time.perf_counter() - t < 3.0  # ~0.5 s locally; slack for CI + coverage tracing
+    assert time.process_time() - t < 3.0  # CPU time: about 1 s, whatever else runs
 
 
 @pytest.mark.parametrize(
@@ -441,6 +442,7 @@ def test_route_decorator_taints_params() -> None:
     assert got == {"file_inclusion": "tainted"}
 
 
+@pytest.mark.timed
 def test_assign_regex_not_quadratic() -> None:
     import time
 

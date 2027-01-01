@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from axiom.services.gnn_service import GraphNode, IntentGraph, prod_nodes
+from axiom.services.gnn_service import GraphNode, IntentGraph, Use, prod_nodes
 
 NEIGHBOURS_PER_SEED = 4
 
@@ -74,7 +74,7 @@ def neighbourhood(
     few neighbours each. Unknown ids (from before a re-analysis) are ignored.
     """
     adjacent: dict[str, set[str]] = defaultdict(set)
-    for e in graph.edges:
+    for e in graph.edges_for(Use.VIEW):
         if e.type.upper() in wanted and e.source != e.target:
             adjacent[e.source].add(e.target)
             adjacent[e.target].add(e.source)

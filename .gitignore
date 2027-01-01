@@ -44,3 +44,4 @@ workspace/
 # scratch output (vendored PDF build deps, generated files)
 /tmp/
 /output/
+coverage.json

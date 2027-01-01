@@ -39,7 +39,7 @@ flowchart LR
         direction TB
         AST["1 · AST Parser<br/><i>ast_service.py</i><br/>tree-sitter"]
         EMB["2 · Semantic Embedder<br/><i>embed_service.py</i><br/>Ollama · OpenAI · hash fallback"]
-        GNN["3 · Intent Graph + Risk<br/><i>gnn_service.py</i><br/>call graph · signal scoring"]
+        GRAPH["3 · Intent Graph + Risk<br/><i>gnn_service.py</i><br/>call graph · signal scoring"]
         PRED["4 · Failure Predictor<br/><i>predict_service.py</i><br/>damped max-product over callers"]
         PATCH["5 · Patch Generator<br/><i>patch_service.py</i><br/>7 regex rules + verify"]
         EBC["eBPF Client<br/><i>ebpf_service.py</i><br/>pulls events over TCP"]
@@ -79,7 +79,7 @@ flowchart LR
     ORCH --> EBC
     EBC -- "TCP JSON" --> DAEMON
     BPF -- "perf buffer" --> DAEMON
-    ORCH --> GNN
+    ORCH --> GRAPH
     ORCH -- "persist snapshot" --> SNAP
     ORCH --> PRED
     ORCH -- "broadcast" --> WS
@@ -95,7 +95,7 @@ flowchart LR
     class VSC,DASH,CLI,GHA client
     class AUTH,ROUTES,HEALTH,WS api
     class ORCH worker
-    class AST,EMB,GNN,PRED,PATCH,EBC ml
+    class AST,EMB,GRAPH,PRED,PATCH,EBC ml
     class DAEMON,BPF kernel
     class PG,CHROMA,SNAP store
 
@@ -314,7 +314,7 @@ The file name is historical. It holds the graph (`IntentGraph`, `build_graph`) a
 
 **Graph construction.** Nodes are functions. A weighted `CALLS` edge goes from caller to callee when the call resolves by name (receiver-aware; ambiguous names are capped). The build is O(V+E).
 
-**Edge types.** `GraphEdge.type` is one of `CALLS` (default), `TOUCHES_SAME_FILE`, `SHARES_SYSCALL_PATTERN` and `DATA_FLOWS_TO`. Blast radius, dead code, cycles, hotspots, articulation points, modules, impact, fan-in/out, the graph index and the GNN features read only `CALLS` edges (`IntentGraph.call_edges()`); the other types are relations for exploration and never change a risk score. Snapshots store the type per edge; older snapshots without it load as `CALLS`. `GET /api/v1/graph/{id}?edge_types=CALLS,DATA_FLOWS_TO` chooses which types the edge list returns (default `CALLS`).
+**Edge types.** `GraphEdge.type` is one of `CALLS`, `REF` (a function passed around by name), `TOUCHES_SAME_FILE`, `SHARES_SYSCALL_PATTERN` and `DATA_FLOWS_TO`. Blast radius, dead code, cycles, hotspots, articulation points, modules, impact, fan-in/out and the graph index read only call edges (`IntentGraph.call_edges()`); the other types are relations for exploration and never change a risk score. Snapshots store the type per edge; older snapshots without it load as `CALLS`. `GET /api/v1/graph/{id}?edge_types=CALLS,DATA_FLOWS_TO` chooses which types the edge list returns (default `CALLS,REF`); an unknown type is a 422.
 
 | Setting | Effect |
 |---|---|
@@ -541,7 +541,7 @@ These matter when you judge the results.
 | Entry points | [axiom/main.py](axiom/main.py), [axiom/cli.py](axiom/cli.py) |
 | API routers | [axiom/api/](axiom/api/) — `auth`, `projects`, `analysis`, `graph`, `patches`, `health` |
 | Core | [axiom/core/](axiom/core/) — `config`, `database`, `security`, `websocket` |
-| AI/ML services | [axiom/services/](axiom/services/) — `ast_service`, `embed_service`, `vector_store`, `gnn_service` (graph + scoring), `predict_service`, `patch_service`, `ebpf_service` |
+| Analysis services | [axiom/services/](axiom/services/) — `ast_service`, `embed_service`, `vector_store`, `gnn_service` (graph + scoring), `predict_service`, `patch_service`, `ebpf_service` |
 | Workers | [axiom/workers/analysis_worker.py](axiom/workers/analysis_worker.py), [axiom/workers/ebpf_worker.py](axiom/workers/ebpf_worker.py) |
 | Kernel probe | [syscall_tracer.bpf.c](axiom/ebpf/syscall_tracer.bpf.c) |
 | Models | [axiom/models/](axiom/models/) — `db_models`, `api_models` |

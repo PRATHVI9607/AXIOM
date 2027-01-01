@@ -36,6 +36,8 @@ jobs:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # eval_all dates undated results by their last commit
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -45,7 +47,15 @@ jobs:
       - name: Test
         env:
           AXIOM_EBPF_ENABLED: "false"
-        run: pytest --cov=axiom --cov-fail-under=80 -m "not slow"
+        run: |
+          pytest --cov=axiom --cov-report=json --cov-fail-under=91 -m "not slow"
+          python scripts/coverage_gate.py coverage.json
+      - name: Random order (no test may depend on another)
+        if: matrix.python-version == '3.13'
+        env:
+          AXIOM_EBPF_ENABLED: "false"
+          AXIOM_TEST_SEED: ${{ github.run_id }}
+        run: pytest -m "not slow"
       - name: End-to-end (real uvicorn subprocess)
         if: matrix.python-version == '3.12'
         run: pytest tests/e2e -m e2e
@@ -78,6 +88,10 @@ jobs:
           AXIOM_TEST_DATABASE_URL: postgresql+asyncpg://axiom:pw@127.0.0.1:5432/axiom_test
           AXIOM_TEST_POSTGRES_URL: postgresql+asyncpg://axiom:pw@127.0.0.1:5432/axiom_test
         run: pytest tests/integration -m "not slow"
+      - name: Several real workers on one database
+        env:
+          AXIOM_TEST_POSTGRES_URL: postgresql+asyncpg://axiom:pw@127.0.0.1:5432/axiom_test
+        run: pytest tests/e2e/test_deployment_e2e.py -m e2e
 
   callgraph:
     runs-on: ubuntu-latest

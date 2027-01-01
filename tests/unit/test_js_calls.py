@@ -3,15 +3,9 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
-import pytest
-
 from axiom.cli import load_project
-from axiom.core.config import get_settings
-from axiom.facts.build import build_store, graph_edges
-from axiom.services import ts_provider
 
 
 def graph(root: Path, files: dict[str, str], **kw: object) -> set[tuple[str, str, str]]:
@@ -138,65 +132,3 @@ def test_module_level_change_invalidates_the_resolve_cache(tmp_path: Path) -> No
     assert pairs(graph(tmp_path, files, use_cache=True)) == {("b.js:run", "a.js:one")}
     files["a.js"] = files["a.js"].replace("pick = one", "pick = two")
     assert pairs(graph(tmp_path, files, use_cache=True)) == {("b.js:run", "a.js:two")}
-
-
-def typescript_dir() -> Path | None:
-    for base in (Path.home() / ".cache/axiom-eval/js/ky", Path(__file__).parents[2] / "dashboard"):
-        if (found := base / "node_modules" / "typescript").is_dir():
-            return found
-    return None
-
-
-@pytest.mark.skipif(not (shutil.which("node") and typescript_dir()), reason="needs typescript")
-def test_boosted_tier_replaces_a_name_guess(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    files = {
-        "a.ts": "export class A { go() {} }\nexport function make(): A { return new A() }\n",
-        "b.ts": "import {make} from './a'\nexport function run() { make().go() }\n",
-    }
-    monkeypatch.setenv("AXIOM_TYPESCRIPT", str(typescript_dir()))
-    get_settings.cache_clear()
-    try:
-        assert ("b.ts:run", "a.ts:A.go", "exact") in graph(tmp_path, files, use_cache=True)
-        functions, built = load_project(tmp_path)
-        store = build_store(functions, built)
-        boosted = [f for f in store.by_kind("calls") if f.tier == "boosted"]
-        assert boosted and {f.provider for f in boosted} == {"typescript"}
-        assert {(e.source, e.target) for e in graph_edges(store)} == {
-            (e.source, e.target) for e in built.edges
-        }
-        monkeypatch.setattr(ts_provider, "_run", lambda *a: pytest.fail("cache missed"))
-        assert ("b.ts:run", "a.ts:A.go", "exact") in graph(tmp_path, {}, use_cache=True)
-    finally:
-        get_settings.cache_clear()
-
-
-@pytest.mark.skipif(not (shutil.which("node") and typescript_dir()), reason="needs typescript")
-def test_compiler_never_names_a_getter_or_a_reassignable_binding(tmp_path: Path) -> None:
-    (tmp_path / "a.ts").write_text(
-        "export class C { get text(): () => void { return () => {} } }\n"
-        "let set: () => void = () => {}\nexport function later(f: () => void) { set = f }\n"
-        "export function run() { new C().text(); set() }\n"
-    )
-    found = ts_provider.resolve_calls([str(tmp_path / "a.ts")], typescript_dir())
-    assert [c for c in found[str(tmp_path / "a.ts")] if c[1] in ("text", "set")] == []
-
-
-def test_provider_is_off_by_default_and_when_missing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    assert ts_provider.package(str(tmp_path)) is None
-    monkeypatch.setenv("AXIOM_TYPESCRIPT", "project")
-    get_settings.cache_clear()
-    try:
-        assert ts_provider.package(str(tmp_path)) is None
-    finally:
-        get_settings.cache_clear()
-
-
-def test_a_broken_compiler_leaves_the_base_tier(tmp_path: Path) -> None:
-    (tmp_path / "ts").mkdir()
-    (tmp_path / "ts" / "package.json").write_text("{}")
-    (tmp_path / "a.js").write_text("function a() {}\n")
-    assert ts_provider.resolve_calls([str(tmp_path / "a.js")], tmp_path / "ts") == {}

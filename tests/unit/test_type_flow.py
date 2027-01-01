@@ -8,8 +8,7 @@ from pathlib import Path
 import pytest
 
 from axiom.cli import load_project
-from axiom.services.ast_service import ParsedFunction
-from axiom.services.gnn_service import _is_stub
+from axiom.services.ast_service import ParsedFunction, is_stub
 
 
 def _edges(root: Path, files: dict[str, str]) -> dict[tuple[str, str], tuple[str, str]]:
@@ -131,11 +130,11 @@ def use_method_reference():
     [
         ("use_decorated", "Group.command", "CALLS"),
         ("use_passthrough", "plain", "CALLS"),
-        ("use_property", "Result.output", "REF"),
+        ("use_property", "Result.output", "CALLS"),
         ("use_module_var", "Group.command", "CALLS"),
         ("use_method_less_class", "Base.hook", "CALLS"),
         ("Owner.go", "Base.hook", "CALLS"),
-        ("use_method_reference", "Base.hook", "REF"),
+        ("use_method_reference", "Base.hook", "CALLS"),  # `sorted` runs its key
     ],
 )
 def test_typed_receivers_are_linked(tmp_path: Path, caller: str, callee: str, kind: str) -> None:
@@ -251,7 +250,8 @@ def test_a_constructed_receiver_or_a_working_body_reaches_no_override(tmp_path: 
     assert ("local", "Disk.save") not in edges
     assert ("direct", "Disk.save") not in edges
     assert ("shutdown", "Conn.close") in edges
-    assert ("shutdown", "Pooled.close") not in edges  # `except: pass` is not an abstract body
+    # `except: pass` is no abstract body: the override is possible, not proven
+    assert edges[("shutdown", "Pooled.close")] == ("CALLS", "may")
 
 
 def test_abstract_calls_reach_overrides_and_context_managers_are_called(tmp_path: Path) -> None:
@@ -405,4 +405,177 @@ def test_only_the_first_body_statement_makes_a_method_abstract(source: str, stub
         start_line=1,
         end_line=source.count("\n") + 1,
     )
-    assert _is_stub(f) is stub
+    assert is_stub(f) is stub
+
+
+# `T` and `U` share every name, so only the type of the receiver tells them apart.
+TWINS = """\
+import textwrap
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from typing import Optional
+
+import library
+
+
+class T:
+    size = 1
+
+    def __call__(self):
+        return print(1)
+
+    def go(self):
+        return print(1)
+
+    @property
+    def eta(self):
+        return print(1)
+
+    def __iter__(self):
+        return iter([1])
+
+    def __len__(self):
+        return print(1)
+
+    def __getitem__(self, key):
+        return print(1)
+
+    def __contains__(self, key):
+        return print(1)
+
+    def __add__(self, other):
+        return print(1)
+
+
+class U:
+    def __call__(self):
+        return print(2)
+
+    def go(self):
+        return print(2)
+
+    def __iter__(self):
+        return iter([2])
+
+    def __len__(self):
+        return print(2)
+
+
+def make(x) -> T:
+    return x
+
+
+def many() -> list[T]:
+    return []
+
+
+def each() -> Iterator[T]:
+    yield T()
+
+
+@contextmanager
+def opened() -> Iterator[T]:
+    yield T()
+
+
+"""
+
+
+@pytest.mark.parametrize(
+    ("code", "callee"),
+    [
+        # an object that is called
+        ("def run(t: T):\n    return t()\n", "T.__call__"),
+        ("def run(x):\n    t = make(x)\n    return t()\n", "T.__call__"),
+        ("class run:\n    t: T\n\n    def go(self):\n        return self.t()\n", "T.__call__"),
+        (
+            "class run:\n    def __init__(self, x):\n        self.t: T = x\n\n"
+            "    def go(self):\n        return self.t()\n",
+            "T.__call__",
+        ),
+        # what a container holds
+        ("def run(ts: list[T]):\n    for t in ts:\n        t.go()\n", "T.go"),
+        ("def run(ts: Sequence[T] | None):\n    return [t.go() for t in ts or []]\n", "T.go"),
+        ("def run(ts: 'tuple[T, ...]'):\n    return ts[0].go()\n", "T.go"),
+        ("def run(ts: list[T]):\n    for i, t in enumerate(ts):\n        t.go()\n", "T.go"),
+        ("def run(ts: dict[str, T]):\n    for k, t in ts.items():\n        t.go()\n", "T.go"),
+        ("def run(ts: dict[str, T]):\n    for t in ts.values():\n        t.go()\n", "T.go"),
+        ("def run(ts: dict[str, T]):\n    ts['a'].go()\n", "T.go"),
+        ("def run(ts: dict[str, T]):\n    ts.get('a').go()\n", "T.go"),
+        ("def run():\n    for t in many()[1:]:\n        t.go()\n", "T.go"),
+        ("def run():\n    for t in sorted(many()):\n        t.go()\n", "T.go"),
+        ("def run():\n    for t in each():\n        t.go()\n", "T.go"),
+        ("def run():\n    with opened() as t:\n        t.go()\n", "T.go"),
+        ("def run():\n    ts = [T(), T()]\n    for t in ts:\n        t.go()\n", "T.go"),
+        ("def run(x):\n    ts = {k: make(k) for k in x}\n    ts['a'].go()\n", "T.go"),
+        ("class run:\n    ts: list[T]\n\n    def go(self):\n        self.ts.pop().go()\n", "T.go"),
+        # what runs without being named
+        ("def run(t: T):\n    return t.eta\n", "T.eta"),
+        ("def run(t: T):\n    for x in t:\n        print(x)\n", "T.__iter__"),
+        ("def run(t: T):\n    return dict(t)\n", "T.__iter__"),
+        ("def run(t: T):\n    return len(t)\n", "T.__len__"),
+        ("def run(t: T):\n    return t['a']\n", "T.__getitem__"),
+        ("def run(t: T):\n    return 1 in t\n", "T.__contains__"),
+        ("def run(t: T):\n    return t + 1\n", "T.__add__"),
+    ],
+)
+def test_the_type_of_the_receiver_decides(tmp_path: Path, code: str, callee: str) -> None:
+    edges = _edges(tmp_path, {"m.py": TWINS + code})
+    found = {(s, t): e for (s, t), e in edges.items() if s in ("run", "run.go")}
+    assert found.get(("run", callee)) or found.get(("run.go", callee)), found
+    kind, confidence = found.get(("run", callee)) or found[("run.go", callee)]
+    assert kind == "CALLS" and confidence in ("exact", "import", "flow")
+    assert not [t for _, t in found if t.startswith("U.")]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "def run(ts: list[int]):\n    for t in ts:\n        t.go()\n",
+        "def run(ts: tuple[T, int]):\n    for t in ts:\n        t.go()\n",  # not all are a T
+        "def run(ts):\n    for t in ts:\n        t.go()\n",
+        "def run(d: dict[T, int]):\n    for t in d.values():\n        t.go()\n",
+        "def run(t: T):\n    return t.size\n",
+        "def run(len, t: T):\n    return len(t)\n",  # a parameter, not the builtin
+        "class run:\n    t: int\n\n    def go(self):\n        return self.t()\n",
+    ],
+)
+def test_an_unknown_receiver_proves_nothing(tmp_path: Path, code: str) -> None:
+    edges = _edges(tmp_path, {"m.py": TWINS + code})
+    sure = {t for (s, t), (_, c) in edges.items() if s in ("run", "run.go") and c != "guess"}
+    assert not sure
+
+
+def test_a_project_class_named_like_a_container_is_that_class(tmp_path: Path) -> None:
+    src = (
+        "class T:\n    def go(self):\n        return print(1)\n\n\n"
+        "class Collection:\n    def go(self):\n        return print(2)\n\n\n"
+        "def run(c: Collection[T]):\n    c.go()\n"
+    )
+    edges = _edges(tmp_path, {"m.py": src})
+    assert {t for s, t in edges if s == "run"} == {"Collection.go"}
+
+
+def test_a_library_may_call_back_what_it_is_given(tmp_path: Path) -> None:
+    src = TWINS + (
+        "class Wrapper(textwrap.TextWrapper):\n    def _split(self, c):\n        return print(c)\n"
+        "\n\ndef inherited():\n    return Wrapper().fill('x')\n"
+        "\n\ndef handed(t: T):\n    library.visit(t)\n"
+        "\n\ndef stored(t: T, out: list[T]):\n    out.append(t)\n"
+    )
+    edges = _edges(tmp_path, {"m.py": src})
+    assert edges[("inherited", "Wrapper._split")] == ("CALLS", "may")
+    assert edges[("handed", "T.go")] == ("CALLS", "may")
+    assert not [t for s, t in edges if s == "stored"]  # a list calls nothing
+
+
+def test_every_definition_of_a_redefined_name_may_run(tmp_path: Path) -> None:
+    src = (
+        "def run(x):\n    if x:\n        def one(v):\n            return print(1)\n"
+        "    else:\n        def one(v):\n            return print(2)\n    return one(x)\n"
+    )
+    (tmp_path / "m.py").write_text(src, encoding="utf-8")
+    functions, graph = load_project(tmp_path)
+    run = next(f.id for f in functions if f.function_name == "run")
+    ends = {e.target for e in graph.edges if e.source == run and e.confidence == "may"}
+    assert ends == {f.id for f in functions if f.function_name == "one"} and len(ends) == 2

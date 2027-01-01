@@ -19,41 +19,9 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
-# Security-sensitive settings come only from the real process environment: a cloned repo's
-# `.env` in the cwd must not be able to open the API (bind, auth, hosts, roots, JWT keys).
-_ENV_ONLY = frozenset(
-    {
-        "host",
-        "allow_insecure",
-        "allowed_hosts",
-        "allowed_roots",
-        "typescript",  # "project" runs the analysed repo's code
-        "axiom_typescript",
-        "auth_required",
-        "jwt_private_key",
-        "jwt_public_key",
-        "jwt_private_key_path",
-        "jwt_public_key_path",
-        "axiom_host",
-        "axiom_allow_insecure",
-        "axiom_allowed_hosts",
-        "axiom_allowed_roots",
-        "axiom_auth_required",
-        "axiom_jwt_private_key",
-        "axiom_jwt_public_key",
-        "axiom_jwt_private_key_path",
-        "axiom_jwt_public_key_path",
-        # Locates the tracer token file, so a repo `.env` must not redirect it.
-        "xdg_data_home",
-        # Who the API talks to as its tracer, and the secret: a `.env` must pick neither.
-        "ebpf_tracer_host",
-        "ebpf_tracer_port",
-        "ebpf_token",
-        "axiom_ebpf_tracer_host",
-        "axiom_ebpf_tracer_port",
-        "axiom_ebpf_token",
-    }
-)
+# A `.env` in the working directory may belong to a cloned repository, so it is untrusted: it sets
+# only the fields named here. Everything else comes from the real process environment.
+_DOTENV_FIELDS = frozenset({"port", "log_level"})
 
 
 class Settings(BaseSettings):
@@ -75,17 +43,16 @@ class Settings(BaseSettings):
         dotenv_settings: PydanticBaseSettingsSource,
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[Any, ...]:
-        """Default source order, but the dotenv source never supplies security-sensitive keys."""
+        """Default source order, but dotenv supplies only `_DOTENV_FIELDS`."""
 
         def dotenv_safe() -> dict[str, Any]:
-            return {k: v for k, v in dotenv_settings().items() if k.lower() not in _ENV_ONLY}
+            allowed = {str(settings_cls.model_fields[f].alias).lower() for f in _DOTENV_FIELDS}
+            return {k: v for k, v in dotenv_settings().items() if k.lower() in allowed}
 
         return (init_settings, env_settings, dotenv_safe, file_secret_settings)
 
     # Optional analysis extensions, all off by default so scores stay byte-identical.
     cross_file_taint: bool = Field(default=False, alias="AXIOM_CROSS_FILE_TAINT")
-    # boosted JS/TS call graph: a `typescript` package directory, or "project" (trusted repos)
-    typescript: str = Field(default="", alias="AXIOM_TYPESCRIPT")
     llm_patches: bool = Field(default=False, alias="AXIOM_LLM_PATCHES")
     llm_patch_model: str = Field(default="qwen2.5-coder:7b", alias="AXIOM_LLM_PATCH_MODEL")
     property_checks: bool = Field(default=False, alias="AXIOM_PROPERTY_CHECKS")
@@ -131,10 +98,12 @@ class Settings(BaseSettings):
     # `{user}` expands to the user id (users.id), confining each user to their own subtree.
     allowed_roots: str = Field(default="", alias="AXIOM_ALLOWED_ROOTS")
 
-    # GitHub sign-up allowlists (comma-separated logins / orgs). Empty on a non-loopback
-    # server means no new sign-ups; existing users can still log in.
+    # GitHub sign-up allowlists (comma-separated logins / orgs). Both empty means no new
+    # sign-ups unless `open_signup`; existing and invited users can still log in.
     github_allowed_users: str = Field(default="", alias="AXIOM_GITHUB_ALLOWED_USERS")
     github_allowed_orgs: str = Field(default="", alias="AXIOM_GITHUB_ALLOWED_ORGS")
+    # Let anyone with a GitHub account sign up.
+    open_signup: bool = Field(default=False, alias="AXIOM_OPEN_SIGNUP")
     # Accepted Host headers (DNS-rebinding defence); the base_url host is always added.
     allowed_hosts: str = Field(default="localhost,127.0.0.1,[::1],::1", alias="AXIOM_ALLOWED_HOSTS")
 
@@ -299,6 +268,23 @@ class Settings(BaseSettings):
 
 # Settings of removed features: still accepted (unknown keys are ignored), but not silently.
 _REMOVED = {"AXIOM_GNN_WEIGHTS": "the GNN was removed (see eval/cve/README.md)"}
+
+
+def warn_ignored_dotenv() -> None:
+    """Name the settings that `./.env` tries to set but may not; their values are never logged."""
+    known = {(f.alias or name).upper(): name for name, f in Settings.model_fields.items()}
+    exported = {name.upper() for name in os.environ}
+    ignored = sorted(
+        key
+        for key in {k.upper() for k in dotenv_values(".env")}
+        if key in known and known[key] not in _DOTENV_FIELDS and key not in exported
+    )
+    if ignored:
+        logging.getLogger(__name__).warning(
+            "./.env may not set %s: ignored. If the file is yours, export it first: "
+            "set -a; . ./.env; set +a",
+            ", ".join(ignored),
+        )
 
 
 @lru_cache

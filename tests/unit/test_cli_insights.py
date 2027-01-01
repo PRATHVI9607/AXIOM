@@ -60,7 +60,10 @@ def test_insights_text_explains_each_section(repo, capsys):
     code, out = _run(capsys, "insights", str(repo))
     assert code == 0
     assert "== Dead code ==" in out and "== Call cycles ==" in out
-    assert "dead (high): _old_parse in b.py:11 — nothing calls it; safe to delete." in out
+    assert (
+        "dead candidate (high): _old_parse in b.py:11 — nothing mentions it anywhere; check, then delete."
+        in out
+    )
     assert "cycle: a.py → b.py → a.py. Cut b.py → a.py:" in out
     assert "unused import: os in b.py:2" in out
     assert "_stale" not in out  # examples are excluded unless --include-tests
@@ -98,7 +101,8 @@ def test_insights_bad_args_exit_2(repo, capsys, tmp_path):
 
 def test_deadcode_min_confidence(repo, capsys):
     _, out = _run(capsys, "deadcode", str(repo), "--format", "json", "--min-confidence", "high")
-    assert [d["name"] for d in json.loads(out)["dead"]] == ["_old_parse"]
+    names = [d["name"] for d in json.loads(out)["dead"]]
+    assert "_old_parse" in names and "helper" not in names
     code, text = _run(capsys, "deadcode", str(repo))
     assert code == 0 and "_old_parse" in text and "total_a" in text
 

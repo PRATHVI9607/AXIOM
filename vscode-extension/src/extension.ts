@@ -9,7 +9,7 @@ import { LiveSocket } from "./live";
 import { currentProjectId, setProjectId, withProject } from "./project";
 import { PatchFixes } from "./providers/PatchFixes";
 import { RiskDecorations } from "./providers/RiskDecorations";
-import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, impactWithFallback, insightsUrl, isInside, normalizePath, pytestCommand, runAllMessage, SOURCE_GLOB, workingTreeChanges, type Move, searchItems, searchTitle } from "./util";
+import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, impactWithFallback, insightsUrl, isInside, normalizePath, pytestCommand, runAllMessage, SaveOrder, SOURCE_GLOB, workingTreeChanges, type Move, searchItems, searchTitle } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
 const SUPPORTED = ["python", "javascript", "javascriptreact", "typescript", "typescriptreact", "go", "c", "cpp", "java", "rust"];
@@ -205,6 +205,31 @@ async function analyzePath(context: vscode.ExtensionContext, filePath: string, a
   }
 }
 
+const saveOrder = new SaveOrder();
+let saveFailureShown = false;
+
+/** Send a saved file and show what comes back, unless a newer save of it is already on the way. */
+async function analyzeSaved(context: vscode.ExtensionContext, filePath: string): Promise<void> {
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  if (!root || !isInside(filePath, root)) return;
+  const version = saveOrder.send(filePath);
+  try {
+    const { result } = await withProject(context, client, (pid) => client.analyzeSave(pid, filePath, version));
+    saveFailureShown = false;
+    if (!saveOrder.isLatest(filePath, result.version)) return;
+    if (result.failed) {
+      void vscode.window.setStatusBarMessage(`$(warning) AXIOM could not parse ${path.basename(filePath)}`, 3000);
+      return;
+    }
+    nodes = decorations.update(filePath, result);
+    void vscode.window.setStatusBarMessage(`$(check) AXIOM analyzed ${path.basename(filePath)}`, 3000);
+  } catch (e) {
+    // one message per outage, not one per save
+    if (!saveFailureShown) fail("AXIOM could not analyze the saved file", e);
+    saveFailureShown = true;
+  }
+}
+
 /** Deleted/renamed files: re-analyze old paths (backend drops their functions) and new paths; directories expand via the known file list. */
 function onFilesMoved(context: vscode.ExtensionContext, moves: Move[], schedule: (key: string, run: () => Promise<void>) => void): void {
   const known = decorations.knownFiles().map(resolveFile);
@@ -263,14 +288,23 @@ export function activate(context: vscode.ExtensionContext): void {
   decorations.register(context);
   const hasRisk = (doc: vscode.TextDocument, line: number) => vscode.languages.getDiagnostics(doc.uri).some((d) => d.range.start.line === line - 1 && d.message.startsWith("AXIOM risk "));
   new PatchFixes(context, client, functionAt, hasRisk).register();
+  // dead code is a whole-project pass on the server: let a run of saves end first
+  const idle = debounceByKey((_key: string) => void refreshDeadCode(context), 30_000);
   live = new LiveSocket(
     client,
-    () => (void refreshDecorations(context), void refreshStatus(context), void refreshDeadCode(context), void riskView.refresh()),
+    (fromSave) => {
+      void refreshStatus(context);
+      if (fromSave) return idle.call("dead"); // the save's reply updates the rest
+      void refreshDecorations(context);
+      void refreshDeadCode(context);
+      void riskView.refresh();
+    },
     (error) => void vscode.window.showWarningMessage(`AXIOM analysis failed: ${error}`),
     (message) => void vscode.window.showWarningMessage(message),
   );
   const saves = debounceByKey((_file: string, run: () => Promise<void>) => void run(), 500);
   const schedule = (key: string, run: () => Promise<void>) => saves.call(normalizePath(key), run);
+  const saved = debounceByKey((_file: string, fsPath: string) => void analyzeSaved(context, fsPath), 100);
   const watcher = vscode.workspace.createFileSystemWatcher(SOURCE_GLOB, true, true, false);
 
   const riskView = new RiskViewProvider(context, client, setNodes, (pid) => live.start(pid));
@@ -285,7 +319,7 @@ export function activate(context: vscode.ExtensionContext): void {
     watcher.onDidDelete((uri) => onFilesMoved(context, [{ from: uri.fsPath }], schedule)),
     vscode.workspace.onDidDeleteFiles((e) => onFilesMoved(context, e.files.map((u) => ({ from: u.fsPath })), schedule)),
     vscode.workspace.onDidRenameFiles((e) => onFilesMoved(context, e.files.map((f) => ({ from: f.oldUri.fsPath, to: f.newUri.fsPath })), schedule)),
-    { dispose: () => (live.stop(), saves.dispose()) },
+    { dispose: () => (live.stop(), saves.dispose(), saved.dispose(), idle.dispose()) },
     vscode.window.registerWebviewViewProvider(RiskViewProvider.viewType, riskView),
     vscode.window.onDidChangeActiveTextEditor((editor) => editor && decorations.applyToEditor(editor)),
     vscode.commands.registerCommand("axiom.scanWorkspace", () => {
@@ -323,8 +357,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("axiom.testsForChanges", () => testsForChanges(context)),
     vscode.commands.registerCommand("axiom.searchCode", () => searchCode(context)),
     vscode.workspace.onDidSaveTextDocument((doc) => {
-      setTimeout(() => void refreshDeadCode(context), 3000); // after the on-save analysis settles; health_update also refreshes
-      if (cfg().get<boolean>("autoAnalyzeOnSave", true) && SUPPORTED.includes(doc.languageId)) schedule(doc.fileName, () => analyzePath(context, doc.fileName, true));
+      if (cfg().get<boolean>("autoAnalyzeOnSave", true) && SUPPORTED.includes(doc.languageId)) saved.call(normalizePath(doc.fileName), doc.fileName);
     }),
   );
 

@@ -1,0 +1,232 @@
+"""Blast radius against injected faults: break a function, see which callers fail with it.
+
+Protocol: eval/blast/PROTOCOL.md. Usage:
+  python scripts/eval_blast.py REPO_DIR --python VENV_PYTHON --tests DIR [--name N] [--out F]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import subprocess
+import sys
+import tempfile
+from bisect import bisect_right
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from axiom.cli import is_test_path
+from axiom.services.ast_service import ParsedFunction, collect_source_files, get_parser
+from axiom.services.gnn_service import get_gnn
+from axiom.services.predict_service import get_predictor
+
+HERE = Path(__file__).resolve().parents[1] / "eval" / "blast"
+TARGETS, TESTS_PER_TARGET, SEED, JOBS = 60, 12, 20270101, 6
+TEST_TIMEOUT = 120
+
+
+def run_pytest(a: argparse.Namespace, out: Path, tests: list[str], target: str = "") -> Any:
+    """One pytest process with the plugin; its JSON, or None when it wrote none."""
+    env = {
+        **os.environ, "PYTHONPATH": str(HERE), "BLAST_ROOT": str(a.repo), "BLAST_OUT": str(out),
+        "BLAST_TARGET": target, "PYTHONDONTWRITEBYTECODE": "1", "HOME": str(out.parent),
+    }  # fmt: skip
+    cmd = [
+        str(a.python),
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        f"cache_dir={out.parent}",
+        "-p",
+        "no:randomly",
+    ]
+    cmd += ["-p", "fault_plugin", "--continue-on-collection-errors", *a.pytest_arg, *tests]
+    limit = TEST_TIMEOUT if target else 900
+    try:
+        done = subprocess.run(
+            cmd,
+            cwd=a.repo,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=limit,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    if not out.exists():
+        print((done.stdout + done.stderr)[-1500:], file=sys.stderr)
+        return None
+    return json.loads(out.read_text(encoding="utf-8"))
+
+
+class Names:
+    """Maps "<path>:<line>" of a code object to the innermost AXIOM function holding that line."""
+
+    def __init__(self, functions: list[ParsedFunction], root: Path) -> None:
+        self.at: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
+        for f in functions:
+            rel = os.path.relpath(f.file_path, root)
+            self.at[rel].append((f.decorator_line or f.start_line, f.end_line, f.id))
+        for rows in self.at.values():
+            rows.sort()
+
+    def __call__(self, name: str) -> str | None:
+        rel, _, line = name.rpartition(":")
+        rows, n = self.at.get(rel, []), int(line)
+        for start, end, fid in reversed(rows[: bisect_right(rows, (n, 1 << 60, ""))]):
+            if start <= n <= end:
+                return fid
+        return None
+
+
+def name_match(functions: list[ParsedFunction], target: ParsedFunction) -> set[str]:
+    """Baseline, what a text search gives: callers by bare name, followed transitively."""
+    callers: dict[str, list[ParsedFunction]] = defaultdict(list)
+    for f in functions:
+        for call in set(f.calls):
+            callers[call.rsplit(".", 1)[-1]].append(f)
+    seen, todo = {target.id}, [target]
+    while todo:
+        for f in callers[todo.pop().function_name]:
+            if f.id not in seen:
+                seen.add(f.id)
+                todo.append(f)
+    return seen - {target.id}
+
+
+def interval(rows: list[tuple[int, int]]) -> list[float]:
+    """Pooled ratio with a 95% bootstrap interval over targets (one target's callers correlate)."""
+    total = sum(n for _, n in rows)
+    if not total:
+        return []
+    rng = random.Random(SEED)
+    boot = []
+    for _ in range(2000):
+        pick = rng.choices(rows, k=len(rows))
+        if d := sum(n for _, n in pick):
+            boot.append(sum(k for k, _ in pick) / d)
+    boot.sort()
+    lo, hi = boot[int(0.025 * len(boot))], boot[int(0.975 * len(boot)) - 1]
+    return [round(x, 3) for x in (sum(k for k, _ in rows) / total, lo, hi)]
+
+
+def evaluate(a: argparse.Namespace) -> dict[str, Any]:
+    """Run the protocol on one repository."""
+    parser = get_parser()
+    functions: list[ParsedFunction] = []
+    for path in collect_source_files(str(a.repo)):
+        if path.endswith(".py"):
+            text = Path(path).read_text(encoding="utf-8", errors="replace")
+            functions += parser.parse_file(path, text)
+    graph = get_gnn().build_graph(functions, is_test=is_test_path)
+    by_id = {f.id: f for f in functions}
+    prod = {f.id for f in functions if not is_test_path(os.path.relpath(f.file_path, a.repo))}
+    names = Names(functions, a.repo)
+    with tempfile.TemporaryDirectory() as tmp:
+        ran = run_pytest(a, Path(tmp) / "record.json", [a.tests])
+        if not ran:
+            raise SystemExit("recording run failed")
+        by_code: dict[str, list[str]] = defaultdict(list)
+        for test, codes in ran.items():
+            for code in codes:
+                by_code[code].append(test)
+        # a code object is a target if it is the function itself, not a lambda or class body in it
+        starts = {
+            f"{os.path.relpath(f.file_path, a.repo)}:{f.decorator_line or f.start_line}": f.id
+            for f in functions
+            if f.id in prod
+        }
+        pool = sorted(code for code in by_code if code in starts)
+        rng = random.Random(SEED)
+        targets = rng.sample(pool, min(TARGETS, len(pool)))
+        chosen = {
+            t: sorted(rng.sample(sorted(by_code[t]), min(TESTS_PER_TARGET, len(by_code[t]))))
+            for t in targets
+        }
+
+        def fault(job: tuple[int, str]) -> Any:
+            i, target = job
+            return run_pytest(a, Path(tmp) / f"{i}.json", chosen[target], target)
+
+        with ThreadPoolExecutor(JOBS) as threads:
+            faults = list(threads.map(fault, enumerate(targets)))
+    rows = []
+    for target, got in zip(targets, faults, strict=True):
+        fid = starts[target]
+        if not got or not got["hits"]:
+            rows.append({"target": target, "skipped": "timeout" if not got else "not hit"})
+            continue
+        broke = ({names(c) for c in got["broke"]} & prod) - {fid}
+        ran_here = {names(c) for t in chosen[target] for c in ran[t]} & prod
+        found = get_predictor().predict_blast_radius(graph, fid, top_k=10**6)
+        ranked = [r["function_id"] for r in found if r["function_id"] in prod]
+        said = {
+            "axiom": set(ranked),
+            "axiom_top10": set(ranked[:10]),
+            "name_match": name_match(functions, by_id[fid]) & prod,
+        }
+        label = {
+            i: f"{os.path.relpath(by_id[i].file_path, a.repo)}:{by_id[i].qualified_name}"
+            for i in broke | (said["axiom"] & ran_here)
+        }
+        rows.append(
+            {
+                "target": f"{target} {by_id[fid].qualified_name}",
+                "broke": len(broke),
+                **{k: [len(v & broke), len(v & ran_here)] for k, v in said.items()},
+                "missed": sorted(label[i] for i in broke - said["axiom"]),
+                "extra": sorted(label[i] for i in (said["axiom"] & ran_here) - broke)[:20],
+            }
+        )
+    return {
+        "repo": a.name,
+        "functions": len(prod),
+        "tests": len(ran),
+        **summarise(rows),
+        "rows": rows,
+    }
+
+
+def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Recall and precision of each method over the targets that were measured."""
+    ok = [r for r in rows if "skipped" not in r]
+    out: dict[str, Any] = {
+        "targets": len(ok),
+        "skipped": len(rows) - len(ok),
+        "broken_callers": sum(r["broke"] for r in ok),
+    }
+    for m in ("axiom", "axiom_top10", "name_match"):
+        out[m] = {
+            "recall": interval([(r[m][0], r["broke"]) for r in ok]),
+            "precision": interval([(r[m][0], r[m][1]) for r in ok]),
+        }
+    return out
+
+
+def main() -> int:
+    """CLI entry point."""
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("repo", type=lambda p: Path(p).resolve())
+    ap.add_argument("--python", required=True, type=lambda p: Path(p).expanduser().absolute())
+    ap.add_argument("--tests", required=True)
+    ap.add_argument("--name", default="")
+    ap.add_argument("--pytest-arg", action="append", default=[], help="e.g. -n0 (no xdist)")
+    ap.add_argument("--out", type=Path)
+    a = ap.parse_args()
+    a.name = a.name or a.repo.name
+    result = evaluate(a)
+    if a.out:
+        a.out.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")
+    print(json.dumps({k: v for k, v in result.items() if k != "rows"}, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

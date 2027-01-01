@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
+import random
 import shutil
 import sqlite3
+import sys
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
@@ -128,6 +130,17 @@ def sql(query: str, *params: Any) -> list[tuple[Any, ...]]:
         con.close()
 
 
+_SINGLETONS = [
+    ("axiom.services.embed_service", "_embedder"),
+    ("axiom.services.ebpf_service", "_client"),
+    ("axiom.services.gnn_service", "_engine"),
+    ("axiom.services.patch_service", "_generator"),
+    ("axiom.services.predict_service", "_predictor"),
+    ("axiom.services.vector_store", "_store"),
+    ("axiom.workers.analysis_worker", "_worker"),
+]
+
+
 @pytest.fixture(autouse=True)
 def _isolate(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
@@ -135,7 +148,7 @@ def _isolate(
     """Fresh settings cache + empty tables + reset module-level state for every test."""
     from axiom.api import health
     from axiom.core.config import get_settings
-    from axiom.services import embed_service
+    from axiom.services import insight_cache
 
     # one embedding cache per test, never the developer's own
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("xdg")))
@@ -150,9 +163,11 @@ def _isolate(
         for t in _TABLES:
             sql(f"DELETE FROM {t}")
     health._ebpf_cache = (0.0, False)
-    # the embedder singleton keeps the settings of whichever test created it
-    monkeypatch.setattr(embed_service, "_embedder", None)
+    # singletons keep the settings and state of whichever test created them
+    for module, name in _SINGLETONS:
+        monkeypatch.setattr(f"{module}.{name}", None)
     yield
+    insight_cache._POOL.submit(int).result()  # its one thread may still serve this test
     get_settings.cache_clear()
 
 
@@ -232,11 +247,15 @@ class FakeWorker:
 @pytest.fixture
 def worker(monkeypatch: pytest.MonkeyPatch) -> FakeWorker:
     """Install a FakeWorker everywhere `get_worker` was imported."""
+    # a module first imported while the source is patched would keep the fake for good
+    import axiom.main  # noqa: F401
+
     w = FakeWorker()
     for mod in (
         "axiom.workers.analysis_worker",
         "axiom.api.graph",
         "axiom.api.analysis",
+        "axiom.api.insights",
         "axiom.api.projects",
         "axiom.api.search",
     ):
@@ -332,7 +351,20 @@ _SQLITE_ONLY = {"test_delete_cascades_on_sqlite", "test_migrations_upgrade_to_he
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Skip SQLite-only tests when running against Postgres."""
+    """Skip SQLite-only tests on Postgres; shuffle when AXIOM_TEST_SEED is set.
+
+    Modules are shuffled, then the tests in each, so module-scoped fixtures run once.
+    """
+    coverage = sys.modules.get("coverage")
+    if coverage is not None and coverage.Coverage.current() is not None:
+        for it in items:
+            if it.get_closest_marker("timed"):
+                it.add_marker(pytest.mark.skip(reason="timed: run without --cov"))
+    if seed := os.environ.get("AXIOM_TEST_SEED"):
+        rng = random.Random(seed)
+        order = {m: rng.random() for m in sorted({it.nodeid.split("::")[0] for it in items})}
+        rng.shuffle(items)
+        items.sort(key=lambda it: order[it.nodeid.split("::")[0]])
     if PG_URL:
         skip = pytest.mark.skip(reason="SQLite-only (see test_postgres_migrations.py)")
         for it in items:

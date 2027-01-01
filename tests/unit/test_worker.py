@@ -355,11 +355,16 @@ async def test_rule_change_reparses_unchanged_files(worker, tmp_path):
 
 async def test_a_server_analysis_never_disables_gc(worker, tmp_path, monkeypatch):
     """gc is process wide: pausing it here would stop collection for the whole API."""
-    paused: list[bool] = []
-    monkeypatch.setattr(gc, "disable", lambda: paused.append(True))
+    import traceback
+
+    paused: list[str] = []
+    monkeypatch.setattr(
+        gc, "disable", lambda: paused.append("".join(traceback.format_stack(limit=12)))
+    )
     path = write(tmp_path / "a.py", "def f():\n    pass\n")
     await worker.analyze_paths("gc", [path], root=str(tmp_path), full=True)
-    assert gc.isenabled() and not paused
+    assert gc.isenabled()
+    assert not paused, paused[0]
 
 
 async def _backfilled(worker):
@@ -417,3 +422,23 @@ async def test_hash_vectors_from_an_outage_are_replaced_once_the_provider_is_bac
     await _backfilled(worker)
     assert worker.store.indexed_ids("outage", worker.embedder.tag) == set(g.nodes)
     assert worker.store.indexed_ids("outage", "fallback") == set(g.nodes)
+
+
+def test_splitting_changed_paths_is_linear(tmp_path):
+    """The removed files were found with one set per path: 20k changed files took minutes."""
+    from axiom.workers.analysis_worker import split_existing
+
+    hashes = 0
+
+    class Counted(str):
+        __slots__ = ()
+
+        def __hash__(self):
+            nonlocal hashes
+            hashes += 1
+            return super().__hash__()
+
+    (tmp_path / "a.py").write_text("")
+    there, gone = Counted(tmp_path / "a.py"), [Counted(tmp_path / f"{i}.py") for i in range(300)]
+    assert split_existing([*gone[:150], there, *gone[150:]]) == ([there], gone)
+    assert hashes <= 2 * 301

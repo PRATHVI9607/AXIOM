@@ -8,6 +8,7 @@ import time
 from functools import partial
 
 import numpy as np
+import pytest
 
 from axiom.services import insights as ins
 from axiom.services.ast_service import ParsedFunction, function_id
@@ -56,6 +57,7 @@ def timed(label: str, fn, limit: float):  # type: ignore[no-untyped-def]
     return out
 
 
+@pytest.mark.timed
 def test_insights_perf_10k_functions_30k_edges():
     fns = synth()
     g = get_gnn().build_graph(fns)

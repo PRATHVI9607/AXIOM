@@ -2,6 +2,7 @@
 
 axiom serve [--host H] [--port P]   migrate the DB, then start the backend
 axiom migrate                       apply database migrations and exit
+axiom user add --email E | list     manage password logins (`/auth/local`)
 axiom check [PATH] [--base REF]     offline risk gate for CI / pre-commit (no server, no DB)
 axiom analyze PATH                  like check, but never fails the build
 axiom insights|deadcode|impact      dead code, cycles, hotspots, duplicates; tests for a change
@@ -17,6 +18,7 @@ import asyncio
 import bisect
 import fnmatch
 import functools
+import getpass
 import importlib.util
 import json
 import logging
@@ -29,7 +31,7 @@ import subprocess
 import sys
 import tempfile
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -39,6 +41,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from axiom import __version__
 
 if TYPE_CHECKING:
+    from alembic.config import Config
+
     from axiom.services.ast_service import Binding, ParsedFunction
 
 logger = logging.getLogger("axiom.cli")
@@ -47,13 +51,8 @@ EXIT_OK, EXIT_GATE, EXIT_ERROR = 0, 1, 2
 
 
 # --------------------------------------------------------------------------- migrations
-def run_migrations() -> None:
-    """Upgrade the database to head using the migrations packaged inside `axiom/`.
-
-    Raises RuntimeError with an actionable message on failure — there is deliberately no
-    create_all fallback, so a broken schema never goes unnoticed.
-    """
-    from alembic import command
+def _alembic_config() -> Config:
+    """Alembic configuration for the packaged migrations and the configured database."""
     from alembic.config import Config
 
     from axiom.core.config import get_settings
@@ -64,6 +63,21 @@ def run_migrations() -> None:
     cfg = Config()
     cfg.set_main_option("script_location", str(script_dir))
     cfg.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
+    return cfg
+
+
+def run_migrations() -> None:
+    """Upgrade the database to head using the migrations packaged inside `axiom/`.
+
+    Raises RuntimeError with an actionable message on failure — there is deliberately no
+    create_all fallback, so a broken schema never goes unnoticed.
+    """
+    from alembic import command
+
+    from axiom.core.config import warn_ignored_dotenv
+
+    warn_ignored_dotenv()  # a dropped DATABASE_URL would otherwise migrate the wrong database
+    cfg = _alembic_config()
     try:
         command.upgrade(cfg, "head")
     except Exception as exc:  # alembic/SQLAlchemy/driver errors are all fatal here
@@ -81,6 +95,107 @@ def cmd_migrate(_args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     print("Database is up to date.")
+    return EXIT_OK
+
+
+# --------------------------------------------------------------------------- user
+MIN_PASSWORD_LENGTH = 12
+
+
+def _read_password(from_stdin: bool) -> str:
+    """A new password from stdin or a confirmed prompt, never argv or env; ValueError if bad."""
+    if from_stdin:
+        password = sys.stdin.readline().rstrip("\r\n")
+    else:
+        try:
+            password = getpass.getpass("Password: ")
+            if getpass.getpass("Repeat password: ") != password:
+                raise ValueError("passwords do not match")
+        except (EOFError, KeyboardInterrupt) as exc:
+            raise ValueError("no password entered") from exc
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"password must be at least {MIN_PASSWORD_LENGTH} characters")
+    return password
+
+
+async def _user_add(args: argparse.Namespace, email: str, password_hash: str) -> None:
+    """Create the user, or replace their hash with --reset-password; ValueError if refused."""
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+
+    from axiom.core.database import AsyncSessionLocal
+    from axiom.models.db_models import User
+
+    async with AsyncSessionLocal() as db:
+        user = await db.scalar(select(User).where(User.email == email))
+        if args.reset_password:
+            if user is None:
+                raise ValueError(f"no user with email {email}")
+            user.password_hash = password_hash
+        elif user is not None:
+            raise ValueError(f"a user with email {user.email} already exists (--reset-password?)")
+        else:
+            db.add(
+                User(
+                    email=email,
+                    username=args.username or email.partition("@")[0],
+                    role=args.role or "developer",
+                    password_hash=password_hash,
+                )
+            )
+        try:
+            await db.commit()
+        except IntegrityError as exc:  # lost a creation race; str(exc) would print the hash
+            raise ValueError(f"a user with email {email} already exists") from exc
+
+
+async def _user_list() -> None:
+    """Print one line per user."""
+    from sqlalchemy import select
+
+    from axiom.core.database import AsyncSessionLocal
+    from axiom.models.db_models import User
+
+    async with AsyncSessionLocal() as db:
+        for user in await db.scalars(select(User).order_by(User.email)):
+            login = "password" if user.password_hash else "no password"
+            print(f"{user.email}\t{user.username}\t{user.role}\t{login}")
+
+
+def cmd_user(args: argparse.Namespace) -> int:
+    """`axiom user add|list` on the configured database (migrated first)."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from axiom.core.database import engine
+    from axiom.core.security import hash_password
+    from axiom.models.db_models import canonical_email
+
+    async def run(work: Coroutine[Any, Any, None]) -> None:
+        try:
+            await work
+        finally:
+            await engine.dispose()
+
+    try:
+        if args.user_command == "list":
+            run_migrations()
+            asyncio.run(run(_user_list()))
+            return EXIT_OK
+        email = canonical_email(args.email)
+        if "@" not in email:
+            raise ValueError(f"not an email address: {email!r}")
+        if args.reset_password and (args.username or args.role):
+            raise ValueError("--reset-password changes only the password")
+        password = _read_password(args.password_stdin)
+        run_migrations()
+        asyncio.run(run(_user_add(args, email, hash_password(password))))
+    except (RuntimeError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except SQLAlchemyError as exc:  # `orig` is the driver message, without the bound hash
+        print(f"error: database: {getattr(exc, 'orig', type(exc).__name__)}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"{'Password changed for' if args.reset_password else 'Created user'} {email}")
     return EXIT_OK
 
 
@@ -635,6 +750,19 @@ def _oversized(top: Path, base: str, edited: list[tuple[str, str]]) -> set[str]:
     return found
 
 
+def _uncommitted(top: Path) -> dict[str, str]:
+    """Work-tree files at `top` that differ from HEAD: repo path -> status (`??` untracked, with
+    `D` deleted, else edited). Untracked files count only when they are source."""
+    from axiom.services.ast_service import detect_language
+
+    status = _git(top, "status", "--porcelain", "-z", "--no-renames", "-uall", raw=True)
+    return {
+        entry[3:]: entry[:2]
+        for entry in status.split("\0")
+        if entry and (entry[:2] != "??" or detect_language(entry[3:]) is not None)
+    }
+
+
 def changed_hunks(
     root: Path,
     base: str,
@@ -642,14 +770,15 @@ def changed_hunks(
     unseen: Callable[[str], bool] | None = None,
     within: Path | None = None,
 ) -> Changes:
-    """What `base...HEAD` changed: file path -> changed 1-based inclusive line ranges.
+    """What `base...HEAD` plus the uncommitted edits changed: file path -> changed 1-based
+    inclusive line ranges.
 
     Keys are repo toplevel / repo path (symlinks are not followed); deleted files and symlinks are
-    omitted. Ranges are numbered in the working-tree file, i.e. the one that gets scanned, so
-    uncommitted edits to those files count. A pure deletion after line n is `(n, n + 1)`; a rename
-    without edits is `[]`. None means the whole file is new code: added, type-changed, renamed from
-    another language, stored through a git filter, or renamed (or newly symlinked) from a path,
-    relative to the repo toplevel, for which `unseen` is true. Raises RuntimeError on git errors.
+    omitted. Ranges are numbered in the working-tree file, i.e. the one that gets scanned. A pure
+    deletion after line n is `(n, n + 1)`; a rename without edits is `[]`. None means the whole
+    file is new code: added (committed or untracked), type-changed, renamed from another language,
+    stored through a git filter, or renamed (or newly symlinked) from a path, relative to the repo
+    toplevel, for which `unseen` is true. Raises RuntimeError on git errors.
 
     With `within`, only work-tree files under it are read: a change outside it counts as a whole
     file, taken from the commits alone.
@@ -686,6 +815,22 @@ def changed_hunks(
             _mark(changed, top / new, [])
             if detect_language(new):  # never load the blobs of files that are not scanned
                 edited.append((old, new))
+    # the scan reads the work tree, so edits not committed yet are changes too; outside `within`
+    # they belong to someone else's work in a shared checkout and never count
+    local = {
+        path: st
+        for path, st in _uncommitted(top).items()
+        if top / path not in changed and "D" not in st and not outside(path)
+    }  # a deleted file has no code to scan
+    local_filtered = _filtered(top, [p for p, st in local.items() if st != "??"])
+    for path, st in local.items():
+        unreadable = not os.access(top / path, os.R_OK)  # git cannot diff it; the scan reports it
+        if st == "??" or "A" in st or path in local_filtered or unreadable:
+            _mark(changed, top / path, None)
+        else:
+            _mark(changed, top / path, [])
+            if detect_language(path):
+                edited.append((path, path))
     too_big = _oversized(top, base, edited)  # never diffed: the whole file counts
     for new in too_big:
         _mark(changed, top / new, None)
@@ -705,7 +850,7 @@ def changed_hunks(
         found, patch = _parse_raw(out)
         sections = re.split(r"^diff --git ", patch, flags=re.MULTILINE)[1:]
         for (*_, new), section in zip(found, sections, strict=True):
-            if top / new in changed:  # else only edited locally: not part of base...HEAD
+            if top / new in changed:
                 _mark(changed, top / new, _hunk_ranges(section))
     return changed
 
@@ -1577,13 +1722,13 @@ SECTIONS = ("dead", "imports", "cycles", "hotspots", "modules", "clones")
 _ROWS = 10  # rows per text section; the JSON format has everything
 _CONF = {"low": 0, "medium": 1, "high": 2}
 _DEAD_WHY = {
-    "high": "nothing calls it; safe to delete.",
-    "medium": "public, but nothing in this repo calls it; delete unless outside code uses it.",
-    "low": "probably unused, but it may be reached dynamically; check before deleting.",
+    "high": "nothing mentions it anywhere; check, then delete.",
+    "medium": "no entry point reaches it; check outside and dynamic use before deleting.",
+    "low": "it is named or may be dispatched to somewhere; check before deleting.",
 }
 _HELP = {
-    "dead": "Dead code: functions and files nothing calls. It misleads readers and hides bugs; "
-    "delete it, or add the test that proves it is needed.",
+    "dead": "Dead code: unproven candidates, functions no entry point reaches. "
+    "They mislead readers and hide bugs; delete one, or add the test that proves it is needed.",
     "imports": "Unused imports: names imported but never used. They slow startup and confuse "
     "readers; remove them.",
     "cycles": "Call cycles: files whose functions call each other in a loop, so a change in one "
@@ -1672,6 +1817,7 @@ def compute_insights(
 ) -> dict[str, Any]:
     """Run the requested analyses; every path in the result is relative to `root`."""
     from axiom.services import insights as ins
+    from axiom.services.gc_pause import gc_paused
     from axiom.services.insights_view import present_cycles, present_dead, present_paths, stripper
 
     r = str(root)
@@ -1685,7 +1831,8 @@ def compute_insights(
 
     out: dict[str, Any] = {}
     if only & {"dead"}:
-        dead = ins.dead_code(graph, functions, root=r)
+        with gc_paused():
+            dead = ins.dead_code(graph, functions, root=r)
         out["dead"] = [d for d in present_dead(dead, functions) if keep(d["file_path"])]
         out["dead_files"] = [
             d for d in ins.dead_files(graph, functions, dead, root=r) if keep(d["file_path"])
@@ -1757,7 +1904,7 @@ def _clone_text(g: dict[str, Any]) -> str:
 
 def _dead_text(d: dict[str, Any]) -> str:
     return (
-        f"dead ({d['confidence']}): {d['name']} in {d['file_path']}:{d['line']} "
+        f"dead candidate ({d['confidence']}): {d['name']} in {d['file_path']}:{d['line']} "
         f"— {_DEAD_WHY[d['confidence']]}"
     )
 
@@ -1958,7 +2105,8 @@ def cmd_deadcode(args: argparse.Namespace) -> int:
 
 
 def _removed_files(root: Path, base: str) -> set[Path]:
-    """Paths deleted, renamed away or changed in type vs `base` (which must already be verified)."""
+    """Paths deleted, renamed away or changed in type vs `base` (which must already be verified),
+    or deleted in the work tree."""
     top = _toplevel(root)
     out = _git(
         root,
@@ -1969,7 +2117,12 @@ def _removed_files(root: Path, base: str) -> set[Path]:
         f"{base}...HEAD",
         raw=True,
     )
-    return {top / old for _, _, old, _ in _parse_raw(out)[0]}
+    local = {  # deleted, not committed yet, inside the project (see `changed_hunks`)
+        top / p
+        for p, st in _uncommitted(top).items()
+        if "D" in st and (top / p).is_relative_to(root.resolve())
+    }
+    return {top / old for _, _, old, _ in _parse_raw(out)[0]} | local
 
 
 def _impact_changes(root: Path, base: str) -> Changes:
@@ -2037,16 +2190,9 @@ def _tree_state(root: Path) -> tuple[str, list[str], dict[str, tuple[int, int] |
 
     Stamps (mtime, size), HEAD's log included, also show a change that was undone again.
     """
-    from axiom.services.ast_service import detect_language
-
     repo = find_repository(root)
     top = _toplevel(root)
-    status = _git(top, "status", "--porcelain", "-z", "--no-renames", "-uall", raw=True)
-    dirty = [
-        entry[3:]
-        for entry in status.split("\0")
-        if entry and (entry[:2] != "??" or detect_language(entry[3:]) is not None)
-    ]
+    dirty = list(_uncommitted(top))
     stamps: dict[str, tuple[int, int] | None] = {}
     names = _git(top, "ls-files", "-z", raw=True).split("\0")
     for path in [repo.git_dir / "logs" / "HEAD", *(top / n for n in names if n)]:
@@ -2126,6 +2272,7 @@ def cmd_impact(args: argparse.Namespace) -> int:
     """Tests that exercise code changed vs --base. Exit 2 on git or scan errors, else 0."""
     from axiom.services import coverage_select
     from axiom.services import insights as ins
+    from axiom.services.gc_pause import gc_paused
     from axiom.services.insights_view import changed_ids, present_impact, stripper
 
     root = _insight_root(args.path)
@@ -2175,9 +2322,11 @@ def cmd_impact(args: argparse.Namespace) -> int:
         else:
             res, mode, note = picked, "fast", coverage_select.FAST_NOTE
     if res is None:
-        res = present_impact(
-            ins.test_impact(graph, functions, changed, is_test=is_test, root=r, facts=facts), r
-        )
+        with gc_paused():
+            picked = ins.test_impact(
+                graph, functions, changed, is_test=is_test, root=r, facts=facts
+            )
+        res = present_impact(picked, r)
         res = coverage_select.apply(
             res, recorded, commit, functions, changed, before, root=r, is_test=is_test
         )
@@ -2237,6 +2386,18 @@ def main(argv: list[str] | None = None) -> int:
 
     p_mig = sub.add_parser("migrate", help="Apply database migrations")
     p_mig.set_defaults(func=cmd_migrate)
+
+    p_user = sub.add_parser("user", help="Manage password logins")
+    user_sub = p_user.add_subparsers(dest="user_command", required=True)
+    # no abbreviations: `--password X` must not pass for `--password-stdin`
+    p_add = user_sub.add_parser("add", help="Create a user", allow_abbrev=False)
+    p_add.add_argument("--email", required=True)
+    p_add.add_argument("--username", help="default: the part of the email before @")
+    p_add.add_argument("--role", choices=["admin", "developer"], help="default: developer")
+    p_add.add_argument("--password-stdin", action="store_true", help="Read the password from stdin")
+    p_add.add_argument("--reset-password", action="store_true", help="Change a user's password")
+    p_add.set_defaults(func=cmd_user)
+    user_sub.add_parser("list", help="List users").set_defaults(func=cmd_user)
 
     p_tr = sub.add_parser(
         "trace",

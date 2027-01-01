@@ -64,7 +64,11 @@ AsyncSessionLocal = async_sessionmaker(
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI dependency yielding an async DB session with commit/rollback handling."""
+    """FastAPI dependency yielding an async DB session with commit/rollback handling.
+
+    Use it as `Depends(get_db, scope="function")`: by default FastAPI ends a dependency after
+    the response is sent, so a client could be told "created" before the commit, or without it.
+    """
     async with AsyncSessionLocal() as session:
         try:
             yield session

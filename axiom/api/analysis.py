@@ -16,12 +16,15 @@ from axiom.core.security import CurrentUser, get_current_user
 from axiom.models.api_models import (
     AnalyzeFileRequest,
     AnalyzeFunctionRequest,
+    AnalyzeSaveRequest,
+    AnalyzeSaveResponse,
     BlastRadiusEntry,
     FunctionAnalysis,
     JobResponse,
     JobStatus,
 )
 from axiom.models.db_models import AnalysisJob
+from axiom.services.graph_store import GraphLoadError
 from axiom.workers.analysis_worker import get_worker
 
 logger = logging.getLogger(__name__)
@@ -89,7 +92,7 @@ async def analyze_file(
     body: AnalyzeFileRequest,
     background: BackgroundTasks,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> JobResponse:
     """Incrementally (re)analyze one file inside the project root."""
     project = await get_owned_project(body.project_id, current, db)
@@ -100,12 +103,29 @@ async def analyze_file(
     return JobResponse(job_id=job_id, status="queued", estimated_seconds=2)
 
 
+@router.post("/save", response_model=AnalyzeSaveResponse)
+async def analyze_save(
+    body: AnalyzeSaveRequest,
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+) -> AnalyzeSaveResponse:
+    """Re-analyze a saved file and answer with its diagnostics (503 if the state is unreadable)."""
+    project = await get_owned_project(body.project_id, current, db)
+    path = str(resolve_in_project(project, body.file_path, must_exist=False))
+    await db.close()  # the analysis does not need the request's connection
+    try:
+        out, graph_version = await get_worker().analyze_save(project.id, path, project.root_path)
+    except GraphLoadError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
+    return AnalyzeSaveResponse(version=body.version, graph_version=graph_version, **out)
+
+
 @router.post("/workspace", response_model=JobResponse)
 async def analyze_workspace(
     project_id: str,
     background: BackgroundTasks,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> JobResponse:
     """Full workspace scan for a project (honors the project's languages)."""
     project = await get_owned_project(project_id, current, db)
@@ -126,7 +146,7 @@ async def analyze_workspace(
 async def get_job(
     job_id: str,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> JobStatus:
     """Poll an analysis job (404 if unknown or not yours)."""
     job = await db.get(AnalysisJob, job_id)
@@ -150,7 +170,7 @@ async def get_job(
 async def analyze_function(
     body: AnalyzeFunctionRequest,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> FunctionAnalysis:
     """Blast radius for a function: 404 unknown function/project, 409 no graph yet."""
     project = await get_owned_project(body.project_id, current, db)

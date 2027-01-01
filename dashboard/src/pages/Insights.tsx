@@ -88,7 +88,7 @@ function DeadCodeTab() {
 
   return (
     <div className="space-y-4">
-      <Explainer finds="Functions, imports and files that nothing uses." matters="Dead code costs upkeep and hides the logic that matters." todo="Delete high-confidence items; check low ones for dynamic use first." />
+      <Explainer finds="Candidates: functions, imports and files that appear unused. Function results are unproven." matters="Dead code costs upkeep and hides the logic that matters." todo="Check each candidate for outside or dynamic use before you delete it." />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
         <div role="group" aria-label="Kind of dead code" className="flex flex-wrap gap-2">
           {SECTIONS.map((s) => (
@@ -150,9 +150,9 @@ function DeadCodeTab() {
                             <button type="button" onClick={() => openFunction(f.id)} className="flex min-w-0 flex-1 items-baseline gap-3 text-left text-xs">
                               <span className="font-mono text-slate-100">{f.name}</span>
                               <span className="tabular-nums text-slate-400">line {f.line}</span>
-                              <span className={`font-medium ${CONF_CLS[f.confidence]}`}>{f.confidence} confidence</span>
+                              <span className={`font-medium ${CONF_CLS[f.confidence]}`}>candidate, {f.confidence} confidence</span>
                             </button>
-                            <Why reason={f.reason} confidence={f.confidence} action={f.confidence === "high" ? "Delete this function." : "Search for dynamic use (reflection, plugins, tests), then delete if none."} />
+                            <Why reason={f.reason} confidence={f.confidence} action={f.confidence === "high" ? "Check, then delete this function." : "Search for dynamic use (reflection, plugins, tests), then delete if none."} />
                           </li>
                         ))}
                       </ul>

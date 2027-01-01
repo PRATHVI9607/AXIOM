@@ -28,7 +28,7 @@ router = APIRouter(prefix="/projects", tags=["projects"])
 async def create_project(
     body: ProjectCreateRequest,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
     settings: Settings = Depends(get_settings),
 ) -> ProjectOut:
     """Create a project owned by the caller. Root must be an existing absolute directory.
@@ -60,7 +60,7 @@ async def create_project(
 async def list_projects(
     all: bool = False,  # noqa: A002 - public query param name
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ProjectOut]:
     """List the caller's projects; `?all=true` (admin only) lists every project."""
     query = select(Project).order_by(Project.created_at)
@@ -84,7 +84,7 @@ async def get_project(project: Project = Depends(get_owned_project)) -> ProjectO
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project(
     project: Project = Depends(get_owned_project_row),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Delete a project; the DB cascades patches/jobs/snapshots/keys, then caches are evicted."""
     project_id = project.id

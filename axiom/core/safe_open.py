@@ -182,6 +182,12 @@ class ProjectDir:
                 raise OSError(errno.EFBIG, "File too large", rel)
             return data
 
+    def read_text(self, path: str, max_bytes: int) -> str:
+        """Source text of `path` (absolute or relative to the root), with `\n` line ends."""
+        rel = os.path.relpath(path, self.root) if os.path.isabs(path) else path
+        text = self.read(rel, max_bytes).decode("utf-8", errors="replace")
+        return text.replace("\r\n", "\n").replace("\r", "\n")
+
 
 def read_beneath(root: str | os.PathLike[str], rel: str, max_bytes: int) -> bytes:
     """One-off `ProjectDir(root).read(rel, max_bytes)`."""

@@ -40,6 +40,7 @@ def test_prefilter_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     assert on == [_run(c, lang) for c, lang in cases]
 
 
+@pytest.mark.timed
 def test_no_trigger_returns_without_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(*_: object, **__: object) -> None:
         raise AssertionError("parsed")
@@ -52,9 +53,9 @@ def _best(code: str) -> float:
     gen = PatchGenerator()
     best = 1e9
     for _ in range(7):
-        t = time.perf_counter()
+        t = time.process_time()
         res = gen.generate(code)
-        best = min(best, time.perf_counter() - t)
+        best = min(best, time.process_time() - t)
     assert res is not None
     return best * 1000
 
@@ -116,9 +117,10 @@ def test_maybe_null_is_a_safe_prefilter(code: str, maybe: bool) -> None:
     assert patch_service._maybe_null(code) is maybe
 
 
+@pytest.mark.timed
 def test_maybe_null_comment_runs_are_linear() -> None:
     """Regression: a `#` banner after `search` must not backtrack exponentially."""
-    t = time.perf_counter()
+    t = time.process_time()
     for code in ("# search " + "#" * 40, "x = 1  # no match" + " # a" * 40, "#" * 5000 + " get"):
         patch_service._maybe_null(code)
-    assert time.perf_counter() - t < 0.5
+    assert time.process_time() - t < 0.5

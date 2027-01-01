@@ -10,7 +10,15 @@ from typing import Protocol
 
 from axiom.facts.model import Attr, Fact
 from axiom.services.ast_service import ParsedFunction
-from axiom.services.gnn_service import CALLS, DATA_FLOWS_TO, REF, GraphEdge, IntentGraph
+from axiom.services.gnn_service import (
+    CALLS,
+    DATA_FLOWS_TO,
+    FLOW,
+    MAY,
+    REF,
+    GraphEdge,
+    IntentGraph,
+)
 from axiom.services.scan_cache import rules_hash
 
 # edge types a provider turns into facts, and the fact kind of each
@@ -95,17 +103,18 @@ class SyntaxProvider(_Builtin):
 
 
 class ResolverProvider(_Builtin):
-    """`calls` and `refs` from the resolved edges."""
+    """`calls` and `refs` from the edges the names and types of a call site resolve to."""
 
     name = "resolver"
+    flow = False  # which of the two kinds of edge it states
 
     def facts(self, functions: Sequence[ParsedFunction], graph: IntentGraph) -> Iterator[Fact]:
         """One fact per CALLS or REF edge."""
         version = self.version()
         weights: dict[float, tuple[tuple[str, Attr], ...]] = {}
         for e, file in _edges(graph, CALLS, REF):
-            if e.type == CALLS and (e.source, e.target) in graph.compiled:
-                continue  # `TypeScriptProvider` states these
+            if (e.confidence in (FLOW, MAY)) is not self.flow:
+                continue
             attrs = weights.get(e.weight) or weights.setdefault(e.weight, (("weight", e.weight),))
             yield Fact(
                 EDGE_KINDS[e.type], e.source, e.target, self.name, version,
@@ -113,21 +122,11 @@ class ResolverProvider(_Builtin):
             )  # fmt: skip
 
 
-class TypeScriptProvider(_Builtin):
-    """`calls` the TypeScript compiler resolved (boosted tier, JS/TS)."""
+class ValueFlowProvider(ResolverProvider):
+    """`calls` and `refs` from following function values: confidence `flow` or `may`."""
 
-    name = "typescript"
-    tier = "boosted"
-
-    def facts(self, functions: Sequence[ParsedFunction], graph: IntentGraph) -> Iterator[Fact]:
-        """One exact fact per call edge the compiler proved."""
-        version = f"{self.version()}+{graph.compiler}"
-        for e, file in _edges(graph, CALLS):
-            if (e.source, e.target) in graph.compiled:
-                yield Fact(
-                    "calls", e.source, e.target, self.name, version, tier=self.tier,
-                    confidence=e.confidence, file=file, attrs=(("weight", e.weight),),
-                )  # fmt: skip
+    name = "value_flow"
+    flow = True
 
 
 class TaintProvider(_Builtin):
@@ -160,6 +159,6 @@ class TaintProvider(_Builtin):
 BUILTIN: tuple[Provider, ...] = (
     SyntaxProvider(),
     ResolverProvider(),
-    TypeScriptProvider(),
+    ValueFlowProvider(),
     TaintProvider(),
 )

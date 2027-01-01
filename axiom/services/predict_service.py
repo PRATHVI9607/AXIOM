@@ -9,6 +9,7 @@ from typing import Any
 
 from axiom.services.gnn_service import GraphNode, IntentGraph
 
+MIN_IMPACT = 0.001  # a caller less likely to fail than this is not listed
 DECAY = 0.85
 _CACHE_SIZE = 32
 
@@ -31,7 +32,7 @@ class FailurePredictor:
         graph: IntentGraph,
         target_id: str,
         top_k: int = 10,
-        min_impact: float = 0.01,
+        min_impact: float = MIN_IMPACT,
         include_guessed: bool = False,
     ) -> list[dict[str, Any]]:
         """Rank affected callers of `target_id`. Raises KeyError for an unknown target.
@@ -68,6 +69,11 @@ class FailurePredictor:
                 }
             )
         return results
+
+    def affected(self, graph: IntentGraph, target_id: str) -> int:
+        """Size of the blast radius of `target_id`, without ranking or explaining it."""
+        start = graph.index().pos[target_id]
+        return len(self._propagate(graph, start, MIN_IMPACT, False))
 
     def _propagate(
         self, graph: IntentGraph, start: int, min_impact: float, include_guessed: bool

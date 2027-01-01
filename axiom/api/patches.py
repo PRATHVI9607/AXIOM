@@ -168,7 +168,7 @@ async def _store(
 async def generate_patches(
     body: PatchGenerateRequest,
     project: Project = Depends(get_owned_project),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[PatchOut]:
     """Detect risk patterns in a project file and persist verified patch candidates."""
     path = resolve_in_project(project, body.file_path)
@@ -219,7 +219,7 @@ async def list_patches(
     page: int = Query(1, ge=1),
     page_size: int = Query(100, ge=1, le=500),
     project: Project = Depends(get_owned_project),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[PatchOut]:
     """List a project's patches, newest first."""
     result = await db.execute(
@@ -236,7 +236,7 @@ async def list_patches(
 async def get_patch(
     patch_id: str,
     project: Project = Depends(get_owned_project),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PatchOut:
     """Fetch one patch (404 if it does not belong to this project)."""
     return _to_out(await _owned_patch(db, project.id, patch_id))
@@ -260,7 +260,7 @@ async def _set_status(db: AsyncSession, project: Project, patch_id: str, new: st
 async def accept_patch(
     patch_id: str,
     project: Project = Depends(get_owned_project),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PatchOut:
     """Mark a patch accepted."""
     return await _set_status(db, project, patch_id, "accepted")
@@ -270,7 +270,7 @@ async def accept_patch(
 async def reject_patch(
     patch_id: str,
     project: Project = Depends(get_owned_project),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> PatchOut:
     """Mark a patch rejected."""
     return await _set_status(db, project, patch_id, "rejected")

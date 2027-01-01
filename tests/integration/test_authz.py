@@ -58,6 +58,7 @@ def _routes(w):
         ("POST", f"/api/v1/patches/{pid}/generate", {"file_path": "app.py"}),
         ("POST", f"/api/v1/analyze/workspace?project_id={pid}", None),
         ("POST", "/api/v1/analyze/file", {"project_id": pid, "file_path": "app.py"}),
+        ("POST", "/api/v1/analyze/save", {"project_id": pid, "file_path": "app.py", "version": 1}),
         ("POST", "/api/v1/analyze/function", {"project_id": pid, "function_id": "f1"}),
     ]
 
@@ -290,6 +291,9 @@ def _gh(monkeypatch, user: dict, orgs=()):
             return SimpleNamespace(json=lambda: {"access_token": "gh"})
 
         async def get(self, url, **k):
+            if url.endswith("/emails"):
+                mail = {"email": user["email"], "primary": True, "verified": True}
+                return SimpleNamespace(status_code=200, json=lambda: [mail])
             return SimpleNamespace(
                 json=lambda: [{"login": o} for o in orgs] if url.endswith("orgs") else user
             )
@@ -308,7 +312,11 @@ def _oauth(client):
 
 
 def test_oauth_callback_cookie_redirect_and_signup_gate(client, set_env, monkeypatch):
-    set_env(GITHUB_CLIENT_ID="cid", AXIOM_FRONTEND_URL="http://localhost:3000")
+    set_env(
+        GITHUB_CLIENT_ID="cid",
+        AXIOM_GITHUB_ALLOWED_USERS="octo",
+        AXIOM_FRONTEND_URL="http://localhost:3000",
+    )
     _gh(monkeypatch, {"id": 7, "login": "octo", "email": "o@x.io"})
     state = _oauth(client)
     r = client.get(f"/api/v1/auth/callback?code=c&state={state}", follow_redirects=False)
@@ -367,16 +375,6 @@ def test_oauth_org_lookup_error_is_502(client, set_env, monkeypatch):
 
     monkeypatch.setattr(auth.httpx, "AsyncClient", Bad)
     assert client.get(f"/api/v1/auth/callback?code=c&state={_oauth(client)}").status_code == 502
-
-
-def test_oauth_email_link_and_conflict(client, set_env, monkeypatch, make_user):
-    set_env(GITHUB_CLIENT_ID="cid")
-    uid, _ = make_user(name="linkme")
-    _gh(monkeypatch, {"id": 9, "login": "x", "email": "linkme@axiom.test"})
-    r = client.get(f"/api/v1/auth/callback?code=c&state={_oauth(client)}", follow_redirects=False)
-    assert r.status_code == 307 and sql("SELECT github_id FROM users WHERE id=?", uid)[0][0] == "9"
-    _gh(monkeypatch, {"id": 10, "login": "y", "email": "linkme@axiom.test"})
-    assert client.get(f"/api/v1/auth/callback?code=c&state={_oauth(client)}").status_code == 409
 
 
 def test_host_header_and_ws_origin(client, make_user, make_project):

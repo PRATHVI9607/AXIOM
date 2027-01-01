@@ -49,7 +49,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
       const t = index.get(e.target);
       if (s === undefined || t === undefined) continue;
       links.push([s, t]);
-      dashed.push(e.confidence === "guess");
+      dashed.push(e.confidence === "guess" || e.confidence === "may");
       deg[s]++;
       deg[t]++;
     }

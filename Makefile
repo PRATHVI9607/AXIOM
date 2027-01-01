@@ -44,7 +44,7 @@ publish:  ## Upload to PyPI (needs a token; see PUBLISHING.md)
 	twine upload dist/loki_axiom-*
 
 test:  ## Run all tests with coverage
-	pytest --cov=axiom --cov-fail-under=80 -m "not slow"
+	pytest --cov=axiom --cov-fail-under=91 -m "not slow"
 
 migrate:  ## Run Alembic migrations to latest
 	axiom migrate

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from axiom.cli import GitRepo, find_repository
 from axiom.core.config import get_settings
 from axiom.core.database import get_db, is_postgres
-from axiom.core.security import CurrentUser, get_current_user, require_role
+from axiom.core.security import CurrentUser, get_current_user
 from axiom.models.db_models import Project
 from axiom.services import graph_store
 from axiom.services.ast_service import EXT_TO_LANG
@@ -25,7 +25,6 @@ __all__ = [
     "ensure_root_unclaimed",
     "get_owned_project",
     "get_owned_project_row",
-    "require_role",
     "resolve_in_project",
     "validate_root_path",
 ]
@@ -57,7 +56,7 @@ def _root_still_allowed(project: Project) -> bool:
 async def get_owned_project_row(
     project_id: str,
     user: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Project:
     """The project row if `user` owns it; 404 otherwise (never leaks existence).
 
@@ -74,7 +73,7 @@ async def get_owned_project_row(
 async def get_owned_project(
     project_id: str,
     user: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Project:
     """The project if `user` owns it and its root is still allowed; else 404 or 403."""
     project = await get_owned_project_row(project_id, user, db)

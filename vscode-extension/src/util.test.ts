@@ -1,6 +1,6 @@
 // util.test.ts — unit tests for pure extension helpers: path matching, debounce, error mapping, backoff, ws url.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, findVenvLaunchers, formatStatus, isInside, liveClose, riskBand, workingTreeChanges, toRelative, wsUrl, SOURCE_EXTS, impactWithFallback } from "./util";
+import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, findVenvLaunchers, formatStatus, isInside, liveClose, riskBand, workingTreeChanges, toRelative, wsUrl, SOURCE_EXTS, impactWithFallback, riskMessage, SaveOrder } from "./util";
 
 afterEach(() => vi.useRealTimers());
 
@@ -164,5 +164,26 @@ describe("impactWithFallback", () => {
   it("passes other errors on", async () => {
     const ask = async () => Promise.reject(new AxiomError("bad ref", 422));
     await expect(impactWithFallback(ask, "HEAD")).rejects.toThrow("bad ref");
+  });
+});
+
+describe("riskMessage", () => {
+  const at = (risk_score: number, affected = 0, callers: string[] = []) => riskMessage({ label: "f", risk_score, affected, callers }, 0.5);
+  it("is silent for a safe function nobody is said to depend on", () => expect(at(0.1)).toBeUndefined());
+  it("names the callers at stake", () => {
+    expect(at(0.72, 5, ["a", "b", "c"])).toBe("AXIOM risk 0.72: f (can break 5 callers: a, b, c, ...)");
+    expect(at(0.1, 1, ["a"])).toBe("AXIOM impact: f (can break 1 caller: a)");
+  });
+});
+
+describe("SaveOrder", () => {
+  it("drops the reply to a save that a newer one overtook", () => {
+    const order = new SaveOrder();
+    const first = order.send("a.py");
+    const other = order.send("b.py");
+    const second = order.send("a.py");
+    expect(order.isLatest("a.py", first)).toBe(false);
+    expect(order.isLatest("a.py", second)).toBe(true);
+    expect(order.isLatest("b.py", other)).toBe(true);
   });
 });

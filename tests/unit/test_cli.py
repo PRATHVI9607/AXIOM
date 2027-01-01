@@ -81,6 +81,16 @@ def test_base_with_only_safe_change_passes(repo: Path) -> None:
     assert cli.main(["check", str(repo), "--base", "main", "--threshold", "0.7"]) == 0
 
 
+@pytest.mark.parametrize("tracked", [True, False])
+def test_base_includes_uncommitted_edits(repo: Path, tracked: bool) -> None:
+    """Risky code edited locally but not committed is in scope, tracked or new."""
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "checkout", "-q", "-b", "local")
+    name = "safe.py" if tracked else "new.py"
+    (repo / name).write_text(SAFE + "\n\n" + VULN if tracked else VULN)  # not committed
+    assert cli.main(["check", str(repo), "--base", "main", "--threshold", "0.3"]) == 1
+
+
 def test_bad_base_is_error(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["check", str(repo), "--base", "nope-ref"]) == 2
     assert "fetch" in capsys.readouterr().err

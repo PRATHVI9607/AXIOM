@@ -8,8 +8,8 @@ appended to the summary.
 
 PASS needs at least 30 cases and a 95% interval wholly at or above the target. The other
 benchmarks are produced by eval_dead_code.py, eval_clones.py, eval_cve_rules.py,
-eval_llm_patch.py and eval_test_selection.py; a benchmark whose branch has not merged is listed
-as pending, without numbers.
+eval_llm_patch.py, eval_test_selection.py, train_fusion.py and eval_semantic_clones.py. The
+same run rewrites the "Measured accuracy" table in README.md.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -27,37 +28,43 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 from evalcommon import CACHE, ROOT, clustered, git, proportion, write_result  # noqa: E402
 
 CORE, AI, CVE_TARGET = 0.90, 0.90, 0.85  # CVE: the weak area
+BLAST_TARGET = 0.85  # eval/blast/PROTOCOL.md
 GOAL = 0.93  # stretch goal of the core and AI metrics
 MIN_N = 30
 SOURCES = {
     "corpus": "eval/corpus_results/results.json",
     "callgraph": "eval/callgraph/results.json",
+    "blast": "eval/blast/results.json",
     "test_selection": "eval/test_selection/results.json",
     "dead_code": "eval/dead_code/results.json",
     "clones": "eval/clones/results.json",
     "embed": "eval/embed/results.json",
-    "similar_edges": "eval/embed/thresholds.json",
     "llm_patch": "eval/llm_patch/results.json",
     "gnn": "eval/cve/manifest.json",
     "cve_rules": "eval/cve_rules/results.json",
+    "fusion": "eval/cve/fusion.json",
+    "semantic_clones": "eval/clones/SEMANTIC.md",
 }
 Loaded = tuple[dict[str, Any], str, str]  # payload, source label, date
 Row = dict[str, Any]
-
-
-PENDING = {"embed", "similar_edges"}  # produced by branches that have not merged
 
 
 def load(name: str, root: Path = ROOT) -> Loaded | None:
     """A benchmark's result file; None when it does not exist."""
     path = SOURCES[name]
     try:
-        data = json.loads((root / path).read_text(encoding="utf-8"))
+        text = (root / path).read_text(encoding="utf-8")
+        data = {"text": text} if path.endswith(".md") else json.loads(text)
     except OSError:
         return None
     date = data.get("date", "")
     if not date:
         try:
+            if git("rev-parse", "--is-shallow-repository", cwd=root) == "true":
+                raise RuntimeError(
+                    f"{path} has no date and a shallow clone would date it by the checkout; "
+                    "clone with full history (actions/checkout fetch-depth: 0)"
+                )
             date = git("log", "-1", "--format=%cs", "--", path, cwd=root)
         except (OSError, subprocess.CalledProcessError):
             date = ""
@@ -121,16 +128,32 @@ def corpus_rows(d: dict[str, Any]) -> list[Row]:
 
 def callgraph_rows(d: dict[str, Any]) -> list[Row]:
     out = []
-    note = "vs jedi; tuning repos (not held-out)"
+    note = "vs jedi and recorded runs; tuning repos (not held-out)"
     for kind, label in (("exact", "exact CALLS"), ("default", "default CALLS"), ("ref", "REF")):
         per_repo = [r[kind] for r in d["repos"].values()]
-        found = [(r["tp"], r["edges"]) for r in per_repo]
+        # a recorded run also proves edges jedi cannot follow; without one only jedi judges
+        found = [
+            (r["proven"], r["edges"]) if "proven" in r else (r["tp"], r.get("judged", r["edges"]))
+            for r in per_repo
+        ]
         truth = [(r["tp"], round(r["tp"] / r["recall"]) if r["recall"] else 0) for r in per_repo]
         for name, pairs in (("precision", found), ("recall", truth)):
             if kind == "exact" and name == "recall":
                 continue
             p = proportion(sum(k for k, _ in pairs), sum(n for _, n in pairs), pairs)
             out.append(prop("core", f"call graph {label} {name}", p, CORE, note))
+    return out
+
+
+def blast_rows(d: dict[str, Any]) -> list[Row]:
+    """Held-out repositories pooled: callers that broke when their function was made to fail."""
+    n, out = d["pooled"]["broken_callers"], []
+    for key, label in (("recall", "recall"), ("precision", "observed precision (lower bound)")):
+        value, lo, hi = d["pooled"]["axiom"][key]
+        base = d["pooled"]["name_match"][key][0]
+        note = f"rich, networkx, beets with injected faults; name search: {base:.3f}"
+        out.append(row("core", f"blast radius {label}, held-out repos", value, BLAST_TARGET,
+                       lo=lo, hi=hi, n=n, note=note))  # fmt: skip
     return out
 
 
@@ -170,8 +193,8 @@ def dead_rows(d: dict[str, Any]) -> list[Row]:
         if strict is not None:
             note += f"; {strict:.2f} if ambiguous counts as wrong"
         out.append(prop("core", f"dead code precision, {band}", b["precision"], CORE, note))
-    out.append(prop("core", "dead code recall, pinned repos (all bands)", snap["all"]["recall"],
-                    CORE, "click, requests, flask: coverage + reference oracle"))  # fmt: skip
+    out.append(prop("core", "dead code recall, coverage snapshots (all bands)", snap["all"]["recall"],
+                    CORE, f"{', '.join(d['repos'])}: coverage + reference oracle"))  # fmt: skip
     truths = {
         "unreferenced": ("recall on directly-unreferenced deletions",
                          "truth filtered to names nothing mentions, AXIOM's own signal"),
@@ -185,7 +208,7 @@ def dead_rows(d: dict[str, Any]) -> list[Row]:
         out.append(prop("core", f"dead code {label} (high+medium), held-out repos",
                         past["held_out"]["high_medium"], CORE, note))  # fmt: skip
         out.append(prop("core", f"dead code {label}, any band", past["all"]["any"], None,
-                        "information only: low-band precision is near 0"))  # fmt: skip
+                        "information only: every band is shown as unproven candidates"))  # fmt: skip
     files = [ran for r in d["repos"].values() for ran in r["dead_files"].values()]
     out.append(prop("core", "dead files precision (never executed)",
                     proportion(sum(not x for x in files), len(files)), CORE))  # fmt: skip
@@ -225,18 +248,6 @@ def embed_rows(d: dict[str, Any]) -> list[Row]:
         prop("ai", "code search R@10", proportion(round(best["r10"] * best["pairs"]), best["pairs"]),
              AI, note),
         row("ai", "code search MRR@10", best["mrr10"], AI, lo=lo, hi=hi, n=best["pairs"],
-            note=note),
-    ]  # fmt: skip
-
-
-def similar_rows(d: dict[str, Any]) -> list[Row]:
-    best = d["source"]["qwen3-embedding:0.6b"]
-    note = (f"qwen3 at {best['threshold']}; truth = AXIOM's own clone groups ({d['positives']} "
-            "pairs), so not an independent oracle")  # fmt: skip
-    return [
-        row("ai", "embedding SIMILAR edges precision", best["precision"], AI, n=best["edges"],
-            note=note),
-        row("ai", "embedding SIMILAR edges recall", best["recall"], AI, n=d["positives"],
             note=note),
     ]  # fmt: skip
 
@@ -292,10 +303,37 @@ def cve_rows(d: dict[str, Any]) -> list[Row]:
     return out
 
 
+def fusion_rows(d: dict[str, Any]) -> list[Row]:
+    out = []
+    for labels in ("noisy", "clean"):
+        s = d[labels]
+        lo, hi = s["ci95"]["fusion"]["roc_auc"]
+        out.append(row("cve", f"calibrated fusion ROC-AUC, CVE functions, {labels} labels",
+                       s["scores"]["fusion"]["roc_auc"], CVE_TARGET, lo=lo, hi=hi,
+                       n=s["positives"], note="held-out repos; not shipped"))  # fmt: skip
+    return out
+
+
+def semantic_clone_rows(d: dict[str, Any]) -> list[Row]:
+    """BigCloneBench recall of the verifier, read from the table in SEMANTIC.md."""
+    lines = [x.strip().strip("|").split("|") for x in d["text"].splitlines() if x.startswith("|")]
+    table = {cells[0].strip(): [c.strip() for c in cells[1:]] for cells in lines}
+    out = []
+    for kind, cell in zip(table["Recall"], table["candidates + verify"], strict=True):
+        value, *span = (float(x) for x in re.findall(r"\d+\.\d+", cell))
+        lo, hi = span or (None, None)
+        if lo is None and value >= CORE:
+            continue  # T1/T2: no interval recorded, so neither passed nor missed
+        out.append(row("core", f"semantic clone recall, BigCloneBench {kind}", value, CORE,
+                       lo=lo, hi=hi, note="verifier not wired into the product"))  # fmt: skip
+    return out
+
+
 BUILDERS = {
-    "corpus": corpus_rows, "callgraph": callgraph_rows, "test_selection": selection_rows,
-    "dead_code": dead_rows, "clones": clone_rows, "embed": embed_rows, "similar_edges": similar_rows, "llm_patch": llm_rows,
+    "corpus": corpus_rows, "callgraph": callgraph_rows, "blast": blast_rows, "test_selection": selection_rows,
+    "dead_code": dead_rows, "clones": clone_rows, "embed": embed_rows, "llm_patch": llm_rows,
     "gnn": gnn_rows, "cve_rules": cve_rows,
+    "fusion": fusion_rows, "semantic_clones": semantic_clone_rows,
 }  # fmt: skip
 
 
@@ -306,8 +344,6 @@ def assemble(loaded: dict[str, Loaded | None]) -> list[Row]:
         got = loaded.get(name)
         if got is None:
             missing = row("-", name, None, None, note=f"no {SOURCES[name]} here")
-            if name in PENDING:
-                missing |= {"status": "PENDING MERGE", "note": "its branch has not merged"}
             rows.append(missing)
             continue
         data, source, date = got
@@ -337,6 +373,54 @@ def render(rows: list[Row]) -> str:
     return "\n".join(lines) + "\n"
 
 
+README_MARKS = ("<!-- accuracy:start (scripts/eval_all.py) -->", "<!-- accuracy:end -->")
+_RESULTS = {"PASS": "PASS", "FAIL": "not reached", "UNREVIEWED (not independent)": "unreviewed"}
+_COUNTED = ("PASS", "not reached", "not proven", "unreviewed", "unmeasured")
+
+
+def _result(r: Row) -> str:
+    """README verdict; an under-sampled value at or above target is unproven, not missed."""
+    if r["status"] == "INSUFFICIENT":
+        return "not proven" if r["value"] >= r["target"] else "not reached"
+    return _RESULTS.get(r["status"], "unmeasured")
+
+
+def readme_table(rows: list[Row]) -> str:
+    """Every targeted metric except per-class and per-band breakdowns and the removed GNN run."""
+    body, results = [], []
+    for r in rows:
+        name = r["metric"]
+        broken_down = name.startswith(" ") or ", near " in name or ", type " in name
+        removed = "GNN was removed" in r["note"]
+        unmeasured = r["value"] is None
+        if broken_down or removed or (r["target"] is None and not unmeasured):
+            continue
+        result = _result(r)
+        value = "-" if unmeasured else f"{r['value']:.3f}"
+        span = "-" if r["lo"] is None else f"{r['lo']:.3f}-{r['hi']:.3f}"
+        n = "-" if r["n"] is None else r["n"]
+        results.append(result)
+        body.append(
+            f"| {name} | {value} | {span} | {n} | {r['target'] or '-'} | {result} | {r['note']} |"
+        )
+    counts = ", ".join(f"{results.count(k)} {k}" for k in _COUNTED if k in results)
+    return (
+        f"Of {len(results)} metrics: {counts}.\n\n"
+        "| Metric | Value | 95% CI | n | Target | Result | Note |\n|---|---|---|---|---|---|---|\n"
+        + "\n".join(body)
+    )
+
+
+def readme(text: str, rows: list[Row]) -> str:
+    """README.md with the block between the accuracy markers regenerated."""
+    start, end = README_MARKS
+    head, _, rest = text.partition(start)
+    _, found, tail = rest.partition(end)
+    if not found:
+        raise ValueError("README.md has no accuracy markers")
+    return f"{head}{start}\n{readme_table(rows)}\n{end}{tail}"
+
+
 def run_corpus() -> None:
     """Refresh the vulnerability benchmark (eval_corpus itself is unchanged)."""
     import yaml
@@ -354,18 +438,16 @@ def run_corpus() -> None:
 def run_callgraph() -> None:
     """Refresh the call-graph benchmark."""
     import yaml
-    from eval_callgraph import EXTERNAL, measure
+    from eval_callgraph import EXTERNAL, TRACES, measure
     from eval_corpus import checkout
 
     specs = yaml.safe_load((ROOT / "eval" / "corpus.yaml").read_text())["repos"]
     repos = {"axiom": ROOT} | {n: checkout(n, specs[n], CACHE) for n in EXTERNAL}
     out = {}
     for name, path in repos.items():
-        result, sites, errors = measure(path.resolve())
-        out[name] = {
-            kind: {"edges": n, "tp": tp, "precision": p, "recall": r}
-            for kind, (n, tp, p, r) in result.items()
-        } | {"jedi_sites": sites, "jedi_errors": errors}
+        trace = next(TRACES.glob(f"{name}.json*"), None)
+        result, sites, errors = measure(path.resolve(), trace)
+        out[name] = result | {"jedi_sites": sites, "jedi_errors": errors}
     write_result(ROOT / SOURCES["callgraph"], {"repos": out})
 
 
@@ -401,6 +483,7 @@ def main(argv: list[str] | None = None) -> int:
             rows, loaded, gaps.read_text(encoding="utf-8") if gaps.exists() else ""
         ),
         ROOT / "eval" / "summary.json": json.dumps(rows, indent=1) + "\n",
+        ROOT / "README.md": readme((ROOT / "README.md").read_text(encoding="utf-8"), rows),
     }
     if a.check:
         stale = False

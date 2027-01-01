@@ -25,7 +25,7 @@ def _graph(n: int = 30) -> IntentGraph:
         )
     for i in range(n - 1):
         g.edges.append(GraphEdge(f"f{i}", f"f{i + 1}", "CALLS", 1.0))
-    g.edges.append(GraphEdge("f0", "f5", "SIMILAR", 0.5))
+    g.edges.append(GraphEdge("f0", "f5", "DATA_FLOWS_TO", 0.5))
     return g
 
 
@@ -302,5 +302,15 @@ def test_similar_errors(client, pid, worker, make_user, make_project):
 
 def test_edge_types_filter(client, pid, worker):
     assert {e["type"] for e in _get(client, pid, "?page_size=2000").json()["edges"]} == {"CALLS"}
-    both = _get(client, pid, "?page_size=2000&edge_types=calls,similar").json()["edges"]
-    assert {e["type"] for e in both} == {"CALLS", "SIMILAR"}
+    both = _get(client, pid, "?page_size=2000&edge_types=calls,data_flows_to").json()["edges"]
+    assert {e["type"] for e in both} == {"CALLS", "DATA_FLOWS_TO"}
+
+
+@pytest.mark.parametrize("route", ["", "/subgraph"])
+def test_edge_types_rejects_unknown_and_checks_auth_first(client, pid, worker, route):
+    url = f"/api/v1/graph/{pid}{route}"
+    assert client.get(f"{url}?edge_types=REF", headers=pid.headers).status_code == 200
+    bad = client.get(f"{url}?edge_types=CALLS,similar", headers=pid.headers)
+    assert bad.status_code == 422
+    assert "SIMILAR" in bad.json()["detail"]
+    assert client.get(f"{url}?edge_types=similar").status_code == 401

@@ -9,8 +9,10 @@ from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from axiom.core.safe_open import ProjectDir
 from axiom.services.ast_service import (
     EXT_TO_LANG,
+    MAX_FILE_BYTES,
     ParsedFunction,
     code_lines,
     collect_source_files,
@@ -147,14 +149,15 @@ def _may_be_imported(path: str, root: str) -> bool:
         return True
     name = this.parent.name if this.stem in ("__init__", "index", "mod") else this.stem
     word = re.compile(rf"\b{re.escape(name)}\b")
-    for other in collect_source_files(root):
-        if Path(other).resolve() != this.resolve():
-            try:
-                if word.search(Path(other).read_text(encoding="utf-8", errors="replace")):
-                    return True
-            except OSError:
-                return True
-    return False
+    try:
+        with ProjectDir(root) as project:
+            return any(
+                word.search(project.read_text(other, MAX_FILE_BYTES))
+                for other in collect_source_files(root)
+                if Path(other).resolve() != this.resolve()
+            )
+    except OSError:
+        return True
 
 
 def _changed_beyond_functions(
@@ -176,7 +179,8 @@ def _changed_beyond_functions(
     if any(f.id not in ids and not (own_tests and is_test_fn(f, is_test)) for f in before):
         return True
     try:
-        new = Path(path).read_text(encoding="utf-8", errors="replace")
+        with ProjectDir(root) as project:
+            new = project.read_text(path, MAX_FILE_BYTES)
     except OSError:
         return True
     # a new function's inert decorator is part of that function, not a module-level change
@@ -205,7 +209,8 @@ def _doctest_globs(root: str) -> set[str]:
     globs = {"test*.txt"}
     for name in _PYTEST_CONFIGS:
         try:
-            text = (Path(root) / name).read_text(encoding="utf-8", errors="replace")
+            with ProjectDir(root) as project:
+                text = project.read_text(name, MAX_FILE_BYTES)
         except OSError:
             continue
         globs.update(_DOCTEST_GLOB.findall(text))

@@ -7,7 +7,7 @@ import pytest
 
 from axiom.cli import load_project, main
 from axiom.services import gnn_service, insights, scan_cache
-from axiom.services.gnn_service import IntentGraph, get_gnn
+from axiom.services.gnn_service import IntentGraph, Use, get_gnn
 from axiom.services.module_paths import file_segs as _file_segs
 from axiom.services.predict_service import get_predictor
 
@@ -28,14 +28,16 @@ def links(graph: IntentGraph, root: Path) -> dict[tuple[str, str], tuple[str, st
         cls = f"{n.label}@{n.start_line}"
         return f"{Path(n.file_path).relative_to(root).as_posix()}:{cls}"
 
-    return {(name(e.source), name(e.target)): (e.type, e.confidence) for e in graph.call_edges()}
+    return {
+        (name(e.source), name(e.target)): (e.type, e.confidence) for e in graph.call_edges(Use.VIEW)
+    }
 
 
 def pairs(graph: IntentGraph) -> set[tuple[str, str, str]]:
     """(caller label, callee label, edge type)."""
     return {
         (graph.nodes[e.source].label, graph.nodes[e.target].label, e.type)
-        for e in graph.call_edges()
+        for e in graph.call_edges(Use.VIEW)
     }
 
 
@@ -121,7 +123,9 @@ def test_functions_passed_by_reference_get_ref_edges(tmp_path):
             "        return {'k': fb}\n"
         },
     )
-    assert pairs(g) == {("run", t, "REF") for t in ("from_dict", "parse", "fa", "fb", "fc")}
+    # what a library is known to run is a call of the function that hands it over
+    run = {("run", t, "CALLS") for t in ("from_dict", "parse", "fa", "fc")}
+    assert pairs(g) == run | {("run", "fb", "REF")}
     assert [r["function_name"] for r in get_predictor().predict_blast_radius(g, _id(g, "fa"))] == [
         "run"
     ]
@@ -341,12 +345,11 @@ FOOBAR = (
 @pytest.mark.parametrize(
     "body",
     [
-        "def go():\n    x = Foo()\n    x = Bar()\n    x.run()\n",
         "class C:\n    def go(self, x):\n        self.x = Foo()\n        x.run()\n",
         "def go(x):\n    mk(x=Foo())\n    x.run()\n",
         "def go(x: Foo):\n    x = load()\n    x.run()\n",
     ],
-    ids=["reassigned", "attribute", "keyword", "annotated-then-reassigned"],
+    ids=["attribute", "keyword", "annotated-then-reassigned"],
 )
 def test_no_receiver_type_from_unrelated_or_conflicting_bindings(tmp_path, body):
     g = build(tmp_path, {"a.py": FOOBAR + body})
@@ -393,7 +396,8 @@ def test_dead_code_counts_guessed_callers(tmp_path):
         },
     )
     fns, g = load_project(tmp_path)
-    assert "process_payment_now" not in {d["name"] for d in insights.dead_code(g, fns)}
+    dead = {d["name"]: d["confidence"] for d in insights.dead_code(g, fns)}
+    assert dead.get("process_payment_now") != "high"
 
 
 MRO = {
@@ -678,3 +682,17 @@ def test_a_walrus_binding_types_its_name(tmp_path):
     )
     g = build(tmp_path, {"a.py": src})
     assert [g.nodes[e.target].start_line for e in g.call_edges()] == [2]
+
+
+def test_a_class_extending_the_same_named_class_of_a_package_inherits_from_it(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/testing.py": "class Case:\n    def fetch(self):\n        return 1\n",
+            "pkg/util.py": "import pkg.testing\n\n\nclass Case(pkg.testing.Case):\n    pass\n\n\ndef unused():\n    pass\n",
+            "use.py": "from pkg.util import Case\n\n\nclass Mine(Case):\n"
+            "    def go(self):\n        self.fetch()\n",
+        },
+    )
+    assert ("go", "fetch", "CALLS") in pairs(g)

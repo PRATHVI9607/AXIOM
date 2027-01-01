@@ -30,7 +30,7 @@ def test_oracle_counts_the_sites_jedi_raises_on(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(("errors", "code"), [(2, 0), (3, 1)])
 def test_gate_fails_above_two_percent_errors(tmp_path, monkeypatch, capsys, errors, code):
-    row = {"edges": 1, "tp": 1, "truth": 1, "precision": 1.0, "recall": 1.0}
+    row = {"edges": 1, "judged": 1, "tp": 1, "truth": 1, "precision": 1.0, "recall": 1.0}
     rows = dict.fromkeys(eval_callgraph.ROWS, row)
     monkeypatch.setattr(eval_callgraph, "checkout", lambda name, spec, cache: cache)
     monkeypatch.setattr(eval_callgraph, "measure", lambda root, trace: (rows, 100, errors))
@@ -50,3 +50,16 @@ def test_runtime_trace_maps_code_objects_to_functions(tmp_path):
     seen, ran = eval_callgraph.runtime(tmp_path, functions, trace)
     assert seen == {(ids["b"], ids["a"])}
     assert ran == seen | {(ids["a"], ids["b"])}
+
+
+def test_what_jedi_cannot_see_is_not_judged_by_it(tmp_path):
+    """A property read counts as a call; a method only syntax runs is listed, not judged."""
+    (tmp_path / "m.py").write_text(
+        "class T:\n    @property\n    def eta(self):\n        return print(1)\n\n"
+        "    def __len__(self):\n        return print(1)\n\n\n"
+        "def run(t: T):\n    return len(t) + t.eta\n"
+    )
+    rows, _, _ = eval_callgraph.measure(tmp_path)
+    assert (rows["default"]["edges"], rows["default"]["judged"], rows["default"]["tp"]) == (2, 1, 1)
+    assert rows["default"]["truth"] == 1 and rows["ref"]["truth"] == 0
+    assert (rows["implicit"]["edges"], rows["implicit"]["tp"]) == (1, 0)

@@ -46,9 +46,19 @@ def risk_bands(scores: Iterable[float]) -> tuple[int, int, int]:
     return high, medium, low
 
 
+def dumps(value: Any) -> str:
+    """Compact JSON, as snapshots hold it."""
+    return json.dumps(value, separators=(",", ":"))
+
+
+def compress(text: str) -> bytes:
+    """Snapshot payload of already serialized state."""
+    return zlib.compress(text.encode(), level=6)
+
+
 def encode(state: dict[str, Any]) -> bytes:
     """JSON-encode and zlib-compress a state dict."""
-    return zlib.compress(json.dumps(state, separators=(",", ":")).encode(), level=6)
+    return compress(dumps(state))
 
 
 def decode(payload: bytes) -> dict[str, Any]:

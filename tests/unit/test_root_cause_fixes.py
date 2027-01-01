@@ -436,6 +436,7 @@ def test_star_of_variants_is_one_group_led_by_its_centre() -> None:
     assert group["similarity"] == pytest.approx(min(_jaccard(fns[-1], s) for s in spokes), abs=1e-4)
 
 
+@pytest.mark.timed
 def test_nested_member_filter_handles_many_members_of_one_file() -> None:
     def fn(name: str, start: int, end: int) -> ParsedFunction:
         return ParsedFunction(name, "a.py", "python", name, start, end, "")
@@ -511,6 +512,7 @@ def test_base_removed_or_reordered_assignment_still_gates_readers(tmp_path, caps
     assert {f for _, f in _gated(tmp_path, capsys)} - {"<module>"} == {"f"}
 
 
+@pytest.mark.timed
 def test_value_readers_parses_each_file_once_and_scales(tmp_path, monkeypatch) -> None:
     n = 1500
     paths = [tmp_path / f"m{k}.py" for k in range(n)]

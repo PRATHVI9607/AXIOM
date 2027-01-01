@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """JS/TS call-graph benchmark: CALLS edges vs what ran while each repo's own tests ran.
 
-express, koa and commander are the tuning repos; ky and zod are held out (chosen before any run,
-never used to write a rule). Recall is over the runtime pairs of `scripts/trace_calls_js.py`.
-`precision` counts an edge only when it ran (untested paths count against it: a lower bound);
-`precision_or_tsc` also counts calls the TypeScript compiler resolves (`--record-oracle`). `--typescript DIR` measures the boosted tier."""
+express, koa and commander are the tuning repos; immer and fastify are held out (chosen before any
+run, never used to write a rule); the others were held out until their edges were read. Recall is
+over the runtime pairs of `scripts/trace_calls_js.py`. Precision counts an edge only when it ran,
+so a correct call on a path no test takes counts against it: a lower bound.
+"""
 
 from __future__ import annotations
 
 import argparse
 import gzip
 import json
-import os
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -25,9 +25,6 @@ from eval_corpus import checkout  # noqa: E402
 from evalcommon import ci, wilson  # noqa: E402
 
 from axiom.cli import load_project  # noqa: E402
-from axiom.core.config import get_settings  # noqa: E402
-from axiom.services import ts_provider  # noqa: E402
-from axiom.services.ast_service import collect_source_files  # noqa: E402
 from axiom.services.gnn_service import CALLS, REF  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,25 +53,6 @@ def pairs(root: Path, functions: list[Any], path: Path) -> Pairs:
     return out
 
 
-def record_oracle(root: Path, name: str, typescript: Path) -> None:
-    """Save what the compiler resolves in `root` (best with its dependencies installed)."""
-    files = [str(Path(p).resolve()) for p in collect_source_files(str(root))]
-    calls = {
-        (
-            Path(path).relative_to(root).as_posix(),
-            line,
-            Path(into).relative_to(root).as_posix(),
-            first,
-            last,
-        )
-        for path, found in ts_provider.resolve_calls(files, typescript).items()
-        for line, _, into, first, last in found
-    }
-    payload = gzip.compress(json.dumps({"calls": sorted(calls)}).encode(), mtime=0)
-    (TRACES / f"{name}.tsc.json.gz").write_bytes(payload)
-    print(f"{name}: {len(calls)} compiler-resolved calls")
-
-
 def measure(root: Path, name: str) -> dict[str, tuple[int, int]]:
     """Metric -> (hits, total) for one repository."""
     functions, graph = load_project(root)
@@ -85,15 +63,12 @@ def measure(root: Path, name: str) -> dict[str, tuple[int, int]]:
     every = {(e.source, e.target) for e in edges if e.type == CALLS}
     linked = every | {(e.source, e.target) for e in edges if e.type == REF}
     ran = pairs(root, functions, TRACES / f"{name}.js.json.gz")
-    oracle = TRACES / f"{name}.tsc.json.gz"
-    proven = ran | (pairs(root, functions, oracle) if oracle.is_file() else set())
     return {
         "recall": (len(default & ran), len(ran)),
         "recall_all": (len(every & ran), len(ran)),
         "recall_any_edge": (len(linked & ran), len(ran)),
         "precision": (len(default & ran), len(default)),
         "precision_all": (len(every & ran), len(every)),
-        "precision_or_tsc": (len(default & proven), len(default)),
     }
 
 
@@ -105,32 +80,24 @@ def main(argv: list[str] | None = None) -> int:
     """Print the table; exit 1 when a floor of `--gate` fails."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--cache", type=Path, default=ROOT / ".axiom" / "corpus")
-    ap.add_argument("--typescript", type=Path, help="typescript package dir: boosted tier")
-    ap.add_argument("--record-oracle", type=Path, metavar="REPOS", help="dir of installed repos")
     ap.add_argument("--json", type=Path, help="also write the numbers here")
     ap.add_argument("--gate", action="store_true", help="fail below the floors in the yaml")
     args = ap.parse_args(argv)
     spec = yaml.safe_load((ROOT / "eval" / "callgraph" / "js_repos.yaml").read_text())
-    if args.record_oracle:
-        for name in spec["repos"]:
-            record_oracle((args.record_oracle / name).resolve(), name, args.typescript.resolve())
-        return 0
-    os.environ["AXIOM_TYPESCRIPT"] = str(args.typescript.resolve()) if args.typescript else ""
-    get_settings.cache_clear()
 
     results = {}
     for name, repo in spec["repos"].items():
         root = checkout(name, repo, args.cache.resolve()).resolve()
         results[name] = measure(root, name)
     failed = []
-    summary: dict[str, Any] = {"tier": "boosted" if args.typescript else "base", "repos": results}
+    summary: dict[str, Any] = {"repos": results}
     for name, row in results.items():
         for metric, (k, n) in row.items():
             held = " (held-out)" if name in HELD_OUT else ""
             print(f"{name + held:18}{metric:17}{text(k, n, wilson(k, n))}")
         for metric, floor in spec["repos"][name].get("floors", {}).items():
             k, n = row[metric]
-            if args.gate and not args.typescript and k < floor * n:
+            if args.gate and k < floor * n:
                 failed.append(f"{name}: {metric} {k / max(n, 1):.3f} < {floor}")
     for group, names in (("dev", DEV), ("seen", SEEN), ("held-out", HELD_OUT)):
         for metric in next(iter(results.values())):

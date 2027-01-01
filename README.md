@@ -124,6 +124,65 @@ Django (3k files): about 8 s cold on one core, about 3.5 s with a warm cache.
 | eBPF tracer (separate privileged process, Linux/WSL) | `axiom/ebpf/`, `axiom/workers/ebpf_worker.py` |
 | Docker Compose / Helm | `docker-compose.yml`, `k8s/helm/axiom/` |
 
+## Measured accuracy
+
+From [eval/SUMMARY.md](eval/SUMMARY.md); regenerate both with `python scripts/eval_all.py`.
+PASS needs at least 30 cases and a 95% interval wholly at or above the target. "not proven" means
+the value is at or above the target but the interval or case count cannot show it; "unreviewed"
+means the labels came from an AI agent and no human has checked them. Most rows use repositories
+the rules were tuned on.
+
+Targets are not reached for CVE detection, call-graph recall, code-search R@10, calibrated fusion
+(not shipped), semantic clones (MT3, T4) or the LLM patch behaviour check. Do not rely on AXIOM to
+find a given CVE.
+
+<!-- accuracy:start (scripts/eval_all.py) -->
+Of 40 metrics: 11 PASS, 21 not reached, 2 not proven, 2 unreviewed, 4 unmeasured.
+
+| Metric | Value | 95% CI | n | Target | Result | Note |
+|---|---|---|---|---|---|---|
+| vulnerability precision (corpus) | 0.957 | 0.858-1.000 | 47 | 0.9 | not proven | tuning repos (not held-out) |
+| vulnerability recall (corpus) | 1.000 | 0.932-1.000 | 53 | 0.9 | PASS | tuning repos (not held-out); see the CVE rows |
+| call graph exact CALLS precision | 0.999 | 0.997-1.000 | 3519 | 0.9 | PASS | vs jedi and recorded runs; tuning repos (not held-out) |
+| call graph default CALLS precision | 0.965 | 0.940-0.993 | 10354 | 0.9 | PASS | vs jedi and recorded runs; tuning repos (not held-out) |
+| call graph default CALLS recall | 0.987 | 0.985-0.992 | 8538 | 0.9 | PASS | vs jedi and recorded runs; tuning repos (not held-out) |
+| call graph REF precision | 0.989 | 0.978-1.000 | 964 | 0.9 | PASS | vs jedi and recorded runs; tuning repos (not held-out) |
+| call graph REF recall | 0.962 | 0.948-0.979 | 991 | 0.9 | PASS | vs jedi and recorded runs; tuning repos (not held-out) |
+| blast radius recall, held-out repos | 0.471 | 0.392-0.551 | 1421 | 0.85 | not reached | rich, networkx, beets with injected faults; name search: 0.493 |
+| blast radius observed precision (lower bound), held-out repos | 0.634 | 0.576-0.701 | 1421 | 0.85 | not reached | rich, networkx, beets with injected faults; name search: 0.100 |
+| test selection: commits with no missed test (static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 85% of the suite |
+| test selection: commits with no missed test (coverage+static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 85% of the suite |
+| test selection: commits with no missed test (coverage+static, listed only) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 83% of the suite |
+| dead code precision, high | - | - | 0 | 0.9 | unmeasured | 0 flagged, 0 ambiguous |
+| dead code precision, medium | - | - | 0 | 0.9 | unmeasured | 0 flagged, 0 ambiguous |
+| dead code precision, low | 0.000 | 0.000-0.243 | 12 | 0.9 | not reached | 12 flagged, 0 ambiguous; 0.00 if ambiguous counts as wrong |
+| dead code recall, coverage snapshots (all bands) | - | - | 0 | 0.9 | unmeasured | packaging, structlog, prompt_toolkit: coverage + reference oracle |
+| dead code recall on directly-unreferenced deletions (high+medium) | 0.000 | 0.000-0.161 | 20 | 0.9 | not reached | truth filtered to names nothing mentions, AXIOM's own signal |
+| dead code recall on directly-unreferenced deletions (high+medium), held-out repos | 0.000 | 0.000-0.161 | 20 | 0.9 | not reached | truth filtered to names nothing mentions, AXIOM's own signal |
+| dead code recall on declared dead-code removals (high+medium) | 0.000 | 0.000-0.658 | 2 | 0.9 | not reached | commit message says unused/dead; no reference filter |
+| dead code recall on declared dead-code removals (high+medium), held-out repos | 0.000 | 0.000-0.658 | 2 | 0.9 | not reached | commit message says unused/dead; no reference filter |
+| dead files precision (never executed) | - | - | 0 | 0.9 | unmeasured |  |
+| clone spec conformance, precision | 0.985 | 0.946-1.000 | 130 | 0.9 | PASS | the oracle re-implements AXIOM's definition with an independent tokenizer |
+| clone spec conformance, precision, exact | 0.974 | 0.909-1.000 | 76 | 0.9 | PASS | 76 pairs reported |
+| clone spec conformance, recall | 0.778 | 0.692-0.887 | 167 | 0.9 | not reached | the oracle re-implements AXIOM's definition with an independent tokenizer |
+| clone recall vs jscpd | 0.632 | 0.000-0.809 | 19 | 0.9 | not reached | independent detector |
+| clone precision, hand labels | 0.925 | 0.800-1.000 | 40 | 0.9 | unreviewed | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
+| clone recall, hand labels | 0.339 | 0.194-0.733 | 56 | 0.9 | unreviewed | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
+| code search R@10 | 0.887 | 0.875-0.897 | 3070 | 0.9 | not reached | qwen3-embedding:0.6b; docstring-as-query proxy |
+| code search MRR@10 | 0.676 | 0.662-0.689 | 3070 | 0.9 | not reached | qwen3-embedding:0.6b; docstring-as-query proxy |
+| LLM patch verified (gates and benign-input property check) | 0.054 | 0.000-0.177 | 37 | 0.9 | not reached | qwen2.5-coder:7b; with one repair round; a skipped property check counts as not verified |
+| LLM patch gates (compiles, finding gone, nothing new) | 0.946 | 0.823-1.000 | 37 | 0.9 | not proven | qwen2.5-coder:7b; of 57 findings not sent: 10 function already sent once (one call per function); 10 module level: no function to rewrite |
+| rule risk ROC-AUC, CVE functions | 0.706 | 0.673-0.748 | 205 | 0.85 | not reached | published function-level detectors: about 0.7-0.8 |
+| CVE function detected, covered CWE classes | 0.198 | 0.116-0.293 | 96 | 0.85 | not reached | 117 of 205 snapshots have no covered CWE |
+| rule risk ROC-AUC, single-function fixes | 0.740 | 0.674-0.797 | 83 | 0.85 | not reached | less label noise |
+| CVE function detected, single-function fixes | 0.033 | 0.000-0.167 | 30 | 0.85 | not reached | less label noise |
+| calibrated fusion ROC-AUC, CVE functions, noisy labels | 0.715 | 0.652-0.791 | 833 | 0.85 | not reached | held-out repos; not shipped |
+| calibrated fusion ROC-AUC, CVE functions, clean labels | 0.760 | 0.684-0.828 | 532 | 0.85 | not reached | held-out repos; not shipped |
+| semantic clone recall, BigCloneBench ST3 | 0.837 | 0.785-0.882 | - | 0.9 | not reached | verifier not wired into the product |
+| semantic clone recall, BigCloneBench MT3 | 0.055 | 0.042-0.070 | - | 0.9 | not reached | verifier not wired into the product |
+| semantic clone recall, BigCloneBench T4 | 0.000 | - | - | 0.9 | not reached | verifier not wired into the product |
+<!-- accuracy:end -->
+
 ## Security model
 
 - Loopback by default. `axiom serve --host 0.0.0.0` refuses to start unless `AXIOM_AUTH_REQUIRED=true`

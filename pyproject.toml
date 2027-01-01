@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "loki-axiom"
-version = "2.1.3"
+version = "3.1.0"
 description = "AXIOM — Semantic Runtime Code Intelligence Platform"
 authors = [{ name = "Rakshak S", email = "rakshaksujith@gmail.com" }]
 readme = "README.md"
@@ -99,7 +99,6 @@ axiom = [
     "migrations/*.mako",
     "migrations/versions/*.py",
     "ebpf/*.c",
-    "services/ts_resolve.js",
 ]
 
 [tool.black]
@@ -140,6 +139,7 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
 markers = [
+    "timed: has a CPU-time limit; skipped under coverage, whose tracer would be what it times",
     "slow: slow tests (wheel build, subprocess servers)",
     "e2e: end-to-end tests against a real uvicorn subprocess",
 ]
@@ -149,10 +149,12 @@ filterwarnings = [
 
 [tool.coverage.run]
 source = ["axiom"]
-omit = ["axiom/workers/ebpf_worker.py"]  # needs root + BCC
+branch = true
+# SQLAlchemy runs the database driver in greenlets; untraced, code after an `await` looks unrun
+concurrency = ["thread", "greenlet"]
 
 [tool.coverage.report]
-# CI enforces the gate: pytest --cov=axiom --cov-fail-under=80
+# CI enforces the gate: pytest --cov=axiom --cov-fail-under=91
 show_missing = true
 skip_covered = true
 

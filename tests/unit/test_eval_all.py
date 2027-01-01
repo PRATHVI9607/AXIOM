@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
@@ -113,7 +117,7 @@ def test_interval_never_claims_certainty() -> None:
     assert proportion(0, 0)["value"] is None
 
 
-def test_table_assembly_marks_status_missing_and_pending(tmp_path: Path) -> None:
+def test_table_assembly_marks_status_and_missing(tmp_path: Path) -> None:
     p = {"value": 0.5, "lo": 0.3, "hi": 0.7, "k": 50, "n": 100}
     high = {"value": 0.99, "lo": 0.97, "hi": 1.0, "k": 990, "n": 1000}
     llm = {"model": "m", "findings": 12, "not_asked": {"module level": 6}, "verified": p,
@@ -123,8 +127,7 @@ def test_table_assembly_marks_status_missing_and_pending(tmp_path: Path) -> None
     assert status["LLM patch verified (gates and benign-input property check)"] == "FAIL"
     assert status["LLM patch gates (compiles, finding gone, nothing new)"] == "PASS"
     assert status["corpus"] == status["cve_rules"] == "NOT MEASURED"
-    assert status["embed"] == status["similar_edges"] == "PENDING MERGE"
-    assert status["gnn"] == "NOT MEASURED"  # merged: a missing file is not "pending"
+    assert status["embed"] == status["gnn"] == "NOT MEASURED"
     assert "| 0.500 | 0.300-0.700 | 100 | 0.9 | FAIL | not met | f (d) |" in eval_all.render(rows)
     assert eval_all.load("clones", tmp_path) is None
 
@@ -261,8 +264,97 @@ def test_declared_removals_and_product_paths() -> None:
 def test_check_fails_on_a_stale_summary_and_writes_nothing(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(eval_all, "ROOT", tmp_path)
     (tmp_path / "eval").mkdir()
+    (tmp_path / "README.md").write_text("a\n" + "\n".join(eval_all.README_MARKS) + "\nb\n")
     assert eval_all.main([]) == 0 and eval_all.main(["--check"]) == 0
     summary = tmp_path / "eval" / "SUMMARY.md"
     summary.write_text("old\n")
     assert eval_all.main(["--check"]) == 1
     assert summary.read_text() == "old\n"
+
+
+def test_tracked_summary_matches_the_results() -> None:
+    """eval/SUMMARY.md and summary.json are regenerated whenever a results file changes."""
+    assert eval_all.main(["--check"]) == 0, "run: python scripts/eval_all.py"
+
+
+def test_readme_table_says_what_passed_missed_and_was_not_measured() -> None:
+    rows = [
+        eval_all.row("core", "good", 0.99, 0.9, lo=0.97, hi=1.0, n=1000),
+        eval_all.row("core", "unproven", 0.95, 0.9, lo=0.5, hi=1.0, n=5),
+        eval_all.row("core", "short", 0.5, 0.9, lo=0.2, hi=0.95, n=5),
+        eval_all.row("core", "absent", None, 0.9),
+        eval_all.row("core", "self-labelled", 0.93, 0.9, lo=0.8, hi=1.0, n=40)
+        | {"status": "UNREVIEWED (not independent)", "goal": None},
+        eval_all.row("cve", "  detected: x", 0.1, 0.85),
+        eval_all.row("ai", "info only", 0.5, None),
+    ]
+    start, end = eval_all.README_MARKS
+    text = eval_all.readme(f"a\n{start}\nstale\n{end}\nb\n", rows)
+    assert "Of 5 metrics: 1 PASS, 1 not reached, 1 not proven, 1 unreviewed, 1 unmeasured." in text
+    assert "| unproven | 0.950 | 0.500-1.000 | 5 | 0.9 | not proven |" in text
+    assert "| short | 0.500 | 0.200-0.950 | 5 | 0.9 | not reached |" in text
+    assert "| self-labelled | 0.930 | 0.800-1.000 | 40 | 0.9 | unreviewed |" in text
+    assert "| good | 0.990 | 0.970-1.000 | 1000 | 0.9 | PASS |  |" in text
+    assert "stale" not in text and "detected" not in text and "info only" not in text
+    assert text.startswith("a\n") and text.endswith("\nb\n")
+    with pytest.raises(ValueError):
+        eval_all.readme("no markers", rows)
+
+
+def test_semantic_clone_rows_come_from_the_report() -> None:
+    got = eval_all.load("semantic_clones")
+    assert got
+    rows = {r["metric"].split()[-1]: r for r in eval_all.semantic_clone_rows(got[0])}
+    assert set(rows) == {"ST3", "MT3", "T4"}
+    assert rows["MT3"]["status"] == rows["T4"]["status"] == "FAIL"
+
+
+def test_load_refuses_a_shallow_clone(tmp_path: Path) -> None:
+    """A shallow clone dates every file by the checkout commit, so undated results would lie."""
+    src = tmp_path / "src"
+    (src / "eval" / "embed").mkdir(parents=True)
+    (src / eval_all.SOURCES["embed"]).write_text("{}")
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_DATE": "2020-01-02T00:00",
+        "GIT_COMMITTER_DATE": "2020-01-02T00:00",
+    }
+    git = ["git", "-C", str(src), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", str(src)], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "results"], check=True, env=env)
+    subprocess.run([*git, "commit", "-qm", "later", "--allow-empty"], check=True)
+    shallow = tmp_path / "shallow"
+    subprocess.run(
+        ["git", "clone", "-q", "--depth", "1", f"file://{src}", str(shallow)], check=True
+    )
+    assert eval_all.load("embed", src)[2] == "2020-01-02"  # type: ignore[index]
+    with pytest.raises(RuntimeError, match="fetch-depth"):
+        eval_all.load("embed", shallow)
+
+
+def test_a_refreshed_call_graph_result_feeds_the_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refresh wrote the names of the fields where their values belong."""
+    eval_callgraph = pytest.importorskip("eval_callgraph")
+    import eval_corpus
+
+    row = {"edges": 50, "judged": 40, "tp": 40, "truth": 50, "precision": 1.0, "recall": 0.8}
+    rows = {kind: dict(row) for kind in eval_callgraph.ROWS}
+    saved: dict[str, dict] = {}
+    monkeypatch.setattr(eval_callgraph, "measure", lambda root, trace: (rows, 9, 0))
+    monkeypatch.setattr(eval_corpus, "checkout", lambda name, spec, cache: cache)
+    monkeypatch.setattr(eval_all, "write_result", lambda path, payload: saved.update(payload))
+    eval_all.run_callgraph()
+    table = {r["metric"]: r["value"] for r in eval_all.callgraph_rows(saved)}
+    assert table["call graph default CALLS precision"] == 1.0
+    assert table["call graph default CALLS recall"] == pytest.approx(0.8)
+
+
+def test_the_blast_row_is_the_pooled_held_out_result() -> None:
+    one = {"recall": [0.4, 0.3, 0.5], "precision": [0.6, 0.5, 0.7]}
+    data = {"pooled": {"broken_callers": 100, "axiom": one, "name_match": one}}
+    found = eval_all.blast_rows(data)
+    assert [(r["value"], r["target"], r["n"]) for r in found] == [
+        (0.4, 0.85, 100),
+        (0.6, 0.85, 100),
+    ]

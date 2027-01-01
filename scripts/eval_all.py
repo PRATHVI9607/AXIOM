@@ -58,6 +58,11 @@ def load(name: str, root: Path = ROOT) -> Loaded | None:
     date = data.get("date", "")
     if not date:
         try:
+            if git("rev-parse", "--is-shallow-repository", cwd=root) == "true":
+                raise RuntimeError(
+                    f"{path} has no date and a shallow clone would date it by the checkout; "
+                    "clone with full history (actions/checkout fetch-depth: 0)"
+                )
             date = git("log", "-1", "--format=%cs", "--", path, cwd=root)
         except (OSError, subprocess.CalledProcessError):
             date = ""

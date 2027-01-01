@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -305,3 +307,27 @@ def test_semantic_clone_rows_come_from_the_report() -> None:
     rows = {r["metric"].split()[-1]: r for r in eval_all.semantic_clone_rows(got[0])}
     assert set(rows) == {"ST3", "MT3", "T4"}
     assert rows["MT3"]["status"] == rows["T4"]["status"] == "FAIL"
+
+
+def test_load_refuses_a_shallow_clone(tmp_path: Path) -> None:
+    """A shallow clone dates every file by the checkout commit, so undated results would lie."""
+    src = tmp_path / "src"
+    (src / "eval" / "embed").mkdir(parents=True)
+    (src / eval_all.SOURCES["embed"]).write_text("{}")
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_DATE": "2020-01-02T00:00",
+        "GIT_COMMITTER_DATE": "2020-01-02T00:00",
+    }
+    git = ["git", "-C", str(src), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", str(src)], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "results"], check=True, env=env)
+    subprocess.run([*git, "commit", "-qm", "later", "--allow-empty"], check=True)
+    shallow = tmp_path / "shallow"
+    subprocess.run(
+        ["git", "clone", "-q", "--depth", "1", f"file://{src}", str(shallow)], check=True
+    )
+    assert eval_all.load("embed", src)[2] == "2020-01-02"  # type: ignore[index]
+    with pytest.raises(RuntimeError, match="fetch-depth"):
+        eval_all.load("embed", shallow)

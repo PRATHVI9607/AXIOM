@@ -36,6 +36,8 @@ jobs:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # eval_all dates undated results by their last commit
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}

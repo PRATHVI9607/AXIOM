@@ -18,16 +18,20 @@ import ast
 import asyncio
 import builtins
 import fnmatch
+import functools
 import hashlib
 import posixpath
 import re
 import sys
 import warnings
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
 
+from axiom.facts.model import Fact
+from axiom.facts.store import FactStore
 from axiom.services.ast_service import ParsedFunction
 from axiom.services.gnn_service import IntentGraph
 from axiom.services.taint import _dotted
@@ -83,6 +87,9 @@ _LISTEN = {"on": "event", "subscribe": "topic"}
 _PARAMETER = re.compile(r"\$\{[^}]*\}|<[^>]*>|\{[^}]*\}|(?<=/):\w+")
 _SQL_TABLE = re.compile(r"\b(FROM|JOIN|INTO|UPDATE)\s+[`\"]?([A-Za-z_]\w*)", re.IGNORECASE)
 _SQL = re.compile(r"^\s*(SELECT|INSERT|UPDATE|DELETE|WITH)\b", re.IGNORECASE)
+PRODUCED = ("writes", "raises", "produces")  # fact kinds of what a function produces
+CONSUMED = ("reads", "catches", "consumes")
+_STATEFUL = ("state", "config", "table", "file")
 WIDTH = 30  # consumers of one artifact the impact walk follows; replay decides the default
 _QUERY_FUNCS = {"select": "reads", "query": "reads", "insert": "writes", "update": "writes"}
 
@@ -904,6 +911,8 @@ class Program:
         self._globals: dict[str, frozenset[str]] = {}
         self._stems: dict[str, list[str]] | None = None  # module stem -> files
         self._summaries: dict[str, Summary] = {}  # by content hash
+        self.store = FactStore()  # the artifact facts of every function summarised so far
+        self._stated: set[str] = set()
         self._consumers: dict[str, dict[str, list[int]]] = {}
         self._mounts: dict[str, str] | None = None
         self._prefixes: dict[str, dict[str, str]] = {}
@@ -1065,11 +1074,14 @@ class Program:
             text = "\n".join((*f.decorators, f.source_text)).lower()
             if not all(w.lower() in text for w in words):
                 continue
-            summary = self.summary(fid)
+            self.summary(fid)
             body = self.body(fid)
-            if summary is None or body is None:
+            if body is None:
                 continue
-            if not any(_matches(key, c, self.related) for c in summary.consumes):
+            if not any(
+                f.kind in CONSUMED and _matches(key, f.object, self.related)
+                for f in self.store.outgoing(fid)
+            ):
                 continue
             hits = [
                 i
@@ -1102,41 +1114,67 @@ class Program:
             if body is None:
                 return None
             self._summaries[key] = body.summary()
+        if function_id not in self._stated:
+            self._stated.add(function_id)
+            self.store.add(_facts(function_id, f.file_path, self._summaries[key]))
         return self._summaries[key]
 
 
-PROVIDER, PROVIDER_VERSION = "effects", "1"
-_STATEFUL = ("state", "config", "table", "file")
-
-
-def facts(program: Program, function_id: str) -> list[dict[str, Any]]:
-    """A function's artifacts as fact rows: function `subject` -> artifact key `object`.
+def _facts(function_id: str, file: str, summary: Summary) -> Iterator[Fact]:
+    """A summary's artifacts as facts: function `subject` -> artifact key `object`.
 
     reads/writes for stored state, raises/catches for exceptions, produces/consumes for the
     rest; a key built at run time has confidence "guess".
     """
-    summary = program.summary(function_id)
-    if summary is None:
-        return []
-    rows = []
-    for keys, stored, raised, other in (
-        (summary.produces, "writes", "raises", "produces"),
-        (summary.consumes, "reads", "catches", "consumes"),
+    version = EffectsProvider.version()
+    for keys, (stored, raised, other) in (
+        (summary.produces, PRODUCED),
+        (summary.consumes, CONSUMED),
     ):
         for key in keys:
             kind = key.split(":", 1)[0]
-            rows.append(
-                {
-                    "kind": stored if kind in _STATEFUL else raised if kind == "exc" else other,
-                    "subject": function_id,
-                    "object": key,
-                    "provider": PROVIDER,
-                    "provider_version": PROVIDER_VERSION,
-                    "confidence": "guess" if dynamic(key) else "exact",
-                    "file": program.functions[function_id].file_path,
-                }
+            yield Fact(
+                stored if kind in _STATEFUL else raised if kind == "exc" else other,
+                function_id,
+                key,
+                EffectsProvider.name,
+                version,
+                confidence="guess" if dynamic(key) else "exact",
+                file=file,
             )
-    return rows
+
+
+class EffectsProvider:
+    """`reads`, `writes`, `raises`, `catches`, `produces` and `consumes` facts of every Python
+    function. Not a built-in provider: it parses every body, so it runs only when asked for."""
+
+    name = "effects"
+    tier = "bare"
+
+    def __init__(
+        self,
+        modules: Mapping[str, str] | None = None,
+        root: str = "",
+        is_test: Callable[[str], bool] = lambda path: False,
+    ) -> None:
+        self.modules, self.root, self.is_test = modules, root, is_test
+
+    @staticmethod
+    @functools.cache
+    def version() -> str:
+        """Hash of the sources that decide what this provider states."""
+        h = hashlib.sha256()
+        for name in ("effects.py", "taint.py", "type_flow.py"):
+            h.update(Path(__file__).with_name(name).read_bytes())
+        return h.hexdigest()[:16]
+
+    def facts(self, functions: Sequence[ParsedFunction], graph: IntentGraph) -> Iterator[Fact]:
+        """The artifact facts of `functions`."""
+        program = Program(functions, self.modules, self.root, self.is_test)
+        for fid in program.functions:
+            program.summary(fid)
+        for kind in (*PRODUCED, *CONSUMED):
+            yield from program.store.by_kind(kind)
 
 
 async def summarise_async(program: Program, function_ids: Sequence[str]) -> list[Summary | None]:

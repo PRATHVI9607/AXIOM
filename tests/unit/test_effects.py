@@ -9,6 +9,7 @@ import textwrap
 
 import pytest
 
+from axiom.facts.build import build_store
 from axiom.services import effects
 from axiom.services.ast_service import ASTParser
 from axiom.services.effects import (
@@ -568,8 +569,9 @@ def test_facts_name_the_relation_by_artifact():
                     except ValueError:
                         raise Gone()
                 """})
-    rows = effects.facts(program, fid(program, "f"))
-    assert {(r["kind"], r["object"], r["confidence"]) for r in rows} == {
+    program.summary(fid(program, "f"))
+    rows = program.store.outgoing(fid(program, "f"))
+    assert {(r.kind, r.object, r.confidence) for r in rows} == {
         ("writes", "config:A", "exact"),
         ("reads", "config:B_*", "guess"),
         ("produces", "event:saved", "exact"),
@@ -626,3 +628,13 @@ def test_one_summary_parses_only_the_modules_it_imports():
     found = program.summary(fid(program, "f"))
     assert found is not None and found.reads == ("state:a.X",)
     assert sorted(program._globals) == ["/repo/a.py", "/repo/c.py"]
+
+
+def test_effects_are_a_fact_provider():
+    source = "def make():\n    os.environ['A'] = '1'\n\ndef use():\n    os.getenv('A')\n"
+    graph, program = build({"m.py": source})
+    functions = list(program.functions.values())
+    store = build_store(functions, graph, [effects.EffectsProvider(program.modules, "/repo")])
+    assert [f.subject for f in store.incoming("config:A", "writes")] == [fid(program, "make")]
+    assert [f.subject for f in store.incoming("config:A", "reads")] == [fid(program, "use")]
+    assert {f.provider for f in store.by_kind("reads")} == {"effects"}

@@ -15,7 +15,7 @@ import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from axiom.services.effects import Program, ancestors, dynamic
+from axiom.services.effects import CONSUMED, PRODUCED, Program, ancestors, dynamic
 from axiom.services.gnn_service import CALLS, REF, IntentGraph
 
 _ORM_BASES = frozenset({"Model", "Base", "DeclarativeBase", "SQLModel"})
@@ -45,6 +45,19 @@ def _confidence(produced: str, consumed: str) -> float:
     return 0.7
 
 
+def _artifacts(program: Program) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """artifact -> producers, artifact -> consumers, from the facts of every function."""
+    for fid in program.functions:
+        program.summary(fid)
+    producers: dict[str, list[str]] = {}
+    consumers: dict[str, list[str]] = {}
+    for index, kinds in ((producers, PRODUCED), (consumers, CONSUMED)):
+        for kind in kinds:
+            for f in program.store.by_kind(kind):
+                index.setdefault(f.object, []).append(f.subject)
+    return producers, consumers
+
+
 def relations(
     graph: IntentGraph, program: Program, include_dynamic: bool = False
 ) -> list[Relation]:
@@ -61,16 +74,14 @@ def relations(
         for e in graph.call_edges(include_guessed=False)
         if e.type in (CALLS, REF)
     ]
-    producers: dict[str, list[str]] = {}
-    consumers: dict[str, list[str]] = {}
-    for fid in program.functions:
-        summary = program.summary(fid)
-        if summary is None:
-            continue
-        for index, keys in ((producers, summary.produces), (consumers, summary.consumes)):
-            for key in keys:
-                if key.split(":", 1)[0] in _LINKS and (include_dynamic or not dynamic(key)):
-                    index.setdefault(key, []).append(fid)
+    producers, consumers = (
+        {
+            key: users
+            for key, users in index.items()
+            if key.split(":", 1)[0] in _LINKS and (include_dynamic or not dynamic(key))
+        }
+        for index in _artifacts(program)
+    )
     for consumed, users in consumers.items():
         for produced in program.matching(consumed, producers):
             kind = produced.split(":", 1)[0]
@@ -224,10 +235,9 @@ def orphan_consumers(
     }
     known = settings | _framework_settings()
     out = []
-    for fid in program.functions:
-        summary = program.summary(fid)
-        for key in summary.consumes if summary else ():
-            kind, _, name = key.partition(":")
+    for key, users in _artifacts(program)[1].items():
+        kind, _, name = key.partition(":")
+        for fid in users:
             if kind == "state":
                 owner, _, field = name.split("[")[0].rpartition(".")
                 cls = owner.rsplit(".", 1)[-1]
@@ -253,15 +263,11 @@ def dead_artifacts(program: Program) -> list[tuple[str, str]]:
     named by any string, and events and topics with no listener."""
     names = _survey(program.modules.values())
     used = names.loaded | names.strings
-    consumed: set[str] = set()
-    for fid in program.functions:
-        if s := program.summary(fid):
-            consumed |= set(s.consumes)
+    producers, consumed = _artifacts(program)
     out = []
-    for fid in program.functions:
-        summary = program.summary(fid)
-        for key in summary.produces if summary else ():
-            kind, _, name = key.partition(":")
+    for key, makers in producers.items():
+        kind, _, name = key.partition(":")
+        for fid in makers:
             if kind == "state":
                 owner, _, field = name.split("[")[0].rpartition(".")
                 cls = owner.rsplit(".", 1)[-1]

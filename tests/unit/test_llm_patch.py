@@ -590,3 +590,13 @@ def test_llm_rejects_one_line_function(env, monkeypatch):
     replies(monkeypatch, "return 1\n")
     cand, why = ask("import os\n\n\ndef run(c): os.system(c)\n")
     assert cand is None and why == "body shares a line with the def"
+
+
+def test_sql_statement_is_not_a_credential():
+    """Regression: `token_query = "SELECT ... token = ?"` rejected correct SQL fixes as a secret."""
+    for value in (
+        "SELECT * FROM tokens WHERE token = ?",
+        "UPDATE users SET password = ? WHERE id = ?",
+    ):
+        assert [c for c in gen(f'token_query = "{value}"\n') if c.pattern.startswith("hard")] == []
+    assert gen('password = "Select-From-2024!"\n')

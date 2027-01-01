@@ -1711,9 +1711,9 @@ SECTIONS = ("dead", "imports", "cycles", "hotspots", "modules", "clones")
 _ROWS = 10  # rows per text section; the JSON format has everything
 _CONF = {"low": 0, "medium": 1, "high": 2}
 _DEAD_WHY = {
-    "high": "private and nothing mentions it; check, then delete.",
+    "high": "nothing mentions it anywhere; check, then delete.",
     "medium": "no entry point reaches it; check outside and dynamic use before deleting.",
-    "low": "only an uncertain call reaches it; check before deleting.",
+    "low": "it is named or may be dispatched to somewhere; check before deleting.",
 }
 _HELP = {
     "dead": "Dead code: unproven candidates, functions no entry point reaches. "

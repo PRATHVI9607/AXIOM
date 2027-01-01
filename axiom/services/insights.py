@@ -23,7 +23,7 @@ import numpy as np
 from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.services.ast_service import ParsedFunction, collect_source_files
 from axiom.services.gc_pause import gc_paused
-from axiom.services.gnn_service import GUESS, IntentGraph
+from axiom.services.gnn_service import IntentGraph
 from axiom.services.static_select import MayReach
 from axiom.services.static_select import tarjan as _tarjan
 
@@ -147,6 +147,7 @@ _ENTRY_DECO_TAILS = {
     "errorhandler", "before_request", "after_request", "tool", "register", "test", "mark",
     "parametrize", "overload", "app_template_filter", "context_processor",
 }  # fmt: skip
+_VENDORED = {"node_modules", "venv", "build", "dist", "__pycache__", "site-packages"}
 _ENTRY_NAMES = {"main", "upgrade", "downgrade", "setUp", "tearDown", "setUpClass", "tearDownClass"}
 _DECO = re.compile(r"^\s*(?:@|#\[)\s*([\w.:]+)")
 
@@ -298,26 +299,122 @@ def _is_entry(fn: ParsedFunction, here: str, decos: list[str]) -> bool:
 
 
 def _is_private(fn: ParsedFunction, here: str) -> bool:
-    """Whether no code outside the project can name it. A public method goes where its object
-    goes (duck typing), and a public module function can be imported by anyone."""
+    """Whether an unmentioned function can be called dead with confidence. A public method goes
+    wherever its object goes (duck typing), so it cannot."""
     name, lang = fn.function_name, fn.language
     if lang == "go":
         return name[:1].islower()
     if lang == "java":
         return "private" in here
-    if lang == "rust" or (lang in _JS and not fn.class_name):
-        return True  # exports are roots already
-    return name.startswith(("_", "#")) or (not fn.class_name and here[:1].isspace())  # nested
+    return not fn.class_name or name.startswith(("_", "#"))
 
 
-def _reach(seeds: set[str], out: dict[str, list[str]]) -> set[str]:
-    seen, todo = set(seeds), list(seeds)
+# a literal holding "{" is left in: it may be an f-string that calls something
+_STRING = re.compile(r'"(?:\\.|[^"\\\n{])*"|\'(?:\\.|[^\'\\\n{])*\'')
+_TOKEN = re.compile(r"\.?[A-Za-z_$][\w$]*")  # a leading dot marks an attribute: `x.name`
+_SELF_GETATTR = re.compile(r"getattr\(\s*(?:self|cls)\b")
+# where a name can be spelled without being code: templates, config, docs
+_TEXT_SUFFIXES = (
+    ".cfg", ".htm", ".html", ".ini", ".j2", ".jinja", ".jinja2", ".json", ".mako", ".md", ".pyi",
+    ".pyx", ".rst", ".sh", ".toml", ".txt", ".xml", ".yaml", ".yml",
+)  # fmt: skip
+
+
+def is_library(root: str | None) -> bool:
+    """Whether outside code imports this project: it has packaging metadata and a package.
+
+    Console scripts do not make it an application, as many libraries ship a command too.
+    """
+    if not root:
+        return False
+    base = Path(root)
+
+    def says(name: str, *sections: str) -> bool:
+        try:
+            text = read_beneath(str(base), name, _MAX_FILE_BYTES).decode("utf-8", errors="replace")
+        except OSError:
+            return False
+        return any(section in text for section in sections) if sections else True
+
+    packaged = (
+        says("pyproject.toml", "[project]", "[tool.poetry]")
+        or says("setup.py")
+        or says("setup.cfg", "[metadata]")
+    )
+    return packaged and any(
+        next(base.glob(pattern), None) for pattern in ("*/__init__.py", "src/*/__init__.py")
+    )
+
+
+def _public_api(fn: ParsedFunction, rel: str, here: str) -> bool:
+    """A public name in a public module: callers of a library that the project cannot show."""
+    if fn.language != "python" or fn.function_name.startswith("_"):
+        return False
+    if (fn.class_name or "").startswith("_") or (not fn.class_name and here[:1].isspace()):
+        return False  # a private class, or a nested function
+    parts = rel.removesuffix(".py").split("/")
+    return not any(p.startswith("_") and p != "__init__" for p in parts)
+
+
+def _words(fn: ParsedFunction, code: str) -> set[str]:
+    """Identifiers `code` uses, not counting comments, docstrings, strings and its own stubs."""
+    code = _without_noise("\n" + code, fn.language == "python")
+    if '"' in code or "'" in code:
+        code = _STRING.sub(" ", code)
+    return set(_TOKEN.findall(_DEF_NAME.sub(" ", code)))
+
+
+def _live(
+    roots: set[str],
+    also: set[str],
+    edges: dict[str, list[str]],
+    functions: list[ParsedFunction],
+) -> set[str]:
+    """Everything `roots` may reach. A name used by reached code reaches every function it could
+    mean (an untyped receiver, a value, a registry): `x.name` any of them, `name` the plain ones.
+
+    The code of `also` runs too, but that does not make `also` itself reached.
+    """
+    by_id = {f.id: f for f in functions}
+    named: dict[str, list[str]] = defaultdict(list)
+    for f in functions:
+        named["." + f.function_name].append(f.id)
+        if not f.class_name:
+            named[f.function_name].append(f.id)
+    wanted = set(named)
+    live, todo = set(roots), list(roots | also)
     while todo:
-        for nxt in out.get(todo.pop(), ()):
-            if nxt not in seen:
-                seen.add(nxt)
+        current = todo.pop()
+        found = list(edges.get(current, ()))
+        fn = by_id.get(current)
+        # stripping the noise costs: only code that could add a name pays for it
+        if fn and fn.source_text and not wanted.isdisjoint(_TOKEN.findall(fn.source_text)):
+            used = wanted & _words(fn, fn.source_text)
+            wanted -= used
+            for token in used:
+                found += named[token]
+        for nxt in found:
+            if nxt not in live:
+                live.add(nxt)
                 todo.append(nxt)
-    return seen
+    return live
+
+
+def _named_in_files(files: _Files, names: set[str]) -> set[str]:
+    """Which of `names` a template, config or document of the project spells."""
+    found: set[str] = set()
+    if files.root is None or not names:
+        return found
+    for folder, dirs, entries in os.walk(files.root):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in _VENDORED]
+        for entry in entries:
+            if not entry.endswith(_TEXT_SUFFIXES):
+                continue
+            text = files.text(os.path.join(folder, entry)) or ""
+            here = {n for n in names - found if n in text}
+            if here:
+                found |= here & set(_WORD.findall(text))
+    return found
 
 
 @gc_paused()  # a fact per edge: all live until the walk ends, so collecting mid-way frees nothing
@@ -329,10 +426,12 @@ def dead_code(
     store: FactStore | None = None,
     _files: _Files | None = None,
 ) -> list[dict[str, Any]]:
-    """Functions no entry root reaches through the call graph, banded by evidence.
+    """Functions nothing reachable from an entry root can mean, banded by evidence.
 
-    high: private and the name is mentioned nowhere else; medium: unreachable but mentioned,
-    public, or possibly an override; low: reached only through guessed edges. No band is proven
+    Liveness over-approximates: calls, refs, and every name reached code uses. high: the name is
+    spelled nowhere else (code, strings, templates, config); medium: only dead code spells it, or
+    it is a public method or an override; low: something else spells it, or its class or a base
+    may dispatch to it. No band is proven
     to 0.90 precision (eval/SUMMARY.md), so callers present all of them as candidates.
     """
     files = _files or _Files(root)
@@ -389,17 +488,15 @@ def dead_code(
                 external = True
         return seen, external
 
-    # (source, target, kind, guessed): guessed ones too, as dead means nothing at all may reach it
     if store is None:
         from axiom.facts.build import build_store
         from axiom.facts.providers import ResolverProvider
 
         store = build_store(functions, graph, (ResolverProvider(),))
-    relations = [
-        (f.subject, f.object, kind, f.confidence == GUESS)
-        for kind in _LIVENESS
-        for f in store.by_kind(kind)
-    ]
+    edges: dict[str, list[str]] = defaultdict(list)
+    for kind in _LIVENESS:
+        for fact in store.by_kind(kind):  # guessed ones too: dead means nothing may reach it
+            edges[fact.subject].append(fact.object)
     method_ids: dict[tuple[str, str], list[str]] = defaultdict(list)
     for fn in functions:
         if fn.class_name:
@@ -415,17 +512,19 @@ def dead_code(
         for base in anc:  # an override lives with its base method, and the base with it
             for other in method_ids.get((base, fn.function_name), ()):
                 related.update((fn.id, other))
-                relations += [(other, fn.id, "OVERRIDE", False), (fn.id, other, "OVERRIDE", False)]
-
-    strong: dict[str, list[str]] = defaultdict(list)
-    every: dict[str, list[str]] = defaultdict(list)
-    for source, target, _, guessed in relations:
-        every[source].append(target)
-        if not guessed:
-            strong[source].append(target)
+                edges[other].append(fn.id)
+                edges[fn.id].append(other)
 
     at_import = _module_roots(functions, texts, files)
     covered = _covered_lines(root)
+    library = is_library(root)
+    logger.info("dead code judges %s as %s", root, "a library" if library else "an application")
+    dynamic = {c for c, methods in cls_methods.items() if "__getattr__" in methods}
+    dynamic.update(
+        f.class_name
+        for f in functions
+        if f.class_name and _SELF_GETATTR.search(f.source_text or "")
+    )
     roots: set[str] = set()
     private: set[str] = set()
     tests = {path for path in by_file if _is_test_file(files.rel(path))}
@@ -444,18 +543,15 @@ def dead_code(
         if (
             _is_entry(fn, here, decos)
             or at_import(fn)
+            or (library and _public_api(fn, files.rel(fn.file_path), here))
             or (node and any(node.features.get(k) for k in _RUNTIME_COUNTS))
             or any(fn.start_line < n <= fn.end_line for n in ran)
         ):
             roots.add(fn.id)
-    # an unknown base may call its methods, so what they call is live; the method is reported
-    seeds = roots | unknown_base
-    live = _reach(roots, strong) | _reach(
-        {i for s in unknown_base for i in strong.get(s, ())}, strong
-    )
-    maybe = _reach(seeds, every)
+    # an unknown base may call its methods, so what they use is live; the method is reported
+    live = _live(roots, unknown_base, edges, functions)
 
-    cands = [f for f in functions if f.id not in live and f.id not in roots]
+    cands = [f for f in functions if f.id not in live]
     need = {f.function_name for f in cands}
     own: Counter[str] = Counter()
     for f in functions:
@@ -465,10 +561,12 @@ def dead_code(
             words = _WORD.findall(source).count(name) if source.count(name) > 1 else 1
             own[name] += f.stub_words + max(1, words)
 
-    kept_by: dict[str, set[str]] = defaultdict(set)  # kinds of the guessed edges reaching a node
-    for source, target, kind, guessed in relations:
-        if guessed and source in maybe:
-            kept_by[target].add(kind)
+    by_dead: Counter[str] = Counter()  # how often dead code spells another candidate's name
+    for f in cands:
+        by_dead.update(
+            w for w in _WORD.findall(f.source_text or "") if w in need and w != f.function_name
+        )
+    spelled = _named_in_files(files, {n for n in need if corpus[n] <= own[n]})
 
     # a live reader of what a function writes hints at a caller we cannot see
     readers = {f.object: f.subject for f in store.by_kind("consumes") if f.subject in live}
@@ -481,25 +579,29 @@ def dead_code(
     out_rows: list[dict[str, Any]] = []
     for fn in cands:
         name = fn.function_name
-        if fn.id in maybe and fn.id not in unknown_base:
-            kinds = ", ".join(sorted(kept_by[fn.id])) or "indirect"
-            conf, reason = "low", f"kept alive only through uncertain edges ({kinds})"
-        elif fn.id in unknown_base:
-            conf, reason = "medium", "no callers; a base class outside the project may call it"
+        others = corpus[name] - own[name]
+        if fn.id in unknown_base:
+            conf, reason = "low", "a base class outside the project may call it"
+        elif fn.class_name in dynamic:
+            conf, reason = "low", "its class looks members up by name (getattr)"
+        elif any(name.startswith(p) for p in prefixes):
+            conf, reason = "low", "name matches a dynamically built prefix"
+        elif others > by_dead[name]:
+            conf, reason = "low", "nothing reached uses it, but a string or comment names it"
+        elif others > 0:
+            conf, reason = "medium", "only other dead code mentions it"
+        elif name in spelled:
+            conf, reason = "low", "a template, config or document names it"
         elif fn.id in related:
             conf, reason = "medium", "unreachable, but part of an override pair"
-        elif any(name.startswith(p) for p in prefixes):
-            conf, reason = "medium", "unreachable; name matches a dynamically built prefix"
-        elif corpus[name] > own[name]:
-            conf, reason = "medium", "unreachable from any entry point, but the name is mentioned"
         elif fn.id in feeds:
             artifact, reader = feeds[fn.id]
             label = graph.nodes[reader].label if reader in graph.nodes else reader
             conf, reason = "medium", f"{artifact} is read by {label}; another writer may exist"
         elif fn.id not in private:
-            conf, reason = "medium", "unreachable and unmentioned, but outside code may use it"
+            conf, reason = "medium", "unmentioned, but a public method goes where its object goes"
         else:
-            conf, reason = "high", "private, unreachable and mentioned nowhere else"
+            conf, reason = "high", "unreachable and mentioned nowhere else"
         out_rows.append(
             {
                 "function_id": fn.id,

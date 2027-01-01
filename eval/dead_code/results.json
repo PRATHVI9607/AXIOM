@@ -1,6 +1,11 @@
 {
  "date": "2027-01-01",
  "axiom_commit": "95cc8ac",
+ "preregistered": {
+  "packaging": "2903858e691f5e135cd4b95c2f7667b942da90ae",
+  "structlog": "3403c4e52671e1945ba2cd354f5b69589c17ef38",
+  "prompt_toolkit": "6c7fbc1080dd331a031a2be1f96d4ebc0421f7ea"
+ },
  "held_out": [
   "marshmallow",
   "urllib3",

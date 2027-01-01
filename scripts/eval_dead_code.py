@@ -45,15 +45,20 @@ HISTORY = {
     "jinja": ("https://github.com/pallets/jinja", "b09c8735acaa4c2672efd24a254c417c161c0ded"),
     "werkzeug": ("https://github.com/pallets/werkzeug", "8c997aa1b7b7ebdf837be46896f26e1ac5d57ef9"),
     "httpx": ("https://github.com/encode/httpx", "e347fb5e93b91f7cf63a575f595f33db8d90fe20"),
-    # Held out: chosen and committed before any run on them.
+    # Held out for a round that was then tuned against its false positives: dev now.
     "marshmallow": ("https://github.com/marshmallow-code/marshmallow",
                     "af53a62edab7ae500662c3fcd0d624c8cb1dbfca"),
     "urllib3": ("https://github.com/urllib3/urllib3", "ef5335379ddafb8c40aa4427a77d8ff7b0e498ac"),
     "attrs": ("https://github.com/python-attrs/attrs", "b40b7ba38e8eae7cc326e538347955cc314fa961"),
+    # Held out: chosen and committed before any run on them.
+    "packaging": ("https://github.com/pypa/packaging", "2903858e691f5e135cd4b95c2f7667b942da90ae"),
+    "structlog": ("https://github.com/hynek/structlog", "3403c4e52671e1945ba2cd354f5b69589c17ef38"),
+    "prompt_toolkit": ("https://github.com/prompt-toolkit/python-prompt-toolkit",
+                       "6c7fbc1080dd331a031a2be1f96d4ebc0421f7ea"),
 }  # fmt: skip
-HELD_OUT = ("marshmallow", "urllib3", "attrs")
+HELD_OUT = ("packaging", "structlog", "prompt_toolkit")
 # Coverage snapshots (precision). Everything not held out has been read case by case: it is dev.
-SNAPSHOTS = {"dev": tuple(PINNED), "held_out": HELD_OUT}
+SNAPSHOTS = {"dev": (*PINNED, "marshmallow", "urllib3", "attrs"), "held_out": HELD_OUT}
 TEST_DEPS = {  # exact versions of the recorded run
     "click": ["pytest==9.2.0", "pytest-timeout==2.4.0"],
     "requests": ["pytest==9.2.0", "pytest-httpbin==2.1.0", "pytest-mock==3.17.0",
@@ -63,6 +68,10 @@ TEST_DEPS = {  # exact versions of the recorded run
                 "trio", "h2", "PySocks==1.7.1", "brotli", "zstandard", "httpx",
                 "hypercorn", "quart", "quart-trio", "pyopenssl", "cryptography", "idna"],
     "attrs": ["pytest==9.2.0", "hypothesis", "pympler", "cloudpickle", "zope.interface"],
+    "packaging": ["pytest==9.2.0", "pretend", "hypothesis", "tomli_w"],
+    "structlog": ["pytest==9.2.0", "pretend", "freezegun", "pytest-asyncio", "time-machine",
+                  "simplejson"],
+    "prompt_toolkit": ["pytest==9.2.0", "wcwidth"],
     "flask": ["pytest==9.2.0", "asgiref==3.14.0", "python-dotenv==1.2.5"],
 }  # fmt: skip
 COVERAGE = "coverage==7.18.1"
@@ -478,7 +487,10 @@ def snapshot_rows(name: str, work: Path) -> tuple[list[dict[str, Any]], dict[str
     """Label every function of one pinned repo."""
     pin = PINNED.get(name) or HISTORY[name]
     repo = snapshot(name, work / "snap" / name, pin=pin)
+    from axiom.services import insights
+
     flagged, dead_files = axiom_dead(repo)  # before the test run adds build output
+    library = insights.is_library(str(repo))
     executed, hooks, unimported, tests = coverage_and_hooks(name, repo, work)
     defs, refs, table = scan(repo)
     rows = []
@@ -497,7 +509,7 @@ def snapshot_rows(name: str, work: Path) -> tuple[list[dict[str, Any]], dict[str
              "label": truth, "why": why, "band": band_of(d, flagged)}
         )  # fmt: skip
     ran = {f: bool(executed.get(f)) for f in dead_files}
-    return rows, {"tests": tests, "dead_files": ran, "commit": pin[1]}
+    return rows, {"tests": tests, "dead_files": ran, "commit": pin[1], "library": library}
 
 
 def is_private(d: Def) -> bool:
@@ -630,6 +642,7 @@ def main(argv: list[str] | None = None) -> int:
         a.out,
         {
             "held_out": list(HELD_OUT),
+            "preregistered": {n: HISTORY[n][1] for n in HELD_OUT},
             "split": a.split,
             "history_heads": {n: HISTORY[n][1] for n in names},
             "test_deps": TEST_DEPS | {"coverage": COVERAGE},

@@ -639,7 +639,7 @@ def test_tests_left_unparsed_do_not_count_as_module_level_code(tmp_path):
         tmp_path,
         {
             "m.py": "def _probe():\n    return 1\n",
-            "tests/test_m.py": "def test_it():\n    assert _probe()\n",
+            "tests/test_m.py": "from m import _probe\n\ndef test_it():\n    assert _probe()\n",
         },
     )
     g, fns = build(tmp_path)

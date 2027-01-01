@@ -97,7 +97,7 @@ with the server's `DATABASE_URL` (the default SQLite path is relative to the wor
 **Kubernetes (Helm):**
 ```bash
 helm install axiom k8s/helm/axiom \
-  --set image.repository=ghcr.io/prathvi9607/axiom --set image.tag=3.2.0 \
+  --set image.repository=ghcr.io/prathvi9607/axiom --set image.tag=3.2.1 \
   --set env.AXIOM_AUTH_REQUIRED=true --set ingress.enabled=true --set ingress.host=axiom.yourco.com
 ```
 Put the DB password and JWT keys in a Kubernetes Secret, not `values.yaml`.

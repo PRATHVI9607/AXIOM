@@ -353,7 +353,9 @@ FOOBAR = (
 )
 def test_no_receiver_type_from_unrelated_or_conflicting_bindings(tmp_path, body):
     g = build(tmp_path, {"a.py": FOOBAR + body})
-    assert not {p for p in pairs(g) if p[1] == "run"}
+    found = {e.confidence for e in g.call_edges() if g.nodes[e.target].label.endswith("run")}
+    # an annotated parameter usually keeps its type when reassigned: possible, never certain
+    assert found == ({"may"} if "x: Foo" in body else set())
 
 
 def test_java_method_of_an_unrelated_class_is_a_guess(tmp_path):

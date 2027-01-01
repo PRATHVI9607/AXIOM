@@ -6,7 +6,6 @@ import asyncio
 import ipaddress
 import logging
 import secrets
-import zlib
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
@@ -14,12 +13,12 @@ import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project
 from axiom.core.config import Settings
-from axiom.core.database import get_db, is_postgres
+from axiom.core.database import get_db, lock_until_commit
 from axiom.core.security import (
     CurrentUser,
     app_settings,
@@ -90,12 +89,7 @@ async def _reserve_login(request: Request, email: str, db: AsyncSession) -> int:
     """
     ip, email = client_key(request), email[:320]
     now = datetime.now(UTC)
-    if is_postgres():
-        # sorted, so that two attempts never wait for each other
-        for key in sorted({zlib.crc32(k.encode()) - 2**31 for k in (f"ip {ip}", f"to {email}")}):
-            await db.execute(
-                text("SELECT pg_advisory_xact_lock(:ns, :key)"), {"ns": _LOGIN_LOCK_NS, "key": key}
-            )
+    await lock_until_commit(db, _LOGIN_LOCK_NS, f"ip {ip}", f"to {email}")
     await db.execute(delete(LoginAttempt).where(LoginAttempt.at < now - _LOGIN_WINDOW))
     by_ip, by_email = LoginAttempt.ip == ip, LoginAttempt.email == email
     pair, same_email, same_ip = (

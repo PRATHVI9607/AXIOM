@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import logging
 import sys
+import zlib
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
@@ -109,6 +110,18 @@ async def ping() -> bool:
 def is_postgres() -> bool:
     """True when the engine talks to PostgreSQL (multi-replica safe); SQLite = single process."""
     return engine.dialect.name == "postgresql"
+
+
+async def lock_until_commit(db: AsyncSession, namespace: int, *names: str) -> None:
+    """Make transactions that share one of `names` run one after the other, from here to their
+    commit. Nothing to do on SQLite, where a write transaction already excludes every other."""
+    if not is_postgres():
+        return
+    # in one order for everybody, so that two transactions never wait for each other
+    for key in sorted({zlib.crc32(name.encode()) - 2**31 for name in names}):
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(:ns, :key)"), {"ns": namespace, "key": key}
+        )
 
 
 @contextmanager

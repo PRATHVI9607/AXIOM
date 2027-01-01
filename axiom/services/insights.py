@@ -173,8 +173,12 @@ def _base_name(b: str) -> str:
 
 
 # separate literal-prefixed patterns: one alternation is tried at every character
-_PY_NOISE = (re.compile(r'"""[\s\S]*?"""'), re.compile(r"'''[\s\S]*?'''"), re.compile(r"#[^\n]*"))
-_JS_NOISE = (re.compile(r"/\*[\s\S]*?\*/"), re.compile(r"//(?<![:\\]//)[^\n]*"))
+_PY_NOISE = (
+    ('"""', re.compile(r'"""[\s\S]*?"""')),
+    ("'''", re.compile(r"'''[\s\S]*?'''")),
+    ("#", re.compile(r"#[^\n]*")),
+)
+_JS_NOISE = (("/*", re.compile(r"/\*[\s\S]*?\*/")), ("//", re.compile(r"//(?<![:\\]//)[^\n]*")))
 _IMPORT_STMT = re.compile(
     r"^[ \t]*(?:(?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+(?:\([^)]*\)|\{[^}]*\}|[^\n]*))", re.M
 )
@@ -209,11 +213,12 @@ def _module_roots(
             done = max(done, last)
         outside += lines[done:]
         code = "\n".join(outside)
-        for noise in _PY_NOISE if path.endswith(".py") else _JS_NOISE:
-            code = noise.sub(" ", code)
+        for marker, noise in _PY_NOISE if path.endswith(".py") else _JS_NOISE:
+            if marker in code:
+                code = noise.sub(" ", code)
         imported: set[str] = set()
-        if "import" in text:
-            found = _IMPORT_STMT.findall(text)
+        if "import" in code:
+            found = _IMPORT_STMT.findall(code)
             imported = set(_WORD.findall(" ".join(found)))
             code = _IMPORT_STMT.sub(" ", code) if found else code
         code = _DEF_NAME.sub(" ", code)  # stubs define, not use
@@ -396,7 +401,11 @@ def dead_code(
     covered = _covered_lines(root)
     roots: set[str] = set()
     private: set[str] = set()
+    tests = {path for path in by_file if _is_test_file(files.rel(path))}
     for fn in functions:
+        if fn.file_path in tests:
+            roots.add(fn.id)
+            continue
         lines = files.lines(fn.file_path)
         here = lines[fn.start_line - 1] if 0 < fn.start_line <= len(lines) else ""
         here = here or (fn.source_text or "").split("\n", 1)[0]
@@ -407,7 +416,6 @@ def dead_code(
             private.add(fn.id)
         if (
             _is_entry(fn, here, decos)
-            or _is_test_file(files.rel(fn.file_path))
             or at_import(fn)
             or (node and any(node.features.get(k) for k in _RUNTIME_COUNTS))
             or any(fn.start_line < n <= fn.end_line for n in ran)

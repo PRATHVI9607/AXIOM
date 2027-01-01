@@ -1,13 +1,13 @@
 # Changelog
 
-## 3.0.0 — unreleased
+## 3.0.0 — 2027-01-01
 
 Items marked **BREAKING** need action or change behaviour you may depend on.
 
 ### Security
 - **BREAKING. Property-check sandbox escape (affects 2.1.3).** With property checks enabled
-  (`AXIOM_PROPERTY_CHECKS=1`) on a system without Landlock, code from an analysed repository could
-  escape the check's sandbox and run, reaching `posix.execv`. The known escapes are closed:
+  (`AXIOM_PROPERTY_CHECKS=1`), code from an analysed repository could escape the check's sandbox
+  and run, reaching `posix.execv`. 2.1.3 used no Landlock, so every system was affected. The known escapes are closed:
   `asyncio.gather` / `get_loop` are removed, `_` attributes are rejected, format-string fields are
   blocked, and the check runs only under Linux Landlock ABI 6 (elsewhere it is skipped).
   **Upgrade.** If you cannot, turn property checks off.
@@ -129,6 +129,8 @@ Items marked **BREAKING** need action or change behaviour you may depend on.
   jedi in CI.
 
 ### Removed
+- **BREAKING. Removed: `scripts/analyze.py`, `scripts/demo.py` and `Embedder._embed_fallback`.** Use
+  `axiom check` for one-off analysis.
 - **BREAKING. Removed: the experimental GNN.** On 110 held-out repos of real fix commits it scored ROC-AUC
   0.673 against 0.706 for the rule score and 0.717 for logistic regression on the same features, so
   it did not earn its code or its torch dependency. Gone: `axiom/ml`, `scripts/train_gnn.py`, the

@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import itertools
 import logging
+import os
 import re
 import tokenize
 from collections import defaultdict
@@ -21,8 +22,10 @@ from typing import Any
 import numpy as np
 
 from axiom.core.config import get_settings
+from axiom.services import ts_provider
 from axiom.services.ast_service import ParsedFunction, c3_merge
 from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
+from axiom.services.js_flow import JSFlow
 from axiom.services.module_paths import (
     ModuleIndex,
     file_segs,
@@ -897,6 +900,7 @@ def _values(source: str) -> list[str]:
     return _VALUE_RE.findall(source.replace("return ", "= "))
 
 
+MAX_POLYMORPHIC = 3  # more targets than this at one name is a guess
 _CONSTRUCTED_RE = re.compile(r"(?:new\s+)?([A-Z]\w*)\([^()]*\)")
 _INITIALISER = {"python": "__init__", "javascript": "constructor", "typescript": "constructor"}
 # Languages where a type name must be imported (or be local) before it means a project class.
@@ -986,6 +990,7 @@ class _Resolver:
         self.seen: set[str] = set()  # what the node being worked for depends on
         self.log: list[list[Any]] | None = None  # link calls of the function being resolved
         self._subclasses: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        self.js: JSFlow | None = None  # built on the first JS/TS function resolved
         self.module_vars = {f.file_path: f.module_vars for f in functions}
         for f in functions:  # classes without methods still take part in every MRO
             lang = _link_lang(f.language)
@@ -1505,9 +1510,28 @@ class _Resolver:
         if self.parent.get(cands[0]) == i or not (recv == "" and self.binds(i, name)):
             self.link(i, cands, conf)
 
+    def js_calls(self, i: int) -> set[str]:
+        """Link what JS/TS value flow proves unit `i` runs; returns the names it settles."""
+        if self.js is None:
+            indexes = [k for k, f in enumerate(self.functions) if f.language in _JS]
+            self.js = JSFlow(self.functions, indexes)
+        proven, loose = self.js.targets(i), self.js.by_name(i)
+        for found in proven.values():
+            if len(found) > MAX_POLYMORPHIC:
+                self.link(i, sorted(found), GUESS)
+                continue
+            for j in sorted(found):  # each was seen to flow here: a polymorphic site, not a guess
+                self.link(i, [j], EXACT if len(found) == 1 else IMPORT)
+        for found in loose.values():  # a member name only one project function is stored under
+            self.link(i, sorted(found), IMPORT)
+        return proven.keys() | loose.keys()
+
     def calls(self, i: int) -> None:
         f = self.functions[i]
+        settled = self.js_calls(i) if f.language in _JS else ()
         for name, recv in f.call_refs or [[c, ""] for c in f.calls]:
+            if name in settled:
+                continue
             self.constructs(i, name, recv)
             cands_all = self.by_name.get((self.lang[i], name), [])
             if not cands_all and (recv or name not in f.imports):
@@ -1588,6 +1612,8 @@ class _Resolver:
             while (up := self.parent.get(at)) is not None:
                 around.add(self.functions[up].id)
                 at = up
+            if cache and self.functions[i].language in _JS:
+                around.add("?J")  # value flow reads the whole JS/TS program
             if around:
                 self.reads.setdefault(f"L{self.functions[i].id}", set()).update(around)
             self.calls(i)
@@ -1609,6 +1635,48 @@ class _Resolver:
         if cache:
             cache.save(self.reads)
         return self.edges
+
+
+def _typescript_links(
+    functions: list[ParsedFunction],
+    resolved: dict[tuple[int, int], tuple[str, float, str]],
+    cache_dir: Path | None,
+) -> None:
+    """Boosted tier: add what the TypeScript compiler resolves, and drop the unproven JS/TS
+    edges it contradicts (same caller, same callee name, another target)."""
+    paths = [f.file_path for f in functions if f.language in _JS]
+    if not paths:
+        return
+    ts = ts_provider.package(os.path.commonpath([os.path.dirname(p) for p in paths]))
+    if ts is None:
+        return
+    by_file: dict[str, list[int]] = {}
+    for i, f in enumerate(functions):
+        if f.language in _JS:
+            by_file.setdefault(os.path.realpath(f.file_path), []).append(i)
+    proven: dict[int, dict[str, set[int]]] = {}
+    for path, calls in ts_provider.resolve_calls(list(by_file), ts, cache_dir).items():
+        for line, name, target, first, last in calls:
+            owners = [
+                i
+                for i in by_file.get(path, [])
+                if functions[i].start_line <= line <= functions[i].end_line
+            ]
+            hits = [j for j in by_file.get(target, []) if functions[j].end_line == last]
+            if not owners or not hits:
+                continue
+            i = max(owners, key=lambda i: functions[i].start_line)
+            j = min(hits, key=lambda j: abs(functions[j].start_line - first))
+            if i != j:
+                proven.setdefault(i, {}).setdefault(name, set()).add(j)
+    for i, j in [k for k, (kind, _, conf) in resolved.items() if conf != EXACT and kind == CALLS]:
+        found = proven.get(i, {}).get(functions[j].function_name)
+        if found and j not in found:
+            del resolved[(i, j)]
+    for i, names in proven.items():
+        for targets in names.values():
+            for j in targets:
+                resolved[(i, j)] = (CALLS, 1.0, EXACT)
 
 
 class GNNEngine:
@@ -1683,6 +1751,7 @@ class GNNEngine:
             get_settings().cross_file_taint,
         )
         resolved = _Resolver(functions).resolve(cache_dir)
+        _typescript_links(functions, resolved, cache_dir)
         ids = [f.id for f in functions]
         graph.edges = [
             GraphEdge(ids[s], ids[t], kind, w, conf) for (s, t), (kind, w, conf) in resolved.items()

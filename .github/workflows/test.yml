@@ -92,9 +92,11 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: /tmp/corpus
-          key: callgraph-corpus-${{ hashFiles('eval/corpus.yaml') }}  # the pinned commits
+          key: callgraph-corpus-${{ hashFiles('eval/corpus.yaml', 'eval/callgraph/js_repos.yaml') }}
       - name: Call-edge precision vs jedi (AXIOM + pinned click, requests from eval/corpus.yaml)
         run: python scripts/eval_callgraph.py --cache /tmp/corpus
+      - name: JS/TS call-edge recall and precision vs recorded runtime traces
+        run: python scripts/eval_callgraph_js.py --cache /tmp/corpus --gate
 
   wheel:
     runs-on: ubuntu-latest

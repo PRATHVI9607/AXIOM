@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 # one function's link calls: [[callee ids, confidence, edge type, weight], ...]
 Links = list[list[Any]]
+_JS_FILES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 
 
 class Keys(dict[Any, str]):
@@ -82,6 +83,8 @@ class ResolveCache:
             if f.file_path not in self.files:
                 decls = (f.imports, f.bare_classes, f.module_vars)
                 self.files[f.file_path] = json.dumps(decls, sort_keys=True)
+                if f.file_path.endswith(_JS_FILES):  # value flow reads module-level code too
+                    self.files[f.file_path] += "\0" + _file_sha(f.file_path)
             decl = (f.function_name, f.qualified_name, f.class_name, f.class_bases, f.decorators)
             self.symbols[f.id] = list(decl)
         root = os.path.commonpath(list(self.files)) if self.files else ""
@@ -143,10 +146,12 @@ class ResolveCache:
             if was == now:
                 continue
             changed.add(f"?F {path}")
+            if path.endswith(_JS_FILES):
+                changed.add("?J")
             if was is None or now is None:  # a module appeared or vanished
                 changed.update(f"?M {s}" for s in path.replace("\\", "/").split("/"))
                 changed.add(f"?M {Path(path).stem}")
-            decls = [json.loads(d) if d else [{}, {}, {}] for d in (was, now)]
+            decls = [json.loads(d.split("\0")[0]) if d else [{}, {}, {}] for d in (was, now)]
             for before, after in zip(*decls, strict=True):  # imports, bare classes, variables
                 for name in before.keys() | after.keys():
                     if before.get(name) != after.get(name):
@@ -211,6 +216,13 @@ class _Numbers(dict[str, str]):
     def __missing__(self, key: str) -> str:
         out = self[key] = str(len(self))
         return out
+
+
+def _file_sha(path: str) -> str:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return ""
 
 
 def _sha(text: str) -> str:

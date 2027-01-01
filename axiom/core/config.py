@@ -27,6 +27,8 @@ _ENV_ONLY = frozenset(
         "allow_insecure",
         "allowed_hosts",
         "allowed_roots",
+        "typescript",  # "project" runs the analysed repo's code
+        "axiom_typescript",
         "auth_required",
         "jwt_private_key",
         "jwt_public_key",
@@ -82,6 +84,8 @@ class Settings(BaseSettings):
 
     # Optional analysis extensions, all off by default so scores stay byte-identical.
     cross_file_taint: bool = Field(default=False, alias="AXIOM_CROSS_FILE_TAINT")
+    # boosted JS/TS call graph: a `typescript` package directory, or "project" (trusted repos)
+    typescript: str = Field(default="", alias="AXIOM_TYPESCRIPT")
     llm_patches: bool = Field(default=False, alias="AXIOM_LLM_PATCHES")
     llm_patch_model: str = Field(default="qwen2.5-coder:7b", alias="AXIOM_LLM_PATCH_MODEL")
     property_checks: bool = Field(default=False, alias="AXIOM_PROPERTY_CHECKS")

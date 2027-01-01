@@ -99,6 +99,7 @@ axiom = [
     "migrations/*.mako",
     "migrations/versions/*.py",
     "ebpf/*.c",
+    "services/ts_resolve.js",
 ]
 
 [tool.black]

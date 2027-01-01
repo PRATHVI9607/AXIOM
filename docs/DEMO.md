@@ -141,3 +141,9 @@ before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profil
 - **"Can I install it?"** Yes: the GitHub Release has the wheel and the `.vsix`, the Docker image
   is `ghcr.io/prathvi9607/axiom:2.1.3`, and the extension is on the Marketplace as
   `LokiPrathvi.axiom-intelligence`.
+
+## JS/TS call graph: boosted tier
+
+`AXIOM_TYPESCRIPT=/path/to/node_modules/typescript` (needs `node`) lets the TypeScript compiler
+resolve calls on top of the built-in analysis. `AXIOM_TYPESCRIPT=project` loads the analysed
+project's own copy, which runs that project's code: use it only for repositories you trust.

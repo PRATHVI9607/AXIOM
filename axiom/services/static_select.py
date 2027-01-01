@@ -400,6 +400,7 @@ class _FileScan:
                     out["froms"] += [[base, a.name, a.asname or a.name] for a in node.names]
                     glue = "" if base.endswith(".") else "."
                     written.update(f"{base}{glue}{a.name}" for a in node.names if a.name != "*")
+            out["mutates"] = _mutates_namespace(tree)
             out["imports"] = sorted(written)
             out["strings"] = sorted(set(_DOTTED_STRING.findall(self.text)))
             called, out["binds"] = self.python_module(tree)
@@ -411,6 +412,42 @@ class _FileScan:
         out["module"] = called
         out["units"] = [self.unit(f) for f in self.functions]
         return out
+
+
+def _mutates_namespace(tree: ast.Module) -> bool:
+    """True if the module may add names to itself that no `def` or assignment shows: a
+    `globals()` (`vars()`, module-level `locals()`, `sys.modules[__name__]`) that is not merely
+    read, or an `exec` run while importing."""
+    at_import: set[ast.AST] = set()
+    todo: list[ast.AST] = [tree]
+    while todo:
+        node = todo.pop()
+        at_import.add(node)
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            todo.extend(ast.iter_child_nodes(node))
+    parents = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.args:
+            if node.func.id not in ("globals", "vars", "locals"):
+                continue
+            if node.func.id == "locals" and node not in at_import:
+                continue
+        elif isinstance(node, ast.Subscript) and ast.unparse(node) == "sys.modules[__name__]":
+            pass
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id == "exec" and node in at_import:
+                return True
+            continue
+        else:
+            continue
+        use = parents[node]
+        if isinstance(use, ast.Attribute) and isinstance(use.ctx, ast.Load):
+            if isinstance(node, ast.Subscript) or use.attr in ("get", "keys", "values", "items"):
+                continue
+        elif isinstance(use, ast.Subscript) and use.value is node and isinstance(use.ctx, ast.Load):
+            continue
+        return True
+    return False
 
 
 class MayReach:
@@ -516,6 +553,25 @@ class MayReach:
         for p in paths:
             if p.endswith(_CONFIG) or self.is_test(p):
                 self.test_mask |= self.bit[p]
+
+    def dynamic_tests(self) -> str | None:
+        """A test module or conftest (or a module star-imported into one) whose names are made
+        at run time, so what pytest collects there is unknown; None if there is none."""
+        todo = [p for p, fact in self._facts.items() if fact.get("mutates")]
+        seen = set(todo)
+        while todo:
+            path = todo.pop()
+            if self.is_test(path) or PurePosixPath(path).name == "conftest.py":
+                return path
+            for user in self.importers.get(path, ()):
+                froms = self._facts.get(user, {}).get("froms", ())
+                if user not in seen and any(
+                    name == "*" and path in self._index.files(module, "python", user)
+                    for module, name, _ in froms
+                ):
+                    seen.add(user)
+                    todo.append(user)
+        return None
 
     def collected_as(self, path: str, name: str) -> set[tuple[str, str]]:
         """(test module, name) under which pytest collects `name` of `path` again, because that

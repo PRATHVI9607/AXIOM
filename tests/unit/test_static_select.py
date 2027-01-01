@@ -1,6 +1,8 @@
 # Static test selection must not drop a test that can reach the change by any path.
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -407,3 +409,61 @@ def test_what_runs_in_the_importing_module_runs_the_imported_test(tmp_path):
     assert "tests/test_b.py::test_a" in {
         t["node_id"].removeprefix(f"{tmp_path}/") for t in res["tests"]
     }
+
+
+_ADD = "def test_gen():\n    assert f() == 1\n"
+
+
+@pytest.mark.parametrize(
+    "where, code",
+    [
+        ("tests/test_g.py", "globals().update(test_gen=make())\n"),
+        ("tests/test_g.py", "globals()['test_gen'] = make()\n"),
+        ("tests/test_g.py", "vars()['test_gen'] = make()\n"),
+        ("tests/test_g.py", "import sys\nsetattr(sys.modules[__name__], 'test_gen', make())\n"),
+        ("tests/test_g.py", "exec('test_gen = make()')\n"),
+        ("tests/test_g.py", "def add(ns):\n    ns['test_gen'] = make()\n\n\nadd(globals())\n"),
+        ("tests/conftest.py", "globals().update(pytest_configure=lambda config: None)\n"),
+        ("tests/gen.py", "globals()['test_gen'] = make()\n"),  # star-imported by test_g
+    ],
+    ids=["update", "item", "vars", "setattr", "exec", "handed-over", "conftest", "star"],
+)
+def test_a_namespace_built_at_run_time_runs_all(tmp_path, where, code):
+    make = "from lib import f\n\n\ndef make():\n    def check():\n        assert f() == 1\n\n    return check\n\n\n"
+    files = {
+        "lib.py": "def f():\n    return 1\n\n\ndef g():\n    return 2\n",
+        "tests/__init__.py": "",
+        "tests/test_other.py": "from lib import g\n\n\ndef test_other():\n    assert g()\n",
+        where: make + code,
+    }
+    if where.endswith("gen.py"):
+        files["tests/test_g.py"] = "from tests.gen import *\n"
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    (tmp_path / "conftest.py").write_text("")  # puts the root on sys.path
+    run = subprocess.run(  # the probe is real: pytest runs what no function in the file declares
+        [sys.executable, "-m", "pytest", "-q", "--co", "-p", "no:cacheprovider"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ("conftest" in where) or "::test_gen" in run.stdout
+    functions, graph = load_project(tmp_path)
+    changed = {f.id for f in functions if f.function_name == "g"}
+    res = select(graph, functions, changed, is_test=lambda p: "test_" in p, root=str(tmp_path))
+    assert res["run_all"] and where in res["reason"]
+
+
+def test_reading_the_namespace_stays_selective(tmp_path):
+    body = (
+        "from lib import f\nNAMES = list(globals().keys())\nSELF = globals()['__name__']\n"
+        "KNOWN = globals().get('x')\n\n\ndef test_f():\n    exec('x = 1')\n    assert f()\n\n\ndef test_idle():\n    pass\n"
+    )
+    (tmp_path / "lib.py").write_text("def f():\n    return 1\n")
+    (tmp_path / "test_r.py").write_text(body)
+    functions, graph = load_project(tmp_path)
+    changed = {f.id for f in functions if f.function_name == "f"}
+    res = select(graph, functions, changed, is_test=lambda p: "test_" in p, root=str(tmp_path))
+    assert not res["run_all"], res["reason"]

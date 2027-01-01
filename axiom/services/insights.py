@@ -1448,6 +1448,8 @@ def test_impact(
                     }
                 )
     tests.sort(key=lambda t: (t["node_id"], t["function_id"]))
+    if changed_ids and (built := reach.dynamic_tests()) is not None:
+        reason = f"{files.rel(built)} makes names at run time: its tests are not all known"
     return {
         "tests": tests,
         "unmapped": unmapped,

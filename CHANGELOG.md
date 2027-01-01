@@ -5,9 +5,10 @@
 ### Fixed
 - `axiom impact --base` and `axiom check --base` ignored edits that were not committed yet. On a
   work tree with local changes, impact printed "no tests reach the changed code" and check scanned
-  0 changed functions, even though both scan the work tree. Uncommitted edits now count: edited
-  tracked files by their changed lines, new or filtered files as a whole, and a deleted source
-  file makes impact run every test.
+  0 changed functions, even though both scan the work tree. Uncommitted edits inside the project
+  now count: edited tracked files by their changed lines, new, filtered or unreadable files as a
+  whole, and a deleted source file makes impact run every test. Uncommitted edits outside the
+  project (a sibling project in a shared checkout) still never count.
 
 ## 3.0.0 — 2027-01-01
 

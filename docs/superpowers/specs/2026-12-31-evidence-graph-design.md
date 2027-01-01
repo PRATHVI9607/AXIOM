@@ -190,6 +190,41 @@ Claim(kind, subject, verdict, band, evidence=[fact ids], missing=[providers])
 - Today's API fields (risk score, bands, `run_all` and reasons) are derived from claims, so the
   output contracts don't change.
 
+### 4b. Dependency graph and change impact (owner's request, 2027-01-01)
+
+A call graph answers "who calls f". Change impact needs "who depends on what f does". The
+graph is layered, with each layer zoomable in the dashboard:
+
+1. **Module tree:** package, then module, then the imports between them.
+2. **Type layer:** classes, inheritance and overrides, and `uses_type`.
+3. **Function layer:** `calls`, `refs`, points-to flow of callables, and the dependency kinds
+   from §1 (`reads`/`writes`, `raises`/`catches`, `emits`/`listens`, `serves`/`requests`).
+4. **Statement layer, computed on demand:** a program dependence graph per function, made of
+   def-use (data) and control-dependence edges, joined across functions at call sites into a
+   system dependence graph (Horwitz, Reps and Binkley) with summary edges.
+
+**Effect summaries.** Each function gets a summary computed from the statement layer and
+cached per function:
+- which parameters its return value depends on;
+- which parameters it mutates;
+- which fields, globals, config keys, tables and files it reads and writes;
+- which exceptions it raises;
+- its signature and return type.
+
+**Summary-diff impact.** Blast radius no longer means every transitive caller:
+1. Compare the old and new summaries of each changed function to classify the change:
+   signature, return contract, side effect, exception contract, or internal only.
+2. Walk forward only along the channels that changed. A changed return contract reaches the
+   callers that use the result. A changed write reaches the readers of that state. A changed
+   exception reaches the handlers.
+3. An internal-only change (a refactor with identical summaries) has an empty blast radius,
+   unless the changed function is tested, in which case its own tests still run.
+
+This raises precision: callers that ignore the changed channel drop out. It also raises
+recall, because readers of shared state and handlers enter the walk even without a call.
+History replay with real test failures measures both. Each channel keeps its place in the
+default walk only if replay shows it earns it.
+
 ### 5. Features as queries
 
 Each feature is rewritten as a query over facts, one at a time:

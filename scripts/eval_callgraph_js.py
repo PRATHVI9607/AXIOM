@@ -33,7 +33,8 @@ from axiom.services.gnn_service import CALLS, REF  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 TRACES = ROOT / "eval" / "callgraph_traces"
 DEV = ("express", "koa", "commander")
-HELD_OUT = ("ky", "zod")
+SEEN = ("ky", "zod")  # held out once; their misses have since been read
+HELD_OUT = ("hono", "pino")
 Pairs = set[tuple[str, str]]
 
 
@@ -131,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             k, n = row[metric]
             if args.gate and not args.typescript and k < floor * n:
                 failed.append(f"{name}: {metric} {k / max(n, 1):.3f} < {floor}")
-    for group, names in (("dev", DEV), ("held-out", HELD_OUT)):
+    for group, names in (("dev", DEV), ("seen", SEEN), ("held-out", HELD_OUT)):
         for metric in next(iter(results.values())):
             clusters = [results[n][metric] for n in names]
             k, n = (sum(c[i] for c in clusters) for i in (0, 1))

@@ -176,21 +176,16 @@ def _base_name(b: str) -> str:
     return _base_head(b).split(".")[-1].strip()
 
 
-# separate literal-prefixed patterns: one alternation is tried at every character
-_PY_NOISE = (
-    ('"""', re.compile(r'"""[\s\S]*?"""')),
-    ("'''", re.compile(r"'''[\s\S]*?'''")),
-    ("#", re.compile(r"#[^\n]*")),
-)
+# Each pattern starts with a literal, so the engine skips to it instead of trying every character.
+_LINE_COMMENT = re.compile(r"#[^\n]*")
 _JS_NOISE = (("/*", re.compile(r"/\*[\s\S]*?\*/")), ("//", re.compile(r"//(?<![:\\]//)[^\n]*")))
 _IMPORT_STMT = re.compile(
-    r"^[ \t]*(?:(?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+(?:\([^)]*\)|\{[^}]*\}|[^\n]*))", re.M
+    r"\n[ \t]*(?:(?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+(?:\([^)]*\)|\{[^}]*\}|[^\n]*))"
 )
 _DUNDER_ALL = re.compile(r"__all__[^=\n]*=\s*[\[(]([^\])]*)")
 _DEF_NAME = re.compile(
-    r"^[ \t]*(?:(?:export|default|pub|async)[ \t]+)*(?:def|class|function|func|fn)\b"
-    r"[ \t]*\*?[ \t]*[A-Za-z_$][\w$]*",
-    re.M,
+    r"\n[ \t]*(?:(?:export|default|pub|async)[ \t]+)*(?:def|class|function|func|fn)\b"
+    r"[ \t]*\*?[ \t]*[A-Za-z_$][\w$]*"
 )
 _QUALIFIED = re.compile(r"\.([A-Za-z_]\w*)")
 _ENTRY_POINT = re.compile(r"[\w.]+:([A-Za-z_]\w*)")
@@ -199,6 +194,22 @@ _ENTRY_POINT = re.compile(r"[\w.]+:([A-Za-z_]\w*)")
 # nothing.
 _LIVENESS = ("calls", "refs")
 _RUNTIME_COUNTS = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
+
+
+def _without_noise(code: str, python: bool) -> str:
+    """`code` without comments and docstrings."""
+    if not python:
+        for marker, noise in _JS_NOISE:
+            if marker in code:
+                code = noise.sub(" ", code)
+        return code
+    for quote in ('"""', "'''"):
+        if quote in code:  # split, not a lazy regex, which steps through every docstring
+            parts = code.split(quote)
+            if not len(parts) % 2:  # an unpaired quote stays as text
+                parts[-2:] = [quote.join(parts[-2:])]
+            code = " ".join(parts[::2])
+    return _LINE_COMMENT.sub(" ", code) if "#" in code else code
 
 
 def _module_roots(
@@ -217,10 +228,8 @@ def _module_roots(
             outside += lines[done : max(first - 1, done)]
             done = max(done, last)
         outside += lines[done:]
-        code = "\n".join(outside)
-        for marker, noise in _PY_NOISE if path.endswith(".py") else _JS_NOISE:
-            if marker in code:
-                code = noise.sub(" ", code)
+        # the leading newline lets the statement patterns match the first line too
+        code = _without_noise("\n" + "\n".join(outside), path.endswith(".py"))
         imported: set[str] = set()
         if "import" in code:
             found = _IMPORT_STMT.findall(code)

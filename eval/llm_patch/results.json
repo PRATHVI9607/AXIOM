@@ -1,6 +1,6 @@
 {
  "date": "2027-01-01",
- "axiom_commit": "c7b3be9",
+ "axiom_commit": "a4578c5",
  "model": "qwen2.5-coder:7b",
  "findings": 57,
  "not_asked": {
@@ -8,44 +8,44 @@
   "module level: no function to rewrite": 10
  },
  "within_product_timeout": {
-  "value": 0.5945945945945946,
-  "lo": 0.41172699849170435,
-  "hi": 0.78125,
-  "k": 22,
+  "value": 0.7567567567567568,
+  "lo": 0.5588235294117647,
+  "hi": 0.9117647058823529,
+  "k": 28,
   "n": 37
  },
  "first_gates": {
-  "value": 0.1891891891891892,
-  "lo": 0.0,
-  "hi": 0.342050115709556,
-  "k": 7,
+  "value": 0.918918918918919,
+  "lo": 0.7869900750149847,
+  "hi": 1.0,
+  "k": 34,
   "n": 37
  },
  "gates": {
-  "value": 0.7027027027027027,
-  "lo": 0.5237577639751553,
-  "hi": 0.8409090909090909,
-  "k": 26,
+  "value": 0.9459459459459459,
+  "lo": 0.822950349364601,
+  "hi": 1.0,
+  "k": 35,
   "n": 37
  },
  "first_verified": {
-  "value": 0.02702702702702703,
+  "value": 0.05405405405405406,
   "lo": 0.0,
-  "hi": 0.13824378437563367,
-  "k": 1,
+  "hi": 0.1770496506353991,
+  "k": 2,
   "n": 37
  },
  "verified": {
-  "value": 0.16216216216216217,
+  "value": 0.05405405405405406,
   "lo": 0.0,
-  "hi": 0.3590000000000001,
-  "k": 6,
+  "hi": 0.1770496506353991,
+  "k": 2,
   "n": 37
  },
  "property_check": {
-  "failed": 1,
-  "skipped": 19,
-  "passed": 6
+  "failed": 2,
+  "skipped": 31,
+  "passed": 2
  },
  "cases": [
   {
@@ -216,23 +216,23 @@
    "asked": true,
    "outcome": "rejected",
    "rejected_by": "property check failed: () ['', '', '']: (('err', 'TypeError'), [], '', [\"app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///test.db'\", \"app.config['SECRET_KEY_HMAC'] = 'secret'\", \"app.config['SECRET_KEY_HMAC_2'] = 'am0r3C0mpl3xK3y'\", \"app.secret_key = 'F12Zr47j\\\\x03yX R~X@H!jmM]Lwf/,?KT'\", \"app.config['STATIC_FOLDER'] = None\", 'db.create_all()', 'User.query.first()', 'User()', \"User().username = 'admin'\", \"User().password = 'admin123'\", 'db.session.add(<stub User()>)', 'db.session.commit()', 'Customer.query.first()', 'faker.Faker()', 'Customer()', 'faker.Faker().first_name()', 'Customer().first_name = <stub faker.Fa",
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": "property check failed: () ['', '', '']: (('err', 'TypeError'), [], '', [\"app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///test.db'\", \"app.config['SECRET_KEY_HMAC'] = 'secret'\", \"app.config['SECRET_KEY_HMAC_2'] = 'am0r3C0mpl3xK3y'\", \"app.secret_key = 'F12Zr47j\\\\x03yX R~X@H!jmM]Lwf/,?KT'\", \"app.config['STATIC_FOLDER'] = None\", 'db.create_all()', 'User.query.first()', 'User()', \"User().username = 'admin'\", \"User().password = 'admin123'\", 'db.session.add(<stub User()>)', 'db.session.commit()', 'Customer.query.first()', 'faker.Faker()', 'Customer()', 'faker.Faker().first_name()', 'Customer().first_name = <stub faker.Fa",
+     "property_check": "failed: () ['', '', '']: (('err', 'TypeError'), [], '', [\"app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///test.db'\", \"app.config['SECRET_KEY_HMAC'] = 'secret'\", \"app.config['SECRET_KEY_HMAC_2'] = 'am0r3C0mpl3xK3y'\", \"app.secret_key = 'F12Zr47j\\\\x03yX R~X@H!jmM]Lwf/,?KT'\", \"app.config['STATIC_FOLDER'] = None\", 'db.create_all()', 'User.query.first()', 'User()', \"User().username = 'admin'\", \"User().password = 'admin123'\", 'db.session.add(<stub User()>)', 'db.session.commit()', 'Customer.query.first()', 'faker.Faker()', 'Customer()', 'faker.Faker().first_name()', 'Customer().first_name = <stub faker.Fa",
      "reply": "import os\nimport base64\nfrom faker import Faker\n\n@app.before_first_request\ndef setup_users():\n    db.create_all()\n\n    if not User.query.first():\n        user = User()\n        user.username = 'admin'\n        user.password = os.getenv('PASSWORD', 'admin123')\n        db.session.add(user)\n        db.session.commit()\n    if not Customer.query.first():\n        for i in range(0,5):\n            fake = Faker()\n            cust = Customer()\n            cust.first_name = fake.first_name()\n            cust.last_name = fake.last_name()\n            cust.email = fake.simple_profile(sex = None)['mail']\n            cust.username = fake.simple_profile(sex = None)['username']\n            cust.password = str(base64.b64encode(os.urandom(16)))\n            cust.ccn = fake.credit_card_number(card_type=None)\n            db.session.add(cust)\n            db.session.commit()"
     },
     {
      "rejected_by": "property check failed: () ['', '', '']: (('err', 'TypeError'), [], '', [\"app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///test.db'\", \"app.config['SECRET_KEY_HMAC'] = 'secret'\", \"app.config['SECRET_KEY_HMAC_2'] = 'am0r3C0mpl3xK3y'\", \"app.secret_key = 'F12Zr47j\\\\x03yX R~X@H!jmM]Lwf/,?KT'\", \"app.config['STATIC_FOLDER'] = None\", 'db.create_all()', 'User.query.first()', 'User()', \"User().username = 'admin'\", \"User().password = 'admin123'\", 'db.session.add(<stub User()>)', 'db.session.commit()', 'Customer.query.first()', 'faker.Faker()', 'Customer()', 'faker.Faker().first_name()', 'Customer().first_name = <stub faker.Fa",
      "property_check": "failed: () ['', '', '']: (('err', 'TypeError'), [], '', [\"app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///test.db'\", \"app.config['SECRET_KEY_HMAC'] = 'secret'\", \"app.config['SECRET_KEY_HMAC_2'] = 'am0r3C0mpl3xK3y'\", \"app.secret_key = 'F12Zr47j\\\\x03yX R~X@H!jmM]Lwf/,?KT'\", \"app.config['STATIC_FOLDER'] = None\", 'db.create_all()', 'User.query.first()', 'User()', \"User().username = 'admin'\", \"User().password = 'admin123'\", 'db.session.add(<stub User()>)', 'db.session.commit()', 'Customer.query.first()', 'faker.Faker()', 'Customer()', 'faker.Faker().first_name()', 'Customer().first_name = <stub faker.Fa",
-     "reply": "import os\nimport base64\nfrom faker import Faker\n\nif not User.query.first():\n    user = User()\n    user.username = 'admin'\n    user.password = os.getenv('PASSWORD', 'admin123')\n    db.session.add(user)\n    db.session.commit()\nif not Customer.query.first():\n    for i in range(0,5):\n        fake = Faker()\n        cust = Customer()\n        cust.first_name = fake.first_name()\n        cust.last_name = fake.last_name()\n        cust.email = fake.simple_profile(sex = None)['mail']\n        cust.username = fake.simple_profile(sex = None)['username']\n        cust.password = str(base64.b64encode(os.urandom(16)))\n        cust.ccn = fake.credit_card_number(card_type=None)\n        db.session.add(cust)\n        db.session.commit()"
+     "reply": "import os\nimport base64\nfrom faker import Faker\n\n@app.before_first_request\ndef setup_users():\n    db.create_all()\n\n    if not User.query.first():\n        user = User()\n        user.username = 'admin'\n        user.password = os.getenv('PASSWORD', 'admin123')\n        db.session.add(user)\n        db.session.commit()\n    if not Customer.query.first():\n        for i in range(0,5):\n            fake = Faker()\n            cust = Customer()\n            cust.first_name = fake.first_name()\n            cust.last_name = fake.last_name()\n            cust.email = fake.simple_profile(sex = None)['mail']\n            cust.username = fake.simple_profile(sex = None)['username']\n            cust.password = str(base64.b64encode(os.urandom(16)))\n            cust.ccn = fake.credit_card_number(card_type=None)\n            db.session.add(cust)\n            db.session.commit()"
     }
    ],
-   "seconds": 128.4,
+   "seconds": 141.4,
    "property_check": "failed: () ['', '', '']: (('err', 'TypeError'), [], '', [\"app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///test.db'\", \"app.config['SECRET_KEY_HMAC'] = 'secret'\", \"app.config['SECRET_KEY_HMAC_2'] = 'am0r3C0mpl3xK3y'\", \"app.secret_key = 'F12Zr47j\\\\x03yX R~X@H!jmM]Lwf/,?KT'\", \"app.config['STATIC_FOLDER'] = None\", 'db.create_all()', 'User.query.first()', 'User()', \"User().username = 'admin'\", \"User().password = 'admin123'\", 'db.session.add(<stub User()>)', 'db.session.commit()', 'Customer.query.first()', 'faker.Faker()', 'Customer()', 'faker.Faker().first_name()', 'Customer().first_name = <stub faker.Fa"
   },
   {
@@ -244,23 +244,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "@app.route('/search', methods=['POST'])\ndef search_customer():\n    token = request.headers.get('Authorization')\n    if not token:\n        return jsonify({'Error': 'Not Authenticated!'}), 403\n    else:\n        if not verify_jwt(token):\n            return jsonify({'Error': 'Invalid Token'}), 403\n        else:\n            content = request.json\n            results = []\n            if content:\n                try:\n                    search_term = content['search']\n                    print(search_term)\n                    str_query = \"SELECT first_name, last_name, username FROM customer WHERE username = :username;\"\n                    search_query = db.engine.execute(str_query, {'username': search_term})\n                    for result in search_query:\n                        results.append(list(result))\n                    print(results)\n                    return jsonify(results), 200\n                except Exception as e:\n                    template = '''<html>\n                        <head>\n                        <title>Error</title>\n                        </head>\n                        <body>\n                        <h1>Oops Error Occurred</h1>\n                        <h3>%s</h3>\n                        </body>\n                        </html>\n                        ''' % str(e)\n                    return render_template_string(template, dir=dir, help=help, locals=locals), 404"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: function uses reflection or a module attribute the sandbox does not allow",
-     "reply": "token = request.headers.get('Authorization')\nif not token:\n    return jsonify({'Error': 'Not Authenticated!'}), 403\nelse:\n    if not verify_jwt(token):\n        return jsonify({'Error': 'Invalid Token'}), 403\n    else:\n        content = request.json\n        results = []\n        if content:\n            try:\n                search_term = content['search']\n                print(search_term)\n                str_query = \"SELECT first_name, last_name, username FROM customer WHERE username = :username;\"\n                search_query = db.engine.execute(str_query, {'username': search_term})\n                for result in search_query:\n                    results.append(list(result))\n                print(results)\n                return jsonify(results), 200\n            except Exception as e:\n                template = '''<html>\n                    <head>\n                    <title>Error</title>\n                    </head>\n                    <body>\n                    <h1>Oops Error Occurred</h1>\n                    <h3>%s</h3>\n                    </body>\n                    </html>\n                    ''' % str(e)\n                return render_template_string(template, dir=dir, help=help, locals=locals), 404"
+     "reply": "@app.route('/search', methods=['POST'])\ndef search_customer():\n    token = request.headers.get('Authorization')\n    if not token:\n        return jsonify({'Error': 'Not Authenticated!'}), 403\n    else:\n        if not verify_jwt(token):\n            return jsonify({'Error': 'Invalid Token'}), 403\n        else:\n            content = request.json\n            results = []\n            if content:\n                try:\n                    search_term = content['search']\n                    print(search_term)\n                    str_query = \"SELECT first_name, last_name, username FROM customer WHERE username = :username;\"\n                    search_query = db.engine.execute(str_query, {'username': search_term})\n                    for result in search_query:\n                        results.append(list(result))\n                    print(results)\n                    return jsonify(results), 200\n                except Exception as e:\n                    template = '''<html>\n                        <head>\n                        <title>Error</title>\n                        </head>\n                        <body>\n                        <h1>Oops Error Occurred</h1>\n                        <h3>%s</h3>\n                        </body>\n                        </html>\n                        ''' % str(e)\n                    return render_template_string(template, dir=dir, help=help, locals=locals), 404"
     }
    ],
-   "seconds": 179.6,
+   "seconds": 95.7,
    "property_check": "skipped: function uses reflection or a module attribute the sandbox does not allow"
   },
   {
@@ -272,23 +267,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "@app.route(\"/yaml_hammer\", methods=['POST'])\ndef yaml_hammer():\n    if request.method == \"POST\":\n        f = request.files['file']\n        rand = random.randint(1, 100)\n        fname = secure_filename(f.filename)\n        fname = str(rand) + fname  # change file name\n        cwd = os.getcwd()\n        file_path = cwd + '/Files/' + fname\n        f.save(file_path)  # save file locally\n\n        with open(file_path, 'r') as yfile:\n            y = yfile.read()\n\n        ydata = yaml.safe_load(y)\n\n    return render_template('view.html', name=json.dumps(ydata))"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: every benign input raised",
-     "reply": "if request.method == \"POST\":\n    f = request.files['file']\n    rand = random.randint(1, 100)\n    fname = secure_filename(f.filename)\n    fname = str(rand) + fname  # change file name\n    cwd = os.getcwd()\n    file_path = cwd + '/Files/' + fname\n    f.save(file_path)  # save file locally\n\n    with open(file_path, 'r') as yfile:\n        y = yfile.read()\n\n    ydata = yaml.safe_load(y)\n\nreturn render_template('view.html', name=json.dumps(ydata))"
+     "reply": "@app.route(\"/yaml_hammer\", methods=['POST'])\ndef yaml_hammer():\n    if request.method == \"POST\":\n        f = request.files['file']\n        rand = random.randint(1, 100)\n        fname = secure_filename(f.filename)\n        fname = str(rand) + fname  # change file name\n        cwd = os.getcwd()\n        file_path = cwd + '/Files/' + fname\n        f.save(file_path)  # save file locally\n\n        with open(file_path, 'r') as yfile:\n            y = yfile.read()\n\n        ydata = yaml.safe_load(y)\n\n    return render_template('view.html', name=json.dumps(ydata))"
     }
    ],
-   "seconds": 97.2,
+   "seconds": 61.6,
    "property_check": "skipped: every benign input raised"
   },
   {
@@ -298,21 +288,21 @@
    "pattern": "deserialization",
    "function": "upload_yaml",
    "asked": true,
-   "outcome": "verified",
+   "outcome": "unverified",
    "rejected_by": null,
    "first_gates": true,
-   "first_verified": true,
+   "first_verified": false,
    "gates": true,
-   "verified": true,
+   "verified": false,
    "attempts": [
     {
      "rejected_by": null,
-     "property_check": "passed",
+     "property_check": "skipped: no generated input reaches the sink",
      "reply": "if \"file\" not in request.files:\n    flash(\"No file selected\")\n    return redirect(url_for(\"lab1\"))\n\nfile = request.files[\"file\"]\nif file.filename == \"\":\n    flash(\"No file selected\")\n    return redirect(url_for(\"lab1\"))\n\nif file and allowed_file(file.filename):\n    try:\n        # Fixed YAML loading\n        data = yaml.safe_load(file.stream)\n        return render_template(\"result.html\", content=data, filename=file.filename)\n    except Exception as e:\n        flash(f\"Error processing file: {str(e)}\")\n        logger.error(f\"Error processing YAML file {file.filename}: {str(e)}\")\n        return redirect(url_for(\"lab1\"))\n\nflash(\"Invalid file type\")\nreturn redirect(url_for(\"lab1\"))"
     }
    ],
-   "seconds": 56.1,
-   "property_check": "passed"
+   "seconds": 66.8,
+   "property_check": "skipped: no generated input reaches the sink"
   },
   {
    "repo": "PyGoat",
@@ -340,23 +330,18 @@
    "asked": true,
    "outcome": "verified",
    "rejected_by": null,
-   "first_gates": false,
-   "first_verified": false,
+   "first_gates": true,
+   "first_verified": true,
    "gates": true,
    "verified": true,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "@app.route(\"/lab1\", methods=[\"GET\", \"POST\"])\ndef lab1():\n    \"\"\"Lab 1: Name Server Lookup with Command Injection\"\"\"\n    if request.method == \"POST\":\n        domain = request.form.get(\"domain\", \"\")\n        os_type = request.form.get(\"os\", \"\")\n\n        if os_type == \"win\":\n            command = [\"nslookup\", domain]\n        else:\n            command = [\"dig\", domain]\n\n        try:\n            # Intentionally vulnerable command execution\n            process = subprocess.Popen(\n                command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE\n            )\n            stdout, stderr = process.communicate()\n            output = stdout.decode(\"utf-8\") + stderr.decode(\"utf-8\")\n        except Exception as e:\n            output = str(e)\n\n        return render_template(\"lab1.html\", output=output)\n\n    return render_template(\"lab1.html\")"
-    },
-    {
      "rejected_by": null,
      "property_check": "passed",
-     "reply": "if request.method == \"POST\":\n    domain = request.form.get(\"domain\", \"\")\n    os_type = request.form.get(\"os\", \"\")\n\n    if os_type == \"win\":\n        command = [\"nslookup\", domain]\n    else:\n        command = [\"dig\", domain]\n\n    try:\n        process = subprocess.Popen(\n            command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE\n        )\n        stdout, stderr = process.communicate()\n        output = stdout.decode(\"utf-8\") + stderr.decode(\"utf-8\")\n    except Exception as e:\n        output = str(e)\n\n    return render_template(\"lab1.html\", output=output)\n\nreturn render_template(\"lab1.html\")"
+     "reply": "@app.route(\"/lab1\", methods=[\"GET\", \"POST\"])\ndef lab1():\n    \"\"\"Lab 1: Name Server Lookup with Command Injection\"\"\"\n    if request.method == \"POST\":\n        domain = request.form.get(\"domain\", \"\")\n        os_type = request.form.get(\"os\", \"\")\n\n        if os_type == \"win\":\n            command = [\"nslookup\", domain]\n        else:\n            command = [\"dig\", domain]\n\n        try:\n            # Intentionally vulnerable command execution\n            process = subprocess.Popen(\n                command, shell=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE\n            )\n            stdout, stderr = process.communicate()\n            output = stdout.decode(\"utf-8\") + stderr.decode(\"utf-8\")\n        except Exception as e:\n            output = str(e)\n\n        return render_template(\"lab1.html\", output=output)\n\n    return render_template(\"lab1.html\")"
     }
    ],
-   "seconds": 117.6,
+   "seconds": 75.2,
    "property_check": "passed"
   },
   {
@@ -366,26 +351,21 @@
    "pattern": "unsafe_eval",
    "function": "lab2",
    "asked": true,
-   "outcome": "verified",
+   "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
-   "verified": true,
+   "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "@app.route(\"/lab2\", methods=[\"GET\", \"POST\"])\ndef lab2():\n    if request.method == \"POST\":\n        try:\n            expression = request.form.get(\"val\", \"\")\n            output = ast.literal_eval(expression)\n            return render_template(\"lab2.html\", output=str(output))\n        except Exception as e:\n            return render_template(\"lab2.html\", output=str(e))\n    return render_template(\"lab2.html\")"
-    },
-    {
      "rejected_by": null,
-     "property_check": "passed",
-     "reply": "if request.method == \"POST\":\n    try:\n        expression = request.form.get(\"val\", \"\")\n        output = ast.literal_eval(expression)\n        return render_template(\"lab2.html\", output=str(output))\n    except Exception as e:\n        return render_template(\"lab2.html\", output=str(e))\nreturn render_template(\"lab2.html\")"
+     "property_check": "skipped: the patch no longer calls the sink eval, its input is not followed",
+     "reply": "@app.route(\"/lab2\", methods=[\"GET\", \"POST\"])\ndef lab2():\n    if request.method == \"POST\":\n        try:\n            expression = request.form.get(\"val\", \"\")\n            output = ast.literal_eval(expression)\n            return render_template(\"lab2.html\", output=str(output))\n        except Exception as e:\n            return render_template(\"lab2.html\", output=str(e))\n    return render_template(\"lab2.html\")"
     }
    ],
-   "seconds": 64.0,
-   "property_check": "passed"
+   "seconds": 41.3,
+   "property_check": "skipped: the patch no longer calls the sink eval, its input is not followed"
   },
   {
    "repo": "PyGoat",
@@ -394,26 +374,21 @@
    "pattern": "deserialization",
    "function": "deserialize_data",
    "asked": true,
-   "outcome": "rejected",
-   "rejected_by": "body redefines the function",
-   "first_gates": false,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "first_gates": true,
    "first_verified": false,
-   "gates": false,
+   "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "import json\nfrom flask import request, render_template\n\n@app.route(\"/deserialize\", methods=[\"POST\"])\ndef deserialize_data():\n    try:\n        serialized_data = request.form.get(\"serialized_data\", \"\")\n        decoded_data = base64.b64decode(serialized_data)\n        # Secure deserialization using json\n        user = json.loads(decoded_data)\n\n        if isinstance(user, dict) and \"username\" in user and \"is_admin\" in user:\n            if user[\"is_admin\"]:\n                message = f\"Welcome Admin {user['username']}! Here's the secret admin content: ADMIN_KEY_123\"\n            else:\n                message = (\n                    f\"Welcome {user['username']}. Only admins can see the secret content.\"\n                )\n        else:\n            message = \"Invalid user data\"\n\n        return render_template(\"result.html\", message=message)\n    except Exception as e:\n        return render_template(\"result.html\", message=f\"Error: {str(e)}\")"
-    },
-    {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": null,
+     "property_check": "skipped: the patch no longer calls the sink loads, its input is not followed",
      "reply": "import json\nfrom flask import request, render_template\n\n@app.route(\"/deserialize\", methods=[\"POST\"])\ndef deserialize_data():\n    try:\n        serialized_data = request.form.get(\"serialized_data\", \"\")\n        decoded_data = base64.b64decode(serialized_data)\n        # Secure deserialization using json\n        user = json.loads(decoded_data)\n\n        if isinstance(user, dict) and \"username\" in user and \"is_admin\" in user:\n            if user[\"is_admin\"]:\n                message = f\"Welcome Admin {user['username']}! Here's the secret admin content: ADMIN_KEY_123\"\n            else:\n                message = (\n                    f\"Welcome {user['username']}. Only admins can see the secret content.\"\n                )\n        else:\n            message = \"Invalid user data\"\n\n        return render_template(\"result.html\", message=message)\n    except Exception as e:\n        return render_template(\"result.html\", message=f\"Error: {str(e)}\")"
     }
    ],
-   "seconds": 138.9,
-   "property_check": null
+   "seconds": 82.3,
+   "property_check": "skipped: the patch no longer calls the sink loads, its input is not followed"
   },
   {
    "repo": "PyGoat",
@@ -439,26 +414,21 @@
    "pattern": "deserialization",
    "function": "lab1",
    "asked": true,
-   "outcome": "rejected",
-   "rejected_by": "body redefines the function",
-   "first_gates": false,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "first_gates": true,
    "first_verified": false,
-   "gates": false,
+   "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "@app.route(\"/lab1\")\ndef lab1():\n    \"\"\"Lab 1: Insecure Deserialization\"\"\"\n    response = render_template(\"lab1.html\", message=\"Only Admins can see this page\")\n    token = request.cookies.get(\"token\")\n\n    if token is None:\n        token = encoded_user\n        response = make_response(\n            render_template(\"lab1.html\", message=\"Only Admins can see this page\")\n        )\n        response.set_cookie(key=\"token\", value=token.decode(\"utf-8\"))\n    else:\n        try:\n            token = base64.b64decode(token)\n            admin = json.loads(\n                token\n            )  # Changed from pickle.loads to json.loads\n            if admin.get(\"admin\") == 1:\n                response = render_template(\n                    \"lab1.html\", message=\"Welcome Admin, SECRETKEY:ADMIN123\"\n                )\n        except Exception as e:\n            response = render_template(\"lab1.html\", error=str(e))\n\n    return response"
-    },
-    {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": null,
+     "property_check": "skipped: the patch no longer calls the sink loads, its input is not followed",
      "reply": "@app.route(\"/lab1\")\ndef lab1():\n    \"\"\"Lab 1: Insecure Deserialization\"\"\"\n    response = render_template(\"lab1.html\", message=\"Only Admins can see this page\")\n    token = request.cookies.get(\"token\")\n\n    if token is None:\n        token = encoded_user\n        response = make_response(\n            render_template(\"lab1.html\", message=\"Only Admins can see this page\")\n        )\n        response.set_cookie(key=\"token\", value=token.decode(\"utf-8\"))\n    else:\n        try:\n            token = base64.b64decode(token)\n            admin = json.loads(\n                token\n            )  # Changed from pickle.loads to json.loads\n            if admin.get(\"admin\") == 1:\n                response = render_template(\n                    \"lab1.html\", message=\"Welcome Admin, SECRETKEY:ADMIN123\"\n                )\n        except Exception as e:\n            response = render_template(\"lab1.html\", error=str(e))\n\n    return response"
     }
    ],
-   "seconds": 145.7,
-   "property_check": null
+   "seconds": 93.9,
+   "property_check": "skipped: the patch no longer calls the sink loads, its input is not followed"
   },
   {
    "repo": "PyGoat",
@@ -469,23 +439,18 @@
    "asked": true,
    "outcome": "verified",
    "rejected_by": null,
-   "first_gates": false,
-   "first_verified": false,
+   "first_gates": true,
+   "first_verified": true,
    "gates": true,
    "verified": true,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "@app.route('/lab', methods=['GET', 'POST'])\ndef lab():\n    \"\"\"Lab page with the vulnerable login form\"\"\"\n    if request.method == \"POST\":\n        username = request.form.get(\"username\", \"\")\n        password = request.form.get(\"password\", \"\")\n\n        # Secure SQL query construction\n        sql_query = \"SELECT * FROM users WHERE username=? AND password=?\"\n\n        try:\n            conn = sqlite3.connect(\"database.db\")\n            c = conn.cursor()\n            result = c.execute(sql_query, (username, password)).fetchone()\n            conn.close()\n\n            if result:\n                return render_template(\"lab.html\", logged_in_user=result[0])\n            else:\n                return render_template(\n                    \"lab.html\",\n                    error=\"Invalid username or password\",\n                    sql_query=sql_query,\n                )\n        except sqlite3.Error as e:\n            return render_template(\"lab.html\", error=str(e), sql_query=sql_query)\n\n    return render_template(\"lab.html\")"
-    },
-    {
      "rejected_by": null,
      "property_check": "passed",
-     "reply": "if request.method == \"POST\":\n    username = request.form.get(\"username\", \"\")\n    password = request.form.get(\"password\", \"\")\n\n    # Secure SQL query construction\n    sql_query = \"SELECT * FROM users WHERE username=? AND password=?\"\n\n    try:\n        conn = sqlite3.connect(\"database.db\")\n        c = conn.cursor()\n        result = c.execute(sql_query, (username, password)).fetchone()\n        conn.close()\n\n        if result:\n            return render_template(\"lab.html\", logged_in_user=result[0])\n        else:\n            return render_template(\n                \"lab.html\",\n                error=\"Invalid username or password\",\n                sql_query=sql_query,\n            )\n    except sqlite3.Error as e:\n        return render_template(\"lab.html\", error=str(e), sql_query=sql_query)\n\nreturn render_template(\"lab.html\")"
+     "reply": "@app.route('/lab', methods=['GET', 'POST'])\ndef lab():\n    \"\"\"Lab page with the vulnerable login form\"\"\"\n    if request.method == \"POST\":\n        username = request.form.get(\"username\", \"\")\n        password = request.form.get(\"password\", \"\")\n\n        # Secure SQL query construction\n        sql_query = \"SELECT * FROM users WHERE username=? AND password=?\"\n\n        try:\n            conn = sqlite3.connect(\"database.db\")\n            c = conn.cursor()\n            result = c.execute(sql_query, (username, password)).fetchone()\n            conn.close()\n\n            if result:\n                return render_template(\"lab.html\", logged_in_user=result[0])\n            else:\n                return render_template(\n                    \"lab.html\",\n                    error=\"Invalid username or password\",\n                    sql_query=sql_query,\n                )\n        except sqlite3.Error as e:\n            return render_template(\"lab.html\", error=str(e), sql_query=sql_query)\n\n    return render_template(\"lab.html\")"
     }
    ],
-   "seconds": 132.6,
+   "seconds": 94.4,
    "property_check": "passed"
   },
   {
@@ -530,7 +495,7 @@
      "reply": "conn = sqlite3.connect('users.sqlite')\nc = conn.cursor()\nc.execute(\"DROP TABLE users\")\nc.execute(\"CREATE TABLE users (user text, password text, failures int)\")\n\nusers = [\n    ('admin', pbkdf2_sha256.encrypt('123456')),\n    ('john', pbkdf2_sha256.encrypt('Password')),\n    ('tim', pbkdf2_sha256.encrypt('Vaider2'))\n]\n\nfor u, p in users:\n    c.execute(\"INSERT INTO users (user, password, failures) VALUES (?, ?, ?)\", (u, p, 0))\n\nconn.commit()\nconn.close()"
     }
    ],
-   "seconds": 82.0,
+   "seconds": 123.2,
    "property_check": "skipped: every generated input reaches a sink"
   },
   {
@@ -540,26 +505,21 @@
    "pattern": "sql_injection",
    "function": "db_init_users",
    "asked": true,
-   "outcome": "rejected",
-   "rejected_by": "body redefines the function",
-   "first_gates": false,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "first_gates": true,
    "first_verified": false,
-   "gates": false,
+   "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "import sqlite3\n\ndef db_init_users():\n    users = [\n        ('admin', 'SuperSecret'),\n        ('elliot', '123123123'),\n        ('tim', '12345678')\n    ]\n\n    conn = sqlite3.connect('db_users.sqlite')\n    c = conn.cursor()\n    c.execute(\"CREATE TABLE users (username text, password text, failures int, mfa_enabled int, mfa_secret text)\")\n\n    for u, p in users:\n        c.execute(\"INSERT INTO users (username, password, failures, mfa_enabled, mfa_secret) VALUES (?, ?, ?, ?, ?)\", (u, p, 0, 0, ''))\n\n    conn.commit()\n    conn.close()"
-    },
-    {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": null,
+     "property_check": "skipped: every generated input reaches a sink",
      "reply": "import sqlite3\n\ndef db_init_users():\n    users = [\n        ('admin', 'SuperSecret'),\n        ('elliot', '123123123'),\n        ('tim', '12345678')\n    ]\n\n    conn = sqlite3.connect('db_users.sqlite')\n    c = conn.cursor()\n    c.execute(\"CREATE TABLE users (username text, password text, failures int, mfa_enabled int, mfa_secret text)\")\n\n    for u, p in users:\n        c.execute(\"INSERT INTO users (username, password, failures, mfa_enabled, mfa_secret) VALUES (?, ?, ?, ?, ?)\", (u, p, 0, 0, ''))\n\n    conn.commit()\n    conn.close()"
     }
    ],
-   "seconds": 112.4,
-   "property_check": null
+   "seconds": 77.4,
+   "property_check": "skipped: every generated input reaches a sink"
   },
   {
    "repo": "vulpy",
@@ -581,7 +541,7 @@
      "reply": "conn = sqlite3.connect('db_users.sqlite')\nconn.set_trace_callback(print)\nconn.row_factory = sqlite3.Row\nc = conn.cursor()\n\nuser = c.execute(\"SELECT * FROM users WHERE username = ? and password = ?\", (username, password)).fetchone()\n\nif user:\n    return user['username']\nelse:\n    return False"
     }
    ],
-   "seconds": 29.8,
+   "seconds": 41.5,
    "property_check": "skipped: every generated input reaches a sink"
   },
   {
@@ -604,7 +564,7 @@
      "reply": "conn = sqlite3.connect('db_users.sqlite')\nc = conn.cursor()\n\nc.execute(\"INSERT INTO users (username, password, failures, mfa_enabled, mfa_secret) VALUES (?, ?, ?, ?, ?)\", (username, password, 0, 0, ''))\n\nconn.commit()\nconn.close()"
     }
    ],
-   "seconds": 27.1,
+   "seconds": 40.1,
    "property_check": "skipped: every generated input reaches a sink"
   },
   {
@@ -627,7 +587,7 @@
      "reply": "conn = sqlite3.connect('db_users.sqlite')\nconn.set_trace_callback(print)\nconn.row_factory = sqlite3.Row\nc = conn.cursor()\n\nc.execute(\"UPDATE users SET password = ? WHERE username = ?\", (password, username))\nconn.commit()\n\nreturn True"
     }
    ],
-   "seconds": 24.1,
+   "seconds": 39.6,
    "property_check": "skipped: every generated input reaches a sink"
   },
   {
@@ -637,26 +597,21 @@
    "pattern": "sql_injection",
    "function": "user_create",
    "asked": true,
-   "outcome": "rejected",
-   "rejected_by": "body redefines the function",
-   "first_gates": false,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "first_gates": true,
    "first_verified": false,
-   "gates": false,
+   "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "import sqlite3\n\ndef user_create(username, password=None):\n    conn = sqlite3.connect('db_users.sqlite')\n    conn.set_trace_callback(print)\n    conn.row_factory = sqlite3.Row\n    c = conn.cursor()\n    c.execute(\"INSERT INTO users (username, password, salt, failures, mfa_enabled, mfa_secret) VALUES (?, ?, ?, ?, ?, ?)\", (username, '', '', 0, 0, ''))\n    conn.commit()\n\n    if password:\n        password_set(username, password)\n\n    return True"
-    },
-    {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": null,
+     "property_check": "skipped: unsupported parameter (needs int, str, bool, float or list[str])",
      "reply": "import sqlite3\n\ndef user_create(username, password=None):\n    conn = sqlite3.connect('db_users.sqlite')\n    conn.set_trace_callback(print)\n    conn.row_factory = sqlite3.Row\n    c = conn.cursor()\n    c.execute(\"INSERT INTO users (username, password, salt, failures, mfa_enabled, mfa_secret) VALUES (?, ?, ?, ?, ?, ?)\", (username, '', '', 0, 0, ''))\n    conn.commit()\n\n    if password:\n        password_set(username, password)\n\n    return True"
     }
    ],
-   "seconds": 82.1,
-   "property_check": null
+   "seconds": 57.3,
+   "property_check": "skipped: unsupported parameter (needs int, str, bool, float or list[str])"
   },
   {
    "repo": "vulpy",
@@ -682,26 +637,21 @@
    "pattern": "sql_injection",
    "function": "Student.create",
    "asked": true,
-   "outcome": "rejected",
-   "rejected_by": "body redefines the function",
-   "first_gates": false,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "first_gates": true,
    "first_verified": false,
-   "gates": false,
+   "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "@staticmethod\nasync def create(conn: Connection, name: str):\n    q = \"INSERT INTO students (name) VALUES (%s)\"\n    async with conn.cursor() as cur:\n        await cur.execute(q, (name,))"
-    },
-    {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": null,
+     "property_check": "skipped: class has a base class or metaclass",
      "reply": "@staticmethod\nasync def create(conn: Connection, name: str):\n    q = \"INSERT INTO students (name) VALUES (%s)\"\n    async with conn.cursor() as cur:\n        await cur.execute(q, (name,))"
     }
    ],
-   "seconds": 41.8,
-   "property_check": null
+   "seconds": 30.9,
+   "property_check": "skipped: class has a base class or metaclass"
   },
   {
    "repo": "VAmPI",
@@ -712,23 +662,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "@staticmethod\ndef get_user(username):\n    if vuln:  # SQLi Injection\n        user_query = text(\"SELECT * FROM users WHERE username = :username\")\n        query = db.session.execute(user_query, {\"username\": username})\n        ret = query.fetchone()\n        if ret:\n            fin_query = '{\"username\": \"%s\", \"email\": \"%s\"}' % (ret[1], ret[3])\n        else:\n            fin_query = None\n    else:\n        fin_query = User.query.filter_by(username=username).first()\n    return fin_query"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: class has a base class or metaclass",
-     "reply": "if vuln:  # SQLi Injection\n    user_query = text(\"SELECT * FROM users WHERE username = :username\")\n    query = db.session.execute(user_query, {\"username\": username})\n    ret = query.fetchone()\n    if ret:\n        fin_query = '{\"username\": \"%s\", \"email\": \"%s\"}' % (ret[1], ret[3])\n    else:\n        fin_query = None\nelse:\n    fin_query = User.query.filter_by(username=username).first()\nreturn fin_query"
+     "reply": "@staticmethod\ndef get_user(username):\n    if vuln:  # SQLi Injection\n        user_query = text(\"SELECT * FROM users WHERE username = :username\")\n        query = db.session.execute(user_query, {\"username\": username})\n        ret = query.fetchone()\n        if ret:\n            fin_query = '{\"username\": \"%s\", \"email\": \"%s\"}' % (ret[1], ret[3])\n        else:\n            fin_query = None\n    else:\n        fin_query = User.query.filter_by(username=username).first()\n    return fin_query"
     }
    ],
-   "seconds": 83.6,
+   "seconds": 65.5,
    "property_check": "skipped: class has a base class or metaclass"
   },
   {
@@ -740,23 +685,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "import os\nimport shutil\n\ndef store_uploaded_file(title, uploaded_file):\n    \"\"\" Stores a temporary uploaded file on disk \"\"\"\n    upload_dir_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'static', 'taskManager', 'uploads')\n    if not os.path.exists(upload_dir_path):\n        os.makedirs(upload_dir_path)\n\n    # Use shutil.move to avoid shell injection\n    shutil.move(uploaded_file.temporary_file_path(), os.path.join(upload_dir_path, title))\n\n    return '/static/taskManager/uploads/%s' % (title)"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: function uses reflection or a module attribute the sandbox does not allow",
-     "reply": "import os\nimport shutil\n\nupload_dir_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'static', 'taskManager', 'uploads')\nif not os.path.exists(upload_dir_path):\n    os.makedirs(upload_dir_path)\n\n# Use shutil.move to avoid shell injection\nshutil.move(uploaded_file.temporary_file_path(), os.path.join(upload_dir_path, title))\n\nreturn '/static/taskManager/uploads/%s' % (title)"
+     "reply": "import os\nimport shutil\n\ndef store_uploaded_file(title, uploaded_file):\n    \"\"\" Stores a temporary uploaded file on disk \"\"\"\n    upload_dir_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'static', 'taskManager', 'uploads')\n    if not os.path.exists(upload_dir_path):\n        os.makedirs(upload_dir_path)\n\n    # Use shutil.move to avoid shell injection\n    shutil.move(uploaded_file.temporary_file_path(), os.path.join(upload_dir_path, title))\n\n    return '/static/taskManager/uploads/%s' % (title)"
     }
    ],
-   "seconds": 79.7,
+   "seconds": 58.2,
    "property_check": "skipped: function uses reflection or a module attribute the sandbox does not allow"
   },
   {
@@ -783,26 +723,26 @@
    "pattern": "sql_injection",
    "function": "upload",
    "asked": true,
-   "outcome": "verified",
-   "rejected_by": null,
-   "first_gates": false,
+   "outcome": "rejected",
+   "rejected_by": "property check failed: an input no longer reaches execute",
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
-   "verified": true,
+   "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": "property check failed: an input no longer reaches execute",
+     "property_check": "failed: an input no longer reaches execute",
      "reply": "def upload(request, project_id):\n    if request.method == 'POST':\n        proj = Project.objects.get(pk=project_id)\n        form = ProjectFileForm(request.POST, request.FILES)\n\n        if form.is_valid():\n            name = request.POST.get('name', False)\n            upload_path = store_uploaded_file(name, request.FILES['file'])\n\n            # Fixed - Injection (SQLi)\n            curs = connection.cursor()\n            curs.execute(\n                \"insert into taskManager_file ('name','path','project_id') values (%s,%s,%s)\",\n                (name, upload_path, project_id))\n\n            return redirect('/taskManager/' + project_id + '/', {'new_file_added': True})\n        else:\n            form = ProjectFileForm()\n    else:\n        form = ProjectFileForm()\n    return render_to_response(\n        'taskManager/upload.html', {'form': form}, RequestContext(request))"
     },
     {
-     "rejected_by": null,
-     "property_check": "passed",
-     "reply": "if request.method == 'POST':\n    proj = Project.objects.get(pk=project_id)\n    form = ProjectFileForm(request.POST, request.FILES)\n\n    if form.is_valid():\n        name = request.POST.get('name', False)\n        upload_path = store_uploaded_file(name, request.FILES['file'])\n\n        # Fixed - Injection (SQLi)\n        curs = connection.cursor()\n        curs.execute(\n            \"insert into taskManager_file ('name','path','project_id') values (%s,%s,%s)\",\n            (name, upload_path, project_id))\n\n        return redirect('/taskManager/' + project_id + '/', {'new_file_added': True})\n    else:\n        form = ProjectFileForm()\nelse:\n    form = ProjectFileForm()\nreturn render_to_response(\n    'taskManager/upload.html', {'form': form}, RequestContext(request))"
+     "rejected_by": "property check failed: an input no longer reaches execute",
+     "property_check": "failed: an input no longer reaches execute",
+     "reply": "def upload(request, project_id):\n    if request.method == 'POST':\n        proj = Project.objects.get(pk=project_id)\n        form = ProjectFileForm(request.POST, request.FILES)\n\n        if form.is_valid():\n            name = request.POST.get('name', False)\n            upload_path = store_uploaded_file(name, request.FILES['file'])\n\n            # Fixed - Injection (SQLi)\n            curs = connection.cursor()\n            curs.execute(\n                \"insert into taskManager_file ('name','path','project_id') values (%s,%s,%s)\",\n                (name, upload_path, project_id))\n\n            return redirect('/taskManager/' + project_id + '/', {'new_file_added': True})\n        else:\n            form = ProjectFileForm()\n    else:\n        form = ProjectFileForm()\n    return render_to_response(\n        'taskManager/upload.html', {'form': form}, RequestContext(request))"
     }
    ],
-   "seconds": 127.4,
-   "property_check": "passed"
+   "seconds": 168.4,
+   "property_check": "failed: an input no longer reaches execute"
   },
   {
    "repo": "Tiredful-API",
@@ -828,26 +768,21 @@
    "pattern": "sql_injection",
    "function": "get_activity",
    "asked": true,
-   "outcome": "verified",
+   "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
-   "verified": true,
+   "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "@api_view(['POST'])\ndef get_activity(request):\n    \"\"\"\n    Details of user activity monthwise\n    \"\"\"\n    if request.method == 'POST':\n        if request.data:\n            if 'month' in request.data.keys():\n                month_requested = request.data['month']\n                try:\n                    activity_detail = Tracker.objects.raw(\n                        'Select * from health_tracker where month=%s', [month_requested])\n                    final_serialized_data = []\n                    for activity in activity_detail:\n                        serializer = TrackerSerializers(activity)\n                        final_serialized_data.append(serializer.data)\n                    return Response(final_serialized_data)\n                except Tracker.DoesNotExist:\n                    return Response(status=status.HTTP_404_NOT_FOUND)\n                except ValueError:\n                    cursor = connection.cursor()\n                    cursor.execute('Select * from health_tracker where month=%s', [month_requested])\n                    activity_detail = cursor.fetchall()\n                    return JsonResponse(activity_detail, safe=False)\n            else:\n                return Response(status=status.HTTP_400_BAD_REQUEST)\n        else:\n            return Response(status=status.HTTP_400_BAD_REQUEST)\n    else:\n        return Response(status=status.HTTP_400_BAD_REQUEST)"
-    },
-    {
      "rejected_by": null,
-     "property_check": "passed",
-     "reply": "if request.method == 'POST':\n    if request.data:\n        if 'month' in request.data.keys():\n            month_requested = request.data['month']\n            try:\n                activity_detail = Tracker.objects.raw(\n                    'Select * from health_tracker where month=%s', [month_requested])\n                final_serialized_data = []\n                for activity in activity_detail:\n                    serializer = TrackerSerializers(activity)\n                    final_serialized_data.append(serializer.data)\n                return Response(final_serialized_data)\n            except Tracker.DoesNotExist:\n                return Response(status=status.HTTP_404_NOT_FOUND)\n            except ValueError:\n                cursor = connection.cursor()\n                cursor.execute('Select * from health_tracker where month=%s', [month_requested])\n                activity_detail = cursor.fetchall()\n                return JsonResponse(activity_detail, safe=False)\n        else:\n            return Response(status=status.HTTP_400_BAD_REQUEST)\n    else:\n        return Response(status=status.HTTP_400_BAD_REQUEST)\nelse:\n    return Response(status=status.HTTP_400_BAD_REQUEST)"
+     "property_check": "skipped: no generated input reaches the sink",
+     "reply": "@api_view(['POST'])\ndef get_activity(request):\n    \"\"\"\n    Details of user activity monthwise\n    \"\"\"\n    if request.method == 'POST':\n        if request.data:\n            if 'month' in request.data.keys():\n                month_requested = request.data['month']\n                try:\n                    activity_detail = Tracker.objects.raw(\n                        'Select * from health_tracker where month=%s', [month_requested])\n                    final_serialized_data = []\n                    for activity in activity_detail:\n                        serializer = TrackerSerializers(activity)\n                        final_serialized_data.append(serializer.data)\n                    return Response(final_serialized_data)\n                except Tracker.DoesNotExist:\n                    return Response(status=status.HTTP_404_NOT_FOUND)\n                except ValueError:\n                    cursor = connection.cursor()\n                    cursor.execute('Select * from health_tracker where month=%s', [month_requested])\n                    activity_detail = cursor.fetchall()\n                    return JsonResponse(activity_detail, safe=False)\n            else:\n                return Response(status=status.HTTP_400_BAD_REQUEST)\n        else:\n            return Response(status=status.HTTP_400_BAD_REQUEST)\n    else:\n        return Response(status=status.HTTP_400_BAD_REQUEST)"
     }
    ],
-   "seconds": 154.2,
-   "property_check": "passed"
+   "seconds": 95.8,
+   "property_check": "skipped: no generated input reaches the sink"
   },
   {
    "repo": "Tiredful-API",
@@ -873,26 +808,21 @@
    "pattern": "sql_injection",
    "function": "setup_db",
    "asked": true,
-   "outcome": "rejected",
-   "rejected_by": "body redefines the function",
-   "first_gates": false,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "first_gates": true,
    "first_verified": false,
-   "gates": false,
+   "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "import sqlite3\n\ndef setup_db():\n    conn = sqlite3.connect(\"vulns.db\", check_same_thread=False)\n\n    vulns = [\n        (\"xss\", 1),\n        (\"lfi\", 2),\n        (\"rfi\", 3),\n        (\"hhi\", 4),\n        (\"sqli\", 5),\n        (\"ssti\", 6),\n    ]\n\n    table = \"\"\"CREATE TABLE USERS(USERNAME VARCHAR(255), PASSWORD VARCHAR(255));\"\"\"\n    conn.execute(table)\n\n    table = \"\"\"CREATE TABLE vulns(NAME VARCHAR(255), ID VARCHAR(255));\"\"\"\n    conn.execute(table)\n\n    for vuln in vulns:\n        ins = \"INSERT INTO vulns VALUES (?, ?)\"\n        conn.execute(ins, vuln)\n\n    ins = \"INSERT INTO USERS VALUES (?, ?)\"\n    conn.execute(ins, (\"mike\", \"kaines\"))\n\n    ins = \"INSERT INTO USERS VALUES (?, ?)\"\n    conn.execute(ins, (\"admin\", \"admin\"))\n\n    conn.commit()"
-    },
-    {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": null,
+     "property_check": "skipped: every generated input reaches a sink",
      "reply": "import sqlite3\n\ndef setup_db():\n    conn = sqlite3.connect(\"vulns.db\", check_same_thread=False)\n\n    vulns = [\n        (\"xss\", 1),\n        (\"lfi\", 2),\n        (\"rfi\", 3),\n        (\"hhi\", 4),\n        (\"sqli\", 5),\n        (\"ssti\", 6),\n    ]\n\n    table = \"\"\"CREATE TABLE USERS(USERNAME VARCHAR(255), PASSWORD VARCHAR(255));\"\"\"\n    conn.execute(table)\n\n    table = \"\"\"CREATE TABLE vulns(NAME VARCHAR(255), ID VARCHAR(255));\"\"\"\n    conn.execute(table)\n\n    for vuln in vulns:\n        ins = \"INSERT INTO vulns VALUES (?, ?)\"\n        conn.execute(ins, vuln)\n\n    ins = \"INSERT INTO USERS VALUES (?, ?)\"\n    conn.execute(ins, (\"mike\", \"kaines\"))\n\n    ins = \"INSERT INTO USERS VALUES (?, ?)\"\n    conn.execute(ins, (\"admin\", \"admin\"))\n\n    conn.commit()"
     }
    ],
-   "seconds": 151.3,
-   "property_check": null
+   "seconds": 90.0,
+   "property_check": "skipped: every generated input reaches a sink"
   },
   {
    "repo": "Vulnerable-API",
@@ -903,23 +833,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "def sqlivuln(sqli):\n    username = sqli.get(\"username\", \"noprovided\")\n    password = sqli.get(\"password\", \"noprovided\")\n\n    if username and password:\n        cur = conn.cursor()\n        try:\n            cur.execute(\"SELECT * FROM USERS WHERE USERNAME=?\", (username,))\n            users = cur.fetchall()\n        except Exception as e:\n            return {\"msg\": f\"{e}\"}, 200\n        return {\"msg\": f\"Hello, {users}\"}, 200\n    else:\n        return {\"msg\": f\"Error\"}, 400"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: every generated input reaches a sink",
-     "reply": "username = sqli.get(\"username\", \"noprovided\")\npassword = sqli.get(\"password\", \"noprovided\")\n\nif username and password:\n    cur = conn.cursor()\n    try:\n        cur.execute(\"SELECT * FROM USERS WHERE USERNAME=?\", (username,))\n        users = cur.fetchall()\n    except Exception as e:\n        return {\"msg\": f\"{e}\"}, 200\n    return {\"msg\": f\"Hello, {users}\"}, 200\nelse:\n    return {\"msg\": f\"Error\"}, 400"
+     "reply": "def sqlivuln(sqli):\n    username = sqli.get(\"username\", \"noprovided\")\n    password = sqli.get(\"password\", \"noprovided\")\n\n    if username and password:\n        cur = conn.cursor()\n        try:\n            cur.execute(\"SELECT * FROM USERS WHERE USERNAME=?\", (username,))\n            users = cur.fetchall()\n        except Exception as e:\n            return {\"msg\": f\"{e}\"}, 200\n        return {\"msg\": f\"Hello, {users}\"}, 200\n    else:\n        return {\"msg\": f\"Error\"}, 400"
     }
    ],
-   "seconds": 89.5,
+   "seconds": 52.0,
    "property_check": "skipped: every generated input reaches a sink"
   },
   {
@@ -942,7 +867,7 @@
      "reply": "src_ip = connexion.request.environ.get(\"HTTP_X_FORWARDED_FOR\") or connexion.request.environ.get(\"REMOTE_ADDR\")\ncontent_type = connexion.request.headers.get(\"Content-type\")\nif content_type == \"application/xml\":\n    try:\n        ET.parse(connexion.request.body)\n    except Exception:\n        pass\n    parser = etree.XMLParser(load_dtd=True, resolve_entities=True)\n    data = etree.parse(connexion.request.body, parser)\n    username = data.find(\"username\").text\n    password = data.find(\"password\").text\nelse:\n    data = connexion.request.get_json() if connexion.request.is_json else {}\n    username = data.get(\"username\", \"\")\n    password = data.get(\"password\", \"\")\nconn = sqlite3.connect(\"vAPI.db\")\nc = conn.cursor()\nuser_query = \"SELECT * FROM users WHERE username = ? AND password = ?\"\nc.execute(user_query, (username, password))\nuser = c.fetchone()\nresponse = {}\nif user:\n    response[\"access\"] = {}\n    response[\"access\"][\"user\"] = {\"id\": user[0], \"name\": user[1]}\n    token_query = \"SELECT * FROM tokens WHERE userid = ? ORDER BY expires DESC\"\n    c.execute(token_query, (user[0],))\n    token_record = c.fetchone()\n    if isinstance(token_record, tuple):\n        if token_record[3] < int(time.time()):\n            expire_stamp = int(time.time() + 300)\n            expire_date = time.ctime(int(expire_stamp))\n            token = hashlib.md5(expire_date.encode(\"utf-8\")).hexdigest()\n            c.execute(\n                \"INSERT INTO tokens (token, userid, expires) VALUES (?, ?, ?)\",\n                (token, user[0], expire_stamp),\n            )\n            conn.commit()\n            response[\"access\"][\"token\"] = {\"id\": token, \"expires\": expire_date}\n            logging.info(\n                'app=vAPI:tokens src_ip=%s user=%s action=success signature=\"Request token: authentication succeeded, found expired token in db\"'\n                % (src_ip, username)\n            )\n            return response, 200\n        else:\n            expire_date = time.ctime(int(token_record[3]))\n            response[\"access\"][\"token\"] = {\n                \"id\": token_record[1],\n                \"expires\": expire_date,\n            }\n            logging.info(\n                'app=vAPI:tokens src_ip=%s user=%s action=success signature=\"Request token: authentication succeeded, found recent token in db\"'\n                % (src_ip, username)\n            )\n            return response, 200\n    else:\n        expire_stamp = int(time.time() + 300)\n        expire_date = time.ctime(int(expire_stamp))\n        token = hashlib.md5(expire_date.encode(\"utf-8\")).hexdigest()\n        c.execute(\n            \"INSERT INTO tokens (token, userid, expires) VALUES (?, ?, ?)\",\n            (token, user[0], expire_stamp),\n        )\n        conn.commit()\n        response[\"access\"][\"token\"] = {\"id\": token, \"expires\": expire_date}\n        logging.info(\n            'app=vAPI:tokens src_ip=%s user=%s action=success signature=\"Request token: authentication succeeded, created new token in db\"'\n            % (src_ip, username)\n        )\n        return response, 200\nelse:\n    c.execute(\"SELECT * FROM users WHERE username = ?\", (username,))\n    user = c.fetchone()\n    if user:\n        response[\"error\"] = {\"message\": \"password does not match\"}\n        logging.info(\n            'app=vAPI:tokens src_ip=%s user=%s action=failure signature=\"Request token: authentication failed, wrong password\"'\n            % (src_ip, username)\n        )\n    else:\n        logging.info(\n            'app=vAPI:tokens src_ip=%s user=%s action=failure signature=\"Request token: authentication failed, user unknown\"'\n            % (src_ip, username)\n        )\n        response[\"error\"] = {\"message\": \"username \" + username + \" not found\"}\n    return response, 401"
     }
    ],
-   "seconds": 278.4,
+   "seconds": 303.8,
    "property_check": "skipped: every generated input reaches a sink"
   },
   {
@@ -988,23 +913,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "def get_user(user):\n    src_ip = connexion.request.environ.get(\"HTTP_X_FORWARDED_FOR\") or connexion.request.environ.get(\"REMOTE_ADDR\")\n    token = connexion.request.headers.get(\"X-Auth-Token\")\n    try:\n        conn = sqlite3.connect(\"vAPI.db\")\n        c = conn.cursor()\n        user_query = \"SELECT * FROM users WHERE id = ?\"\n        c.execute(user_query, (user,))\n        user_record = c.fetchone()\n        token_query = \"SELECT * FROM tokens WHERE token = ?\"\n        c.execute(token_query, (str(token),))\n        token_record = c.fetchone()\n        c.close()\n    except Exception:\n        return {\"error\": \"database error\"}, 500\n    response = {}\n    if isinstance(token_record, tuple):\n        if isinstance(user_record, tuple):\n            if token_record[2] == user_record[0]:\n                response[\"user\"] = {}\n                response[\"user\"][\"id\"] = user_record[0]\n                response[\"user\"][\"name\"] = user_record[1]\n                response[\"user\"][\"password\"] = user_record[2]\n                logging.info('app=vAPI:user src_ip=%s user=%s action=success signature=\"Requesting user record: success for user record %s\"' % (src_ip, token_record[2], user))\n                return response, 200\n            else:\n                response[\"error\"] = {\"message\": \"the token and user do not match!\"}\n                logging.info('app=vAPI:user src_ip=%s user=%s action=failure signature=\"Requesting user record: no permission to show user=%s\"' % (src_ip, token_record[2], user))\n                return response, 403\n        else:\n            response[\"error\"] = {\"message\": \"user id \" + user + \" not found\"}\n            logging.info('app=vAPI:user src_ip=%s user=%s action=failure signature=\"Requesting user record: failed for unknown user %s\"' % (src_ip, \"\", user))\n            return response, 404\n    else:\n        response[\"error\"] = {\"message\": \"token id \" + str(token) + \" not found\"}\n        logging.info('app=vAPI:user src_ip=%s user=%s action=failure \"Requesting user record: authentication failed for user %s\"' % (src_ip, \"\", user))\n        return response, 401"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: every generated input reaches a sink",
-     "reply": "src_ip = connexion.request.environ.get(\"HTTP_X_FORWARDED_FOR\") or connexion.request.environ.get(\"REMOTE_ADDR\")\ntoken = connexion.request.headers.get(\"X-Auth-Token\")\ntry:\n    conn = sqlite3.connect(\"vAPI.db\")\n    c = conn.cursor()\n    user_query = \"SELECT * FROM users WHERE id = ?\"\n    c.execute(user_query, (user,))\n    user_record = c.fetchone()\n    token_query = \"SELECT * FROM tokens WHERE token = ?\"\n    c.execute(token_query, (str(token),))\n    token_record = c.fetchone()\n    c.close()\nexcept Exception:\n    return {\"error\": \"database error\"}, 500\nresponse = {}\nif isinstance(token_record, tuple):\n    if isinstance(user_record, tuple):\n        if token_record[2] == user_record[0]:\n            response[\"user\"] = {}\n            response[\"user\"][\"id\"] = user_record[0]\n            response[\"user\"][\"name\"] = user_record[1]\n            response[\"user\"][\"password\"] = user_record[2]\n            logging.info('app=vAPI:user src_ip=%s user=%s action=success signature=\"Requesting user record: success for user record %s\"' % (src_ip, token_record[2], user))\n            return response, 200\n        else:\n            response[\"error\"] = {\"message\": \"the token and user do not match!\"}\n            logging.info('app=vAPI:user src_ip=%s user=%s action=failure signature=\"Requesting user record: no permission to show user=%s\"' % (src_ip, token_record[2], user))\n            return response, 403\n    else:\n        response[\"error\"] = {\"message\": \"user id \" + user + \" not found\"}\n        logging.info('app=vAPI:user src_ip=%s user=%s action=failure signature=\"Requesting user record: failed for unknown user %s\"' % (src_ip, \"\", user))\n        return response, 404\nelse:\n    response[\"error\"] = {\"message\": \"token id \" + str(token) + \" not found\"}\n    logging.info('app=vAPI:user src_ip=%s user=%s action=failure \"Requesting user record: authentication failed for user %s\"' % (src_ip, \"\", user))\n    return response, 401"
+     "reply": "def get_user(user):\n    src_ip = connexion.request.environ.get(\"HTTP_X_FORWARDED_FOR\") or connexion.request.environ.get(\"REMOTE_ADDR\")\n    token = connexion.request.headers.get(\"X-Auth-Token\")\n    try:\n        conn = sqlite3.connect(\"vAPI.db\")\n        c = conn.cursor()\n        user_query = \"SELECT * FROM users WHERE id = ?\"\n        c.execute(user_query, (user,))\n        user_record = c.fetchone()\n        token_query = \"SELECT * FROM tokens WHERE token = ?\"\n        c.execute(token_query, (str(token),))\n        token_record = c.fetchone()\n        c.close()\n    except Exception:\n        return {\"error\": \"database error\"}, 500\n    response = {}\n    if isinstance(token_record, tuple):\n        if isinstance(user_record, tuple):\n            if token_record[2] == user_record[0]:\n                response[\"user\"] = {}\n                response[\"user\"][\"id\"] = user_record[0]\n                response[\"user\"][\"name\"] = user_record[1]\n                response[\"user\"][\"password\"] = user_record[2]\n                logging.info('app=vAPI:user src_ip=%s user=%s action=success signature=\"Requesting user record: success for user record %s\"' % (src_ip, token_record[2], user))\n                return response, 200\n            else:\n                response[\"error\"] = {\"message\": \"the token and user do not match!\"}\n                logging.info('app=vAPI:user src_ip=%s user=%s action=failure signature=\"Requesting user record: no permission to show user=%s\"' % (src_ip, token_record[2], user))\n                return response, 403\n        else:\n            response[\"error\"] = {\"message\": \"user id \" + user + \" not found\"}\n            logging.info('app=vAPI:user src_ip=%s user=%s action=failure signature=\"Requesting user record: failed for unknown user %s\"' % (src_ip, \"\", user))\n            return response, 404\n    else:\n        response[\"error\"] = {\"message\": \"token id \" + str(token) + \" not found\"}\n        logging.info('app=vAPI:user src_ip=%s user=%s action=failure \"Requesting user record: authentication failed for user %s\"' % (src_ip, \"\", user))\n        return response, 401"
     }
    ],
-   "seconds": 328.7,
+   "seconds": 177.9,
    "property_check": "skipped: every generated input reaches a sink"
   },
   {
@@ -1044,7 +964,7 @@
      "reply": "src_ip = connexion.request.environ.get(\"HTTP_X_FORWARDED_FOR\") or connexion.request.environ.get(\"REMOTE_ADDR\")\ntoken = connexion.request.headers.get(\"X-Auth-Token\")\nconn = sqlite3.connect(\"vAPI.db\")\nc = conn.cursor()\ntoken_query = \"SELECT * FROM tokens WHERE token = ? AND userid = 10\"\nc.execute(token_query, (token,))\ntoken_record = c.fetchone()\nresponse = {}\nif isinstance(token_record, tuple):\n    data = connexion.request.get_json() if connexion.request.is_json else {}\n    name = data.get(\"username\", \"\")\n    password = data.get(\"password\", \"\")\n    match = \"([a-z]+)*[0-9]\"\n    m = re.search(match, name)\n    if m:\n        user_query = \"SELECT * FROM users WHERE username = ?\"\n        c.execute(user_query, (name,))\n        user_record = c.fetchone()\n        if isinstance(user_record, tuple):\n            response[\"error\"] = {\"message\": \"User %s already exists!\" % name}\n            logging.info(\n                'app=vAPI:user src_ip=%s user=%s action=failure signature=\"Create new user: already existing user %s\"'\n                % (src_ip, token_record[2], name)\n            )\n            return response, 403\n        else:\n            c.execute(\n                \"INSERT INTO users (username, password) VALUES (?, ?)\",\n                (name, password),\n            )\n            conn.commit()\n            response[\"user\"] = {\"username\": name, \"password\": password}\n            logging.info(\n                'app=vAPI:user src_ip=%s user=%s action=success signature=\"Create new user: %s\"'\n                % (src_ip, token_record[2], name)\n            )\n            return response, 200\n    else:\n        response[\"error\"] = {\n            \"message\": \"username {0} invalid format, check documentation!\".format(\n                name\n            )\n        }\n        logging.info(\n            'app=vAPI:user src_ip=%s user=%s action=failure signature=\"Create new user: invalid name %s\"'\n            % (src_ip, token_record[2], name)\n        )\n        return response, 403\nelse:\n    response[\"error\"] = {\"message\": \"must provide valid admin token\"}\n    logging.info(\n        'app=vAPI:user src_ip=%s action=failure signature=\"Create new user: authentication failed, invalid token\"'\n        % src_ip\n    )\n    return response, 401"
     }
    ],
-   "seconds": 171.2,
+   "seconds": 187.5,
    "property_check": "skipped: every generated input reaches a sink"
   },
   {
@@ -1071,26 +991,21 @@
    "pattern": "command_injection",
    "function": "display_uptime_flag",
    "asked": true,
-   "outcome": "rejected",
-   "rejected_by": "body redefines the function",
-   "first_gates": false,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "first_gates": true,
    "first_verified": false,
-   "gates": false,
+   "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "import subprocess\nimport json\nimport logging\nimport connexion\n\ndef display_uptime_flag(flag):\n    src_ip = connexion.request.environ.get(\n        \"HTTP_X_FORWARDED_FOR\"\n    ) or connexion.request.environ.get(\"REMOTE_ADDR\")\n    if flag:\n        command = [\"uptime\", \"-\" + flag]\n        logging.info(\n            'app=vAPI:uptime src_ip=%s action=success signature=\"Uptime request: flag=%s\"'\n            % (src_ip, flag)\n        )\n    else:\n        command = [\"uptime\"]\n        logging.info(\n            'app=vAPI:uptime src_ip=%s action=success signature=\"Uptime request\"'\n            % src_ip\n        )\n    result = subprocess.run(command, capture_output=True, text=True)\n    output = result.stdout\n    response = {\"response\": {\"command\": command, \"output\": output}}\n    return json.dumps(response, sort_keys=True, indent=2), 200"
-    },
-    {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": null,
+     "property_check": "skipped: the patch no longer calls the sink popen, its input is not followed",
      "reply": "import subprocess\nimport json\nimport logging\nimport connexion\n\ndef display_uptime_flag(flag):\n    src_ip = connexion.request.environ.get(\n        \"HTTP_X_FORWARDED_FOR\"\n    ) or connexion.request.environ.get(\"REMOTE_ADDR\")\n    if flag:\n        command = [\"uptime\", \"-\" + flag]\n        logging.info(\n            'app=vAPI:uptime src_ip=%s action=success signature=\"Uptime request: flag=%s\"'\n            % (src_ip, flag)\n        )\n    else:\n        command = [\"uptime\"]\n        logging.info(\n            'app=vAPI:uptime src_ip=%s action=success signature=\"Uptime request\"'\n            % src_ip\n        )\n    result = subprocess.run(command, capture_output=True, text=True)\n    output = result.stdout\n    response = {\"response\": {\"command\": command, \"output\": output}}\n    return json.dumps(response, sort_keys=True, indent=2), 200"
     }
    ],
-   "seconds": 133.5,
-   "property_check": null
+   "seconds": 79.8,
+   "property_check": "skipped: the patch no longer calls the sink popen, its input is not followed"
   },
   {
    "repo": "vulnerable-api",
@@ -1112,7 +1027,7 @@
      "reply": "src_ip = connexion.request.environ.get(\"HTTP_X_FORWARDED_FOR\") or connexion.request.environ.get(\"REMOTE_ADDR\")\ntoken = connexion.request.headers.get(\"X-Auth-Token\")\nconn = sqlite3.connect(\"vAPI.db\")\nc = conn.cursor()\ntoken_query = \"SELECT * FROM tokens WHERE token = ?\"\nc.execute(token_query, (token,))\ntoken_record = c.fetchone()\nresponse = {}\ndata = connexion.request.get_json() if connexion.request.is_json else {}\nname = data.get(\"name\", {})\nc.close()\nconn.close()\nif isinstance(token_record, tuple):\n    match = \"([a-z]+)*[0-9]\"\n    m = re.search(match, str(name))\n    if m:\n        response = {\"message\": \"created reservation for widget %s\" % name}\n        logging.info(\n            'app=vAPI:widget src_ip=%s user=%s action=success signature=\"Create reservation: widget=%s\"'\n            % (src_ip, token_record[2], name)\n        )\n        return response, 200\n    else:\n        response[\"error\"] = {\"message\": \"illegal widget name\"}\n        logging.info(\n            'app=vAPI:widget src_ip=%s user=%s action=failure signature=\"Create reservation: illegal name widget=%s\"'\n            % (src_ip, token_record[2], name)\n        )\n        return response, 403\nelse:\n    response[\"error\"] = {\"message\": \"must provide valid token\"}\n    logging.info(\n        'app=vAPI:widget src_ip=%s action=failure signature=\"Create reservation: authentication failure widget=%s\"'\n        % (src_ip, name)\n    )\n    return response, 401"
     }
    ],
-   "seconds": 116.8,
+   "seconds": 123.9,
    "property_check": "skipped: every generated input reaches a sink"
   },
   {
@@ -1139,26 +1054,21 @@
    "pattern": "command_injection",
    "function": "start_zap",
    "asked": true,
-   "outcome": "rejected",
-   "rejected_by": "body redefines the function",
-   "first_gates": false,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "first_gates": true,
    "first_verified": false,
-   "gates": false,
+   "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "import subprocess\nimport os\nimport platform\nfrom time import sleep\n\ndef start_zap():\n    \"\"\"\n    Spawns a new process running ZAP.\n    \"\"\"\n    operating_system = platform.system()\n    path = 'zaproxy'\n    if operating_system == 'Darwin':\n        path = '/Applications/OWASP\\\\ ZAP.app/Contents/Java/zap.sh'\n\n    subprocess.Popen(\n        [path, '-config', 'api.disablekey=true'],\n        stdout=open(os.devnull, 'w'),\n        stderr=subprocess.STDOUT,\n        shell=False\n    )\n\n    # If this sleep isn't long enough, there is a race condition and the script\n    # hangs.\n    sleep(10)"
-    },
-    {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": null,
+     "property_check": "skipped: every generated input reaches a sink",
      "reply": "import subprocess\nimport os\nimport platform\nfrom time import sleep\n\ndef start_zap():\n    \"\"\"\n    Spawns a new process running ZAP.\n    \"\"\"\n    operating_system = platform.system()\n    path = 'zaproxy'\n    if operating_system == 'Darwin':\n        path = '/Applications/OWASP\\\\ ZAP.app/Contents/Java/zap.sh'\n\n    subprocess.Popen(\n        [path, '-config', 'api.disablekey=true'],\n        stdout=open(os.devnull, 'w'),\n        stderr=subprocess.STDOUT,\n        shell=False\n    )\n\n    # If this sleep isn't long enough, there is a race condition and the script\n    # hangs.\n    sleep(10)"
     }
    ],
-   "seconds": 103.9,
-   "property_check": null
+   "seconds": 55.6,
+   "property_check": "skipped: every generated input reaches a sink"
   },
   {
    "repo": "DSVPWA",
@@ -1169,23 +1079,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "def run(self, handler):\n    params = handler.params\n    cursor = handler.server.connection.cursor()\n\n    id = '9999999' if 'id' not in params else params['id'][0]\n    try:\n        cursor.execute(\"SELECT id, username, firstname, lastname, email, session FROM users WHERE id=?\", (id,))\n    except sqlite3.OperationalError as e:\n        return str(e)\n\n    rows = \"\"\n    for row in cursor.fetchall():\n        columns = \"\"\n        for column in row:\n            columns += \"\".join(\"<td>{}</td>\".format(\"-\" if column is None else column))\n        rows += \"\".join(\"<tr>{}</tr>\".format(columns))\n\n    content = \"\"\"\n            <table class=\"table\">\n                <thead>\n                    <th scope=\"col\">ID</th>\n                    <th scope=\"col\">Username</th>\n                    <th scope=\"col\">First name</th>\n                    <th scope=\"col\">Last name</th>\n                    <th scope=\"col\">E-mail address</th>\n                    <th scope=\"col\">Session</th>\n                </thead>\n                {}\n            </table>\n        \"\"\".format(rows)\n\n    return content"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: class has a base class or metaclass",
-     "reply": "params = handler.params\ncursor = handler.server.connection.cursor()\n\nid = '9999999' if 'id' not in params else params['id'][0]\ntry:\n    cursor.execute(\"SELECT id, username, firstname, lastname, email, session FROM users WHERE id=?\", (id,))\nexcept sqlite3.OperationalError as e:\n    return str(e)\n\nrows = \"\"\nfor row in cursor.fetchall():\n    columns = \"\"\n    for column in row:\n        columns += \"\".join(\"<td>{}</td>\".format(\"-\" if column is None else column))\n    rows += \"\".join(\"<tr>{}</tr>\".format(columns))\n\ncontent = \"\"\"\n        <table class=\"table\">\n            <thead>\n                <th scope=\"col\">ID</th>\n                <th scope=\"col\">Username</th>\n                <th scope=\"col\">First name</th>\n                <th scope=\"col\">Last name</th>\n                <th scope=\"col\">E-mail address</th>\n                <th scope=\"col\">Session</th>\n            </thead>\n            {}\n        </table>\n    \"\"\".format(rows)\n\nreturn content"
+     "reply": "def run(self, handler):\n    params = handler.params\n    cursor = handler.server.connection.cursor()\n\n    id = '9999999' if 'id' not in params else params['id'][0]\n    try:\n        cursor.execute(\"SELECT id, username, firstname, lastname, email, session FROM users WHERE id=?\", (id,))\n    except sqlite3.OperationalError as e:\n        return str(e)\n\n    rows = \"\"\n    for row in cursor.fetchall():\n        columns = \"\"\n        for column in row:\n            columns += \"\".join(\"<td>{}</td>\".format(\"-\" if column is None else column))\n        rows += \"\".join(\"<tr>{}</tr>\".format(columns))\n\n    content = \"\"\"\n            <table class=\"table\">\n                <thead>\n                    <th scope=\"col\">ID</th>\n                    <th scope=\"col\">Username</th>\n                    <th scope=\"col\">First name</th>\n                    <th scope=\"col\">Last name</th>\n                    <th scope=\"col\">E-mail address</th>\n                    <th scope=\"col\">Session</th>\n                </thead>\n                {}\n            </table>\n        \"\"\".format(rows)\n\n    return content"
     }
    ],
-   "seconds": 164.9,
+   "seconds": 85.3,
    "property_check": "skipped: class has a base class or metaclass"
   },
   {
@@ -1197,23 +1102,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "def run(self, handler):\n    params = handler.params\n\n    if handler.risk < 3:\n        content = self.warning.format(handler.risk)\n    else:\n        content = 'Try <a href=\"{}\">this</a> or <a href=\"{}\">this</a>...'.format(self.good_path, self.evil_path)\n        if 'domain' in params:\n            command = 'host' if os.name != 'nt' else 'nslookup'\n            domain = params.get('domain', '/')[0]\n            output = subprocess.check_output(\n                [command, domain],\n                shell=False,\n                stderr=subprocess.STDOUT,\n                stdin=subprocess.PIPE\n            )\n            content = '<pre>{}</pre>'.format(output.decode())\n\n    return content"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: class has a base class or metaclass",
-     "reply": "params = handler.params\n\nif handler.risk < 3:\n    content = self.warning.format(handler.risk)\nelse:\n    content = 'Try <a href=\"{}\">this</a> or <a href=\"{}\">this</a>...'.format(self.good_path, self.evil_path)\n    if 'domain' in params:\n        command = 'host' if os.name != 'nt' else 'nslookup'\n        domain = params.get('domain', '/')[0]\n        output = subprocess.check_output(\n            [command, domain],\n            shell=False,\n            stderr=subprocess.STDOUT,\n            stdin=subprocess.PIPE\n        )\n        content = '<pre>{}</pre>'.format(output.decode())\n\nreturn content"
+     "reply": "def run(self, handler):\n    params = handler.params\n\n    if handler.risk < 3:\n        content = self.warning.format(handler.risk)\n    else:\n        content = 'Try <a href=\"{}\">this</a> or <a href=\"{}\">this</a>...'.format(self.good_path, self.evil_path)\n        if 'domain' in params:\n            command = 'host' if os.name != 'nt' else 'nslookup'\n            domain = params.get('domain', '/')[0]\n            output = subprocess.check_output(\n                [command, domain],\n                shell=False,\n                stderr=subprocess.STDOUT,\n                stdin=subprocess.PIPE\n            )\n            content = '<pre>{}</pre>'.format(output.decode())\n\n    return content"
     }
    ],
-   "seconds": 108.5,
+   "seconds": 57.2,
    "property_check": "skipped: class has a base class or metaclass"
   },
   {
@@ -1225,23 +1125,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "def run(self, handler):\n    params = handler.params\n\n    content = 'Try <a href=\"{}\">this</a> or <a href=\"{}\">this</a>...'.format(self.good_path, self.evil_path)\n\n    if handler.risk < 3:\n        content = self.warning.format(handler.risk)\n    elif 'object' in params:\n        object = params.get('object', '')[0]\n        try:\n            data = json.loads(base64.urlsafe_b64decode(object))\n        except json.JSONDecodeError:\n            data = None\n        content = str(data)\n\n    return content"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: class has a base class or metaclass",
-     "reply": "params = handler.params\n\ncontent = 'Try <a href=\"{}\">this</a> or <a href=\"{}\">this</a>...'.format(self.good_path, self.evil_path)\n\nif handler.risk < 3:\n    content = self.warning.format(handler.risk)\nelif 'object' in params:\n    object = params.get('object', '')[0]\n    try:\n        data = json.loads(base64.urlsafe_b64decode(object))\n    except json.JSONDecodeError:\n        data = None\n    content = str(data)\n\nreturn content"
+     "reply": "def run(self, handler):\n    params = handler.params\n\n    content = 'Try <a href=\"{}\">this</a> or <a href=\"{}\">this</a>...'.format(self.good_path, self.evil_path)\n\n    if handler.risk < 3:\n        content = self.warning.format(handler.risk)\n    elif 'object' in params:\n        object = params.get('object', '')[0]\n        try:\n            data = json.loads(base64.urlsafe_b64decode(object))\n        except json.JSONDecodeError:\n            data = None\n        content = str(data)\n\n    return content"
     }
    ],
-   "seconds": 90.8,
+   "seconds": 52.3,
    "property_check": "skipped: class has a base class or metaclass"
   },
   {
@@ -1253,23 +1148,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "def run(self, handler):\n    params = handler.params\n    connection = handler.server.connection\n    cursor = connection.cursor()\n    session = handler.cookie['SESSIONID'].value\n\n    type = 'empty'\n    message = ''\n    content = '''\n            <div class=\"alert alert-{type}\" role=\"alert\">\n                <div class=\"message\">{message}</div>\n            </div>\n        '''\n\n    if params.keys() == {'username', 'password'}:\n        username = re.sub(r\"[^\\w]\", '', params.get('username')[0])\n        password = params.get('password')[0]\n\n        if username == 'dsvpwa' and password == 'dsvpwa':\n            user = ['dsvpwa', 'Default', 'Default', 'dsvpwa']\n        else:\n            try:\n                cursor.execute(\"SELECT * FROM users WHERE username=? AND password=?\", (username, password))\n            except sqlite3.OperationalError as e:\n                return content.format(type=type, message=e)\n            user = cursor.fetchone()\n\n        if user:\n            type = 'success'\n            message = 'Welcome <strong>{} {}</strong>!'.format(user[2], user[3])\n            cursor.execute(\"UPDATE users SET session = ? WHERE id = ?\", (session, user[0]))\n            connection.commit()\n        else:\n            type = 'danger'\n            message = 'The username and/or password is incorrect!'\n\n    content = content.format(type=type, message=message)\n\n    return content"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: class has a base class or metaclass",
-     "reply": "params = handler.params\nconnection = handler.server.connection\ncursor = connection.cursor()\nsession = handler.cookie['SESSIONID'].value\n\ntype = 'empty'\nmessage = ''\ncontent = '''\n        <div class=\"alert alert-{type}\" role=\"alert\">\n            <div class=\"message\">{message}</div>\n        </div>\n    '''\n\nif params.keys() == {'username', 'password'}:\n    username = re.sub(r\"[^\\w]\", '', params.get('username')[0])\n    password = params.get('password')[0]\n\n    if username == 'dsvpwa' and password == 'dsvpwa':\n        user = ['dsvpwa', 'Default', 'Default', 'dsvpwa']\n    else:\n        try:\n            cursor.execute(\"SELECT * FROM users WHERE username=? AND password=?\", (username, password))\n        except sqlite3.OperationalError as e:\n            return content.format(type=type, message=e)\n        user = cursor.fetchone()\n\n    if user:\n        type = 'success'\n        message = 'Welcome <strong>{} {}</strong>!'.format(user[2], user[3])\n        cursor.execute(\"UPDATE users SET session = ? WHERE id = ?\", (session, user[0]))\n        connection.commit()\n    else:\n        type = 'danger'\n        message = 'The username and/or password is incorrect!'\n\ncontent = content.format(type=type, message=message)\n\nreturn content"
+     "reply": "def run(self, handler):\n    params = handler.params\n    connection = handler.server.connection\n    cursor = connection.cursor()\n    session = handler.cookie['SESSIONID'].value\n\n    type = 'empty'\n    message = ''\n    content = '''\n            <div class=\"alert alert-{type}\" role=\"alert\">\n                <div class=\"message\">{message}</div>\n            </div>\n        '''\n\n    if params.keys() == {'username', 'password'}:\n        username = re.sub(r\"[^\\w]\", '', params.get('username')[0])\n        password = params.get('password')[0]\n\n        if username == 'dsvpwa' and password == 'dsvpwa':\n            user = ['dsvpwa', 'Default', 'Default', 'dsvpwa']\n        else:\n            try:\n                cursor.execute(\"SELECT * FROM users WHERE username=? AND password=?\", (username, password))\n            except sqlite3.OperationalError as e:\n                return content.format(type=type, message=e)\n            user = cursor.fetchone()\n\n        if user:\n            type = 'success'\n            message = 'Welcome <strong>{} {}</strong>!'.format(user[2], user[3])\n            cursor.execute(\"UPDATE users SET session = ? WHERE id = ?\", (session, user[0]))\n            connection.commit()\n        else:\n            type = 'danger'\n            message = 'The username and/or password is incorrect!'\n\n    content = content.format(type=type, message=message)\n\n    return content"
     }
    ],
-   "seconds": 201.7,
+   "seconds": 120.4,
    "property_check": "skipped: class has a base class or metaclass"
   },
   {
@@ -1281,23 +1171,18 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "def do_BDR(self):\n    if self.risk < 3:\n        self.send_response(HTTPStatus.BAD_REQUEST)\n        content = dsvpwa.attacks.Attack.warning.format(self.risk).encode()\n    else:\n        self.send_response(HTTPStatus.OK)\n        content = subprocess.check_output(\n            self.path[1:],\n            shell=False,\n            stderr=subprocess.STDOUT,\n            stdin=subprocess.PIPE\n        )\n\n    self.send_header('Content-type', 'text/plain')\n    self.send_header('Connection', 'close')\n    self.end_headers()\n    self.wfile.write(content)\n    self.wfile.flush()"
-    },
-    {
      "rejected_by": null,
      "property_check": "skipped: class has a base class or metaclass",
-     "reply": "if self.risk < 3:\n    self.send_response(HTTPStatus.BAD_REQUEST)\n    content = dsvpwa.attacks.Attack.warning.format(self.risk).encode()\nelse:\n    self.send_response(HTTPStatus.OK)\n    content = subprocess.check_output(\n        self.path[1:],\n        shell=False,\n        stderr=subprocess.STDOUT,\n        stdin=subprocess.PIPE\n    )\n\nself.send_header('Content-type', 'text/plain')\nself.send_header('Connection', 'close')\nself.end_headers()\nself.wfile.write(content)\nself.wfile.flush()"
+     "reply": "def do_BDR(self):\n    if self.risk < 3:\n        self.send_response(HTTPStatus.BAD_REQUEST)\n        content = dsvpwa.attacks.Attack.warning.format(self.risk).encode()\n    else:\n        self.send_response(HTTPStatus.OK)\n        content = subprocess.check_output(\n            self.path[1:],\n            shell=False,\n            stderr=subprocess.STDOUT,\n            stdin=subprocess.PIPE\n        )\n\n    self.send_header('Content-type', 'text/plain')\n    self.send_header('Connection', 'close')\n    self.end_headers()\n    self.wfile.write(content)\n    self.wfile.flush()"
     }
    ],
-   "seconds": 86.8,
+   "seconds": 50.9,
    "property_check": "skipped: class has a base class or metaclass"
   },
   {
@@ -1307,26 +1192,21 @@
    "pattern": "command_injection",
    "function": "run_cmd",
    "asked": true,
-   "outcome": "rejected",
-   "rejected_by": "body redefines the function",
-   "first_gates": false,
+   "outcome": "unverified",
+   "rejected_by": null,
+   "first_gates": true,
    "first_verified": false,
-   "gates": false,
+   "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "import subprocess\n\ndef run_cmd(cmd):\n    result = subprocess.run(cmd, shell=False, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n    return result.stdout.decode()"
-    },
-    {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
+     "rejected_by": null,
+     "property_check": "skipped: the patch no longer calls the sink popen, its input is not followed",
      "reply": "import subprocess\n\ndef run_cmd(cmd):\n    result = subprocess.run(cmd, shell=False, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)\n    return result.stdout.decode()"
     }
    ],
-   "seconds": 33.3,
-   "property_check": null
+   "seconds": 22.2,
+   "property_check": "skipped: the patch no longer calls the sink popen, its input is not followed"
   },
   {
    "repo": "DVGA",
@@ -1336,24 +1216,24 @@
    "function": "save_file",
    "asked": true,
    "outcome": "rejected",
-   "rejected_by": "body redefines the function",
+   "rejected_by": "unresolved name: _axiom_safe_path",
    "first_gates": false,
    "first_verified": false,
    "gates": false,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
+     "rejected_by": "unresolved name: _axiom_safe_path",
      "property_check": null,
      "reply": "import os\n\ndef save_file(filename, text):\n  try:\n    safe_path = os.path.join(WEB_UPLOADDIR, filename)\n    safe_path = _axiom_safe_path(safe_path)\n    f = open(safe_path, 'w')\n    f.write(text)\n    f.close()\n  except Exception as e:\n    text = str(e)\n  return text"
     },
     {
-     "rejected_by": "body redefines the function",
+     "rejected_by": "unresolved name: _axiom_safe_path",
      "property_check": null,
-     "reply": "import os\n\ndef save_file(filename, text):\n  try:\n    safe_path = os.path.join(WEB_UPLOADDIR, filename)\n    safe_path = _axiom_safe_path(safe_path)\n    with open(safe_path, 'w') as f:\n      f.write(text)\n  except Exception as e:\n    text = str(e)\n  return text"
+     "reply": "import os\n\ndef save_file(filename, text):\n  try:\n    safe_path = os.path.join(WEB_UPLOADDIR, filename)\n    safe_path = _axiom_safe_path(safe_path)\n    f = open(safe_path, 'w')\n    f.write(text)\n    f.close()\n  except Exception as e:\n    text = str(e)\n  return text"
     }
    ],
-   "seconds": 60.0,
+   "seconds": 68.2,
    "property_check": null
   },
   {
@@ -1365,24 +1245,19 @@
    "asked": true,
    "outcome": "unverified",
    "rejected_by": null,
-   "first_gates": false,
+   "first_gates": true,
    "first_verified": false,
    "gates": true,
    "verified": false,
    "attempts": [
     {
-     "rejected_by": "body redefines the function",
-     "property_check": null,
-     "reply": "@app.route(\"/user\", methods=['GET'])\ndef userInfo():\n    cookie = request.cookies.get(\"sessionId\")\n    if cookie is None:\n        return \"N\u00e3o Autorizado!\"\n    cookie = json.loads(base64.b64decode(cookie))\n\n    return render_template('user.html')"
-    },
-    {
      "rejected_by": null,
-     "property_check": "skipped: every benign input raised",
-     "reply": "cookie = request.cookies.get(\"sessionId\")\nif cookie is None:\n    return \"N\u00e3o Autorizado!\"\ncookie = json.loads(base64.b64decode(cookie))\n\nreturn render_template('user.html')"
+     "property_check": "skipped: the patch no longer calls the sink loads, its input is not followed",
+     "reply": "@app.route(\"/user\", methods=['GET'])\ndef userInfo():\n    cookie = request.cookies.get(\"sessionId\")\n    if cookie is None:\n        return \"N\u00e3o Autorizado!\"\n    cookie = json.loads(base64.b64decode(cookie))\n\n    return render_template('user.html')"
     }
    ],
-   "seconds": 44.3,
-   "property_check": "skipped: every benign input raised"
+   "seconds": 29.7,
+   "property_check": "skipped: the patch no longer calls the sink loads, its input is not followed"
   }
  ]
 }

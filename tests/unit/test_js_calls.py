@@ -101,6 +101,13 @@ def test_typescript_annotations_and_interfaces(tmp_path: Path) -> None:
     assert ("b.ts:Box.use", "a.ts:Square.area") in found
 
 
+def test_a_property_stored_after_it_is_read(tmp_path: Path) -> None:
+    found = pairs(graph(tmp_path, {
+        "a.js": "const o = {}\nfunction run() { o.later() }\no.later = function later() {}\n",
+    }))  # fmt: skip
+    assert found == {("a.js:run", "a.js:later")}
+
+
 def test_module_level_change_invalidates_the_resolve_cache(tmp_path: Path) -> None:
     files = {
         "a.js": "function one() {}\nfunction two() {}\nexports.pick = one\n",

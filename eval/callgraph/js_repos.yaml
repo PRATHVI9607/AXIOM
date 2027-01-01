@@ -1,8 +1,8 @@
 # Pinned JS/TS call-graph benchmark repos; traces in ../callgraph_traces were recorded at these.
-# ky and zod are held out: chosen before the first run.
+# floors gate the dev repos only, a little under what was measured. ky and zod are held out: chosen before the first run.
 repos:
-  express: {url: "https://github.com/expressjs/express", commit: 2b40687138943154feb41dbf378b3c795db54c72}
-  koa: {url: "https://github.com/koajs/koa", commit: ca76ea6a4f2f49fb75575730404da146f66cb43c}
-  commander: {url: "https://github.com/tj/commander.js", commit: 6d7d1143f1a681dae2116f216cf255212a6208f8}
+  express: {url: "https://github.com/expressjs/express", commit: 2b40687138943154feb41dbf378b3c795db54c72, floors: {recall: 0.70, precision: 0.87}}
+  koa: {url: "https://github.com/koajs/koa", commit: ca76ea6a4f2f49fb75575730404da146f66cb43c, floors: {recall: 0.83, precision: 0.91}}
+  commander: {url: "https://github.com/tj/commander.js", commit: 6d7d1143f1a681dae2116f216cf255212a6208f8, floors: {recall: 0.95, precision: 0.95}}
   ky: {url: "https://github.com/sindresorhus/ky", commit: 1feef4d0774c3704a5bf1e36f3c9f4e10367b72a}
   zod: {url: "https://github.com/colinhacks/zod", commit: 43ef1883df72bf73116cd49c5f9e5be057a6ced1}

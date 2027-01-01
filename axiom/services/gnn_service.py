@@ -1521,7 +1521,8 @@ class _Resolver:
                 self.link(i, sorted(found), GUESS)
                 continue
             for j in sorted(found):  # each was seen to flow here: a polymorphic site, not a guess
-                self.link(i, [j], EXACT if len(found) == 1 else IMPORT)
+                here = self.functions[j].file_path == self.functions[i].file_path
+                self.link(i, [j], EXACT if here and len(found) == 1 else IMPORT)
         for found in loose.values():  # a member name only one project function is stored under
             self.link(i, sorted(found), IMPORT)
         return proven.keys() | loose.keys()

@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 LANGUAGES = ("javascript", "typescript")
 _MAX_BYTES = 400_000  # bigger files are bundles, not sources
-_MAX_OBJECTS = 400  # a set this large proves nothing: stop it from spreading
+_MAX_OBJECTS = 16  # a set this large proves nothing: stop it from spreading
 _FUNCS = frozenset(
     {
         "function_declaration",
@@ -79,8 +79,8 @@ class Obj:
     proto: Obj | None = None  # of a class or constructor function: its instances
     fields: dict[str, int] = field(default_factory=dict)
     inherits: list[Obj] = field(default_factory=list)
-    heirs: list[Obj] = field(default_factory=list)
-    readers: dict[str, list[int]] = field(default_factory=dict)  # property -> nodes loading it
+    # property -> nodes loading it (an ordered set)
+    readers: dict[str, dict[int, None]] = field(default_factory=dict)
     is_class: bool = False
     base: int | None = None  # the class it extends
 
@@ -121,7 +121,8 @@ class Solver:
     """Points-to sets and the constraints that fill them."""
 
     def __init__(self) -> None:
-        self.points: list[set[Obj]] = []
+        # ordered sets: what a full set keeps must not depend on memory addresses
+        self.points: list[dict[Obj, None]] = []
         self.edges: list[set[int]] = []
         self.loads: list[list[tuple[str, int]]] = []
         self.stores: list[list[tuple[str, int]]] = []
@@ -131,7 +132,7 @@ class Solver:
         self.targets: dict[int, dict[str, set[int]]] = {}  # unit -> name -> units run
 
     def node(self) -> int:
-        self.points.append(set())
+        self.points.append({})
         self.edges.append(set())
         self.loads.append([])
         self.stores.append([])
@@ -147,7 +148,7 @@ class Solver:
     def add(self, node: int, obj: Obj) -> None:
         found = self.points[node]
         if obj not in found and len(found) < _MAX_OBJECTS:
-            found.add(obj)
+            found[obj] = None
             self.todo.append((node, obj))
 
     def flow(self, source: int, dest: int) -> None:
@@ -160,24 +161,20 @@ class Solver:
         """The node of property `name` written on `obj` itself."""
         if (node := obj.fields.get(name)) is None:
             node = obj.fields[name] = self.node()
-            for heir in obj.heirs:
-                for reader in heir.readers.get(name, []) + heir.readers.get("[]", []):
-                    self.flow(node, reader)
-            for reader in obj.readers.get("[]", []):  # `o[key]` may be any property
-                self.flow(node, reader)
+            # `o[key]` ("[]") may be any property
+            for dest in (*obj.readers.get(name, ()), *obj.readers.get("[]", ())):
+                self.flow(node, dest)
         return node
 
     def read(self, obj: Obj, name: str, dest: int) -> None:
         """`dest` receives `obj.name`, own or inherited, now and later."""
-        seen, todo = set(), [obj]
+        todo = [obj]
         while todo:
             at = todo.pop()
-            if at in seen:
+            readers = at.readers.setdefault(name, {})
+            if dest in readers:  # this object and everything above it is already wired
                 continue
-            seen.add(at)
-            readers = at.readers.setdefault(name, [])
-            if dest not in readers:
-                readers.append(dest)
+            readers[dest] = None
             if name == "[]":
                 for node in list(at.fields.values()):
                     self.flow(node, dest)
@@ -189,7 +186,6 @@ class Solver:
         if heir is parent or parent in heir.inherits:
             return
         heir.inherits.append(parent)
-        parent.heirs.append(heir)
         for name, readers in list(heir.readers.items()):
             for dest in list(readers):
                 self.read(parent, name, dest)
@@ -388,7 +384,11 @@ class _Walker:
 
     # ── declarations (hoisting) ─────────────────────────
     def bind(self, pattern: Node, scope: Scope) -> None:
-        if pattern.type in ("identifier", "shorthand_property_identifier_pattern"):
+        if pattern.type in (
+            "identifier",
+            "type_identifier",
+            "shorthand_property_identifier_pattern",
+        ):
             name = self.text(pattern)
             if name not in scope.names:
                 scope.names[name] = self.s.node()

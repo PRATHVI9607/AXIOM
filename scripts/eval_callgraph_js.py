@@ -27,6 +27,7 @@ from evalcommon import ci, wilson  # noqa: E402
 from axiom.cli import load_project  # noqa: E402
 from axiom.core.config import get_settings  # noqa: E402
 from axiom.services import ts_provider  # noqa: E402
+from axiom.services.ast_service import collect_source_files  # noqa: E402
 from axiom.services.gnn_service import CALLS, REF  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,8 +57,7 @@ def pairs(root: Path, functions: list[Any], path: Path) -> Pairs:
 
 def record_oracle(root: Path, name: str, typescript: Path) -> None:
     """Save what the compiler resolves in `root` (best with its dependencies installed)."""
-    functions, _ = load_project(root)
-    files = [f.file_path for f in functions]
+    files = [str(Path(p).resolve()) for p in collect_source_files(str(root))]
     calls = {
         (
             Path(path).relative_to(root).as_posix(),

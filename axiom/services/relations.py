@@ -62,7 +62,10 @@ def relations(
     graph: IntentGraph, program: Program, include_dynamic: bool = False
 ) -> list[Relation]:
     """Call, reference and artifact edges; one per (source, target, kind, artifact).
-    Artifacts named at run time join only with `include_dynamic`."""
+
+    `include_dynamic` adds what code alone cannot prove: artifacts named at run time, and rows
+    a test may or may not have written by going through code it does not call (an HTTP client).
+    """
     out = [
         Relation(
             e.source,
@@ -74,6 +77,7 @@ def relations(
         for e in graph.call_edges(include_guessed=False)
         if e.type in (CALLS, REF)
     ]
+    runs: dict[str, set[str]] = {}  # test -> what it reaches by calls
     producers, consumers = (
         {
             key: users
@@ -94,6 +98,7 @@ def relations(
                 if user != maker
                 and program.visible(produced, maker, user)
                 and not _never_runs_for(program, maker, user)
+                and (include_dynamic or not _unseen_by(program, out, runs, kind, maker, user))
             ]
     return out
 
@@ -106,6 +111,23 @@ def _never_runs_for(program: Program, maker: str, user: str) -> bool:
         and c.file_path in program.tests
         and "call_command" not in program.modules.get(c.file_path, "")
     )
+
+
+def _unseen_by(
+    program: Program,
+    edges: list[Relation],
+    runs: dict[str, set[str]],
+    kind: str,
+    maker: str,
+    user: str,
+) -> bool:
+    """A test's database starts empty: it holds what the test's own code writes."""
+    c, p = program.functions[user], program.functions[maker]
+    if kind != "table" or c.file_path not in program.tests or p.file_path in program.tests:
+        return False
+    if user not in runs:
+        runs[user] = liveness(edges, [user])  # calls and refs only, whatever `edges` holds
+    return maker not in runs[user]
 
 
 def liveness(edges: Iterable[Relation], roots: Iterable[str]) -> set[str]:

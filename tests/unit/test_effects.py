@@ -638,3 +638,110 @@ def test_effects_are_a_fact_provider():
     assert [f.subject for f in store.incoming("config:A", "writes")] == [fid(program, "make")]
     assert [f.subject for f in store.incoming("config:A", "reads")] == [fid(program, "use")]
     assert {f.provider for f in store.by_kind("reads")} == {"effects"}
+
+
+# ── regressions from the hand audit of 100 relation edges ──
+def test_storing_an_entry_does_not_read_the_field():
+    s = summary("class C:\n    def f(self):\n        self.config['A'] = 1\n", "C.f")
+    assert s.reads == ()
+
+
+def test_an_http_client_verb_is_not_a_mutation():
+    s = summary("class C:\n    def f(self):\n        self.client.put('/x')\n", "C.f")
+    assert s.writes == ()
+
+
+MODEL = "class Lab(Model):\n    def n(self): return 1\n\n"
+
+
+def artifact_edges(files: dict[str, str]) -> set[tuple[str, str]]:
+    graph, program = build(files)
+    name = {i: f.qualified_name for i, f in program.functions.items()}
+    return {(name[e.source], name[e.target]) for e in relations(graph, program) if e.artifact}
+
+
+def test_a_column_write_reaches_only_readers_of_that_column():
+    source = MODEL + textwrap.dedent("""
+        def rename(pk):
+            lab = Lab.objects.get(id=pk)
+            lab.build = 'x'
+            lab.save()
+
+        def reads_name(pk):
+            lab = Lab.objects.get(id=pk)
+            return lab.name
+
+        def reads_chain():
+            return Lab.objects.get().live
+
+        def reads_build(pk):
+            return Lab.objects.get(id=pk).build
+
+        def makes():
+            lab = Lab.objects.create(name='a')
+            return lab.build
+        """)
+    users = {u for u, maker in artifact_edges({"m.py": source}) if maker == "rename"}
+    # `rename` saves the whole row, so row-level readers stay
+    graph, program = build({"m.py": source})
+    columns = {
+        program.functions[e.source].qualified_name
+        for e in relations(graph, program)
+        if e.artifact == "table:lab.build"
+    }
+    assert columns == {"reads_build"} and "reads_build" in users
+
+
+def test_a_test_database_sees_only_what_the_test_runs():
+    edges = artifact_edges(
+        {
+            "app.py": MODEL + "def add():\n    Lab.objects.create(name='a')\n\n"
+            "def drop():\n    Lab.objects.delete()\n",
+            "test_a.py": """
+                from app import add
+
+                def test_add():
+                    add()
+                    assert Lab.objects.count()
+                """,
+        }
+    )
+    assert ("test_add", "add") in edges and ("test_add", "drop") not in edges
+
+
+def test_a_standalone_app_serves_only_its_own_directory():
+    edges = artifact_edges(
+        {
+            "labs/one/app.py": """
+                app = Flask(__name__)
+
+                @app.post('/register')
+                def register():
+                    return 1
+                """,
+            "labs/one/client.py": "def near():\n    requests.post('http://h/register')\n",
+            "site/tests.py": "def far():\n    client.post('/register')\n",
+        }
+    )
+    assert edges == {("near", "register")}
+
+
+def test_nested_blueprint_prefixes_compose():
+    _, program = build({"m.py": """
+                bp = Blueprint('a', __name__)
+                sub = Blueprint('b', __name__)
+
+                @sub.get('/x')
+                def inner():
+                    return 1
+
+                bp.register_blueprint(sub, url_prefix='/two')
+                app.register_blueprint(bp, url_prefix='/one')
+                """})
+    found = program.summary(fid(program, "inner"))
+    assert found is not None and "route:GET /one/two/x" in found.produces
+
+
+def test_printing_to_a_stream_field_writes_no_state():
+    s = summary("class C:\n    def f(self):\n        self.stdout.write('hi')\n", "C.f")
+    assert s.writes == ()

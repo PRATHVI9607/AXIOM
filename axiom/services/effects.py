@@ -90,6 +90,7 @@ _SQL = re.compile(r"^\s*(SELECT|INSERT|UPDATE|DELETE|WITH)\b", re.IGNORECASE)
 PRODUCED = ("writes", "raises", "produces")  # fact kinds of what a function produces
 CONSUMED = ("reads", "catches", "consumes")
 _STATEFUL = ("state", "config", "table", "file")
+_STANDALONE = re.compile(r"^\w+\s*=\s*(?:\w+\.)?(?:Flask|FastAPI)\(", re.MULTILINE)
 WIDTH = 30  # consumers of one artifact the impact walk follows; replay decides the default
 _QUERY_FUNCS = {"select": "reads", "query": "reads", "insert": "writes", "update": "writes"}
 
@@ -254,7 +255,9 @@ def _pattern(node: ast.AST | None) -> str | None:
 
 
 def _writes_nothing(call: ast.Call) -> bool:
-    """`stream.write(b"")`: a probe for writability, not a change."""
+    """`stream.write(b"")` probes writability; printing to stdout changes no state."""
+    if _dotted(call.func).rsplit(".", 2)[-2:-1] in (["stdout"], ["stderr"]):
+        return True
     return (
         len(call.args) == 1
         and isinstance(call.args[0], ast.Constant)
@@ -326,11 +329,15 @@ class Body:
                 self.typed[p.arg] = hint.rsplit(".", 1)[-1]
         # local or parameter -> the ORM model it holds an instance of
         self.instances: dict[str, str] = {}
+        self.own: set[str] = set()  # locals holding a row made here
         for name, ways in bound.items():
             for how, what in ways:
                 if how not in ("expr", "ann") or what is None:
                     continue
                 head = what.func if isinstance(what, ast.Call) else what
+                made = _dotted(head).split(".")
+                if isinstance(what, ast.Call) and (made[-1] == "create" or self.is_model(made[-1])):
+                    self.own.add(name)
                 for part in _dotted(head).split("."):
                     if self.is_model(part):
                         self.instances[name] = part
@@ -339,6 +346,7 @@ class Body:
         self.routes = [r for d in decorators for r in _routes(d, prefixes)]
         self._flatten(node.body, (), "", ())
         self._kill()
+        self._narrow()
         self.decorators = tuple(decorators)
         # artifacts consumed by the whole body: event receivers
         self.listens: set[str] = set()
@@ -537,7 +545,10 @@ class Body:
     def _scan(self, st: _Stmt, expr: ast.AST) -> None:
         called: set[int] = set()
         items: dict[int, str] = {}  # id of `x.field` read only through one literal key
+        stored: set[int] = set()  # id of `x.field` that only has an entry assigned
         for n in ast.walk(expr):
+            if isinstance(n, ast.Subscript) and not isinstance(n.ctx, ast.Load):
+                stored.add(id(n.value))
             if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Load) and _literal(n.slice):
                 items[id(n.value)] = f"[{_literal(n.slice)}]"
             elif (
@@ -565,20 +576,52 @@ class Body:
                 isinstance(n, ast.Attribute)
                 and isinstance(n.ctx, ast.Load)
                 and id(n) not in called
-                and isinstance(n.value, ast.Name)
+                and id(n) not in stored
+                and (isinstance(n.value, ast.Name) or self._row(n.value))
             ):
+                if not isinstance(n.value, ast.Name):
+                    if n.attr != "objects":
+                        st.reads.add(artifact_key("table", f"{self._row(n.value)}.{n.attr}"))
+                    continue
                 name = n.value.id
                 item = items.get(id(n), "")
                 if name == "self":
                     st.reads.add(f"state:{self.qualify(self.class_name)}.{n.attr}{item}")
                 elif name == "settings":
                     st.reads.add(f"config:{n.attr}")
+                elif name in self.own:
+                    continue  # a row this function made: nothing else wrote its columns
                 elif (name in self.instances or self.is_model(name)) and n.attr != "objects":
                     model = self.instances.get(name, name)
                     st.reads.add(artifact_key("table", f"{model}.{n.attr}"))
                 elif name in self.typed:
                     owner = self.qualify(self.typed[name])
                     st.reads |= {f"state:{owner}.{n.attr}{item}", f"type:{owner}.{n.attr}"}
+
+    def _row(self, node: ast.expr) -> str:
+        """The model of `Model.objects.get(..)` or `.first()`, "" for anything else."""
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            return ""
+        if node.func.attr not in ("get", "first", "last"):
+            return ""
+        parts = _dotted(node.func).split(".")
+        inner: ast.expr = node.func.value
+        while (
+            not parts[0] and isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute)
+        ):
+            parts, inner = _dotted(inner.func).split("."), inner.func.value
+        return next((p for p in parts if self.is_model(p)), "")
+
+    def _narrow(self) -> None:
+        """A function that reads named columns of a table is not a reader of all of them."""
+        columns = {
+            r.split(".")[0]
+            for st in self.stmts
+            for r in st.reads
+            if r.startswith("table:") and "." in r
+        }
+        for st in self.stmts:
+            st.reads -= columns
 
     def _call(self, st: _Stmt, call: ast.Call) -> None:
         func, args = call.func, call.args
@@ -616,6 +659,12 @@ class Body:
                 st.sinks.add(f"write:{key}")
             else:
                 st.reads.add(key)
+        queried = _root(func.value)[0] if isinstance(func, ast.Attribute) else ""
+        if last in ("filter", "exclude", "get") and self.is_model(queried):
+            for k in call.keywords:
+                if k.arg:
+                    column = k.arg.split("__")[0]
+                    st.reads.add(artifact_key("table", f"{queried}.{column}"))
         added = args[0].id if args and isinstance(args[0], ast.Name) else ""
         if last in ("add", "delete", "merge") and added in self.instances:
             st.sinks.add(f"write:{artifact_key('table', self.instances[added])}")
@@ -628,6 +677,8 @@ class Body:
                 st.sinks.add(f"write:{key}")
             elif attr == "objects":
                 st.reads.add(key)
+        elif last in _HTTP and _dotted(func.value).rsplit(".", 1)[-1] in _HTTP_CLIENTS:
+            return  # a request, not a change of the client
         elif last in _MUTATORS and name not in self.locals and not _writes_nothing(call):
             self._touch(st, name, attr, "write")
 
@@ -837,8 +888,9 @@ def classify_change(function_id: str, old: Summary, new: Summary | None) -> Chan
     )
 
 
-def _mounts(source: str, calls: tuple[str, ...]) -> list[tuple[str, str]]:
-    """(router variable, prefix) of `x = APIRouter(prefix=...)` or `include_router(x, ...)`."""
+def _mounts(source: str, calls: tuple[str, ...]) -> list[tuple[str, str, str]]:
+    """(router, prefix, what it is mounted on) of `x = APIRouter(prefix=...)` or
+    `app.include_router(x, ...)`."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", SyntaxWarning)
@@ -865,7 +917,8 @@ def _mounts(source: str, calls: tuple[str, ...]) -> list[tuple[str, str]]:
         )
         name = assigned.get(id(n)) or (_dotted(n.args[0]) if n.args else "")
         if prefix and name:
-            out.append((name, prefix))
+            parent = _dotted(n.func.value) if isinstance(n.func, ast.Attribute) else ""
+            out.append((name, prefix, parent))
     return out
 
 
@@ -944,14 +997,29 @@ class Program:
         if path in self._prefixes:
             return self._prefixes[path]
         if self._mounts is None:
-            self._mounts = {}
+            mounted: dict[str, tuple[str, str]] = {}  # router -> (what mounts it, prefix)
             for source in self.modules.values():
                 if "include_router" not in source and "register_blueprint" not in source:
                     continue
-                for name, prefix in _mounts(source, ("include_router", "register_blueprint")):
-                    self._mounts[name.rsplit(".", 1)[-1]] = prefix
+                for name, prefix, parent in _mounts(
+                    source, ("include_router", "register_blueprint")
+                ):
+                    mounted[name.rsplit(".", 1)[-1]] = (parent.rsplit(".", 1)[-1], prefix)
+            self._mounts = {}
+            for name in mounted:
+                full, at, seen = "", name, set()
+                while at in mounted and at not in seen:
+                    seen.add(at)
+                    at, prefix = mounted[at]
+                    full = prefix.rstrip("/") + full
+                self._mounts[name] = full
         source = self.modules.get(path, "")
-        own = dict(_mounts(source, ("APIRouter", "Blueprint"))) if "prefix" in source else {}
+        own = {
+            name: prefix
+            for name, prefix, _ in (
+                _mounts(source, ("APIRouter", "Blueprint")) if "prefix" in source else []
+            )
+        }
         self._prefixes[path] = {
             name: self._mounts.get(name, "").rstrip("/") + own.get(name, "")
             for name in {*own, *self._mounts}
@@ -1034,6 +1102,14 @@ class Program:
         same_file = p.file_path == c.file_path
         if p.file_path in self.tests and (not same_file or p.function_name.startswith("test")):
             return False
+        if key.startswith("route:") and not same_file:
+            source = self.modules.get(p.file_path, "")
+            if _STANDALONE.search(source):  # its own app: serves what lives beside or imports it
+                home = posixpath.dirname(p.file_path)
+                module = self.module_name(p.file_path).rsplit(".", 1)[-1]
+                imported = any(module in t.split(".") for t in c.imports.values())
+                if not (c.file_path.startswith(f"{home}/") or imported):
+                    return False
         if not key.startswith(("state:", "route:", "event:")):
             return True
         if key.startswith("route:") and key.endswith(" /") and not same_file:

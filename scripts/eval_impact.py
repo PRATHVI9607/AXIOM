@@ -34,7 +34,13 @@ from axiom.services.gnn_service import IntentGraph  # noqa: E402
 from axiom.services.predict_service import FailurePredictor  # noqa: E402
 
 OUT = evalcommon.ROOT / "eval" / "impact" / "results.json"
-SYSTEMS = ("summary_diff", "blast_radius")
+WIDTHS = (0, 300)  # against the default cap: does the choice matter at all?
+SYSTEMS = (
+    "blast_radius",  # today: every caller, transitively
+    "summary_diff",
+    "call_plus_summary",
+    *(f"summary_diff_width_{w}" for w in WIDTHS),
+)
 
 
 def test_ids(program: Program) -> dict[str, str]:
@@ -61,6 +67,11 @@ def predict(graph: IntentGraph, old: Program, new: Program) -> dict[str, Any]:
         "changes": changes,
         "summary_diff": {i.function_id: i.channel for i in found},
         "blast_radius": blast,
+        "call_plus_summary": blast | {i.function_id for i in found},
+        **{
+            f"summary_diff_width_{w}": {i.function_id for i in impact(graph, old, changes, w)}
+            for w in WIDTHS
+        },
     }
 
 

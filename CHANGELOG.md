@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 3.3.0 — 2027-01-02
+
+The VS Code extension is now tested in a real window, which found four bugs. The blast radius follows
+more kinds of Python calls. That helped the projects it was developed on, but hardly the held-out
+ones.
+
+### Added
+- The Python call graph follows calls that the source does not spell out:
+  - special methods run by truth tests, operators, hashing, formatting, `copy` and `yield from`;
+  - descriptors (`__get__`, `__set__`), also when they are fields of a class;
+  - a project's own protocols, such as `__rich_console__`, called on a value of unknown type;
+  - a callable of unknown origin, when its parameter names match only a few functions.
 
 ### Security
 
@@ -9,6 +20,9 @@
 
 ### Fixed
 
+- After an edit, the cached call graph could differ from a fresh one: a parameter that a nested
+  function uses was not joined to its group. 3.2.1 has this bug too. Random edits on real projects
+  found it.
 - VS Code: requests refused at the same moment (at every start with an expired token) each used the
   one-time refresh token, and the losers deleted the new one: the login ended at the next expiry.
   They now share one refresh, also between windows.
@@ -21,6 +35,17 @@
 
 - The packaged extension is tested in a real VS Code window against a real backend, on the newest
   and the oldest supported version (`npm run test:e2e` in `vscode-extension`).
+
+### Measured
+- Blast radius on four held-out projects (networkx, beets, jsonschema, paramiko; 1193 callers that
+  broke): recall 0.404 (95% interval 0.339–0.469), observed precision 0.572 (0.484–0.696). 3.2.1 on
+  the same runs: 0.398 and 0.597. **The goal of 0.85 is not reached**, and the change is within the
+  error.
+- A plain name search finds more of these callers (recall 0.496), with precision 0.069.
+- On the eleven development projects recall rose from 0.62 to 0.70, and precision fell from 0.51 to
+  0.49.
+- These numbers cannot be compared with the 0.51 and 0.62 published for 3.2.1. `rich` moved to the
+  development projects, and two harder projects took its place (`eval/blast/PROTOCOL.md`).
 
 ## 3.2.1 — 2027-01-01
 

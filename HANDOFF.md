@@ -1,33 +1,20 @@
 # AXIOM handoff
 
-**Date:** 2027-01-01. **Version:** 3.2.1. Older session logs are in git history; what each release
+**Date:** 2027-01-02. **Version:** 3.3.0. Older session logs are in git history; what each release
 changed is in `CHANGELOG.md`.
 
 ## What was done
-3.2.1 fixes a second outside review (of 3.1.0), each finding with a test:
-- `axiom/main.py`, `core/config.py`, `core/database.py`, `core/security.py`: `create_app(settings)`
-  applies all of its settings. Routes depend on `security.app_settings`; the database and the services
-  follow the running app through `process_settings`; two configurations cannot share a process.
-- `axiom/api/auth.py`: the login limit is atomic on PostgreSQL (`database.lock_until_commit`), and an
-  invited user need not be on the sign-up allowlist.
-- `axiom/api/graph.py`: huge tracer counters no longer cause a 500. A `.env` cannot hide its warning.
-- Tests run on the migrated SQLite schema; `set_env(DATABASE_URL=..)` reconnects the app.
-- Blast radius: built method names, tables of functions, property setters and partly known types.
-  `scripts/eval_blast.py --truth FILE` keeps the recorded runs, so a rescore takes seconds.
+3.3.0:
+- `vscode-extension/e2e/`: the packaged extension runs in a real VS Code window against a real
+  backend. It found four bugs, fixed in `axiomClient.ts` (token refresh, pasted token), `live.ts`
+  (reconnect), `RiskViewProvider.ts` and `RiskDecorations.ts` (stale results).
+- `axiom/services/type_flow.py`: special methods that Python runs implicitly, and descriptors.
+- `axiom/services/value_flow.py`: a project's own protocols, and callables matched by argument names.
+  Also a fix for a cached graph that differed from a fresh one after an edit (in 3.2.1 too).
+- `eval/blast/`: `rich` moved to development; `jsonschema` and `paramiko` are held out instead.
 
-3.2.0 merged the open graph work.
-- `axiom/services/value_flow.py`, `type_flow.py`: Python calls through values, properties, operators
-  and overrides, as `flow` and `may` edges. Risk scores do not read them; blast radius, test
-  selection and dead code do.
-- `axiom/services/js_flow.py`, `js_modules.py`, `resolve_cache.py`: JavaScript and TypeScript calls
-  followed through values and modules; an edit relinks only functions whose result changed. Files
-  are read only inside the project root.
-- `axiom/services/insights.py`, `py_names.py`: dead code reads names by Python's scoping rules.
-- `POST /api/v1/analyze/save`: an editor save answers from an incremental rebuild.
-- The API now commits before it answers. In 3.1.0 a client could get a 404 for a project it had
-  just created.
-- `scripts/eval_orphans.py`, `eval/orphans/`: dead-code recall on real functions orphaned in unseen
-  repositories, with the protocol committed before the run.
+Earlier releases are in `CHANGELOG.md`. `scripts/eval_blast.py --truth FILE` keeps the recorded runs,
+so a rescore takes seconds.
 
 ## Current state
 - **Public surfaces:** CLI (`axiom check | insights | deadcode | impact | serve | migrate | user |
@@ -35,14 +22,13 @@ changed is in `CHANGELOG.md`.
   GitHub Action (`axiom-action/`), `ghcr.io/prathvi9607/axiom`, Helm chart, PyPI `loki-axiom`.
 - **Accuracy:** the README table is generated from `eval/` and checked by `scripts/eval_all.py --check`.
   Of 40 metrics, 12 pass, 18 are not reached, 4 are not proven, 2 are unreviewed and 4 unmeasured.
-- **Weakest held-out results:** blast radius recall 0.51 and precision 0.62 (goal 0.85); JS/TS call
+- **Weakest held-out results:** blast radius recall 0.40 and precision 0.57 (goal 0.85); JS/TS call
   recall 0.55 (goal 0.90), with immer alone at 0.16; CVE function detection 0.20 (goal 0.85).
 - **Dead code:** 91% of 405 orphaned functions listed (interval 84% to 97%, so the 90% goal is not
   proven); 10 of 8,631 live functions listed, none as high.
-- **Unmerged branches:**
-  - `worktree-agent-a69e88ef1c1a16613`: history replay, test labelling and JUnit upload for
-    calibration. Unfinished.
-  - `worktree-agent-a62e30e3f41cb2db5`: dead code v2. Rejected, it measured worse than `main`.
+- **Unmerged branches:** `worktree-agent-a69e88ef1c1a16613` (history replay, test labelling and JUnit
+  upload for calibration; unfinished, the owner wants it kept for later), `editor-save-history`,
+  `fix-impact-uncommitted` and `worktree-agent-a50cacff80c8f4278`.
 
 ## Optional AI/ML features
 All are off by default, so default output is byte-identical (golden test, eval corpus unchanged).
@@ -76,7 +62,7 @@ Demo script: `docs/DEMO.md`.
 .venv/bin/pytest --cov=axiom --cov-report=json --cov-fail-under=91 && .venv/bin/python scripts/coverage_gate.py coverage.json
 AXIOM_TEST_SEED=1 .venv/bin/pytest            # random order
 cd dashboard && npm run lint && npm test && npm run test:e2e
-cd vscode-extension && npm run compile && npm test
+cd vscode-extension && npm run compile && npm run lint && npm test && npm run test:e2e
 .venv/bin/python scripts/eval_corpus.py && .venv/bin/python scripts/eval_all.py --check
 ```
 Postgres: start `postgres:16` with a database whose name contains `test`, then run
@@ -104,6 +90,9 @@ Postgres: start `postgres:16` with a database whose name contains `test`, then r
 - A held-out repository whose rows were read counts as a development repository from then on.
 - The VS Code extension runs a workspace `.venv` only with `axiom.useWorkspaceVenv`.
 
+- Rejected for the blast radius, because precision fell more than recall rose: following generators
+  to where they are consumed (+0.02, −0.05) and following guessed edges (+0.015, −0.018).
+
 ## Known limits
 - A JavaScript edit follows the whole JavaScript program again: 3.4 s in a project of 7,000 functions.
 - An editor save that meets the snapshot being written is slow: Django p95 is 3.1 s, p50 1.1 s.
@@ -127,7 +116,8 @@ None.
 - Timing tests are sensitive to machine load.
 
 ## Next session: first 3 steps
-1. Blast radius: files without functions are not indexed, so a typed module variable there
-   (`request: Request`) is unknown. Several misses in flask come from that.
-2. Do the same for JS/TS calls in immer-style code (proxies and plugin tables).
-3. Decide on the calibration branch: finish it or drop it.
+1. Blast radius: recall rose from 0.62 to 0.70 on the development projects but only from 0.398 to
+   0.404 on the held-out ones, so more rules of this kind will not reach the goal. Try another source
+   of evidence, such as calls recorded while the project's own tests run.
+2. JavaScript and TypeScript recall (0.55) is the next weakest: immer-style proxies and plugin tables.
+3. Ask the owner when to finish the calibration branch.

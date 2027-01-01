@@ -165,7 +165,7 @@ def blast_rows(d: dict[str, Any]) -> list[Row]:
     for key, label in (("recall", "recall"), ("precision", "observed precision (lower bound)")):
         value, lo, hi = d["pooled"]["axiom"][key]
         base = d["pooled"]["name_match"][key][0]
-        note = f"rich, networkx, beets with injected faults; name search: {base:.3f}"
+        note = f"{', '.join(d['repos'])} with injected faults; name search: {base:.3f}"
         out.append(row("core", f"blast radius {label}, held-out repos", value, BLAST_TARGET,
                        lo=lo, hi=hi, n=n, note=note))  # fmt: skip
     return out

@@ -170,30 +170,30 @@
  {
   "group": "core",
   "metric": "blast radius recall, held-out repos",
-  "value": 0.512,
-  "lo": 0.428,
-  "hi": 0.589,
-  "n": 1421,
+  "value": 0.404,
+  "lo": 0.339,
+  "hi": 0.469,
+  "n": 1193,
   "target": 0.85,
   "status": "FAIL",
   "goal": "not met",
-  "note": "rich, networkx, beets with injected faults; name search: 0.493",
+  "note": "networkx, beets, jsonschema, paramiko with injected faults; name search: 0.496",
   "source": "eval/blast/results.json",
-  "date": "2027-01-01"
+  "date": "2027-01-02"
  },
  {
   "group": "core",
   "metric": "blast radius observed precision (lower bound), held-out repos",
-  "value": 0.618,
-  "lo": 0.564,
-  "hi": 0.681,
-  "n": 1421,
+  "value": 0.572,
+  "lo": 0.484,
+  "hi": 0.696,
+  "n": 1193,
   "target": 0.85,
   "status": "FAIL",
   "goal": "not met",
-  "note": "rich, networkx, beets with injected faults; name search: 0.100",
+  "note": "networkx, beets, jsonschema, paramiko with injected faults; name search: 0.069",
   "source": "eval/blast/results.json",
-  "date": "2027-01-01"
+  "date": "2027-01-02"
  },
  {
   "group": "core",

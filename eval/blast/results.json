@@ -1,1733 +1,7 @@
 {
- "date": "2027-01-01",
- "axiom_commit": "db7d003",
+ "date": "2027-01-02",
+ "axiom_commit": "0c47f3d",
  "repos": {
-  "rich": {
-   "commit": "7d1483398facc2a90e7dd247cf5a355980fb2d97",
-   "functions": 969,
-   "tests": 981,
-   "targets": 60,
-   "skipped": 0,
-   "broken_callers": 657,
-   "axiom": {
-    "recall": [
-     0.594,
-     0.454,
-     0.717
-    ],
-    "precision": [
-     0.564,
-     0.507,
-     0.627
-    ]
-   },
-   "axiom_top10": {
-    "recall": [
-     0.225,
-     0.174,
-     0.288
-    ],
-    "precision": [
-     0.763,
-     0.703,
-     0.826
-    ]
-   },
-   "name_match": {
-    "recall": [
-     0.484,
-     0.331,
-     0.647
-    ],
-    "precision": [
-     0.229,
-     0.199,
-     0.262
-    ]
-   },
-   "rows": [
-    {
-     "target": "rich/traceback.py:72 install",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/progress_bar.py:60 ProgressBar.percentage_completed",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/control.py:107 Control.move_to_column",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/syntax.py:222 PaddingProperty.__get__",
-     "broke": 18,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/columns.py:Columns.__rich_console__",
-      "rich/console.py:Console.measure",
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.print_exception",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/constrain.py:Constrain.__rich_console__",
-      "rich/measure.py:Measurement.get",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/panel.py:Panel.__rich_console__",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/segment.py:Segments.__init__",
-      "rich/syntax.py:Syntax.__rich_console__",
-      "rich/syntax.py:Syntax.__rich_measure__",
-      "rich/syntax.py:Syntax._get_syntax",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render",
-      "rich/traceback.py:install.excepthook"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/progress.py:211 _Reader.closed",
-     "broke": 1,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/progress.py:_ReadContext.__enter__"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/syntax.py:589 Syntax._get_number_styles",
-     "broke": 14,
-     "axiom": [
-      2,
-      2
-     ],
-     "axiom_top10": [
-      2,
-      2
-     ],
-     "name_match": [
-      12,
-      37
-     ],
-     "missed": [
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.print_exception",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/constrain.py:Constrain.__rich_console__",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/panel.py:Panel.__rich_console__",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/segment.py:Segments.__init__",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render",
-      "rich/traceback.py:install.excepthook"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/text.py:778 Text.join.iter_text",
-     "broke": 29,
-     "axiom": [
-      25,
-      36
-     ],
-     "axiom_top10": [
-      6,
-      9
-     ],
-     "name_match": [
-      25,
-      69
-     ],
-     "missed": [
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/segment.py:Segment.apply_style",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/segment.py:Segments.__init__"
-     ],
-     "extra": [
-      "rich/containers.py:Lines.justify",
-      "rich/file_proxy.py:FileProxy.flush",
-      "rich/live.py:Live.__exit__",
-      "rich/live.py:Live.stop",
-      "rich/panel.py:Panel.__rich_measure__",
-      "rich/panel.py:Panel._subtitle",
-      "rich/panel.py:Panel._title",
-      "rich/pretty.py:Pretty.__rich_console__",
-      "rich/text.py:Text.expand_tabs",
-      "rich/text.py:Text.with_indent_guides",
-      "rich/text.py:Text.wrap"
-     ]
-    },
-    {
-     "target": "rich/__main__.py:39 make_test_card",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/containers.py:29 Renderables.__rich_console__",
-     "broke": 12,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      10,
-      67
-     ],
-     "missed": [
-      "rich/console.py:Console.log",
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/markdown.py:ListElement.__rich_console__",
-      "rich/markdown.py:ListItem.render_bullet",
-      "rich/markdown.py:Markdown.__rich_console__",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/markdown.py:247 TableElement.__rich_console__",
-     "broke": 3,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      3,
-      15
-     ],
-     "missed": [
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.render",
-      "rich/markdown.py:Markdown.__rich_console__"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/style.py:387 Style.normalize",
-     "broke": 42,
-     "axiom": [
-      39,
-      65
-     ],
-     "axiom_top10": [
-      7,
-      7
-     ],
-     "name_match": [
-      38,
-      177
-     ],
-     "missed": [
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/protocol.py:rich_cast",
-      "rich/segment.py:Segment.split_and_crop_lines"
-     ],
-     "extra": [
-      "rich/console.py:Console.input",
-      "rich/console.py:Console.line",
-      "rich/console.py:Console.measure",
-      "rich/console.py:Group.__rich_measure__",
-      "rich/constrain.py:Constrain.__rich_console__",
-      "rich/containers.py:Renderables.__rich_measure__",
-      "rich/file_proxy.py:FileProxy.flush",
-      "rich/live.py:Live.__init__",
-      "rich/live_render.py:LiveRender.__rich_console__",
-      "rich/logging.py:RichHandler.emit",
-      "rich/logging.py:RichHandler.render_message",
-      "rich/measure.py:measure_renderables",
-      "rich/panel.py:Panel._subtitle",
-      "rich/progress.py:Progress.__enter__",
-      "rich/progress.py:Progress.__exit__",
-      "rich/progress.py:Progress.__init__",
-      "rich/progress.py:Progress.add_task",
-      "rich/progress.py:Progress.refresh",
-      "rich/progress.py:Progress.stop",
-      "rich/progress.py:Progress.update"
-     ]
-    },
-    {
-     "target": "rich/color_triplet.py:14 ColorTriplet.hex",
-     "broke": 33,
-     "axiom": [
-      22,
-      40
-     ],
-     "axiom_top10": [
-      8,
-      8
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/console.py:Console.export_svg.get_svg_style",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/live_render.py:LiveRender.__rich_console__",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/panel.py:Panel.__rich_console__",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/segment.py:Segments.__init__",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render"
-     ],
-     "extra": [
-      "rich/color.py:Color.downgrade",
-      "rich/console.py:Console.__exit__",
-      "rich/console.py:Console._check_buffer",
-      "rich/console.py:Console._exit_buffer",
-      "rich/console.py:Console._write_buffer",
-      "rich/console.py:Console.control",
-      "rich/console.py:Console.end_capture",
-      "rich/console.py:Console.line",
-      "rich/console.py:Console.show_cursor",
-      "rich/file_proxy.py:FileProxy.flush",
-      "rich/pretty.py:Pretty.__rich_console__",
-      "rich/progress.py:Progress.__exit__",
-      "rich/progress.py:Progress.add_task",
-      "rich/progress.py:Progress.refresh",
-      "rich/progress.py:Progress.stop",
-      "rich/style.py:Style._make_ansi_codes",
-      "rich/style.py:Style.render",
-      "rich/text.py:Text.from_ansi"
-     ]
-    },
-    {
-     "target": "rich/control.py:73 Control.home",
-     "broke": 7,
-     "axiom": [
-      6,
-      9
-     ],
-     "axiom_top10": [
-      4,
-      5
-     ],
-     "name_match": [
-      6,
-      23
-     ],
-     "missed": [
-      "rich/file_proxy.py:FileProxy.__getattr__"
-     ],
-     "extra": [
-      "rich/file_proxy.py:FileProxy.flush",
-      "rich/live.py:Live.__exit__",
-      "rich/live.py:Live.stop"
-     ]
-    },
-    {
-     "target": "rich/progress.py:232 _Reader.seekable",
-     "broke": 2,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/progress.py:Progress.open",
-      "rich/progress.py:open"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/progress.py:1555 Progress.make_tasks_table",
-     "broke": 7,
-     "axiom": [
-      7,
-      25
-     ],
-     "axiom_top10": [
-      5,
-      8
-     ],
-     "name_match": [
-      5,
-      55
-     ],
-     "missed": [],
-     "extra": [
-      "rich/live.py:Live.refresh",
-      "rich/live.py:Live.renderable",
-      "rich/live.py:Live.start",
-      "rich/live.py:Live.stop",
-      "rich/live.py:_RefreshThread.run",
-      "rich/progress.py:Progress.__enter__",
-      "rich/progress.py:Progress.__exit__",
-      "rich/progress.py:Progress.add_task",
-      "rich/progress.py:Progress.open",
-      "rich/progress.py:Progress.refresh",
-      "rich/progress.py:Progress.start",
-      "rich/progress.py:Progress.stop",
-      "rich/progress.py:Progress.track",
-      "rich/progress.py:Progress.update",
-      "rich/progress.py:_ReadContext.__enter__",
-      "rich/progress.py:_ReadContext.__exit__",
-      "rich/progress.py:_TrackThread.__enter__",
-      "rich/progress.py:_TrackThread.run"
-     ]
-    },
-    {
-     "target": "rich/containers.py:35 Renderables.__rich_measure__",
-     "broke": 9,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/console.py:Console.log",
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.render",
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/measure.py:Measurement.get",
-      "rich/padding.py:Padding.__rich_measure__",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._calculate_column_widths",
-      "rich/table.py:Table._measure_column"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/pretty.py:99 _ipy_display_hook",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/text.py:766 Text.join",
-     "broke": 21,
-     "axiom": [
-      18,
-      31
-     ],
-     "axiom_top10": [
-      5,
-      9
-     ],
-     "name_match": [
-      18,
-      67
-     ],
-     "missed": [
-      "rich/segment.py:Segment.apply_style",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/segment.py:Segment.split_lines"
-     ],
-     "extra": [
-      "rich/console.py:Console.update_screen_lines",
-      "rich/containers.py:Lines.justify",
-      "rich/logging.py:RichHandler.emit",
-      "rich/panel.py:Panel.__rich_measure__",
-      "rich/panel.py:Panel._subtitle",
-      "rich/panel.py:Panel._title",
-      "rich/rule.py:Rule.__rich_console__",
-      "rich/styled.py:Styled.__rich_console__",
-      "rich/syntax.py:Syntax.__rich_console__",
-      "rich/syntax.py:Syntax._get_syntax",
-      "rich/text.py:Text.expand_tabs",
-      "rich/text.py:Text.with_indent_guides",
-      "rich/text.py:Text.wrap"
-     ]
-    },
-    {
-     "target": "rich/status.py:47 Status.console",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/progress.py:1147 Progress.task_ids",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/control.py:144 Control.clear",
-     "broke": 1,
-     "axiom": [
-      1,
-      1
-     ],
-     "axiom_top10": [
-      1,
-      1
-     ],
-     "name_match": [
-      1,
-      13
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/console.py:2447 Console.export_svg.make_tag.stringify",
-     "broke": 3,
-     "axiom": [
-      3,
-      3
-     ],
-     "axiom_top10": [
-      3,
-      3
-     ],
-     "name_match": [
-      3,
-      3
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/console.py:1902 Console._caller_frame_info",
-     "broke": 2,
-     "axiom": [
-      1,
-      1
-     ],
-     "axiom_top10": [
-      1,
-      1
-     ],
-     "name_match": [
-      1,
-      1
-     ],
-     "missed": [
-      "rich/file_proxy.py:FileProxy.__getattr__"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/console.py:1077 Console.height",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/layout.py:385 Layout.__rich_console__",
-     "broke": 2,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      2,
-      24
-     ],
-     "missed": [
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.render"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/progress_bar.py:200 ProgressBar.__rich_measure__",
-     "broke": 23,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/live.py:Live.refresh",
-      "rich/live.py:Live.start",
-      "rich/live.py:Live.stop",
-      "rich/live_render.py:LiveRender.__rich_console__",
-      "rich/measure.py:Measurement.get",
-      "rich/padding.py:Padding.__rich_measure__",
-      "rich/progress.py:Progress.__enter__",
-      "rich/progress.py:Progress.__exit__",
-      "rich/progress.py:Progress.add_task",
-      "rich/progress.py:Progress.refresh",
-      "rich/progress.py:Progress.start",
-      "rich/progress.py:Progress.stop",
-      "rich/progress.py:Progress.track",
-      "rich/progress.py:_ReadContext.__exit__",
-      "rich/progress.py:track",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._calculate_column_widths",
-      "rich/table.py:Table._measure_column"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/_wrap.py:26 divide_line",
-     "broke": 14,
-     "axiom": [
-      12,
-      15
-     ],
-     "axiom_top10": [
-      4,
-      5
-     ],
-     "name_match": [
-      12,
-      40
-     ],
-     "missed": [
-      "rich/segment.py:Segment.apply_style",
-      "rich/segment.py:Segment.split_and_crop_lines"
-     ],
-     "extra": [
-      "rich/logging.py:RichHandler.emit",
-      "rich/syntax.py:Syntax.__rich_console__",
-      "rich/syntax.py:Syntax._get_syntax"
-     ]
-    },
-    {
-     "target": "rich/progress.py:1033 Task.time_remaining",
-     "broke": 20,
-     "axiom": [
-      19,
-      28
-     ],
-     "axiom_top10": [
-      8,
-      9
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/file_proxy.py:FileProxy.__getattr__"
-     ],
-     "extra": [
-      "rich/live.py:Live.__init__",
-      "rich/live.py:_RefreshThread.run",
-      "rich/progress.py:Progress.__init__",
-      "rich/progress.py:Progress.open",
-      "rich/progress.py:Progress.update",
-      "rich/progress.py:Progress.wrap_file",
-      "rich/progress.py:_ReadContext.__exit__",
-      "rich/progress.py:open",
-      "rich/progress.py:wrap_file"
-     ]
-    },
-    {
-     "target": "rich/text.py:431 Text.copy",
-     "broke": 34,
-     "axiom": [
-      31,
-      57
-     ],
-     "axiom_top10": [
-      3,
-      6
-     ],
-     "name_match": [
-      30,
-      152
-     ],
-     "missed": [
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/segment.py:Segment.apply_style",
-      "rich/segment.py:Segment.split_and_crop_lines"
-     ],
-     "extra": [
-      "rich/console.py:Console._collect_renderables",
-      "rich/console.py:Console.input",
-      "rich/console.py:Console.line",
-      "rich/console.py:Console.render_str",
-      "rich/constrain.py:Constrain.__rich_console__",
-      "rich/containers.py:Lines.justify",
-      "rich/file_proxy.py:FileProxy.flush",
-      "rich/live.py:Live.__enter__",
-      "rich/live.py:Live.start",
-      "rich/measure.py:Measurement.get",
-      "rich/padding.py:Padding.__rich_measure__",
-      "rich/panel.py:Panel.__rich_console__.align_text",
-      "rich/panel.py:Panel._subtitle",
-      "rich/panel.py:Panel._title",
-      "rich/progress.py:Progress.__enter__",
-      "rich/progress.py:Progress.start",
-      "rich/prompt.py:PromptBase.get_input",
-      "rich/prompt.py:PromptBase.on_validate_error",
-      "rich/styled.py:Styled.__rich_console__",
-      "rich/syntax.py:Syntax.__rich_console__"
-     ]
-    },
-    {
-     "target": "rich/console.py:750 Console.file",
-     "broke": 19,
-     "axiom": [
-      18,
-      48
-     ],
-     "axiom_top10": [
-      7,
-      8
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/file_proxy.py:FileProxy.__getattr__"
-     ],
-     "extra": [
-      "rich/console.py:Console._render_buffer",
-      "rich/console.py:Console.end_capture",
-      "rich/console.py:Console.is_dumb_terminal",
-      "rich/console.py:Console.line",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/console.py:Console.size",
-      "rich/console.py:Console.width",
-      "rich/file_proxy.py:FileProxy.flush",
-      "rich/live.py:Live.__enter__",
-      "rich/live.py:Live.__init__",
-      "rich/live.py:Live._enable_redirect_io",
-      "rich/live.py:Live.update",
-      "rich/live_render.py:LiveRender.__rich_console__",
-      "rich/markdown.py:BlockQuote.__rich_console__",
-      "rich/markdown.py:ListElement.__rich_console__",
-      "rich/markdown.py:ListItem.render_bullet",
-      "rich/markdown.py:ListItem.render_number",
-      "rich/markdown.py:Markdown.__rich_console__",
-      "rich/padding.py:Padding.__rich_console__"
-     ]
-    },
-    {
-     "target": "rich/markdown.py:501 MarkdownContext.enter_style",
-     "broke": 10,
-     "axiom": [
-      3,
-      4
-     ],
-     "axiom_top10": [
-      3,
-      4
-     ],
-     "name_match": [
-      9,
-      35
-     ],
-     "missed": [
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render"
-     ],
-     "extra": [
-      "rich/markdown.py:ImageItem.on_enter"
-     ]
-    },
-    {
-     "target": "rich/progress.py:585 SpinnerColumn.set_spinner",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/syntax.py:810 Syntax._process_code",
-     "broke": 14,
-     "axiom": [
-      2,
-      2
-     ],
-     "axiom_top10": [
-      2,
-      2
-     ],
-     "name_match": [
-      12,
-      41
-     ],
-     "missed": [
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.print_exception",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/constrain.py:Constrain.__rich_console__",
-      "rich/markdown.py:Markdown.__rich_console__",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/panel.py:Panel.__rich_console__",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/segment.py:Segments.__init__",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/console.py:188 ConsoleOptions.update_width",
-     "broke": 16,
-     "axiom": [
-      5,
-      7
-     ],
-     "axiom_top10": [
-      5,
-      7
-     ],
-     "name_match": [
-      11,
-      42
-     ],
-     "missed": [
-      "rich/__init__.py:inspect",
-      "rich/align.py:Align.__rich_console__",
-      "rich/columns.py:Columns.__rich_console__",
-      "rich/console.py:Console.measure",
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.print_exception",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/measure.py:Measurement.get",
-      "rich/segment.py:Segment.apply_style",
-      "rich/segment.py:Segment.split_and_crop_lines"
-     ],
-     "extra": [
-      "rich/table.py:Table.__rich_measure__",
-      "rich/table.py:Table._calculate_column_widths"
-     ]
-    },
-    {
-     "target": "rich/_unicode_data/__init__.py:52 load",
-     "broke": 13,
-     "axiom": [
-      8,
-      36
-     ],
-     "axiom_top10": [
-      4,
-      7
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/measure.py:Measurement.get",
-      "rich/padding.py:Padding.__rich_measure__",
-      "rich/table.py:Table.__rich_measure__",
-      "rich/table.py:Table._calculate_column_widths",
-      "rich/table.py:Table._measure_column"
-     ],
-     "extra": [
-      "rich/_wrap.py:divide_line",
-      "rich/cells.py:_split_text",
-      "rich/cells.py:set_cell_size",
-      "rich/cells.py:split_graphemes",
-      "rich/console.py:Console.render_lines",
-      "rich/containers.py:Lines.justify",
-      "rich/markdown.py:ListElement.__rich_console__",
-      "rich/markdown.py:ListItem.render_bullet",
-      "rich/markdown.py:Markdown.__rich_console__",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/pretty.py:Node.check_length",
-      "rich/pretty.py:Node.render",
-      "rich/pretty.py:Pretty.__rich_console__",
-      "rich/pretty.py:Pretty.__rich_measure__",
-      "rich/pretty.py:_Line.check_length",
-      "rich/pretty.py:pretty_repr",
-      "rich/segment.py:Segment.adjust_line_length",
-      "rich/segment.py:Segment.cell_length",
-      "rich/segment.py:Segment.set_shape",
-      "rich/segment.py:Segment.split_and_crop_lines"
-     ]
-    },
-    {
-     "target": "rich/__init__.py:77 print_json",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/spinner.py:50 Spinner.__rich_console__",
-     "broke": 2,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      2,
-      17
-     ],
-     "missed": [
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.render"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/prompt.py:265 PromptBase.pre_prompt",
-     "broke": 2,
-     "axiom": [
-      2,
-      2
-     ],
-     "axiom_top10": [
-      2,
-      2
-     ],
-     "name_match": [
-      1,
-      1
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/live.py:278 Live.process_renderables",
-     "broke": 15,
-     "axiom": [
-      14,
-      22
-     ],
-     "axiom_top10": [
-      3,
-      3
-     ],
-     "name_match": [
-      14,
-      48
-     ],
-     "missed": [
-      "rich/file_proxy.py:FileProxy.__getattr__"
-     ],
-     "extra": [
-      "rich/console.py:Console.line",
-      "rich/file_proxy.py:FileProxy.flush",
-      "rich/progress.py:Progress.add_task",
-      "rich/progress.py:Progress.open",
-      "rich/progress.py:Progress.refresh",
-      "rich/progress.py:Progress.track",
-      "rich/progress.py:_ReadContext.__enter__",
-      "rich/progress.py:open"
-     ]
-    },
-    {
-     "target": "rich/text.py:155 Text.__len__",
-     "broke": 36,
-     "axiom": [
-      26,
-      46
-     ],
-     "axiom_top10": [
-      3,
-      5
-     ],
-     "name_match": [
-      0,
-      1
-     ],
-     "missed": [
-      "rich/_loop.py:loop_last",
-      "rich/console.py:Console._collect_renderables.check_text",
-      "rich/protocol.py:rich_cast",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/segment.py:Segment.split_lines",
-      "rich/segment.py:Segments.__init__",
-      "rich/text.py:Text.__rich_console__",
-      "rich/text.py:Text.join",
-      "rich/text.py:Text.join.iter_text",
-      "rich/text.py:Text.wrap"
-     ],
-     "extra": [
-      "rich/console.py:Console.measure",
-      "rich/console.py:Console.render_str",
-      "rich/console.py:Group.__rich_measure__",
-      "rich/markdown.py:TableElement.__rich_console__",
-      "rich/measure.py:Measurement.get",
-      "rich/measure.py:measure_renderables",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/padding.py:Padding.__rich_measure__",
-      "rich/panel.py:Panel.__rich_console__",
-      "rich/panel.py:Panel.__rich_console__.align_text",
-      "rich/panel.py:Panel._subtitle",
-      "rich/panel.py:Panel._title",
-      "rich/styled.py:Styled.__rich_console__",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._calculate_column_widths",
-      "rich/table.py:Table._measure_column",
-      "rich/table.py:Table._render",
-      "rich/text.py:Text.from_markup",
-      "rich/text.py:Text.stylize",
-      "rich/text.py:Text.stylize_before"
-     ]
-    },
-    {
-     "target": "rich/console.py:774 Console._buffer_index",
-     "broke": 9,
-     "axiom": [
-      9,
-      23
-     ],
-     "axiom_top10": [
-      4,
-      8
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": [
-      "rich/__init__.py:print_json",
-      "rich/console.py:Capture.__exit__",
-      "rich/console.py:Console.__exit__",
-      "rich/console.py:Console._exit_buffer",
-      "rich/console.py:Console.end_capture",
-      "rich/console.py:Console.print_json",
-      "rich/console.py:Console.show_cursor",
-      "rich/console.py:ScreenContext.__exit__",
-      "rich/file_proxy.py:FileProxy.flush",
-      "rich/live.py:Live.__enter__",
-      "rich/live.py:Live.__exit__",
-      "rich/live.py:Live.refresh",
-      "rich/live.py:Live.start",
-      "rich/live.py:Live.stop"
-     ]
-    },
-    {
-     "target": "rich/cells.py:326 chop_cells",
-     "broke": 12,
-     "axiom": [
-      11,
-      15
-     ],
-     "axiom_top10": [
-      5,
-      6
-     ],
-     "name_match": [
-      11,
-      37
-     ],
-     "missed": [
-      "rich/segment.py:Segment.split_and_crop_lines"
-     ],
-     "extra": [
-      "rich/syntax.py:Syntax.__rich_console__",
-      "rich/syntax.py:Syntax._get_syntax",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render"
-     ]
-    },
-    {
-     "target": "rich/text.py:560 Text.extend_style",
-     "broke": 2,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      2,
-      3
-     ],
-     "missed": [
-      "rich/text.py:Text.expand_tabs",
-      "rich/text.py:Text.wrap"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/progress.py:281 _ReadContext.__init__",
-     "broke": 2,
-     "axiom": [
-      2,
-      2
-     ],
-     "axiom_top10": [
-      2,
-      2
-     ],
-     "name_match": [
-      0,
-      6
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/table.py:465 Table.__rich_console__",
-     "broke": 16,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      14,
-      63
-     ],
-     "missed": [
-      "rich/__init__.py:inspect",
-      "rich/console.py:Console.log",
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/live.py:Live.refresh",
-      "rich/live.py:Live.start",
-      "rich/live.py:Live.stop",
-      "rich/live_render.py:LiveRender.__rich_console__",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/panel.py:Panel.__rich_console__",
-      "rich/progress.py:Progress.__enter__",
-      "rich/progress.py:Progress.start",
-      "rich/progress.py:track",
-      "rich/segment.py:Segment.split_and_crop_lines"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/syntax.py:542 Syntax.stylize_range",
-     "broke": 13,
-     "axiom": [
-      4,
-      4
-     ],
-     "axiom_top10": [
-      4,
-      4
-     ],
-     "name_match": [
-      11,
-      38
-     ],
-     "missed": [
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.print_exception",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render",
-      "rich/traceback.py:install.excepthook"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/syntax.py:144 PygmentsSyntaxTheme.get_style_for_token",
-     "broke": 16,
-     "axiom": [
-      6,
-      9
-     ],
-     "axiom_top10": [
-      6,
-      9
-     ],
-     "name_match": [
-      12,
-      40
-     ],
-     "missed": [
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/panel.py:Panel.__rich_console__",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/segment.py:Segments.__init__",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render",
-      "rich/text.py:Text.append_tokens"
-     ],
-     "extra": [
-      "rich/syntax.py:Syntax._get_line_numbers_color",
-      "rich/syntax.py:Syntax._get_number_styles",
-      "rich/syntax.py:Syntax._get_token_color"
-     ]
-    },
-    {
-     "target": "rich/progress.py:1047 Task._reset",
-     "broke": 2,
-     "axiom": [
-      2,
-      2
-     ],
-     "axiom_top10": [
-      2,
-      2
-     ],
-     "name_match": [
-      2,
-      34
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/console.py:2595 Console.save_svg",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/console.py:1520 Console._collect_renderables.is_expandable",
-     "broke": 3,
-     "axiom": [
-      3,
-      3
-     ],
-     "axiom_top10": [
-      3,
-      3
-     ],
-     "name_match": [
-      3,
-      24
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/text.py:932 Text.align",
-     "broke": 0,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/pretty.py:359 _get_braces_for_array",
-     "broke": 3,
-     "axiom": [
-      3,
-      3
-     ],
-     "axiom_top10": [
-      3,
-      3
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": []
-    },
-    {
-     "target": "rich/color.py:332 Color.system",
-     "broke": 16,
-     "axiom": [
-      7,
-      13
-     ],
-     "axiom_top10": [
-      3,
-      4
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/markdown.py:Markdown.__rich_console__",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/panel.py:Panel.__rich_console__",
-      "rich/segment.py:Segment.split_and_crop_lines",
-      "rich/segment.py:Segments.__init__",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render"
-     ],
-     "extra": [
-      "rich/console.py:Console.__exit__",
-      "rich/console.py:Console._check_buffer",
-      "rich/console.py:Console._exit_buffer",
-      "rich/console.py:Console._write_buffer",
-      "rich/style.py:Style._make_ansi_codes",
-      "rich/style.py:Style.render"
-     ]
-    },
-    {
-     "target": "rich/style.py:340 Style.__bool__",
-     "broke": 44,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/_loop.py:loop_last",
-      "rich/align.py:Align.__rich_console__",
-      "rich/ansi.py:AnsiDecoder.decode",
-      "rich/ansi.py:AnsiDecoder.decode_line",
-      "rich/console.py:Console.__exit__",
-      "rich/console.py:Console._check_buffer",
-      "rich/console.py:Console._exit_buffer",
-      "rich/console.py:Console._render_buffer",
-      "rich/console.py:Console._write_buffer",
-      "rich/console.py:Console.end_capture",
-      "rich/console.py:Console.input",
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.print_exception",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/console.py:ScreenContext.update",
-      "rich/constrain.py:Constrain.__rich_console__",
-      "rich/containers.py:Lines.justify",
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/live.py:Live.__exit__",
-      "rich/live.py:Live.refresh",
-      "rich/live.py:Live.start",
-      "rich/live.py:Live.stop",
-      "rich/live.py:Live.update",
-      "rich/live_render.py:LiveRender.__rich_console__",
-      "rich/panel.py:Panel.__rich_console__",
-      "rich/pretty.py:Pretty.__rich_console__",
-      "rich/progress.py:Progress.__enter__",
-      "rich/progress.py:Progress.start",
-      "rich/progress.py:Progress.stop",
-      "rich/progress.py:_ReadContext.__exit__",
-      "rich/prompt.py:PromptBase.__call__",
-      "rich/prompt.py:PromptBase.ask",
-      "rich/prompt.py:PromptBase.get_input",
-      "rich/screen.py:Screen.__rich_console__",
-      "rich/segment.py:Segment.apply_style",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table._render",
-      "rich/text.py:Text.__rich_console__",
-      "rich/text.py:Text.from_ansi",
-      "rich/text.py:Text.join",
-      "rich/text.py:Text.join.iter_text",
-      "rich/text.py:Text.stylize_before",
-      "rich/text.py:Text.wrap"
-     ],
-     "extra": []
-    },
-    {
-     "target": "rich/text.py:413 Text.spans",
-     "broke": 17,
-     "axiom": [
-      17,
-      36
-     ],
-     "axiom_top10": [
-      6,
-      7
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": [
-      "rich/columns.py:Columns.__rich_console__",
-      "rich/console.py:Console.input",
-      "rich/console.py:Console.measure",
-      "rich/console.py:Console.render_lines",
-      "rich/measure.py:Measurement.get",
-      "rich/measure.py:measure_renderables",
-      "rich/padding.py:Padding.__rich_console__",
-      "rich/padding.py:Padding.__rich_measure__",
-      "rich/panel.py:Panel.__rich_measure__",
-      "rich/panel.py:Panel._subtitle",
-      "rich/prompt.py:PromptBase.__init__",
-      "rich/prompt.py:PromptBase.get_input",
-      "rich/syntax.py:Syntax.__rich_console__",
-      "rich/syntax.py:Syntax._get_syntax",
-      "rich/table.py:Table.__rich_console__",
-      "rich/table.py:Table.__rich_measure__",
-      "rich/table.py:Table._calculate_column_widths",
-      "rich/table.py:Table._measure_column",
-      "rich/table.py:Table._render"
-     ]
-    },
-    {
-     "target": "rich/status.py:43 Status.renderable",
-     "broke": 2,
-     "axiom": [
-      2,
-      4
-     ],
-     "axiom_top10": [
-      2,
-      4
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [],
-     "extra": [
-      "rich/status.py:Status.__rich__",
-      "rich/status.py:Status.update"
-     ]
-    },
-    {
-     "target": "rich/live.py:98 Live.is_started",
-     "broke": 9,
-     "axiom": [
-      6,
-      11
-     ],
-     "axiom_top10": [
-      5,
-      9
-     ],
-     "name_match": [
-      0,
-      0
-     ],
-     "missed": [
-      "rich/color.py:Color.parse",
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/style.py:Style.parse"
-     ],
-     "extra": [
-      "rich/progress.py:Progress.reset",
-      "rich/progress.py:Progress.update",
-      "rich/progress.py:Progress.wrap_file",
-      "rich/progress.py:_TrackThread.__enter__",
-      "rich/progress.py:_TrackThread.run"
-     ]
-    },
-    {
-     "target": "rich/text.py:247 Text.from_markup",
-     "broke": 35,
-     "axiom": [
-      25,
-      41
-     ],
-     "axiom_top10": [
-      6,
-      7
-     ],
-     "name_match": [
-      23,
-      66
-     ],
-     "missed": [
-      "rich/__init__.py:inspect",
-      "rich/console.py:Console._collect_renderables",
-      "rich/console.py:Console.print",
-      "rich/console.py:Console.print_exception",
-      "rich/console.py:Console.render",
-      "rich/console.py:Console.render_lines",
-      "rich/constrain.py:Constrain.__rich_console__",
-      "rich/file_proxy.py:FileProxy.__getattr__",
-      "rich/protocol.py:rich_cast",
-      "rich/segment.py:Segment.split_and_crop_lines"
-     ],
-     "extra": [
-      "rich/live.py:Live.__init__",
-      "rich/live.py:Live.start",
-      "rich/live.py:Live.update",
-      "rich/live.py:_RefreshThread.run",
-      "rich/panel.py:Panel.__rich_measure__",
-      "rich/panel.py:Panel._subtitle",
-      "rich/progress.py:Progress.__enter__",
-      "rich/progress.py:Progress.__init__",
-      "rich/progress.py:Progress.start",
-      "rich/progress.py:Progress.update",
-      "rich/spinner.py:Spinner.update",
-      "rich/status.py:Status.__enter__",
-      "rich/status.py:Status.__exit__",
-      "rich/status.py:Status.start",
-      "rich/status.py:Status.stop",
-      "rich/status.py:Status.update"
-     ]
-    },
-    {
-     "target": "rich/progress.py:684 TimeElapsedColumn.render",
-     "broke": 12,
-     "axiom": [
-      11,
-      17
-     ],
-     "axiom_top10": [
-      8,
-      9
-     ],
-     "name_match": [
-      6,
-      35
-     ],
-     "missed": [
-      "rich/file_proxy.py:FileProxy.__getattr__"
-     ],
-     "extra": [
-      "rich/live.py:Live.__init__",
-      "rich/progress.py:Progress.__exit__",
-      "rich/progress.py:Progress.__init__",
-      "rich/progress.py:Progress.add_task",
-      "rich/progress.py:Progress.refresh",
-      "rich/progress.py:Progress.stop"
-     ]
-    },
-    {
-     "target": "rich/text.py:1090 Text.divide",
-     "broke": 20,
-     "axiom": [
-      18,
-      28
-     ],
-     "axiom_top10": [
-      3,
-      6
-     ],
-     "name_match": [
-      19,
-      115
-     ],
-     "missed": [
-      "rich/segment.py:Segment.apply_style",
-      "rich/segment.py:Segment.split_and_crop_lines"
-     ],
-     "extra": [
-      "rich/containers.py:Lines.justify",
-      "rich/live.py:Live.__enter__",
-      "rich/live.py:Live.start",
-      "rich/live.py:Live.update",
-      "rich/panel.py:Panel._subtitle",
-      "rich/panel.py:Panel._title",
-      "rich/styled.py:Styled.__rich_console__",
-      "rich/syntax.py:Syntax.__rich_console__",
-      "rich/syntax.py:Syntax._get_syntax",
-      "rich/text.py:Text.expand_tabs"
-     ]
-    }
-   ]
-  },
   "networkx": {
    "commit": "ceb64428f8f97c3984a97f26a6a2f79ae2ec31ad",
    "functions": 2495,
@@ -1737,26 +11,26 @@
    "broken_callers": 318,
    "axiom": {
     "recall": [
-     0.362,
-     0.254,
-     0.485
+     0.384,
+     0.275,
+     0.509
     ],
     "precision": [
-     0.804,
-     0.724,
-     0.885
+     0.67,
+     0.487,
+     0.861
     ]
    },
    "axiom_top10": {
     "recall": [
-     0.355,
-     0.249,
-     0.476
+     0.365,
+     0.259,
+     0.484
     ],
     "precision": [
-     0.831,
-     0.744,
-     0.911
+     0.823,
+     0.73,
+     0.906
     ]
    },
    "name_match": {
@@ -2762,11 +1036,11 @@
      "broke": 2,
      "axiom": [
       0,
-      4
+      5
      ],
      "axiom_top10": [
       0,
-      4
+      5
      ],
      "name_match": [
       0,
@@ -2779,6 +1053,7 @@
      "extra": [
       "networkx/algorithms/connectivity/edge_augmentation.py:greedy_k_edge_augmentation",
       "networkx/algorithms/connectivity/edge_augmentation.py:is_k_edge_connected",
+      "networkx/algorithms/connectivity/edge_augmentation.py:is_locally_k_edge_connected",
       "networkx/algorithms/connectivity/edge_augmentation.py:k_edge_augmentation",
       "networkx/algorithms/connectivity/edge_augmentation.py:partial_k_edge_augmentation"
      ]
@@ -2787,20 +1062,18 @@
      "target": "networkx/algorithms/simple_paths.py:579 PathBuffer.__len__",
      "broke": 1,
      "axiom": [
-      0,
-      0
+      1,
+      1
      ],
      "axiom_top10": [
-      0,
-      0
+      1,
+      1
      ],
      "name_match": [
       0,
       0
      ],
-     "missed": [
-      "networkx/algorithms/simple_paths.py:shortest_simple_paths"
-     ],
+     "missed": [],
      "extra": []
     },
     {
@@ -3001,28 +1274,43 @@
      "target": "networkx/classes/graph.py:62 _CachedPropertyResetterNode.__set__",
      "broke": 8,
      "axiom": [
-      0,
-      0
+      6,
+      37
      ],
      "axiom_top10": [
-      0,
-      0
+      2,
+      3
      ],
      "name_match": [
       0,
       0
      ],
      "missed": [
-      "networkx/classes/digraph.py:DiGraph.__init__",
-      "networkx/classes/graph.py:Graph.__init__",
-      "networkx/classes/multidigraph.py:MultiDiGraph.__init__",
-      "networkx/generators/classic.py:empty_graph",
-      "networkx/generators/classic.py:path_graph",
-      "networkx/generators/lattice.py:grid_2d_graph",
       "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
       "networkx/utils/decorators.py:argmap.__call__.func"
      ],
-     "extra": []
+     "extra": [
+      "networkx/algorithms/community/leiden.py:leiden_partitions",
+      "networkx/algorithms/flow/capacityscaling.py:_build_residual_network",
+      "networkx/algorithms/flow/capacityscaling.py:_detect_unboundedness",
+      "networkx/algorithms/flow/capacityscaling.py:capacity_scaling",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS.__init__",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS._all_morphisms",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS._process_ordered_pair_partitions",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS._refine_node_partition",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS.analyze_subgraph_symmetry",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS.create_aligned_partitions",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS.is_monomorphic",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS.monomorphisms_iter",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS.subgraph_is_isomorphic",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS.subgraph_isomorphisms_iter",
+      "networkx/algorithms/isomorphism/ismags.py:make_partition",
+      "networkx/algorithms/shortest_paths/generic.py:shortest_path_length",
+      "networkx/algorithms/shortest_paths/weighted.py:_dijkstra_multisource",
+      "networkx/algorithms/shortest_paths/weighted.py:multi_source_dijkstra_path_length",
+      "networkx/algorithms/shortest_paths/weighted.py:single_source_dijkstra_path_length",
+      "networkx/algorithms/tree/coding.py:from_prufer_sequence"
+     ]
     },
     {
      "target": "networkx/algorithms/link_prediction.py:679 _community",
@@ -3164,9 +1452,9 @@
      0.611
     ],
     "precision": [
-     0.649,
-     0.525,
-     0.828
+     0.632,
+     0.512,
+     0.806
     ]
    },
    "axiom_top10": {
@@ -3176,9 +1464,9 @@
      0.402
     ],
     "precision": [
-     0.846,
-     0.76,
-     0.921
+     0.84,
+     0.756,
+     0.915
     ]
    },
    "name_match": {
@@ -3663,7 +1951,7 @@
      "broke": 19,
      "axiom": [
       7,
-      7
+      9
      ],
      "axiom_top10": [
       5,
@@ -3687,7 +1975,10 @@
       "beets/util/pipeline.py:Pipeline.pull",
       "beets/util/pipeline.py:Pipeline.run_sequential"
      ],
-     "extra": []
+     "extra": [
+      "beets/importer/stages.py:plugin_stage",
+      "beets/util/pipeline.py:mutator_stage.coro"
+     ]
     },
     {
      "target": "beetsplug/_utils/musicbrainz.py:565 UnauthorizedMBError.__init__",
@@ -3828,7 +2119,7 @@
      "broke": 4,
      "axiom": [
       1,
-      5
+      6
      ],
      "axiom_top10": [
       1,
@@ -3847,6 +2138,7 @@
       "beets/importer/stages.py:_extend_pipeline",
       "beets/importer/stages.py:import_asis",
       "beets/importer/stages.py:user_query",
+      "beets/util/pipeline.py:mutator_stage.coro",
       "beets/util/pipeline.py:stage.coro"
      ]
     },
@@ -3986,7 +2278,7 @@
      "broke": 25,
      "axiom": [
       17,
-      27
+      28
      ],
      "axiom_top10": [
       5,
@@ -4015,6 +2307,7 @@
       "beets/library/models.py:DefaultTemplateFunctions._tmpl_unique",
       "beets/library/models.py:DefaultTemplateFunctions.tmpl_aunique",
       "beets/ui/__init__.py:_setup",
+      "beets/util/pipeline.py:mutator_stage.coro",
       "beetsplug/embedart.py:EmbedCoverArtPlugin.commands.embed_func",
       "beetsplug/lastgenre/__init__.py:LastGenrePlugin.commands.lastgenre_func"
      ]
@@ -4104,7 +2397,7 @@
      "broke": 8,
      "axiom": [
       6,
-      6
+      8
      ],
      "axiom_top10": [
       5,
@@ -4118,7 +2411,10 @@
       "beets/util/pipeline.py:Pipeline.pull",
       "beets/util/pipeline.py:Pipeline.run_sequential"
      ],
-     "extra": []
+     "extra": [
+      "beets/importer/stages.py:plugin_stage",
+      "beets/util/pipeline.py:mutator_stage.coro"
+     ]
     },
     {
      "target": "beets/util/__init__.py:96 HumanReadableError._gerund",
@@ -4383,11 +2679,11 @@
      "broke": 5,
      "axiom": [
       3,
-      3
+      4
      ],
      "axiom_top10": [
       3,
-      3
+      4
      ],
      "name_match": [
       5,
@@ -4397,14 +2693,16 @@
       "beets/util/pipeline.py:Pipeline.pull",
       "beets/util/pipeline.py:Pipeline.run_sequential"
      ],
-     "extra": []
+     "extra": [
+      "beets/util/pipeline.py:mutator_stage.coro"
+     ]
     },
     {
      "target": "beets/dbcore/query.py:158 FieldQuery.match",
      "broke": 21,
      "axiom": [
       15,
-      55
+      57
      ],
      "axiom_top10": [
       2,
@@ -4434,6 +2732,7 @@
       "beets/importer/stages.py:_merge_duplicates",
       "beets/importer/stages.py:_resolve_duplicates",
       "beets/importer/stages.py:import_asis",
+      "beets/importer/stages.py:plugin_stage",
       "beets/importer/stages.py:user_query",
       "beets/importer/tasks.py:ImportTask._remove_upgrade_duplicates",
       "beets/importer/tasks.py:ImportTask.add",
@@ -4441,8 +2740,7 @@
       "beets/importer/tasks.py:ImportTask.find_duplicates",
       "beets/importer/tasks.py:ImportTask.record_replaced",
       "beets/importer/tasks.py:ImportTask.reimport_metadata",
-      "beets/importer/tasks.py:ImportTask.remove_duplicates",
-      "beets/importer/tasks.py:_dup_items"
+      "beets/importer/tasks.py:ImportTask.remove_duplicates"
      ]
     },
     {
@@ -4655,79 +2953,2796 @@
      "extra": []
     }
    ]
+  },
+  "jsonschema": {
+   "commit": "cfe8a4071672b9652c8f083faed1c4ffa7d67705",
+   "functions": 246,
+   "tests": 7726,
+   "targets": 60,
+   "skipped": 0,
+   "broken_callers": 208,
+   "axiom": {
+    "recall": [
+     0.13,
+     0.062,
+     0.212
+    ],
+    "precision": [
+     0.818,
+     0.684,
+     1.0
+    ]
+   },
+   "axiom_top10": {
+    "recall": [
+     0.13,
+     0.062,
+     0.212
+    ],
+    "precision": [
+     0.818,
+     0.684,
+     1.0
+    ]
+   },
+   "name_match": {
+    "recall": [
+     0.298,
+     0.162,
+     0.459
+    ],
+    "precision": [
+     0.298,
+     0.178,
+     0.524
+    ]
+   },
+   "rows": [
+    {
+     "target": "jsonschema/validators.py:460 create.Validator._validate_reference",
+     "broke": 8,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      1,
+      2
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:additionalProperties",
+      "jsonschema/_keywords.py:allOf",
+      "jsonschema/_keywords.py:anyOf",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:959 _RefResolver.from_schema",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:160 _Error._set",
+     "broke": 12,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      12,
+      34
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:additionalProperties",
+      "jsonschema/_keywords.py:allOf",
+      "jsonschema/_keywords.py:anyOf",
+      "jsonschema/_keywords.py:dependentSchemas",
+      "jsonschema/_keywords.py:if_",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/_legacy_keywords.py:dependencies_draft4_draft6_draft7",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_keywords.py:85 const",
+     "broke": 7,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:contains",
+      "jsonschema/_keywords.py:if_",
+      "jsonschema/_keywords.py:prefixItems",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.is_valid",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:97 _Error.__str__",
+     "broke": 4,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/cli.py:_Outputter.validation_error",
+      "jsonschema/cli.py:_PrettyFormatter.validation_error",
+      "jsonschema/cli.py:_validate_instance",
+      "jsonschema/cli.py:run"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/cli.py:238 run",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:1028 _RefResolver.in_scope",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:319 create.Validator.resolver",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_format.py:103 FormatChecker._cls_checks",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_keywords.py:392 unevaluatedItems",
+     "broke": 6,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:allOf",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_types.py:37 is_null",
+     "broke": 12,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:allOf",
+      "jsonschema/_keywords.py:anyOf",
+      "jsonschema/_keywords.py:patternProperties",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/_keywords.py:type",
+      "jsonschema/_legacy_keywords.py:items_draft6_draft7_draft201909",
+      "jsonschema/_types.py:TypeChecker.is_type",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.is_type",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:37 __getattr__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_format.py:88 FormatChecker.cls_checks",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_legacy_keywords.py:124 items_draft6_draft7_draft201909",
+     "broke": 10,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:additionalProperties",
+      "jsonschema/_keywords.py:allOf",
+      "jsonschema/_keywords.py:anyOf",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/_legacy_keywords.py:recursiveRef",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/cli.py:266 run.load",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      2
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/cli.py:212 parse_args",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:449 create.Validator.validate",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      32
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/cli.py:112 _PrettyFormatter.validation_error",
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      3,
+      3
+     ],
+     "missed": [
+      "jsonschema/cli.py:_Outputter.validation_error",
+      "jsonschema/cli.py:_validate_instance",
+      "jsonschema/cli.py:run"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:317 ErrorTree.__init__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      1
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/cli.py:131 _PlainFormatter.parsing_error",
+     "broke": 4,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      4,
+      4
+     ],
+     "missed": [
+      "jsonschema/cli.py:_Outputter.load",
+      "jsonschema/cli.py:_Outputter.parsing_error",
+      "jsonschema/cli.py:run",
+      "jsonschema/cli.py:run.load"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:921 _RefResolver.__init__",
+     "broke": 3,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      0,
+      1
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_keywords.py:269 enum",
+     "broke": 10,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:additionalProperties",
+      "jsonschema/_keywords.py:allOf",
+      "jsonschema/_keywords.py:anyOf",
+      "jsonschema/_keywords.py:dynamicRef",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/_legacy_keywords.py:items_draft3_draft4",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_keywords.py:223 format",
+     "broke": 9,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:allOf",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:propertyNames",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/_legacy_keywords.py:items_draft6_draft7_draft201909",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_keywords.py:149 minimum",
+     "broke": 10,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:allOf",
+      "jsonschema/_keywords.py:dynamicRef",
+      "jsonschema/_keywords.py:prefixItems",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/_legacy_keywords.py:items_draft6_draft7_draft201909",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_legacy_keywords.py:47 dependencies_draft4_draft6_draft7",
+     "broke": 8,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:additionalProperties",
+      "jsonschema/_keywords.py:anyOf",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:150 _Error.json_path",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_format.py:377 is_time",
+     "broke": 4,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_format.py:FormatChecker.check",
+      "jsonschema/_keywords.py:format",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/cli.py:119 _PrettyFormatter.validation_success",
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      3,
+      3
+     ],
+     "missed": [
+      "jsonschema/cli.py:_Outputter.validation_success",
+      "jsonschema/cli.py:_validate_instance",
+      "jsonschema/cli.py:run"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_keywords.py:312 minProperties",
+     "broke": 6,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:dependentSchemas",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_legacy_keywords.py:dependencies_draft4_draft6_draft7",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_utils.py:118 _sequence_equal",
+     "broke": 7,
+     "axiom": [
+      5,
+      6
+     ],
+     "axiom_top10": [
+      5,
+      6
+     ],
+     "name_match": [
+      5,
+      6
+     ],
+     "missed": [
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": [
+      "jsonschema/_utils.py:_mapping_equal"
+     ]
+    },
+    {
+     "target": "jsonschema/cli.py:68 _Outputter.filenotfound_error",
+     "broke": 2,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      2,
+      2
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:1047 _RefResolver.resolving",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:1254 _search_schema",
+     "broke": 13,
+     "axiom": [
+      5,
+      9
+     ],
+     "axiom_top10": [
+      5,
+      9
+     ],
+     "name_match": [
+      6,
+      10
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/cli.py:_validate_instance",
+      "jsonschema/cli.py:run",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.is_valid",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": [
+      "jsonschema/validators.py:_RefResolver._find_in_referrer",
+      "jsonschema/validators.py:_RefResolver.resolve_fragment",
+      "jsonschema/validators.py:_RefResolver.resolve_fragment.find",
+      "jsonschema/validators.py:_RefResolver.resolve_from_url"
+     ]
+    },
+    {
+     "target": "jsonschema/_format.py:371 is_datetime",
+     "broke": 5,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ],
+     "missed": [
+      "jsonschema/_format.py:FormatChecker.check",
+      "jsonschema/_keywords.py:format",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:453 create.Validator.is_type",
+     "broke": 6,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      6,
+      33
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:allOf",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/_keywords.py:type",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:306 FormatError.__str__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:227 _RefResolutionError.__eq__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_legacy_keywords.py:92 items_draft3_draft4",
+     "broke": 9,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:additionalProperties",
+      "jsonschema/_keywords.py:anyOf",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/_legacy_keywords.py:properties_draft3",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_keywords.py:321 maxProperties",
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_format.py:51 FormatChecker.__init__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      2
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/cli.py:46 _Outputter.from_arguments",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:94 _Error.__repr__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/cli.py:128 _PlainFormatter.filenotfound_error",
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      3,
+      3
+     ],
+     "missed": [
+      "jsonschema/cli.py:_Outputter.filenotfound_error",
+      "jsonschema/cli.py:_Outputter.load",
+      "jsonschema/cli.py:run"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:1265 validate",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      23
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_keywords.py:200 maxItems",
+     "broke": 4,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_utils.py:47 format_as_index",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_format.py:56 FormatChecker.__repr__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:365 ErrorTree.__iter__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:251 create.Validator.__init_subclass__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_types.py:118 TypeChecker.redefine",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:1080 _RefResolver._find_in_subschemas",
+     "broke": 11,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      4,
+      4
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/cli.py:_validate_instance",
+      "jsonschema/cli.py:run",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.is_valid",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/cli.py:74 _Outputter.validation_error",
+     "broke": 2,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      2,
+      2
+     ],
+     "missed": [
+      "jsonschema/cli.py:_validate_instance"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_legacy_keywords.py:24 dependencies_draft3",
+     "broke": 7,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:additionalProperties",
+      "jsonschema/_keywords.py:ref",
+      "jsonschema/_legacy_keywords.py:properties_draft3",
+      "jsonschema/_legacy_keywords.py:type_draft3",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.iter_errors"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:348 ErrorTree.__setitem__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_keywords.py:237 maxLength",
+     "broke": 7,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:if_",
+      "jsonschema/_keywords.py:oneOf",
+      "jsonschema/_keywords.py:propertyNames",
+      "jsonschema/validators.py:create.Validator.descend",
+      "jsonschema/validators.py:create.Validator.is_valid",
+      "jsonschema/validators.py:create.Validator.iter_errors",
+      "jsonschema/validators.py:create.Validator.validate"
+     ],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/exceptions.py:277 UnknownType.__init__",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:517 extend",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      1
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/_format.py:82 FormatChecker.checks._checks",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "jsonschema/validators.py:340 create.Validator.evolve",
+     "broke": 5,
+     "axiom": [
+      1,
+      2
+     ],
+     "axiom_top10": [
+      1,
+      2
+     ],
+     "name_match": [
+      5,
+      35
+     ],
+     "missed": [
+      "jsonschema/_keywords.py:allOf",
+      "jsonschema/_keywords.py:properties",
+      "jsonschema/validators.py:create.Validator.check_schema",
+      "jsonschema/validators.py:create.Validator.iter_errors"
+     ],
+     "extra": [
+      "jsonschema/validators.py:create.Validator._validate_reference"
+     ]
+    },
+    {
+     "target": "jsonschema/exceptions.py:391 by_relevance",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    }
+   ]
+  },
+  "paramiko": {
+   "commit": "23f92003898b060df0e2b8b1d889455264e63a3e",
+   "functions": 982,
+   "tests": 578,
+   "targets": 59,
+   "skipped": 1,
+   "broken_callers": 221,
+   "axiom": {
+    "recall": [
+     0.502,
+     0.364,
+     0.643
+    ],
+    "precision": [
+     0.401,
+     0.311,
+     0.611
+    ]
+   },
+   "axiom_top10": {
+    "recall": [
+     0.376,
+     0.286,
+     0.487
+    ],
+    "precision": [
+     0.601,
+     0.49,
+     0.725
+    ]
+   },
+   "name_match": {
+    "recall": [
+     0.67,
+     0.518,
+     0.797
+    ],
+    "precision": [
+     0.053,
+     0.041,
+     0.069
+    ]
+   },
+   "rows": [
+    {
+     "target": "paramiko/transport.py:1206 Transport.open_sftp_client",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/hostkeys.py:163 HostKeys.lookup.SubDict.__setitem__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/sftp_file.py:484 SFTPFile.readv",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/agent.py:465 AgentKey.get_bits",
+     "broke": 3,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ],
+     "missed": [
+      "paramiko/auth_strategy.py:AuthSource._repr",
+      "paramiko/auth_strategy.py:InMemoryPrivateKey.__repr__"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/file.py:462 BufferedFile._set_mode",
+     "broke": 10,
+     "axiom": [
+      6,
+      7
+     ],
+     "axiom_top10": [
+      6,
+      7
+     ],
+     "name_match": [
+      2,
+      9
+     ],
+     "missed": [
+      "paramiko/sftp_client.py:SFTPClient._convert_status",
+      "paramiko/sftp_client.py:SFTPClient._read_response",
+      "paramiko/sftp_client.py:SFTPClient._request",
+      "paramiko/sftp_client.py:SFTPClient.remove"
+     ],
+     "extra": [
+      "paramiko/channel.py:Channel.makefile_stderr"
+     ]
+    },
+    {
+     "target": "paramiko/pipe.py:48 PosixPipe.close",
+     "broke": 1,
+     "axiom": [
+      1,
+      2
+     ],
+     "axiom_top10": [
+      1,
+      2
+     ],
+     "name_match": [
+      1,
+      17
+     ],
+     "missed": [],
+     "extra": [
+      "paramiko/channel.py:Channel.__del__"
+     ]
+    },
+    {
+     "target": "paramiko/transport.py:617 Transport.preferred_keys",
+     "broke": 4,
+     "axiom": [
+      1,
+      4
+     ],
+     "axiom_top10": [
+      1,
+      4
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "paramiko/client.py:SSHClient.connect",
+      "paramiko/transport.py:Transport.connect",
+      "paramiko/transport.py:Transport.start_client"
+     ],
+     "extra": [
+      "paramiko/transport.py:Transport._negotiate_keys",
+      "paramiko/transport.py:Transport._parse_kex_init",
+      "paramiko/transport.py:Transport.run"
+     ]
+    },
+    {
+     "target": "paramiko/channel.py:362 Channel.exit_status_ready",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/hostkeys.py:319 HostKeyEntry.__init__",
+     "broke": 7,
+     "axiom": [
+      5,
+      6
+     ],
+     "axiom_top10": [
+      4,
+      4
+     ],
+     "name_match": [
+      0,
+      4
+     ],
+     "missed": [
+      "paramiko/client.py:AutoAddPolicy.missing_host_key",
+      "paramiko/client.py:SSHClient.connect"
+     ],
+     "extra": [
+      "paramiko/client.py:SSHClient.__init__"
+     ]
+    },
+    {
+     "target": "paramiko/sftp_file.py:567 SFTPFile._async_response",
+     "broke": 13,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      13,
+      154
+     ],
+     "missed": [
+      "paramiko/file.py:BufferedFile.read",
+      "paramiko/sftp_client.py:SFTPClient._read_response",
+      "paramiko/sftp_client.py:SFTPClient._request",
+      "paramiko/sftp_client.py:SFTPClient._transfer_with_callback",
+      "paramiko/sftp_client.py:SFTPClient.get",
+      "paramiko/sftp_client.py:SFTPClient.getfo",
+      "paramiko/sftp_client.py:SFTPClient.remove",
+      "paramiko/sftp_file.py:SFTPFile._close",
+      "paramiko/sftp_file.py:SFTPFile._read",
+      "paramiko/sftp_file.py:SFTPFile._read_prefetch",
+      "paramiko/sftp_file.py:SFTPFile.close",
+      "paramiko/sftp_file.py:SFTPFile.readv",
+      "paramiko/util.py:ClosingContextManager.__exit__"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/sftp_file.py:288 SFTPFile.chmod",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      136
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/file.py:502 BufferedFile._write_all",
+     "broke": 10,
+     "axiom": [
+      8,
+      11
+     ],
+     "axiom_top10": [
+      6,
+      9
+     ],
+     "name_match": [
+      10,
+      163
+     ],
+     "missed": [
+      "paramiko/sftp_client.py:SFTPClient._transfer_with_callback",
+      "paramiko/sftp_client.py:SFTPClient.putfo"
+     ],
+     "extra": [
+      "paramiko/channel.py:ChannelStdinFile.close",
+      "paramiko/sftp_file.py:SFTPFile.readv",
+      "paramiko/sftp_file.py:SFTPFile.seek"
+     ]
+    },
+    {
+     "target": "paramiko/sftp_client.py:528 SFTPClient.chmod",
+     "broke": 4,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      4,
+      139
+     ],
+     "missed": [
+      "paramiko/sftp_client.py:SFTPClient._convert_status",
+      "paramiko/sftp_client.py:SFTPClient._read_response",
+      "paramiko/sftp_client.py:SFTPClient._request",
+      "paramiko/sftp_client.py:SFTPClient.remove"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/transport.py:3252 SecurityOptions.compression",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/sftp_client.py:729 SFTPClient.put",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      23
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/hostkeys.py:192 HostKeys._hostname_matches",
+     "broke": 6,
+     "axiom": [
+      5,
+      7
+     ],
+     "axiom_top10": [
+      5,
+      6
+     ],
+     "name_match": [
+      6,
+      33
+     ],
+     "missed": [
+      "paramiko/client.py:SSHClient.connect"
+     ],
+     "extra": [
+      "paramiko/client.py:SSHClient.__init__",
+      "paramiko/hostkeys.py:HostKeys.values"
+     ]
+    },
+    {
+     "target": "paramiko/config.py:505 SSHConfig._get_hosts",
+     "broke": 3,
+     "axiom": [
+      3,
+      4
+     ],
+     "axiom_top10": [
+      3,
+      4
+     ],
+     "name_match": [
+      3,
+      14
+     ],
+     "missed": [],
+     "extra": [
+      "paramiko/config.py:SSHConfig.from_text"
+     ]
+    },
+    {
+     "target": "paramiko/compress.py:27 ZlibCompressor.__init__",
+     "broke": 6,
+     "axiom": [
+      1,
+      5
+     ],
+     "axiom_top10": [
+      1,
+      5
+     ],
+     "name_match": [
+      0,
+      2
+     ],
+     "missed": [
+      "paramiko/kex_curve25519.py:KexCurve25519._parse_kexecdh_init",
+      "paramiko/kex_curve25519.py:KexCurve25519._parse_kexecdh_reply",
+      "paramiko/kex_curve25519.py:KexCurve25519.parse_next",
+      "paramiko/transport.py:Transport.connect",
+      "paramiko/transport.py:Transport.start_client"
+     ],
+     "extra": [
+      "paramiko/transport.py:Transport._activate_inbound",
+      "paramiko/transport.py:Transport._auth_trigger",
+      "paramiko/transport.py:Transport._parse_newkeys",
+      "paramiko/transport.py:Transport.run"
+     ]
+    },
+    {
+     "target": "paramiko/channel.py:683 Channel.recv",
+     "broke": 10,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      10,
+      225
+     ],
+     "missed": [
+      "paramiko/channel.py:ChannelFile._read",
+      "paramiko/file.py:BufferedFile.read",
+      "paramiko/file.py:BufferedFile.readline",
+      "paramiko/sftp.py:BaseSFTP._read_all",
+      "paramiko/sftp.py:BaseSFTP._read_packet",
+      "paramiko/sftp.py:BaseSFTP._send_server_version",
+      "paramiko/sftp.py:BaseSFTP._send_version",
+      "paramiko/sftp_client.py:SFTPClient.__init__",
+      "paramiko/sftp_client.py:SFTPClient.from_transport",
+      "paramiko/sftp_server.py:SFTPServer.start_subsystem"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/message.py:252 Message.add_int64",
+     "broke": 10,
+     "axiom": [
+      5,
+      24
+     ],
+     "axiom_top10": [
+      3,
+      8
+     ],
+     "name_match": [
+      10,
+      169
+     ],
+     "missed": [
+      "paramiko/file.py:BufferedFile._write_all",
+      "paramiko/file.py:BufferedFile.write",
+      "paramiko/sftp_attr.py:SFTPAttributes._pack",
+      "paramiko/sftp_client.py:SFTPClient._transfer_with_callback",
+      "paramiko/sftp_file.py:SFTPFile._write"
+     ],
+     "extra": [
+      "paramiko/server.py:SubsystemHandler._run",
+      "paramiko/sftp_client.py:SFTPClient._request",
+      "paramiko/sftp_client.py:SFTPClient.chdir",
+      "paramiko/sftp_client.py:SFTPClient.chmod",
+      "paramiko/sftp_client.py:SFTPClient.listdir",
+      "paramiko/sftp_client.py:SFTPClient.listdir_attr",
+      "paramiko/sftp_client.py:SFTPClient.mkdir",
+      "paramiko/sftp_client.py:SFTPClient.normalize",
+      "paramiko/sftp_client.py:SFTPClient.open",
+      "paramiko/sftp_client.py:SFTPClient.remove",
+      "paramiko/sftp_client.py:SFTPClient.rmdir",
+      "paramiko/sftp_client.py:SFTPClient.stat",
+      "paramiko/sftp_client.py:SFTPClient.truncate",
+      "paramiko/sftp_client.py:SFTPClient.utime",
+      "paramiko/sftp_server.py:SFTPServer._open_folder",
+      "paramiko/sftp_server.py:SFTPServer._read_folder",
+      "paramiko/sftp_server.py:SFTPServer._send_handle_response",
+      "paramiko/sftp_server.py:SFTPServer._send_status",
+      "paramiko/sftp_server.py:SFTPServer.start_subsystem"
+     ]
+    },
+    {
+     "target": "paramiko/transport.py:1043 Transport.open_channel",
+     "broke": 3,
+     "axiom": [
+      2,
+      3
+     ],
+     "axiom_top10": [
+      2,
+      3
+     ],
+     "name_match": [
+      3,
+      48
+     ],
+     "missed": [
+      "paramiko/sftp_client.py:SFTPClient.from_transport"
+     ],
+     "extra": [
+      "paramiko/transport.py:Transport.open_x11_channel"
+     ]
+    },
+    {
+     "target": "paramiko/auth_strategy.py:24 AuthSource.__init__",
+     "broke": 2,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      2,
+      3
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/sftp_client.py:618 SFTPClient.normalize",
+     "broke": 5,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ],
+     "missed": [
+      "paramiko/sftp_client.py:SFTPClient._convert_status",
+      "paramiko/sftp_client.py:SFTPClient._read_response",
+      "paramiko/sftp_client.py:SFTPClient._request",
+      "paramiko/sftp_client.py:SFTPClient.remove"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/ecdsakey.py:246 ECDSAKey.write_private_key_file",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/pkey.py:882 PublicBlob.__init__",
+     "broke": 7,
+     "axiom": [
+      2,
+      3
+     ],
+     "axiom_top10": [
+      2,
+      3
+     ],
+     "name_match": [
+      0,
+      3
+     ],
+     "missed": [
+      "paramiko/client.py:SSHClient._auth",
+      "paramiko/client.py:SSHClient._key_from_filepath",
+      "paramiko/client.py:SSHClient.connect",
+      "paramiko/pkey.py:PKey.from_path",
+      "paramiko/pkey.py:PKey.load_certificate"
+     ],
+     "extra": [
+      "paramiko/pkey.py:PublicBlob.from_message"
+     ]
+    },
+    {
+     "target": "paramiko/sftp_server.py:136 SFTPServer.start_subsystem",
+     "broke": 0,
+     "axiom": [
+      0,
+      1
+     ],
+     "axiom_top10": [
+      0,
+      1
+     ],
+     "name_match": [
+      0,
+      1
+     ],
+     "missed": [],
+     "extra": [
+      "paramiko/server.py:SubsystemHandler._run"
+     ]
+    },
+    {
+     "target": "paramiko/common.py:40 byte_ord",
+     "broke": 22,
+     "axiom": [
+      21,
+      84
+     ],
+     "axiom_top10": [
+      4,
+      7
+     ],
+     "name_match": [
+      19,
+      214
+     ],
+     "missed": [
+      "paramiko/transport.py:Transport.start_client"
+     ],
+     "extra": [
+      "paramiko/ber.py:BER.decode_sequence",
+      "paramiko/client.py:SSHClient.__init__",
+      "paramiko/client.py:SSHClient._auth",
+      "paramiko/client.py:SSHClient.exec_command",
+      "paramiko/dsskey.py:DSSKey.asbytes",
+      "paramiko/dsskey.py:DSSKey.sign_ssh_data",
+      "paramiko/dsskey.py:DSSKey.verify_ssh_sig",
+      "paramiko/ecdsakey.py:ECDSAKey.__init__",
+      "paramiko/ecdsakey.py:ECDSAKey._decode_key",
+      "paramiko/ecdsakey.py:ECDSAKey._from_private_key_file",
+      "paramiko/ecdsakey.py:ECDSAKey._sigdecode",
+      "paramiko/ecdsakey.py:ECDSAKey._sigencode",
+      "paramiko/ecdsakey.py:ECDSAKey.asbytes",
+      "paramiko/ecdsakey.py:ECDSAKey.sign_ssh_data",
+      "paramiko/ecdsakey.py:ECDSAKey.verify_ssh_sig",
+      "paramiko/hostkeys.py:HostKeys.__getitem__",
+      "paramiko/hostkeys.py:HostKeys.__init__",
+      "paramiko/hostkeys.py:HostKeys._hostname_matches",
+      "paramiko/hostkeys.py:HostKeys.lookup",
+      "paramiko/kex_curve25519.py:KexCurve25519._parse_kexecdh_reply"
+     ]
+    },
+    {
+     "target": "paramiko/auth_strategy.py:225 AuthFailure.__init__",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      0,
+      1
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/agent.py:455 AgentKey.log",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      14
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/transport.py:3225 SecurityOptions.digests",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/transport.py:1524 Transport.get_username",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/packet.py:152 Packetizer.set_outbound_cipher",
+     "broke": 7,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      5,
+      45
+     ],
+     "missed": [
+      "paramiko/client.py:SSHClient.connect",
+      "paramiko/kex_curve25519.py:KexCurve25519._parse_kexecdh_init",
+      "paramiko/kex_curve25519.py:KexCurve25519._parse_kexecdh_reply",
+      "paramiko/kex_curve25519.py:KexCurve25519.parse_next",
+      "paramiko/transport.py:Transport.connect",
+      "paramiko/transport.py:Transport.start_client"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/ecdsakey.py:286 ECDSAKey._from_private_key",
+     "broke": 2,
+     "axiom": [
+      2,
+      4
+     ],
+     "axiom_top10": [
+      2,
+      4
+     ],
+     "name_match": [
+      1,
+      1
+     ],
+     "missed": [],
+     "extra": [
+      "paramiko/pkey.py:PKey.from_path",
+      "paramiko/pkey.py:PKey.from_private_key_file"
+     ]
+    },
+    {
+     "target": "paramiko/channel.py:1209 Channel._log",
+     "broke": 5,
+     "axiom": [
+      4,
+      31
+     ],
+     "axiom_top10": [
+      1,
+      10
+     ],
+     "name_match": [
+      5,
+      233
+     ],
+     "missed": [
+      "paramiko/sftp_client.py:SFTPClient.from_transport"
+     ],
+     "extra": [
+      "paramiko/channel.py:Channel.__del__",
+      "paramiko/channel.py:Channel._check_add_window",
+      "paramiko/channel.py:Channel._close_internal",
+      "paramiko/channel.py:Channel._feed_extended",
+      "paramiko/channel.py:Channel._handle_close",
+      "paramiko/channel.py:Channel._handle_eof",
+      "paramiko/channel.py:Channel._handle_request",
+      "paramiko/channel.py:Channel._request_success",
+      "paramiko/channel.py:Channel._send",
+      "paramiko/channel.py:Channel._send_eof",
+      "paramiko/channel.py:Channel._set_remote_channel",
+      "paramiko/channel.py:Channel._wait_for_send_window",
+      "paramiko/channel.py:Channel._window_adjust",
+      "paramiko/channel.py:Channel.close",
+      "paramiko/channel.py:Channel.recv",
+      "paramiko/channel.py:Channel.recv_stderr",
+      "paramiko/channel.py:Channel.send",
+      "paramiko/channel.py:Channel.send_stderr",
+      "paramiko/channel.py:Channel.shutdown",
+      "paramiko/channel.py:Channel.shutdown_read"
+     ]
+    },
+    {
+     "target": "paramiko/sftp_file.py:78 SFTPFile.close",
+     "broke": 5,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      20
+     ],
+     "missed": [
+      "paramiko/sftp_client.py:SFTPClient._convert_status",
+      "paramiko/sftp_client.py:SFTPClient._read_response",
+      "paramiko/sftp_client.py:SFTPClient._request",
+      "paramiko/sftp_client.py:SFTPClient.remove"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/util.py:93 format_binary",
+     "broke": 2,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      2,
+      10
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/sftp_client.py:640 SFTPClient.chdir",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/config.py:514 SSHConfig._get_matches",
+     "broke": 3,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      3,
+      11
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/client.py:520 SSHClient.exec_command",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/sftp_attr.py:171 SFTPAttributes.__str__",
+     "broke": 5,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      20
+     ],
+     "missed": [
+      "paramiko/message.py:Message.add_string",
+      "paramiko/sftp_server.py:SFTPServer._process",
+      "paramiko/sftp_server.py:SFTPServer._read_folder",
+      "paramiko/util.py:asbytes"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/channel.py:1294 Channel._wait_for_send_window",
+     "broke": 7,
+     "axiom": [
+      2,
+      3
+     ],
+     "axiom_top10": [
+      2,
+      3
+     ],
+     "name_match": [
+      7,
+      207
+     ],
+     "missed": [
+      "paramiko/sftp.py:BaseSFTP._send_packet",
+      "paramiko/sftp.py:BaseSFTP._send_version",
+      "paramiko/sftp.py:BaseSFTP._write_all",
+      "paramiko/sftp_client.py:SFTPClient.__init__",
+      "paramiko/sftp_client.py:SFTPClient.from_transport"
+     ],
+     "extra": [
+      "paramiko/channel.py:Channel.send_stderr"
+     ]
+    },
+    {
+     "target": "paramiko/transport.py:609 Transport.preferred_ciphers",
+     "broke": 4,
+     "axiom": [
+      1,
+      4
+     ],
+     "axiom_top10": [
+      1,
+      4
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [
+      "paramiko/client.py:SSHClient.connect",
+      "paramiko/transport.py:Transport.connect",
+      "paramiko/transport.py:Transport.start_client"
+     ],
+     "extra": [
+      "paramiko/transport.py:Transport._negotiate_keys",
+      "paramiko/transport.py:Transport._parse_kex_init",
+      "paramiko/transport.py:Transport.run"
+     ]
+    },
+    {
+     "target": "paramiko/transport.py:3248 SecurityOptions.kex",
+     "broke": 1,
+     "axiom": [
+      1,
+      3
+     ],
+     "axiom_top10": [
+      1,
+      3
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": [
+      "paramiko/transport.py:Transport._negotiate_keys",
+      "paramiko/transport.py:Transport.run"
+     ]
+    },
+    {
+     "target": "paramiko/packet.py:226 Packetizer.close",
+     "broke": 4,
+     "axiom": [
+      4,
+      4
+     ],
+     "axiom_top10": [
+      4,
+      4
+     ],
+     "name_match": [
+      4,
+      23
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/sftp_server.py:266 SFTPServer._open_folder",
+     "broke": 1,
+     "axiom": [
+      1,
+      3
+     ],
+     "axiom_top10": [
+      1,
+      3
+     ],
+     "name_match": [
+      1,
+      3
+     ],
+     "missed": [],
+     "extra": [
+      "paramiko/server.py:SubsystemHandler._run",
+      "paramiko/sftp_server.py:SFTPServer.start_subsystem"
+     ]
+    },
+    {
+     "target": "paramiko/kex_group1.py:55 KexGroup1.start_kex",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/config.py:249 SSHConfig._lookup",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      2
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/transport.py:2791 Transport._activate_outbound",
+     "broke": 5,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      3,
+      46
+     ],
+     "missed": [
+      "paramiko/kex_curve25519.py:KexCurve25519._parse_kexecdh_init",
+      "paramiko/kex_curve25519.py:KexCurve25519._parse_kexecdh_reply",
+      "paramiko/kex_curve25519.py:KexCurve25519.parse_next",
+      "paramiko/transport.py:Transport.connect",
+      "paramiko/transport.py:Transport.start_client"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/channel.py:203 Channel.invoke_shell",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/hostkeys.py:47 HostKeys.__init__",
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      0,
+      3
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/sftp_attr.py:49 SFTPAttributes.__init__",
+     "broke": 7,
+     "axiom": [
+      3,
+      16
+     ],
+     "axiom_top10": [
+      2,
+      5
+     ],
+     "name_match": [
+      0,
+      6
+     ],
+     "missed": [
+      "paramiko/sftp_client.py:SFTPClient._convert_status",
+      "paramiko/sftp_client.py:SFTPClient._read_response",
+      "paramiko/sftp_client.py:SFTPClient._request",
+      "paramiko/sftp_client.py:SFTPClient.remove"
+     ],
+     "extra": [
+      "paramiko/file.py:BufferedFile._set_mode",
+      "paramiko/server.py:SubsystemHandler._run",
+      "paramiko/sftp_attr.py:SFTPAttributes._from_msg",
+      "paramiko/sftp_attr.py:SFTPAttributes.from_stat",
+      "paramiko/sftp_client.py:SFTPClient.chdir",
+      "paramiko/sftp_client.py:SFTPClient.stat",
+      "paramiko/sftp_file.py:SFTPFile.__init__",
+      "paramiko/sftp_file.py:SFTPFile.prefetch",
+      "paramiko/sftp_file.py:SFTPFile.readv",
+      "paramiko/sftp_file.py:SFTPFile.seek",
+      "paramiko/sftp_file.py:SFTPFile.stat",
+      "paramiko/sftp_server.py:SFTPServer._process",
+      "paramiko/sftp_server.py:SFTPServer.start_subsystem"
+     ]
+    },
+    {
+     "target": "paramiko/packet.py:676 Packetizer._build_packet",
+     "broke": 6,
+     "axiom": [
+      5,
+      19
+     ],
+     "axiom_top10": [
+      3,
+      10
+     ],
+     "name_match": [
+      5,
+      205
+     ],
+     "missed": [
+      "paramiko/transport.py:Transport.start_client"
+     ],
+     "extra": [
+      "paramiko/client.py:SSHClient._auth",
+      "paramiko/transport.py:ServiceRequestingTransport.auth_password",
+      "paramiko/transport.py:ServiceRequestingTransport.ensure_session",
+      "paramiko/transport.py:Transport._activate_outbound",
+      "paramiko/transport.py:Transport._negotiate_keys",
+      "paramiko/transport.py:Transport._parse_channel_open",
+      "paramiko/transport.py:Transport._parse_global_request",
+      "paramiko/transport.py:Transport._send_user_message",
+      "paramiko/transport.py:Transport.auth_password",
+      "paramiko/transport.py:Transport.global_request",
+      "paramiko/transport.py:Transport.open_channel",
+      "paramiko/transport.py:Transport.open_session",
+      "paramiko/transport.py:Transport.request_port_forward",
+      "paramiko/transport.py:Transport.run"
+     ]
+    },
+    {
+     "target": "paramiko/transport.py:3230 SecurityOptions.digests",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/sftp_server.py:224",
+     "skipped": "timeout"
+    },
+    {
+     "target": "paramiko/hostkeys.py:149 HostKeys.lookup.SubDict.__delitem__",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/transport.py:1031 Transport.open_forwarded_tcpip_channel",
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ],
+     "missed": [],
+     "extra": []
+    },
+    {
+     "target": "paramiko/buffered_pipe.py:116 BufferedPipe.read",
+     "broke": 11,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      11,
+      224
+     ],
+     "missed": [
+      "paramiko/channel.py:ChannelFile._read",
+      "paramiko/file.py:BufferedFile.readline",
+      "paramiko/sftp.py:BaseSFTP._read_all",
+      "paramiko/sftp.py:BaseSFTP._read_packet",
+      "paramiko/sftp.py:BaseSFTP._send_server_version",
+      "paramiko/sftp.py:BaseSFTP._send_version",
+      "paramiko/sftp_client.py:SFTPClient.__init__",
+      "paramiko/sftp_client.py:SFTPClient.from_transport",
+      "paramiko/sftp_server.py:SFTPServer.start_subsystem"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/hostkeys.py:59 HostKeys.add",
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      2,
+      176
+     ],
+     "missed": [
+      "paramiko/client.py:AutoAddPolicy.missing_host_key",
+      "paramiko/client.py:SSHClient.connect"
+     ],
+     "extra": []
+    },
+    {
+     "target": "paramiko/ed25519key.py:194 Ed25519Key.can_sign",
+     "broke": 9,
+     "axiom": [
+      5,
+      6
+     ],
+     "axiom_top10": [
+      5,
+      6
+     ],
+     "name_match": [
+      7,
+      162
+     ],
+     "missed": [
+      "paramiko/client.py:SSHClient._auth",
+      "paramiko/client.py:SSHClient._key_from_filepath",
+      "paramiko/client.py:SSHClient.connect",
+      "paramiko/pkey.py:PKey.fingerprint"
+     ],
+     "extra": [
+      "paramiko/pkey.py:PKey.__hash__"
+     ]
+    },
+    {
+     "target": "paramiko/packet.py:81 Packetizer.__init__",
+     "broke": 3,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      2,
+      9
+     ],
+     "missed": [],
+     "extra": []
+    }
+   ]
   }
  },
  "pooled": {
-  "targets": 180,
-  "skipped": 0,
-  "broken_callers": 1421,
+  "targets": 239,
+  "skipped": 1,
+  "broken_callers": 1193,
   "axiom": {
    "recall": [
-    0.512,
-    0.428,
-    0.589
+    0.404,
+    0.339,
+    0.469
    ],
    "precision": [
-    0.618,
-    0.564,
-    0.681
+    0.572,
+    0.484,
+    0.696
    ]
   },
   "axiom_top10": {
    "recall": [
-    0.28,
-    0.237,
-    0.334
+    0.304,
+    0.254,
+    0.357
    ],
    "precision": [
-    0.809,
-    0.762,
-    0.854
+    0.764,
+    0.707,
+    0.823
    ]
   },
   "name_match": {
    "recall": [
-    0.493,
-    0.406,
-    0.582
+    0.496,
+    0.419,
+    0.577
    ],
    "precision": [
-    0.1,
-    0.081,
-    0.128
+    0.069,
+    0.059,
+    0.083
    ]
   }
  },
  "before": {
-  "axiom_commit": "80c1703",
+  "axiom_commit": "f362d04",
   "repos": {
-   "rich": {
-    "broken_callers": 657,
-    "axiom": {
-     "recall": [
-      0.531,
-      0.389,
-      0.657
-     ],
-     "precision": [
-      0.594,
-      0.527,
-      0.667
-     ]
-    }
-   },
    "networkx": {
     "broken_callers": 318,
     "axiom": {
      "recall": [
-      0.358,
-      0.251,
-      0.483
+      0.362,
+      0.254,
+      0.485
      ],
      "precision": [
-      0.803,
-      0.721,
-      0.883
+      0.804,
+      0.724,
+      0.885
      ]
     }
    },
@@ -4735,28 +5750,58 @@
     "broken_callers": 446,
     "axiom": {
      "recall": [
-      0.464,
-      0.345,
-      0.583
+      0.498,
+      0.379,
+      0.611
      ],
      "precision": [
-      0.635,
-      0.519,
-      0.819
+      0.649,
+      0.525,
+      0.828
+     ]
+    }
+   },
+   "jsonschema": {
+    "broken_callers": 208,
+    "axiom": {
+     "recall": [
+      0.13,
+      0.062,
+      0.212
+     ],
+     "precision": [
+      0.818,
+      0.684,
+      1.0
+     ]
+    }
+   },
+   "paramiko": {
+    "broken_callers": 221,
+    "axiom": {
+     "recall": [
+      0.502,
+      0.364,
+      0.643
+     ],
+     "precision": [
+      0.401,
+      0.311,
+      0.611
      ]
     }
    }
   },
   "pooled": {
    "recall": [
-    0.471,
-    0.392,
-    0.551
+    0.398,
+    0.334,
+    0.461
    ],
    "precision": [
-    0.634,
-    0.576,
-    0.701
+    0.597,
+    0.506,
+    0.724
    ]
   }
  }

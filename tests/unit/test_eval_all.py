@@ -352,8 +352,9 @@ def test_a_refreshed_call_graph_result_feeds_the_table(monkeypatch: pytest.Monke
 
 def test_the_blast_row_is_the_pooled_held_out_result() -> None:
     one = {"recall": [0.4, 0.3, 0.5], "precision": [0.6, 0.5, 0.7]}
-    data = {"pooled": {"broken_callers": 100, "axiom": one, "name_match": one}}
-    found = eval_all.blast_rows(data)
+    pooled = {"broken_callers": 100, "axiom": one, "name_match": one}
+    found = eval_all.blast_rows({"repos": {"aa": {}, "bb": {}}, "pooled": pooled})
+    assert all(r["note"].startswith("aa, bb with") for r in found)
     assert [(r["value"], r["target"], r["n"]) for r in found] == [
         (0.4, 0.85, 100),
         (0.6, 0.85, 100),

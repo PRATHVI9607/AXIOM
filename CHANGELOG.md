@@ -1,107 +1,44 @@
 # Changelog
 
-## Unreleased
-- **Call graph:** Python receiver types are inferred, so far more calls are linked. Links are cached
-  per function and re-resolved only when something they looked up changes. Accepted cost on Django
-  (one CPU, user-space instructions): a cold run +27% without the cache and +38% when it fills it;
-  warm runs and runs after an edit stay within +3%.
-- **Removed: the experimental GNN.** On 110 held-out repos of real fix commits it scored ROC-AUC
-  0.673 against 0.706 for the rule score and 0.717 for logistic regression on the same features, so
-  it did not earn its code or its torch dependency. Gone: `axiom/ml`, `scripts/train_gnn.py`, the
-  `ml` extra, `gnn_risk` in the API and dashboard. `AXIOM_GNN_WEIGHTS` is ignored with a warning.
-  Numbers and limits: `eval/cve/README.md`. `scripts/build_cve_dataset.py` stays.
-- **Fix (dashboard):** a checkbox whose state lives in the URL (for example "Include tests") no longer snaps back for a
-  frame after a click.
-- **Fixed:** `axiom serve` dropped every INFO log line and ignored `AXIOM_LOG_LEVEL` (a lowercase value crashed
-  `--reload`). `/impact` no longer keeps a parser and a compiled query per request thread.
-- **Fixed:** server analysis of larger projects dropped files at random ("the parser is already in use"); each parse
-  thread now has its own tree-sitter parser. Re-run a workspace analysis after upgrading.
-- **API:** `limit`/`offset`/`q`/`sort`/`order` on the insight lists (`X-Total-Count` header, `total` for dead code),
-  new `GET /graph/{id}/functions`, `/files` and `/subgraph`, `refs_limit` on function detail. Defaults are unchanged.
-- **Dashboard:** server-paged tables, neighbourhood graph with click to expand, deep links, breadcrumbs, keyboard
-  shortcuts (`?`), code-split pages fetched on nav hover. See `dashboard/PERF.md`.
-- **Insights:** computed once per graph version and prepared right after an analysis; all tabs and the summary share
-  the results. New `GET /graph/{id}/overview` serves the overview page in one request.
+## 3.0.0 — unreleased
 
-- **Fewer false positives:** `innerHTML`/`document.write` with only literal text is no longer
-  reported. Corpus precision 0.85 -> 0.96, recall 1.00 (`eval/PRECISION.md`).
-- **Test selection from coverage:** `axiom impact` and the impact endpoint add tests from
-  `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`
-  (needs the `coverage` extra).
+Items marked **BREAKING** need action or change behaviour you may depend on.
+
+### Security
+- **BREAKING. Property-check sandbox escape (affects 2.1.3).** With property checks enabled
+  (`AXIOM_PROPERTY_CHECKS=1`) on a system without Landlock, code from an analysed repository could
+  escape the check's sandbox and run. The check now closes the known escapes and runs only under
+  Linux Landlock ABI 6; elsewhere it is skipped. **Upgrade.** If you cannot, turn property checks
+  off.
+- **BREAKING. `property_check` values changed:** `passed`, `failed: <why>` or `skipped: <why>`
+  instead of the bare `failed` / `skipped`. A patch must still pass each input to the sink it
+  reached before, and a SQL fix must keep the same statement.
+- **Security:** API reads of tenant project files (analysis, patch generate, insights) are confined to the project
+  root, so a symlink swapped in after the path check is refused. Patch generate returns 413 for files over 1.5 MB.
+  Hardlinks are not covered: keep `fs.protected_hardlinks=1` on multi-user hosts.
+- **Security:** `POST /insights/{id}/impact` with `base` runs in a Linux Landlock sandbox; a
+  multi-user server without Landlock answers 501 (the extension then asks without `base`).
+- **Security:** with auth on, `POST /projects` returns 409 when `root_path` equals, is inside or
+  contains a root registered by another user. `AXIOM_ALLOWED_ROOTS` accepts `{user}`
+  (for example `/srv/repos/{user}`, `{user}` = user id) to confine each user to their own subtree.
+  Project roots are re-checked against the allowed roots on every access (403; delete still works).
+- **BREAKING. Tracer security (breaking):** the token is no longer sent over the socket; API and tracer prove
+  it to each other with an HMAC challenge-response, so restart both after upgrading.
+  `AXIOM_EBPF_TOKEN`, `AXIOM_EBPF_TRACER_HOST` and `AXIOM_EBPF_TRACER_PORT` are now read only from
+  the process environment, never from `.env`. Each connection has a 2 s deadline (at most 64 at
+  once; a new one evicts the oldest unauthenticated one), so a slow client cannot hold up the API or `--stop`.
+
+### Added
+- **Detection:** more sink and source models, taken from real CVE misses (recall is still low:
+  README, "Measured accuracy").
 - **Code search:** `GET /api/v1/search/{project_id}?q=&k=`, `axiom search "<words>" [--path .] [-k 10]` (no server
   needed), a search box in the dashboard header (every page) and `AXIOM: Search Code` in VS Code. Without an embedding model the
   ranking is BM25 over names, paths and source and the answer says so (`semantic: false`). With a remote embedding provider your query
   With a model, BM25 also reorders the hits below the best one (`eval/embed/README.md`); no reranker is shipped.
   text is sent to it; project source still is not.
-- **Embedding model:** the default is now `qwen3-embedding:0.6b` (was `nomic-embed-text`). Run
-  `ollama pull qwen3-embedding:0.6b` (640 MB), or set `AXIOM_OLLAMA_MODEL=nomic-embed-text` to keep the old one.
-  Docstring-to-function MRR@10 rose from 0.48 to 0.68 at about 1.5x the embedding time (`eval/embed/README.md`).
-- **Embedding cache:** vectors are cached in `$XDG_CACHE_HOME/axiom/embed` (or `$AXIOM_CACHE_DIR/embed`), shared by
-  the server and `axiom search`, capped at 200 MB. A model that is not pulled is named in the log, the search
-  response (`hint`), the CLI and the dashboard.
-- **Fix:** a model that is not pulled no longer makes the client treat Ollama as pre-0.3.4 for the rest of the process.
-- **Background indexing:** after a model switch the graph and health are published first; missing vectors are filled
-  in afterwards without holding the project lock.
-- **Removed: `SEMANTICALLY_SIMILAR` edges** and `AXIOM_SEMANTIC_EDGES` (now ignored). Against near-clone pairs they
-  reached precision 0.17 (recall 0.22) with the default model on source text and 0.12 on descriptors, and no cut-off
-  got to 0.9: embeddings do not separate near-copies from merely related code. Stored graphs still load; the edges
-  are dropped.
-- **API change:** `GET /graph/{id}/function/{fn}/similar` now returns `{semantic, results}` instead of a bare list.
-  The dashboard panel is called "Related functions", shows rank order instead of a percentage, and says
-  "matches words only" when there is no embedding model.
-- A vector stored late by another process or replica is now detected by its content hash and redone.
-- **Upgrade note (embeddings):** vector collections are now named by provider, model and document prefix, so vectors of
-  two models are never compared, and nomic-embed-text, qwen3-embedding and embeddinggemma now get their documented
-  query/document prefixes. Vectors stored by earlier versions are not read: **re-run the workspace analysis once per
-  project** after upgrading or after changing `AXIOM_OLLAMA_MODEL`. It embeds every function the current space lacks,
-  including unchanged files (this also refills the in-memory store after a restart). Old collections stay on disk until
-  the project is deleted.
-- **Security:** API reads of tenant project files (analysis, patch generate, insights) are confined to the project
-  root, so a symlink swapped in after the path check is refused. Patch generate returns 413 for files over 1.5 MB.
-  Hardlinks are not covered: keep `fs.protected_hardlinks=1` on multi-user hosts.
-- **File discovery:** .gitignore and .git/info/exclude are respected (the global `core.excludesFile` is not, so results
-  match across machines); stray nested repositories inside a work tree are skipped, registered submodules are walked
-  with their own rules, and the skipped counts are logged. Discovery has one 60 s git budget.
-- **Git timeout:** every git call made by `axiom check --base` is capped at 60 s; a timeout exits 2 (fails closed).
-
-- **Security:** `POST /insights/{id}/impact` with `base` runs in a Linux Landlock sandbox; a
-  multi-user server without Landlock answers 501 (the extension then asks without `base`).
-- **Upgrade note (remote Chroma):** names derived from string literals (test titles, string keys, routes) are no longer stored in vector metadata. Run one workspace analysis per project after upgrading so existing records are overwritten.
-
-- **`axiom trace`:** starts the eBPF tracer through `sudo` as a separate loopback process, with a
-  0600 token file (`$XDG_DATA_HOME/axiom/ebpf.tok`) that `axiom serve` picks up on its own when
-  `AXIOM_EBPF_TOKEN` is unset. Finds the distro's BCC bindings; `axiom trace --stop` stops it.
-  Every start issues a new token. The worker gains `--token-file`.
-- **Tracer security (breaking):** the token is no longer sent over the socket; API and tracer prove
-  it to each other with an HMAC challenge-response, so restart both after upgrading.
-  `AXIOM_EBPF_TOKEN`, `AXIOM_EBPF_TRACER_HOST` and `AXIOM_EBPF_TRACER_PORT` are now read only from
-  the process environment, never from `.env`. Each connection has a 2 s deadline (at most 64 at
-  once; a new one evicts the oldest unauthenticated one), so a slow client cannot hold up the API or `--stop`.
-- **Runtime data in the dashboard:** `GET /api/v1/graph/{id}/runtime` (opened paths for admins
-  only), a Runtime section in the function panel and a tracer status card in Settings.
-- **Analysis:** files that could not be read or parsed are listed in the job result (`failed_files`), the live messages and a dashboard note. A filesystem without file locks now gets its own startup error. The VS Code extension waits for a failed backend candidate to exit before trying the next.
-- **SQLite is single-process:** the server now refuses to start when another process already serves the same SQLite database (`uvicorn --workers`, gunicorn, a second `axiom serve`), with `WEB_CONCURRENCY` > 1, and the Helm chart rejects `replicaCount` > 1 with a SQLite `databaseUrl`. Use PostgreSQL for more than one process.
-- **GitHub Action:** an incomplete scan (exit 2) fails the job even with `block-on-high-risk: false`. This is intended.
-- **`axiom check`:** (and `insights`, `deadcode`, `impact`) exits 2 and lists the files (text, JSON `failed_files`, SARIF) when any file could not be scanned; BOM files get verified patches; an internal patch-generator failure now raises instead of reading as clean.
-- **VS Code:** Python quick fixes preview an AXIOM patch as a diff and apply it only if verified and the file is unchanged; new command `AXIOM: Fix this function`.
-- **Security:** with auth on, `POST /projects` returns 409 when `root_path` equals, is inside or
-  contains a root registered by another user. `AXIOM_ALLOWED_ROOTS` accepts `{user}`
-  (for example `/srv/repos/{user}`, `{user}` = user id) to confine each user to their own subtree.
-  Project roots are re-checked against the allowed roots on every access (403; delete still works).
-- **Fix:** test impact (`axiom impact`, `/insights/{id}/impact`) sets `run_all` when any changed
-  function has no reaching test, even if a tested function shares its file. Changed constants-only
-  modules now run everything; changed test files select their own tests. Deleted source files,
-  conftest.py and changes to any non-documentation file (config, lockfiles) run everything, as do
-  vanished functions and module-level code that differs from the base revision.
-- **Change:** `POST /insights/{id}/impact` takes `base` (git ref) and then selects like
-  `axiom impact`; without it a changed source file returns `run_all` with a `reason`. The
-  extension sends `HEAD`.
-- **Fix:** test impact treats tool-directive comments as code, runs everything for a module-level
-  change in an imported test file or an oversized old file, and the extension sends untracked
-  files. Git calls time out; borrowed git objects are refused.
-- **Fix:** a disallowed project root closes the WebSocket with 4430 and a message, not 4401.
-- **Speed:** receivers are typed only when a type written for them could produce an edge, and
-  the CLI pauses cyclic garbage collection while it scans files and builds the graph.
+- **Test selection from coverage:** `axiom impact` and the impact endpoint add tests from
+  `pytest --cov-context=test` data recorded with `axiom impact --record-coverage -- <pytest>`
+  (needs the `coverage` extra).
 - **Edge confidence:** every call edge is `exact`, `import` or `guess` (unique method name on an
   unknown receiver, several candidates, or a base class or method chosen only by proximity). Blast
   radius, cycles and hotspots ignore guesses unless `--include-guessed` / `include_guessed`;
@@ -109,6 +46,45 @@
 - **`REF` edges:** a function passed around by name (`run_in_executor(None, fn)`, `key=fn`,
   `arr.map(fn)`, `onClick={fn}`) is followed by blast radius, dead code and test impact.
   `GET /graph/{id}` now returns `CALLS,REF` by default.
+- **`axiom trace`:** starts the eBPF tracer through `sudo` as a separate loopback process, with a
+  0600 token file (`$XDG_DATA_HOME/axiom/ebpf.tok`) that `axiom serve` picks up on its own when
+  `AXIOM_EBPF_TOKEN` is unset. Finds the distro's BCC bindings; `axiom trace --stop` stops it.
+  Every start issues a new token. The worker gains `--token-file`.
+- **Runtime data in the dashboard:** `GET /api/v1/graph/{id}/runtime` (opened paths for admins
+  only), a Runtime section in the function panel and a tracer status card in Settings.
+- **VS Code:** Python quick fixes preview an AXIOM patch as a diff and apply it only if verified and the file is unchanged; new command `AXIOM: Fix this function`.
+- **API:** `limit`/`offset`/`q`/`sort`/`order` on the insight lists (`X-Total-Count` header, `total` for dead code),
+  new `GET /graph/{id}/functions`, `/files` and `/subgraph`, `refs_limit` on function detail. Defaults are unchanged.
+- **Parsing:** `.c` files use the C grammar, with local recovery around macros it cannot parse;
+  overload stubs are skipped; Rust macro calls and JS test callbacks are read.
+- **Measurement:** benchmarks for call graph, test selection, dead code, clones, code search, LLM
+  patches and CVE detection, summarised with 95% intervals in `eval/SUMMARY.md` and the README.
+
+### Changed
+- **BREAKING. Call graph:** Python receiver types are inferred, so far more calls are linked. Links are cached
+  per function and re-resolved only when something they looked up changes. Accepted cost on Django
+  (one CPU, user-space instructions): a cold run +27% without the cache and +38% when it fills it;
+  warm runs and runs after an edit stay within +3%.
+- **BREAKING. Embedding model:** the default is now `qwen3-embedding:0.6b` (was `nomic-embed-text`). Run
+  `ollama pull qwen3-embedding:0.6b` (640 MB), or set `AXIOM_OLLAMA_MODEL=nomic-embed-text` to keep the old one.
+  Docstring-to-function MRR@10 rose from 0.48 to 0.68 at about 1.5x the embedding time (`eval/embed/README.md`).
+- **BREAKING. API change:** `GET /graph/{id}/function/{fn}/similar` now returns `{semantic, results}` instead of a bare list.
+  The dashboard panel is called "Related functions", shows rank order instead of a percentage, and says
+  "matches words only" when there is no embedding model.
+- **BREAKING. Upgrade note (embeddings):** vector collections are now named by provider, model and document prefix, so vectors of
+  two models are never compared, and nomic-embed-text, qwen3-embedding and embeddinggemma now get their documented
+  query/document prefixes. Vectors stored by earlier versions are not read: **re-run the workspace analysis once per
+  project** after upgrading or after changing `AXIOM_OLLAMA_MODEL`. It embeds every function the current space lacks,
+  including unchanged files (this also refills the in-memory store after a restart). Old collections stay on disk until
+  the project is deleted.
+- **BREAKING. Changed numbers:** `fan_in`, `fan_out` and `called_by` now count non-guess CALLS and REF
+  edges, so they differ from earlier snapshots (more callbacks and nested functions, no guessed
+  callers). Risk scores do not use them and are unchanged.
+- **BREAKING. SQLite is single-process:** the server now refuses to start when another process already serves the same SQLite database (`uvicorn --workers`, gunicorn, a second `axiom serve`), with `WEB_CONCURRENCY` > 1, and the Helm chart rejects `replicaCount` > 1 with a SQLite `databaseUrl`. Use PostgreSQL for more than one process.
+- **BREAKING. GitHub Action:** an incomplete scan (exit 2) fails the job even with `block-on-high-risk: false`. This is intended.
+- **BREAKING. `axiom check`:** (and `insights`, `deadcode`, `impact`) exits 2 and lists the files (text, JSON `failed_files`, SARIF) when any file could not be scanned; BOM files get verified patches; an internal patch-generator failure now raises instead of reading as clean.
+- **BREAKING. Unknown `edge_types`** on `GET /graph/{id}` and `/subgraph` now return 422 instead
+  of being ignored.
 - **Anchored imports:** relative imports keep their level (`from ..b import f`, `./x`), tsconfig
   `paths`/`baseUrl`, `go.mod` and the Rust crate root (`crate::`, `super::`, `self::`) decide which
   file is meant; other bare JS specifiers are external. Inherited methods follow C3 method
@@ -119,11 +95,60 @@
   Python/Java imports must match the whole module path; parameters, locals and local imports
   shadow; `mod.py` / `index.py` are ordinary Python modules; `Foo()` / `new Foo()` link to
   `__init__` / `constructor`.
-- **Changed numbers:** `fan_in`, `fan_out` and `called_by` now count non-guess CALLS and REF
-  edges, so they differ from earlier snapshots (more callbacks and nested functions, no guessed
-  callers). Risk scores do not use them and are unchanged.
+- **Change:** `POST /insights/{id}/impact` takes `base` (git ref) and then selects like
+  `axiom impact`; without it a changed source file returns `run_all` with a `reason`. The
+  extension sends `HEAD`.
+- **Upgrade note (remote Chroma):** names derived from string literals (test titles, string keys, routes) are no longer stored in vector metadata. Run one workspace analysis per project after upgrading so existing records are overwritten.
+- **Dashboard:** server-paged tables, neighbourhood graph with click to expand, deep links, breadcrumbs, keyboard
+  shortcuts (`?`), code-split pages fetched on nav hover. See `dashboard/PERF.md`.
+- **Insights:** computed once per graph version and prepared right after an analysis; all tabs and the summary share
+  the results. New `GET /graph/{id}/overview` serves the overview page in one request.
+- **Embedding cache:** vectors are cached in `$XDG_CACHE_HOME/axiom/embed` (or `$AXIOM_CACHE_DIR/embed`), shared by
+  the server and `axiom search`, capped at 200 MB. A model that is not pulled is named in the log, the search
+  response (`hint`), the CLI and the dashboard.
+- **Background indexing:** after a model switch the graph and health are published first; missing vectors are filled
+  in afterwards without holding the project lock.
+- **File discovery:** .gitignore and .git/info/exclude are respected (the global `core.excludesFile` is not, so results
+  match across machines); stray nested repositories inside a work tree are skipped, registered submodules are walked
+  with their own rules, and the skipped counts are logged. Discovery has one 60 s git budget.
+- **Git timeout:** every git call made by `axiom check --base` is capped at 60 s; a timeout exits 2 (fails closed).
+- **Analysis:** files that could not be read or parsed are listed in the job result (`failed_files`), the live messages and a dashboard note. A filesystem without file locks now gets its own startup error. The VS Code extension waits for a failed backend candidate to exit before trying the next.
+- **Speed:** receivers are typed only when a type written for them could produce an edge, and
+  the CLI pauses cyclic garbage collection while it scans files and builds the graph.
 - **Gate:** `scripts/eval_callgraph.py` checks call and reference precision and recall against
   jedi in CI.
+
+### Removed
+- **BREAKING. Removed: the experimental GNN.** On 110 held-out repos of real fix commits it scored ROC-AUC
+  0.673 against 0.706 for the rule score and 0.717 for logistic regression on the same features, so
+  it did not earn its code or its torch dependency. Gone: `axiom/ml`, `scripts/train_gnn.py`, the
+  `ml` extra, `gnn_risk` in the API and dashboard. `AXIOM_GNN_WEIGHTS` is ignored with a warning.
+  Numbers and limits: `eval/cve/README.md`. `scripts/build_cve_dataset.py` stays.
+- **BREAKING. Removed: `SEMANTICALLY_SIMILAR` edges** and `AXIOM_SEMANTIC_EDGES` (now ignored). Against near-clone pairs they
+  reached precision 0.17 (recall 0.22) with the default model on source text and 0.12 on descriptors, and no cut-off
+  got to 0.9: embeddings do not separate near-copies from merely related code. Stored graphs still load; the edges
+  are dropped.
+
+### Fixed
+- **Fix (dashboard):** a checkbox whose state lives in the URL (for example "Include tests") no longer snaps back for a
+  frame after a click.
+- **Fixed:** `axiom serve` dropped every INFO log line and ignored `AXIOM_LOG_LEVEL` (a lowercase value crashed
+  `--reload`). `/impact` no longer keeps a parser and a compiled query per request thread.
+- **Fixed:** server analysis of larger projects dropped files at random ("the parser is already in use"); each parse
+  thread now has its own tree-sitter parser. Re-run a workspace analysis after upgrading.
+- **Fewer false positives:** `innerHTML`/`document.write` with only literal text is no longer
+  reported. Corpus precision 0.85 -> 0.96, recall 1.00 (`eval/PRECISION.md`).
+- **Fix:** a model that is not pulled no longer makes the client treat Ollama as pre-0.3.4 for the rest of the process.
+- A vector stored late by another process or replica is now detected by its content hash and redone.
+- **Fix:** test impact (`axiom impact`, `/insights/{id}/impact`) sets `run_all` when any changed
+  function has no reaching test, even if a tested function shares its file. Changed constants-only
+  modules now run everything; changed test files select their own tests. Deleted source files,
+  conftest.py and changes to any non-documentation file (config, lockfiles) run everything, as do
+  vanished functions and module-level code that differs from the base revision.
+- **Fix:** test impact treats tool-directive comments as code, runs everything for a module-level
+  change in an imported test file or an oversized old file, and the extension sends untracked
+  files. Git calls time out; borrowed git objects are refused.
+- **Fix:** a disallowed project root closes the WebSocket with 4430 and a message, not 4401.
 
 ## 2.1.3 — 2026-12-11
 

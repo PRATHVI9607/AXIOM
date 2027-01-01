@@ -1,6 +1,6 @@
 # AXIOM handoff
 
-**Date:** 2026-12-31 (session paused at user's request, switching accounts). **Version:** 2.1.3
+**Date:** 2026-12-31 (session paused at user's request, switching accounts). **Version:** 3.0.0 (prepared, not tagged)
 released; 2.1.4 in progress on `main` (not tagged). Older session logs are in git history.
 
 ## Session 2026-12-30/31: what was done
@@ -169,7 +169,7 @@ All are off by default, so default output is byte-identical (golden test, eval c
 
 | Switch | What it adds |
 |---|---|
-| `AXIOM_EMBED_PROVIDER=ollama` (default) | Neural embeddings via local Ollama `nomic-embed-text` (`/api/embed` batches). Related functions panel + `GET /graph/{pid}/function/{fid}/similar`. |
+| `AXIOM_EMBED_PROVIDER=ollama` (default) | Neural embeddings via local Ollama `qwen3-embedding:0.6b` (`/api/embed` batches). Code search, Related functions panel + `GET /graph/{pid}/function/{fid}/similar`. |
 | eBPF tracer running (root, loopback, token) | `TOUCHES_SAME_FILE` / `SHARES_SYSCALL_PATTERN` edges from per-process open paths + syscall histograms |
 | `AXIOM_CROSS_FILE_TAINT=true` | One-hop imported helper sinks + `DATA_FLOWS_TO` edges |
 | `AXIOM_LLM_PATCHES=true` | `qwen2.5-coder:7b` via loopback Ollama for findings the templates can't patch; verified only with a passing property check |
@@ -177,7 +177,6 @@ All are off by default, so default output is byte-identical (golden test, eval c
 
 Verified live on this laptop:
 - eBPF tracer as root produced both runtime edge types.
-- nomic embeddings gave sensible similar functions (757 semantic edges on the AXIOM repo).
 - qwen2.5-coder produced patches.
 - Cross-file data flow left the eval corpus and Django unchanged.
 

@@ -1,4 +1,4 @@
-# AXIOM demo guide (v2.1.3)
+# AXIOM demo guide (v3.0.0)
 
 A 10-minute live demo, plus the numbers, honest limits and likely questions.
 
@@ -14,7 +14,7 @@ dashboard together. They use port **8100**, because a local k3s app already hold
 
 ```bash
 cd ~/Desktop/AXIOM
-.venv/bin/axiom version                        # AXIOM 2.1.3
+.venv/bin/axiom version                        # AXIOM 3.0.0
 ls /tmp/claude-1000/corpus                     # demo repos; if missing:
 .venv/bin/python scripts/eval_corpus.py --cache /tmp/claude-1000/corpus   # re-clones them (~2 min)
 axiom-up                                       # API on 127.0.0.1:8100 + dashboard on http://localhost:5173
@@ -60,32 +60,18 @@ Data is matched to functions by process name equal to the file stem, so a script
 | 7:30 | Insights → Dead code, Call cycles (with "cut here"), Hotspots, Duplicates | "Beyond security: what's safe to delete, which cycles to break and where, and which functions are risky because everything depends on them." |
 | 8:30 | VS Code with the extension installed | Inline risk markers, the sidebar risk view and blast radius on the current function. |
 | 9:15 | `axiom check . --base origin/main` / the GitHub Action | "In CI it scans only what the PR changed and fails only on high or critical findings." |
-| 9:45 | Close | "Measured, not claimed: every documented vulnerability found across five vulnerable apps, and zero false alarms on clean popular repos." |
+| 9:45 | Close | "Measured, not claimed: every documented vulnerability found in the five vulnerable apps we tune on, and nothing at the gate on three clean popular repos. On real CVEs we still miss most, and the README says so." |
 
 If the dashboard breaks mid-demo, switch to the CLI. `axiom check`, `axiom insights` and
 `axiom deadcode` tell the whole story without a server.
 
-## Numbers (measured 2026-12-10)
+## Numbers
 
-**Accuracy** (`scripts/eval_corpus.py`): ground truth comes from each app's docs and code, not
-from AXIOM's output.
+**Accuracy:** quote only the "Measured accuracy" table in [README.md](../README.md), which is
+generated from `eval/SUMMARY.md`. The five vulnerable apps are tuning repos, not held out: say so.
+On real CVE functions detection is far lower.
 
-| Repo | Type | Found | Precision | Recall |
-|---|---|---|---|---|
-| DSVW | vulnerable (Python) | 1 finding covering 15 vulns | 1.00 | 1.00 |
-| dvna | vulnerable (Node) | 8 | 1.00 | 1.00 |
-| Vulnerable-Flask-App | vulnerable (Flask) | 8 | 1.00 | 1.00 |
-| PyGoat | vulnerable (Django/Flask labs) | 17 | 0.94 | 1.00 |
-| NodeGoat | vulnerable (Express) | 13 | 0.92 | 1.00 |
-| **All 5 vulnerable apps** | | 47 | **0.96** | **1.00** |
-| click, requests, express | clean, popular | 0 at the gate | | 0 false alarms |
-
-- **Recall 1.00:** AXIOM finds every vulnerability the apps' own docs list.
-- **Precision 0.96:** two reported findings are not labelled (a PyGoat lock file and a NodeGoat Grunt task).
-  Measured 2026-12-31; details and the much lower real-CVE recall are in `eval/PRECISION.md`.
-- **Before this release cycle:** recall was 0.40 and precision 0.33 on the first three apps.
-
-**Speed** (measured 2026-12-10, laptop in *performance* power mode): Django has 2,943 Python
+**Speed** (measured 2026-12-10 on v2.1.3; a cold run is now slower, see CHANGELOG. Laptop in *performance* power mode): Django has 2,943 Python
 files, of which about 940 are scanned by default (tests skipped).
 
 | Run | Time |
@@ -98,12 +84,6 @@ files, of which about 940 are scanned by default (tests skipped).
 
 In *quiet* power mode the CPU is held at 0.9 GHz and every time is about 4× slower. Switch modes
 before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profile`.
-
-**Quality:**
-- 573 backend tests, 91% coverage, lint and mypy clean.
-- 25 browser end-to-end tests on the dashboard, plus 2 against a real running server.
-- 14 extension tests.
-- CI runs on Python 3.11, 3.12 and 3.13 plus Postgres.
 
 ## What makes it different (talking points)
 - **Taint-aware, not grep:** a dangerous call is flagged only when request data actually reaches
@@ -122,6 +102,8 @@ before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profil
 - **"Verified" patch:** it compiles, the pattern is gone, and untouched code is byte-identical. It
   does not prove behaviour is unchanged: `eval` becomes `literal_eval`, `md5` becomes `sha256`
   (stored digests change), and `yaml.load` becomes `safe_load`. Verified patches are Python only.
+- **Real CVEs:** most vulnerable functions from published advisories are not flagged (README,
+  "Measured accuracy").
 - **Known misses:** injection stored in a database and used later, DOM XSS where the URL value
   is read in a different function from the one writing the HTML,
   and `.h` files are parsed as C++.
@@ -139,5 +121,5 @@ before the demo: `echo performance | sudo tee /sys/firmware/acpi/platform_profil
 - **"What languages?"** Python, JavaScript/TypeScript (incl. JSX/TSX), Go, Java, C, C++ and Rust for
   parsing and the graph. Security rules are deepest for Python and JS/TS.
 - **"Can I install it?"** Yes: the GitHub Release has the wheel and the `.vsix`, the Docker image
-  is `ghcr.io/prathvi9607/axiom:2.1.3`, and the extension is on the Marketplace as
+  is `ghcr.io/prathvi9607/axiom:3.0.0`, and the extension is on the Marketplace as
   `LokiPrathvi.axiom-intelligence`.

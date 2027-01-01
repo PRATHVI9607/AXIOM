@@ -1075,12 +1075,15 @@ class _Resolver:
         return free if free or self.lang[i] in ("python", "go") else hit
 
     def resolve_class(
-        self, lang: str, path: str, cls: str, base: bool = False
+        self, lang: str, path: str, cls: str, base: bool = False, own: str = ""
     ) -> tuple[str, list[str], str]:
         """The class `cls` (maybe `mod.Cls`) as written in file `path`: (name, files, confidence).
         Imports decide; a choice made only by directory distance is a guess. A `base` class
         nothing imports is still looked up project-wide, as a guess."""
         module, _, short = cls.rpartition(".")
+        # `class X(pkg.mod.X)`, which `class_bases` shortens to `X`: never the class itself
+        if base and short == own and not module and short not in self.imports[path]:
+            return self.namesake(lang, path, short)
         if not module and (path, short) in self.classes:
             return short, [path], EXACT
         imports = self.imports[path]
@@ -1114,6 +1117,15 @@ class _Resolver:
                 return short, files, IMPORT if named else GUESS
             found = starred
         return short, *self.closest(path, found)
+
+    def namesake(self, lang: str, path: str, cls: str) -> tuple[str, list[str], str]:
+        """The class `cls` of another file, inside a package that file `path` imports. None
+        there: the base is a library's (`class TestCase(unittest.TestCase)`)."""
+        # by directory name: a package's `__init__.py` without functions is not indexed
+        packages = [f"/{m.split('.')[0]}/" for m in self.imports[path].values() if m[:1] != "."]
+        others = self.class_files.get((lang, cls), set()) - {path}
+        inside = {p for p in others if any(d in p.replace("\\", "/") for d in packages)}
+        return cls, self.closest(path, inside)[0], GUESS if len(inside) > 1 else IMPORT
 
     def closest(self, origin: str, paths: set[str]) -> tuple[list[str], str]:
         """The files nearest to `origin`, a guess when distance had to choose."""
@@ -1150,7 +1162,9 @@ class _Resolver:
                     written = written.split("[")[0].split("<")[0].split("(")[0].strip()
                     if written == "object":
                         continue
-                    real, files, conf = self.resolve_class(lang, where, written, base=True)
+                    real, files, conf = self.resolve_class(
+                        lang, where, written, base=True, own=name
+                    )
                     if not files:
                         conf = IMPORT  # could define anything: what follows is not exact
                     worst[0] = min(worst[0], conf, key=_CONFIDENCE_RANK.__getitem__)

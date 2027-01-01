@@ -680,3 +680,17 @@ def test_a_walrus_binding_types_its_name(tmp_path):
     )
     g = build(tmp_path, {"a.py": src})
     assert [g.nodes[e.target].start_line for e in g.call_edges()] == [2]
+
+
+def test_a_class_extending_the_same_named_class_of_a_package_inherits_from_it(tmp_path):
+    g = build(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/testing.py": "class Case:\n    def fetch(self):\n        return 1\n",
+            "pkg/util.py": "import pkg.testing\n\n\nclass Case(pkg.testing.Case):\n    pass\n\n\ndef unused():\n    pass\n",
+            "use.py": "from pkg.util import Case\n\n\nclass Mine(Case):\n"
+            "    def go(self):\n        self.fetch()\n",
+        },
+    )
+    assert ("go", "fetch", "CALLS") in pairs(g)

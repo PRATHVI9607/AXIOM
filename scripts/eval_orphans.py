@@ -69,12 +69,12 @@ REPOS = {
                   ("-e", ".[d]", "pytest<9", "parameterized")),
     "starlette": Repo("https://github.com/encode/starlette",
                       "1a8efba9c802c0631c827ce431af9b0546e34ccd",
-                      ("-e", ".[full]", "pytest<9", "trio", "httpx<0.28")),
+                      ("-e", ".[full]", "pytest<9", "trio", "typing_extensions")),
     "tornado": Repo("https://github.com/tornadoweb/tornado",
                     "a5ecfab15e52202a46d34638aad93cddca86d87b",
                     ("-e", ".", "pytest<9"), ("tornado/test",)),
     "scrapy": Repo("https://github.com/scrapy/scrapy", "b1f9e56693cd2000ddcea922306f726f3e9339af",
-                   ("-e", ".", "pytest<9", "testfixtures", "pytest-twisted", "sybil", "attrs",
+                   ("-e", ".", "pytest<9", "testfixtures", "sybil", "attrs",
                     "pexpect", "pyftpdlib", "uvloop", "twisted<24.11")),
     "jsonschema": Repo("https://github.com/python-jsonschema/jsonschema",
                        "cfe8a4071672b9652c8f083faed1c4ffa7d67705",
@@ -92,7 +92,7 @@ REPOS = {
                      "411986d6191114dd1d1bbb9c72c948dbf0ef0425",
                      ("-e", ".", "pytest<9", "gevent", "eventlet")),
     "kombu": Repo("https://github.com/celery/kombu", "8957e557bbe794e2d1d1fa142e63359844de543b",
-                  ("-e", ".", "pytest<9", "hypothesis", "pytz", "redis", "msgpack", "PyYAML"),
+                  ("-e", ".", "pytest<9", "-r", "requirements/test.txt", "-r", "requirements/test-ci.txt"),
                   ("t/unit",)),
 }  # fmt: skip
 COVERAGE, JEDI, VULTURE = "coverage==7.10.7", "jedi==0.19.2", "vulture==2.14"
@@ -260,12 +260,16 @@ class Checkout:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             git("clone", "-q", repo.url, str(self.path), cwd=self.path.parent)
         self.restore()
-        for python, packages in (
-            (self.tools / "python", (JEDI, VULTURE)), (self.python, (*repo.install, COVERAGE)),
+        # dependencies as they were: newer releases break old tests
+        day = git("show", "-s", "--format=%cs", "HEAD", cwd=self.path)
+        for python, packages, when in (
+            (self.tools / "python", (JEDI, VULTURE), ()),
+            (self.python, repo.install, ("--exclude-newer", f"{day}T23:59:59Z")),
+            (self.python, (COVERAGE,), ()),
         ):  # fmt: skip
             if not python.exists():
                 subprocess.run(["uv", "venv", "-q", "-p", "3.12", str(python.parents[1])], check=True)  # fmt: skip
-            pip = ["uv", "pip", "install", "-q", "-p", str(python), *packages]
+            pip = ["uv", "pip", "install", "-q", "-p", str(python), *when, *packages]
             subprocess.run(pip, cwd=self.path, check=True)
         self.sources: dict[str, str] = {}
         self.defs: list[Def] = []
@@ -280,9 +284,9 @@ class Checkout:
             self.defs += found if is_product(rel) and rel != "setup.py" else []
 
     def restore(self) -> None:
-        """The pinned commit, without anything a run left behind."""
+        """The pinned commit; ignored files stay, the install generates some (_version.py)."""
         git("checkout", "-q", "--detach", "--force", self.repo.commit, cwd=self.path)
-        git("clean", "-qfdx", "-e", "*.egg-info", cwd=self.path)
+        git("clean", "-qfd", cwd=self.path)
 
     def write(self, files: dict[str, str]) -> None:
         """Replace files of the checkout."""
@@ -305,9 +309,23 @@ class Checkout:
         """Lines the tests run, per file, and the tests' summary."""
         data, report = self.work / f"{self.name}.cov", self.work / f"{self.name}.cov.json"
         summary = self.tests(
-            "-m", "coverage", "run", f"--data-file={data}", f"--source={self.path}"
+            "-m",
+            "coverage",
+            "run",
+            "--rcfile=/dev/null",
+            f"--data-file={data}",
+            f"--source={self.path}",
         )
-        cov = [str(self.python), "-m", "coverage", "json", "-q", "-i", f"--data-file={data}"]
+        cov = [
+            str(self.python),
+            "-m",
+            "coverage",
+            "json",
+            "--rcfile=/dev/null",
+            "-q",
+            "-i",
+            f"--data-file={data}",
+        ]
         subprocess.run([*cov, "-o", str(report)], cwd=self.path, check=True, capture_output=True)
         files = json.loads(report.read_text())["files"]
         return {

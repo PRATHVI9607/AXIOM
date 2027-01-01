@@ -39,3 +39,11 @@ Nothing of AXIOM (names, tokens, graph) takes part.
 - False alarms are counted on functions tests reach, often directly, which helps every tool that
   reads the tests. They are a lower bound on false alarms in untested code.
 - Dead code that is itself called only by dead code is not made here.
+
+## Amendment before the reported run
+
+A first attempt was stopped: with today's dependency releases the tests of starlette, black and
+kombu did not start, and cleaning the checkout deleted generated files. Lark, gunicorn and kombu had
+already printed a result. Since then dependencies are installed as of each commit's date, ignored
+files are kept, coverage ignores the repositories' own settings, and three install recipes changed.
+Every baseline was run before AXIOM was. The detector, the repositories and the method are the same.

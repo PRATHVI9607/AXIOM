@@ -140,7 +140,7 @@ Django (3k files): about 8 s cold on one core, about 3.5 s with a warm cache.
 | Health 0-1 | Codebase-wide score (1 = low risk) |
 | Function risk 0-1 | ≥0.7 high (fails `axiom check`), 0.4-0.7 medium, <0.4 low |
 | Blast radius | Callers (upstream) that can fail if this function fails, with the real call path |
-| Patch `verified` | The patched file compiles, the pattern is gone, and everything else is unchanged. Review the diff anyway. |
+| Patch `verified` | The patched file compiles, the pattern is gone, and everything else is unchanged. An LLM patch must also add no finding and pass the property check: same behaviour on inputs that reach no dangerous call. It runs only where Linux Landlock is available. SQL fixes must keep the same statement. None of this proves the fix is right. Review the diff anyway. |
 
 ## Optional: eBPF runtime tracing (Linux/WSL2)
 

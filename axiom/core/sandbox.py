@@ -81,6 +81,11 @@ def _abi() -> int:
         return 0
 
 
+def abi() -> int:
+    """The Landlock ABI version usable here, 0 for none."""
+    return _abi()
+
+
 def available() -> bool:
     """True if `run_sandboxed` can confine a thread on this system."""
     return _abi() > 0

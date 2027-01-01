@@ -67,6 +67,9 @@ _WEAK_DEFAULTS = frozenset(
      "supersecret", "super secret", "mysecret", "admin", "123456", "s3cr3t"}
 )  # fmt: skip
 _PROSE = re.compile(r"[A-Za-z][A-Za-z ,.'!?:-]*")
+_SQL = re.compile(
+    r"\s*(SELECT\s.+\sFROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)\s", re.I | re.S
+)
 
 
 def looks_like_secret(name: str, value: str) -> bool:
@@ -76,6 +79,8 @@ def looks_like_secret(name: str, value: str) -> bool:
     Token/key/secret names need a known secret format or a random-looking value, which skips
     storage keys and identifiers such as ``TOKEN_KEY = "axiom_token"``.
     """
+    if _SQL.match(value):  # token_query = "SELECT ... WHERE token = ?"
+        return False
     low, nl = value.lower(), name.lower()
     stem = low.rstrip("0123456789")
     if low == nl or (stem != low and stem in nl):  # password_field_name = "password1"

@@ -243,13 +243,13 @@ def similar_rows(d: dict[str, Any]) -> list[Row]:
 
 def llm_rows(d: dict[str, Any]) -> list[Row]:
     causes = "; ".join(f"{n} {why}" for why, n in sorted(d["not_asked"].items())) or "none"
-    verified = d["verified"]
     return [
-        prop("ai", "LLM patch verified acceptance", verified, AI,
-             "property check cannot run on any of these functions: not measurable"
-             if verified["value"] is None else f"{d['model']}, checkable functions only"),
-        prop("ai", "LLM patch gated (compiles, finding gone, nothing new)", d["gated"], AI,
-             f"{d['model']}, not behaviour-checked; of {d['findings']} findings not sent: {causes}"),
+        prop("ai", "LLM patch verified, first answer", d["first_verified"], None, d["model"]),
+        prop("ai", "LLM patch gates, first answer", d["first_gates"], None, d["model"]),
+        prop("ai", "LLM patch verified (gates and benign-input property check)", d["verified"], AI,
+             f"{d['model']}; with one repair round; a skipped property check counts as not verified"),
+        prop("ai", "LLM patch gates (compiles, finding gone, nothing new)", d["gates"], AI,
+             f"{d['model']}; of {d['findings']} findings not sent: {causes}"),
         prop("ai", "LLM answers within the product's 120 s limit", d["within_product_timeout"],
              None, "depends on hardware and load"),
     ]  # fmt: skip

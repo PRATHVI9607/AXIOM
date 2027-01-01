@@ -85,7 +85,7 @@ describe("on-demand generation", () => {
     expect(generate).not.toHaveBeenCalled();
   });
   it("generates when the light bulb is opened explicitly, then reuses the result", async () => {
-    expect((await actions(1)).map((a) => a.title)).toEqual(["AXIOM: Apply verified fix (weak_hash)"]);
+    expect((await actions(1)).map((a) => a.title)).toEqual(["AXIOM: Apply fix, checks passed, not proof (weak_hash)"]);
     await actions(2);
     expect(generate).toHaveBeenCalledTimes(1);
   });

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import difflib
+import importlib
 import json
 import logging
 import re
@@ -1837,29 +1838,103 @@ class _LlmState:
     tried: set[int] = field(default_factory=set)
 
 
-def _same_signature(fn: ast.AST, new: ast.AST) -> bool:
-    """True when ``new`` is the same kind of def as ``fn`` with identical name and signature."""
-    if not isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef) or type(new) is not type(fn):
-        return False
-    assert isinstance(new, ast.FunctionDef | ast.AsyncFunctionDef)
-    dump = ast.dump
-    return (
-        new.name == fn.name
-        and dump(new.args) == dump(fn.args)
-        and [dump(d) for d in new.decorator_list] == [dump(d) for d in fn.decorator_list]
-        and (dump(new.returns) if new.returns else "") == (dump(fn.returns) if fn.returns else "")
+# Modules a patch may start using without importing them: each name means only the stdlib module
+# when used as ``name.attribute`` (``datetime`` and the like are ambiguous, so not listed).
+_STDLIB_IMPORTS = frozenset(
+    {"ast", "base64", "hashlib", "hmac", "html", "ipaddress", "json", "os", "pathlib", "re"}
+    | {"secrets", "shlex", "shutil", "sqlite3", "subprocess", "sys", "tempfile", "uuid"}
+)
+_GATE_WHY = {
+    "gate compiles": "the file no longer compiles",
+    "gate pattern_removed": "the finding is still reported",
+    "gate scope_preserved": "code outside the function changed",
+}
+
+
+def _missing_imports(patched: str, name: str, names: set[str]) -> set[str] | None:
+    """``names`` when every one is a stdlib module used as one in function ``name``, else None."""
+    attrs: dict[str, set[str]] = {n: set() for n in names}
+    bases: set[int] = set()
+    for node in ast.walk(ast.parse(patched)):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id in attrs:
+                attrs[node.value.id].add(node.attr)
+                bases.add(id(node.value))
+        elif isinstance(node, ast.Name) and node.id in attrs and id(node) not in bases:
+            return None  # walk() yields an attribute before its base: this use is bare
+    for module, used in attrs.items():
+        if module not in _STDLIB_IMPORTS or not used:
+            return None
+        if not all(hasattr(importlib.import_module(module), a) for a in used):
+            return None
+    return names
+
+
+def _header(fn: _AnyFunction) -> list[str]:
+    """Everything of a def but its body, comparable across parses."""
+    parts = [fn.args, fn.returns, *fn.decorator_list, *getattr(fn, "type_params", [])]
+    return [type(fn).__name__, fn.name] + [ast.dump(p) if p else "" for p in parts]
+
+
+def _reply_body(reply: str, fn: _AnyFunction, module: ast.Module) -> tuple[str, str]:
+    """(body text at column zero, "") of a model reply, or ("", why not).
+
+    A whole-function reply is accepted only with the original header, and beside it only imports
+    the file already has (or a plain stdlib one, which is added back if the body needs it).
+    """
+    lead = reply[: len(reply) - len(reply.lstrip(" \t"))]
+    text = (_dedented(reply, lead) if lead else reply).rstrip("\n")
+    tree = ast.parse(text)
+    defs = [n for n in tree.body if isinstance(n, _AnyFunction) and n.name == fn.name]
+    if not defs:
+        return text, ""
+    if len(defs) != 1 or _header(defs[0]) != _header(fn):
+        return "", "reply changes the def header"
+    have = {
+        (getattr(n, "module", None), getattr(n, "level", 0), a.name, a.asname)
+        for n in ast.walk(module)
+        if isinstance(n, ast.Import | ast.ImportFrom)
+        for a in n.names
+    }
+    have |= {(None, 0, m, None) for m in _STDLIB_IMPORTS}
+    for node in tree.body:
+        if node is defs[0]:
+            continue
+        if not isinstance(node, ast.Import | ast.ImportFrom) or any(
+            (getattr(node, "module", None), getattr(node, "level", 0), a.name, a.asname) not in have
+            for a in node.names
+        ):
+            return "", "reply has code outside the function"
+    lines = text.split("\n")
+    first = defs[0].body[0]
+    if lines[first.lineno - 1][: first.col_offset].strip():
+        return "", "body shares a line with the def"
+    start = first.lineno - 1
+    while lines[start - 1].strip().startswith("#") or not lines[start - 1].strip():
+        start -= 1  # comments between the header and the first statement are part of the body
+    body = "\n".join(lines[start : defs[0].end_lineno])
+    indent = lines[first.lineno - 1][: first.col_offset]
+    return _dedented(body, indent).strip("\n"), ""
+
+
+def _still_reported(patched: str, pattern: str, function: str) -> bool:
+    """True when ``pattern`` is still found inside ``function`` (dotted name) of ``patched``."""
+    ctx = _Ctx(patched, ast.parse(patched))
+    return any(
+        (at := _enclosing_function(ctx, x.line)) is not None and at[1] == function
+        for x in _detect_all(ctx, only=pattern)
     )
 
 
-def _new_findings(ctx: _Ctx, patched: str) -> bool:
-    """True when the patched file has more findings of any pattern than the original."""
+def _new_findings(ctx: _Ctx, patched: str) -> list[str]:
+    """Patterns the patched file has more findings of than the original."""
     try:
         after = _Ctx(patched, ast.parse(patched))
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return True
+        return ["unparseable"]
     old = Counter(x.pattern for x in _detect_all(ctx))
     new = Counter(x.pattern for x in _detect_all(after))
-    return any(n > old[p] for p, n in new.items())
+    return sorted(p for p, n in new.items() if n > old[p])
 
 
 def decode_source(raw: bytes) -> str:
@@ -1979,16 +2054,22 @@ class PatchGenerator:
     @staticmethod
     def _property_check(ctx: _Ctx, f: _Finding, cand: PatchCandidate, patched: str) -> None:
         """Opt-in differential check of a verified patch; a behaviour change un-verifies it."""
+        # An LLM patch is judged in _llm_candidate, after its gates, whatever its pattern.
         if not cand.verified or not get_settings().property_checks or cand.test_results is None:
+            return
+        if cand.source == "llm":
             return
         found = _enclosing_function(ctx, f.line)
         # Hash, eval, deserializer and secret fixes change behaviour on purpose: nothing to compare.
         same = f.pattern in _BEHAVIOUR_PRESERVING
-        # The dotted name: a method must never be judged by a module function of the same name
-        # (property_check skips what it cannot import and run, methods and coroutines included).
-        result = property_check.check(ctx.code, patched, found[1]) if found and same else "skipped"
+        if not same:
+            result = "skipped: this fix changes behaviour on purpose"
+        elif found is None:
+            result = "skipped: module level, no function to run"
+        else:  # the dotted name: never judge a method by a module function of the same name
+            result = property_check.check(ctx.code, patched, found[1])
         cand.test_results["property_check"] = result
-        if result == "failed":
+        if result.startswith("failed"):
             cand.verified = False
             cand.description += " Property check: patched function behaves differently."
 
@@ -2001,11 +2082,14 @@ class PatchGenerator:
         region: tuple[int, int],
         llm: _LlmState,
     ) -> tuple[PatchCandidate | None, str]:
-        """Local-LLM rewrite of the enclosing function.
+        """Local-LLM rewrite of the enclosing function's body, with one repair round.
 
-        Rejected unless it is one function with the original name and signature, compiles, drops
-        the finding and adds no finding of any pattern. It is ``verified`` only when the opt-in
-        property check also passed; otherwise it stays an unverified suggestion.
+        The original def line and decorators are kept, so the signature cannot change. An
+        answer is rejected unless the file compiles, every new name resolves (a missing stdlib
+        import is added), the finding's pattern is no longer reported in the function and no new
+        finding appears. It is ``verified`` only when the opt-in property check also passed
+        (equal behaviour on inputs that reach no sink); otherwise it stays an unverified
+        suggestion. A rejected answer is sent back once with the check it failed.
         The second value says why there is no candidate ("" when there is one).
         """
         found = _enclosing_function(ctx, f.line)
@@ -2014,26 +2098,74 @@ class PatchGenerator:
         if not llm_patch.enabled():
             return None, "LLM patches disabled"
         fn = found[0]
-        remaining = llm.deadline - time.monotonic()
-        if id(fn) in llm.tried:  # one call per function
+        if id(fn) in llm.tried:  # one repair round at most, and once per function
             return None, "function already sent once (one call per function)"
-        if remaining <= 0:  # bounded per file
+        if llm.deadline - time.monotonic() <= 0:  # bounded per file
             return None, "out of time for this file"
         llm.tried.add(id(fn))
+        cand, why, reply = self._llm_attempt(ctx, f, base, before, region, found, llm, "")
+        if cand is not None or reply is None or llm.deadline - time.monotonic() <= 0:
+            return cand, why
+        feedback = f"{reply}\n\nFailed check: {why}. {_GATE_WHY.get(why, '')}".rstrip()
+        cand, why, _ = self._llm_attempt(ctx, f, base, before, region, found, llm, feedback)
+        if cand is not None and cand.test_results is not None:
+            cand.test_results["repaired"] = 1
+        return cand, why
+
+    def _llm_attempt(
+        self,
+        ctx: _Ctx,
+        f: _Finding,
+        base: PatchCandidate,
+        before: int,
+        region: tuple[int, int],
+        found: tuple[_AnyFunction, str],
+        llm: _LlmState,
+        feedback: str,
+    ) -> tuple[PatchCandidate | None, str, str | None]:
+        """One request and its checks: (candidate, why not, the model's answer)."""
+        fn, name = found
         s, e = _top_ranges(ctx, [fn])[0]
         indent = ctx.code[s : s + fn.col_offset]
         if indent.strip():  # `class A: def f(self): ...` on one line: no block to replace
-            return None, "one-line class definition"
+            return None, "one-line class definition", None
+        start = _top_ranges(ctx, fn.body[:1])[0][0]
+        body_indent = ctx.code[start : start + fn.body[0].col_offset]
+        if body_indent.strip():
+            return None, "body shares a line with the def", None
         source = _dedented(ctx.code[s:e], indent)
-        new = llm_patch.suggest(f.pattern, f.description, source, timeout=remaining)
-        if new is None:
-            return None, "no reply (error or timeout)"
+        reply = llm_patch.suggest(
+            f.pattern,
+            f.description,
+            source,
+            timeout=llm.deadline - time.monotonic(),
+            feedback=feedback,
+        )
+        if reply is None:
+            return None, "no reply (error or timeout)", None
         try:
-            body = ast.parse(new).body
+            text, why = _reply_body(reply, fn, ctx.tree)
+            body = ast.parse(text).body
         except (SyntaxError, ValueError, RecursionError, MemoryError):
-            return None, "reply is not Python"
-        if len(body) != 1 or not _same_signature(fn, body[0]):
-            return None, "not one function with the same name, signature and decorators"
+            return None, "reply is not Python", reply
+        if why:
+            return None, why, reply
+        if not body:
+            return None, "reply has no statements", reply
+        if any(isinstance(n, _AnyFunction) and n.name == fn.name for n in body):
+            return None, "body redefines the function", reply
+        edit = Edit(start, e, _indented(text, body_indent))
+        applied = _apply(ctx.code, [edit])
+        assert applied is not None  # a single edit cannot overlap
+        try:
+            compile(applied[0], "<patched>", "exec")
+            new = property_check.unbound_names(applied[0], name)
+        except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
+            return None, f"gate compiles: {exc}", reply
+        new -= property_check.unbound_names(ctx.code, name)
+        imports = _missing_imports(applied[0], name, new)
+        if imports is None:
+            return None, f"unresolved name: {', '.join(sorted(new))}", reply
         cand = PatchCandidate(**{**base.__dict__, "source": "llm"})
         fin = _Finding(
             f.pattern,
@@ -2041,21 +2173,29 @@ class PatchGenerator:
             f.end_line,
             f.confidence,
             f.description,
-            [Edit(s, e, _indented(new.rstrip("\n"), indent))],
+            [edit],
+            imports=tuple(sorted(imports)),
         )
         self._attach_patch(ctx, fin, cand, before, region)
         checks = cand.test_results or {}
         failed = next((k for k in _GATE_KEYS if not checks.get(k)), None)
         if failed or not cand.patched_file:
-            return None, f"gate {failed}" if failed else "edit did not apply"
-        if checks.get("property_check") == "failed":
-            return None, "property check failed"
-        if _new_findings(ctx, cand.patched_file):
-            return None, "introduces new finding"
-        cand.verified = checks.get("property_check") == "passed"
+            return None, f"gate {failed}" if failed else "edit did not apply", reply
+        if _still_reported(cand.patched_file, f.pattern, name):
+            return None, "finding still reported in the function", reply
+        if added := _new_findings(ctx, cand.patched_file):
+            return None, f"introduces new finding: {', '.join(added)}", reply
+        result = "skipped: property checks are off"
+        if get_settings().property_checks:
+            result = property_check.check(ctx.code, cand.patched_file, name)
+        checks["property_check"] = result
+        cand.test_results = checks
+        if result.startswith("failed"):
+            return None, f"property check {result}", reply
+        cand.verified = result == "passed"
         if not cand.verified:
             cand.description += " LLM suggestion: needs review (not verified)."
-        return cand, ""
+        return cand, "", reply
 
     def apply_all(self, code: str, candidates: list[PatchCandidate]) -> str:
         """Apply every verified, non-overlapping candidate to ``code``; the result always compiles."""

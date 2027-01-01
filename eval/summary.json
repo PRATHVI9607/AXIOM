@@ -560,9 +560,9 @@
  {
   "group": "ai",
   "metric": "LLM answers within the product's 120 s limit",
-  "value": 0.7567567567567568,
-  "lo": 0.5588235294117647,
-  "hi": 0.9117647058823529,
+  "value": 0.8108108108108109,
+  "lo": 0.5853658536585366,
+  "hi": 0.9722222222222222,
   "n": 37,
   "target": null,
   "status": "info",

@@ -45,7 +45,7 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | ai | LLM patch gates, first answer | 0.919 | 0.787-1.000 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b |
 | ai | LLM patch verified (gates and benign-input property check) | 0.054 | 0.000-0.177 | 37 | 0.9 | FAIL | not met | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b; with one repair round; a skipped property check counts as not verified |
 | ai | LLM patch gates (compiles, finding gone, nothing new) | 0.946 | 0.823-1.000 | 37 | 0.9 | INSUFFICIENT | not met | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b; of 57 findings not sent: 10 function already sent once (one call per function); 10 module level: no function to rewrite |
-| ai | LLM answers within the product's 120 s limit | 0.757 | 0.559-0.912 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | depends on hardware and load |
+| ai | LLM answers within the product's 120 s limit | 0.811 | 0.585-0.972 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | depends on hardware and load |
 | ai | GNN ROC-AUC, CVE functions | 0.673 | 0.606-0.753 | - | 0.9 | FAIL | not met | eval/cve/manifest.json (2026-12-31) | held-out repos; the GNN was removed, a record of its last run |
 | ai | logistic regression ROC-AUC, CVE functions | 0.717 | 0.673-0.771 | - | 0.9 | FAIL | not met | eval/cve/manifest.json (2026-12-31) | held-out repos; the GNN was removed, a record of its last run |
 | cve | rule risk ROC-AUC, CVE functions | 0.706 | 0.673-0.748 | 205 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | published function-level detectors: about 0.7-0.8 |

@@ -10,6 +10,7 @@ import pytest
 
 from axiom.cli import load_project
 from axiom.core.config import get_settings
+from axiom.facts.build import build_store, graph_edges
 from axiom.services import ts_provider
 
 
@@ -137,6 +138,13 @@ def test_boosted_tier_replaces_a_name_guess(
     get_settings.cache_clear()
     try:
         assert ("b.ts:run", "a.ts:A.go", "exact") in graph(tmp_path, files, use_cache=True)
+        functions, built = load_project(tmp_path)
+        store = build_store(functions, built)
+        boosted = [f for f in store.by_kind("calls") if f.tier == "boosted"]
+        assert boosted and {f.provider for f in boosted} == {"typescript"}
+        assert {(e.source, e.target) for e in graph_edges(store)} == {
+            (e.source, e.target) for e in built.edges
+        }
         monkeypatch.setattr(ts_provider, "_run", lambda *a: pytest.fail("cache missed"))
         assert ("b.ts:run", "a.ts:A.go", "exact") in graph(tmp_path, {}, use_cache=True)
     finally:

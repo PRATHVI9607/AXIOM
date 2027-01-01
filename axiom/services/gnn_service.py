@@ -756,6 +756,9 @@ class IntentGraph:
     nodes: dict[str, GraphNode] = field(default_factory=dict)
     edges: list[GraphEdge] = field(default_factory=list)
     version: int = 0
+    # CALLS pairs the TypeScript compiler proved, and its version: a provider of their own
+    compiled: set[tuple[str, str]] = field(default_factory=set)
+    compiler: str = ""
     uid: int = field(default_factory=lambda: next(_uid), init=False, repr=False, compare=False)
     _rev: int = field(default=0, init=False, repr=False, compare=False)
     _idx: dict[bool, _Index] = field(default_factory=dict, init=False, repr=False, compare=False)
@@ -1642,15 +1645,16 @@ def _typescript_links(
     functions: list[ParsedFunction],
     resolved: dict[tuple[int, int], tuple[str, float, str]],
     cache_dir: Path | None,
-) -> None:
+) -> tuple[set[tuple[int, int]], str]:
     """Boosted tier: add what the TypeScript compiler resolves, and drop the unproven JS/TS
-    edges it contradicts (same caller, same callee name, another target)."""
+    edges it contradicts (same caller, same callee name, another target). Returns the pairs the
+    compiler proved and its version."""
     paths = [f.file_path for f in functions if f.language in _JS]
     if not paths:
-        return
+        return set(), ""
     ts = ts_provider.package(os.path.commonpath([os.path.dirname(p) for p in paths]))
     if ts is None:
-        return
+        return set(), ""
     by_file: dict[str, list[int]] = {}
     for i, f in enumerate(functions):
         if f.language in _JS:
@@ -1674,10 +1678,10 @@ def _typescript_links(
         found = proven.get(i, {}).get(functions[j].function_name)
         if found and j not in found:
             del resolved[(i, j)]
-    for i, names in proven.items():
-        for targets in names.values():
-            for j in targets:
-                resolved[(i, j)] = (CALLS, 1.0, EXACT)
+    pairs = {(i, j) for i, names in proven.items() for found in names.values() for j in found}
+    for pair in sorted(pairs):
+        resolved[pair] = (CALLS, 1.0, EXACT)
+    return pairs, ts_provider.version(ts)
 
 
 class GNNEngine:
@@ -1752,8 +1756,9 @@ class GNNEngine:
             get_settings().cross_file_taint,
         )
         resolved = _Resolver(functions).resolve(cache_dir)
-        _typescript_links(functions, resolved, cache_dir)
+        compiled, graph.compiler = _typescript_links(functions, resolved, cache_dir)
         ids = [f.id for f in functions]
+        graph.compiled = {(ids[s], ids[t]) for s, t in compiled}
         graph.edges = [
             GraphEdge(ids[s], ids[t], kind, w, conf) for (s, t), (kind, w, conf) in resolved.items()
         ]

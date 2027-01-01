@@ -44,6 +44,14 @@ def package(root: str) -> Path | None:
     return found.resolve()
 
 
+def version(ts: Path) -> str:
+    """Version of the `typescript` package at `ts` ('' when unreadable)."""
+    try:
+        return str(json.loads((ts / "package.json").read_text(encoding="utf-8"))["version"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
 def _has_ts(folder: Path) -> bool:
     return (folder / "node_modules" / "typescript" / "package.json").is_file()
 

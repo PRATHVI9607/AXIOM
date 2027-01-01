@@ -104,11 +104,30 @@ class ResolverProvider(_Builtin):
         version = self.version()
         weights: dict[float, tuple[tuple[str, Attr], ...]] = {}
         for e, file in _edges(graph, CALLS, REF):
+            if e.type == CALLS and (e.source, e.target) in graph.compiled:
+                continue  # `TypeScriptProvider` states these
             attrs = weights.get(e.weight) or weights.setdefault(e.weight, (("weight", e.weight),))
             yield Fact(
                 EDGE_KINDS[e.type], e.source, e.target, self.name, version,
                 confidence=e.confidence, file=file, attrs=attrs,
             )  # fmt: skip
+
+
+class TypeScriptProvider(_Builtin):
+    """`calls` the TypeScript compiler resolved (boosted tier, JS/TS)."""
+
+    name = "typescript"
+    tier = "boosted"
+
+    def facts(self, functions: Sequence[ParsedFunction], graph: IntentGraph) -> Iterator[Fact]:
+        """One exact fact per call edge the compiler proved."""
+        version = f"{self.version()}+{graph.compiler}"
+        for e, file in _edges(graph, CALLS):
+            if (e.source, e.target) in graph.compiled:
+                yield Fact(
+                    "calls", e.source, e.target, self.name, version, tier=self.tier,
+                    confidence=e.confidence, file=file, attrs=(("weight", e.weight),),
+                )  # fmt: skip
 
 
 class TaintProvider(_Builtin):
@@ -138,4 +157,9 @@ class TaintProvider(_Builtin):
             )  # fmt: skip
 
 
-BUILTIN: tuple[Provider, ...] = (SyntaxProvider(), ResolverProvider(), TaintProvider())
+BUILTIN: tuple[Provider, ...] = (
+    SyntaxProvider(),
+    ResolverProvider(),
+    TypeScriptProvider(),
+    TaintProvider(),
+)

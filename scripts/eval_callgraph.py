@@ -245,7 +245,10 @@ def main(argv: list[str] | None = None) -> int:
         # an edge that ran is right even where jedi cannot follow (pytest fixtures)
         key = "proven" if trace else "tp"
         for row, floor in (("exact", MIN_EXACT), ("default", MIN_DEFAULT), ("ref", MIN_REF)):
-            precision = result[row][key] / max(result[row]["edges"], 1)
+            # jedi does not follow function values, so only a trace can judge `flow` edges
+            judged = ("exact", "import") if row == "default" and not trace else (row,)
+            edges = sum(result[r]["edges"] for r in judged)
+            precision = sum(result[r][key] for r in judged) / max(edges, 1)
             if precision < floor:
                 failed.append(f"{name}: {row} precision {precision:.3f} < {floor}")
         for row, floor in zip(("default", "ref"), MIN_RECALL[name], strict=True):

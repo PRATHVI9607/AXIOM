@@ -635,6 +635,19 @@ def _oversized(top: Path, base: str, edited: list[tuple[str, str]]) -> set[str]:
     return found
 
 
+def _uncommitted(top: Path) -> dict[str, str]:
+    """Work-tree files at `top` that differ from HEAD: repo path -> status (`??` untracked, with
+    `D` deleted, else edited). Untracked files count only when they are source."""
+    from axiom.services.ast_service import detect_language
+
+    status = _git(top, "status", "--porcelain", "-z", "--no-renames", "-uall", raw=True)
+    return {
+        entry[3:]: entry[:2]
+        for entry in status.split("\0")
+        if entry and (entry[:2] != "??" or detect_language(entry[3:]) is not None)
+    }
+
+
 def changed_hunks(
     root: Path,
     base: str,
@@ -642,14 +655,15 @@ def changed_hunks(
     unseen: Callable[[str], bool] | None = None,
     within: Path | None = None,
 ) -> Changes:
-    """What `base...HEAD` changed: file path -> changed 1-based inclusive line ranges.
+    """What `base...HEAD` plus the uncommitted edits changed: file path -> changed 1-based
+    inclusive line ranges.
 
     Keys are repo toplevel / repo path (symlinks are not followed); deleted files and symlinks are
-    omitted. Ranges are numbered in the working-tree file, i.e. the one that gets scanned, so
-    uncommitted edits to those files count. A pure deletion after line n is `(n, n + 1)`; a rename
-    without edits is `[]`. None means the whole file is new code: added, type-changed, renamed from
-    another language, stored through a git filter, or renamed (or newly symlinked) from a path,
-    relative to the repo toplevel, for which `unseen` is true. Raises RuntimeError on git errors.
+    omitted. Ranges are numbered in the working-tree file, i.e. the one that gets scanned. A pure
+    deletion after line n is `(n, n + 1)`; a rename without edits is `[]`. None means the whole
+    file is new code: added (committed or untracked), type-changed, renamed from another language,
+    stored through a git filter, or renamed (or newly symlinked) from a path, relative to the repo
+    toplevel, for which `unseen` is true. Raises RuntimeError on git errors.
 
     With `within`, only work-tree files under it are read: a change outside it counts as a whole
     file, taken from the commits alone.
@@ -686,6 +700,20 @@ def changed_hunks(
             _mark(changed, top / new, [])
             if detect_language(new):  # never load the blobs of files that are not scanned
                 edited.append((old, new))
+    # the scan reads the work tree, so edits not committed yet are changes too
+    local = {
+        path: st
+        for path, st in _uncommitted(top).items()
+        if top / path not in changed and "D" not in st  # a deleted file has no code to scan
+    }
+    local_filtered = _filtered(top, [p for p, st in local.items() if st != "??" and not outside(p)])
+    for path, st in local.items():
+        if st == "??" or "A" in st or path in local_filtered or outside(path):
+            _mark(changed, top / path, None)
+        else:
+            _mark(changed, top / path, [])
+            if detect_language(path):
+                edited.append((path, path))
     too_big = _oversized(top, base, edited)  # never diffed: the whole file counts
     for new in too_big:
         _mark(changed, top / new, None)
@@ -705,7 +733,7 @@ def changed_hunks(
         found, patch = _parse_raw(out)
         sections = re.split(r"^diff --git ", patch, flags=re.MULTILINE)[1:]
         for (*_, new), section in zip(found, sections, strict=True):
-            if top / new in changed:  # else only edited locally: not part of base...HEAD
+            if top / new in changed:
                 _mark(changed, top / new, _hunk_ranges(section))
     return changed
 
@@ -1958,7 +1986,8 @@ def cmd_deadcode(args: argparse.Namespace) -> int:
 
 
 def _removed_files(root: Path, base: str) -> set[Path]:
-    """Paths deleted, renamed away or changed in type vs `base` (which must already be verified)."""
+    """Paths deleted, renamed away or changed in type vs `base` (which must already be verified),
+    or deleted in the work tree."""
     top = _toplevel(root)
     out = _git(
         root,
@@ -1969,7 +1998,8 @@ def _removed_files(root: Path, base: str) -> set[Path]:
         f"{base}...HEAD",
         raw=True,
     )
-    return {top / old for _, _, old, _ in _parse_raw(out)[0]}
+    local = {top / p for p, st in _uncommitted(top).items() if "D" in st}  # deleted, uncommitted
+    return {top / old for _, _, old, _ in _parse_raw(out)[0]} | local
 
 
 def _impact_changes(root: Path, base: str) -> Changes:
@@ -2037,16 +2067,9 @@ def _tree_state(root: Path) -> tuple[str, list[str], dict[str, tuple[int, int] |
 
     Stamps (mtime, size), HEAD's log included, also show a change that was undone again.
     """
-    from axiom.services.ast_service import detect_language
-
     repo = find_repository(root)
     top = _toplevel(root)
-    status = _git(top, "status", "--porcelain", "-z", "--no-renames", "-uall", raw=True)
-    dirty = [
-        entry[3:]
-        for entry in status.split("\0")
-        if entry and (entry[:2] != "??" or detect_language(entry[3:]) is not None)
-    ]
+    dirty = list(_uncommitted(top))
     stamps: dict[str, tuple[int, int] | None] = {}
     names = _git(top, "ls-files", "-z", raw=True).split("\0")
     for path in [repo.git_dir / "logs" / "HEAD", *(top / n for n in names if n)]:

@@ -217,3 +217,25 @@ def test_documentation_pytest_runs_is_not_documentation(tmp_path, capsys, config
     files["pyproject.toml"] = config
     out = _impact(tmp_path, capsys, files, {path: ">>> 1\n2\n"})
     assert (out == "ALL") is runs_all
+
+
+def test_uncommitted_edit_is_part_of_the_change(tmp_path, capsys):
+    """A local edit not yet committed must select its tests, never report an empty change."""
+    write_files(tmp_path, {"m.py": TWO, "tests/test_m.py": TWO_TESTS})
+    _commit_base(tmp_path)
+    write_files(tmp_path, {"m.py": TWO.replace("return 2", "return 3")})  # not committed
+    args = ["impact", str(tmp_path), "--base", "main", "--format", "pytest", "--fail-safe"]
+    assert cli.main(args) == 0
+    assert capsys.readouterr().out.strip() == "tests/test_m.py::test_b"
+
+
+def test_uncommitted_deletion_runs_all(tmp_path, capsys):
+    """A source file deleted locally removes functions tests may need: run everything."""
+    write_files(
+        tmp_path, {"m.py": TWO, "n.py": "def c():\n    return 3\n", "tests/test_m.py": TWO_TESTS}
+    )
+    _commit_base(tmp_path)
+    (tmp_path / "n.py").unlink()  # not committed
+    args = ["impact", str(tmp_path), "--base", "main", "--format", "pytest", "--fail-safe"]
+    assert cli.main(args) == 0
+    assert capsys.readouterr().out.strip() == "ALL"

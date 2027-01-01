@@ -1,10 +1,21 @@
 # AXIOM handoff
 
-**Date:** 2027-01-01. **Version:** 3.2.0. Older session logs are in git history; what each release
+**Date:** 2027-01-01. **Version:** 3.2.1. Older session logs are in git history; what each release
 changed is in `CHANGELOG.md`.
 
 ## What was done
-3.2.0 merged the open graph work and is published on GitHub, GHCR, PyPI and the VS Code Marketplace.
+3.2.1 fixes a second outside review (of 3.1.0), each finding with a test:
+- `axiom/main.py`, `core/config.py`, `core/database.py`, `core/security.py`: `create_app(settings)`
+  applies all of its settings. Routes depend on `security.app_settings`; the database and the services
+  follow the running app through `process_settings`; two configurations cannot share a process.
+- `axiom/api/auth.py`: the login limit is atomic on PostgreSQL (`database.lock_until_commit`), and an
+  invited user need not be on the sign-up allowlist.
+- `axiom/api/graph.py`: huge tracer counters no longer cause a 500. A `.env` cannot hide its warning.
+- Tests run on the migrated SQLite schema; `set_env(DATABASE_URL=..)` reconnects the app.
+- Blast radius: built method names, tables of functions, property setters and partly known types.
+  `scripts/eval_blast.py --truth FILE` keeps the recorded runs, so a rescore takes seconds.
+
+3.2.0 merged the open graph work.
 - `axiom/services/value_flow.py`, `type_flow.py`: Python calls through values, properties, operators
   and overrides, as `flow` and `may` edges. Risk scores do not read them; blast radius, test
   selection and dead code do.
@@ -24,7 +35,7 @@ changed is in `CHANGELOG.md`.
   GitHub Action (`axiom-action/`), `ghcr.io/prathvi9607/axiom`, Helm chart, PyPI `loki-axiom`.
 - **Accuracy:** the README table is generated from `eval/` and checked by `scripts/eval_all.py --check`.
   Of 40 metrics, 12 pass, 18 are not reached, 4 are not proven, 2 are unreviewed and 4 unmeasured.
-- **Weakest held-out results:** blast radius recall 0.47 and precision 0.63 (goal 0.85); JS/TS call
+- **Weakest held-out results:** blast radius recall 0.51 and precision 0.62 (goal 0.85); JS/TS call
   recall 0.55 (goal 0.90), with immer alone at 0.16; CVE function detection 0.20 (goal 0.85).
 - **Dead code:** 91% of 405 orphaned functions listed (interval 84% to 97%, so the 90% goal is not
   proven); 10 of 8,631 live functions listed, none as high.
@@ -116,6 +127,7 @@ None.
 - Timing tests are sensitive to machine load.
 
 ## Next session: first 3 steps
-1. Group the blast-radius misses by cause, on development repositories, then fix the largest cause.
+1. Blast radius: files without functions are not indexed, so a typed module variable there
+   (`request: Request`) is unknown. Several misses in flask come from that.
 2. Do the same for JS/TS calls in immer-style code (proxies and plugin tables).
 3. Decide on the calibration branch: finish it or drop it.

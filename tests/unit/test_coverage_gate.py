@@ -42,3 +42,13 @@ def test_gate(gate, tmp_path, capsys):
 
 def test_gated_modules_exist(gate):
     assert all((ROOT / name).is_file() for name in gate.MINIMUM)
+
+
+def test_a_new_migration_is_gated_without_being_named(gate):
+    def entry(percent):
+        return {"summary": {"percent_covered": percent}}
+
+    files = {name: entry(100.0) for name in gate.MINIMUM}
+    path = "axiom/migrations/versions/0099_new.py"
+    assert gate.failures(files | {path: entry(100.0)}) == []
+    assert gate.failures(files | {path: entry(60.0)}) == [f"{path}: 60.0% < 95%"]

@@ -16,19 +16,25 @@ MINIMUM = {
     "axiom/api/fs.py": 88,
     "axiom/api/projects.py": 92,
     "axiom/core/config.py": 95,
+    "axiom/core/database.py": 77,  # the rest is for PostgreSQL and Windows
     "axiom/core/safe_open.py": 80,  # the rest is for Windows and kernels without openat2
     "axiom/core/sandbox.py": 80,  # depends on the Landlock version of the kernel
     "axiom/core/security.py": 91,
     "axiom/main.py": 94,
+    "axiom/migrations/versions/0001_initial_schema.py": 66,  # downgrades are not run
+    "axiom/migrations/versions/0002_graph_snapshots_patch_diff.py": 72,
     "axiom/services/ebpf_service.py": 94,
+    "axiom/services/vector_store.py": 72,  # the rest needs a Chroma server
     "axiom/workers/ebpf_worker.py": 92,
 }
+MIGRATIONS, MIGRATION_MINIMUM = "axiom/migrations/versions/", 95  # of each one not named above
 
 
 def failures(files: dict[str, dict[str, dict[str, float]]]) -> list[str]:
     """One message per module that is missing from the report or below its minimum."""
     out = []
-    for name, low in MINIMUM.items():
+    later = {n: MIGRATION_MINIMUM for n in files if n.startswith(MIGRATIONS)}
+    for name, low in (later | MINIMUM).items():
         entry = files.get(name)
         got = entry["summary"]["percent_covered"] if entry else None
         if got is None:

@@ -448,10 +448,11 @@ def dead_code(
     need = {f.function_name for f in cands}
     own: Counter[str] = Counter()
     for f in functions:
-        if f.function_name in need:
-            own[f.function_name] += f.stub_words + max(
-                1, Counter(_WORD.findall(f.source_text or ""))[f.function_name]
-            )
+        if (name := f.function_name) in need:
+            source = f.source_text or ""
+            # one substring hit cannot be two words: most bodies need no tokenising
+            words = _WORD.findall(source).count(name) if source.count(name) > 1 else 1
+            own[name] += f.stub_words + max(1, words)
 
     kept_by: dict[str, set[str]] = defaultdict(set)  # kinds of the guessed edges reaching a node
     for source, target, kind, guessed in relations:

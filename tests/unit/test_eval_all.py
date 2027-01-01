@@ -288,9 +288,7 @@ def test_readme_table_says_what_passed_missed_and_was_not_measured() -> None:
     ]
     start, end = eval_all.README_MARKS
     text = eval_all.readme(f"a\n{start}\nstale\n{end}\nb\n", rows)
-    assert (
-        "Of 5 metrics: 1 PASS, 1 not reached, 1 not proven, 1 unreviewed, 1 unmeasured." in text
-    )
+    assert "Of 5 metrics: 1 PASS, 1 not reached, 1 not proven, 1 unreviewed, 1 unmeasured." in text
     assert "| unproven | 0.950 | 0.500-1.000 | 5 | 0.9 | not proven |" in text
     assert "| short | 0.500 | 0.200-0.950 | 5 | 0.9 | not reached |" in text
     assert "| self-labelled | 0.930 | 0.800-1.000 | 40 | 0.9 | unreviewed |" in text

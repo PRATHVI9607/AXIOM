@@ -719,7 +719,7 @@ class Use(Enum):
     METRICS = "hotspots, cycles and module metrics"
 
 
-_TAKES_INFERRED = frozenset({Use.TESTS, Use.DEAD, Use.VIEW})
+_TAKES_INFERRED = frozenset({Use.TESTS, Use.DEAD, Use.VIEW, Use.BLAST})
 
 
 _INFERRED = (FLOW, MAY)
@@ -817,13 +817,21 @@ class IntentGraph:
 
         `include_guessed=False` drops guess-confidence edges (blast radius, cycles, hotspots
         and dead code do; test impact keeps them, running a test too many is the safe side).
+        A failure travels along calls: where value flow finds the call a handed-around function
+        ends in (Python), the blast radius does not read the mere reference as well.
         """
         types = (CALLS, REF) if refs else (CALLS,)
         return [
             e
             for e in self.edges_for(use)
-            if e.type in types and (include_guessed or e.confidence != GUESS)
+            if e.type in types
+            and (include_guessed or e.confidence != GUESS)
+            and not (use is Use.BLAST and e.type == REF and self._python(e.source))
         ]
+
+    def _python(self, node_id: str) -> bool:
+        node = self.nodes.get(node_id)
+        return node is not None and node.file_path.endswith((".py", ".pyi"))
 
     def index(self, include_guessed: bool = False) -> _Index:
         """Lazily built adjacency index over `call_edges`."""
@@ -1443,6 +1451,12 @@ class _Resolver:
         if self.log is not None:
             self.log.append([[self.functions[j].id for j in cands], conf, kind, weight])
         if len(cands) > 1:
+            first = self.functions[cands[0]]
+            same = {(self.functions[j].file_path, self.functions[j].qualified_name) for j in cands}
+            if first.language == "python" and len(same) == 1 and conf not in _INFERRED:
+                # `if a: def f(): .. else: def f(): ..` runs one of them, which is no guess
+                for j in cands:
+                    self.link(i, [j], MAY, kind, weight / len(cands))
             conf, weight = GUESS, weight / len(cands)
 
         def rank(kind: str, conf: str, weight: float) -> tuple[bool, bool, int, float]:

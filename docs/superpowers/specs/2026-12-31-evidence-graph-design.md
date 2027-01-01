@@ -121,6 +121,16 @@ The starting kinds map onto today's data:
 | `executes` | coverage, and eBPF via `runtime_edges` | test t ran line l; process ran function f |
 | `clone_of` | MinHash clone groups | f ≈ g, with the verifier's score |
 | `changed_in` | git | f was changed by commit c (fix, refactor) |
+| `reads`, `writes` | new | f reads or writes shared state: a module global, a class or instance field (`self.cache`), an env or config key, an ORM model or table, a literal file path |
+| `inherits` | class bases (resolver) | class C extends B; an override of B.m depends on B.m's contract |
+| `uses_type` | new | f constructs, annotates with or `isinstance`-checks type T |
+| `raises`, `catches` | new | f raises exception E; g catches E, so g depends on f's failure contract |
+| `emits`, `listens` | new | an event, signal or hook name connects the emitter to the handlers (Django signals, EventEmitter, pytest hooks) |
+| `serves`, `requests` | new | backend route `GET /api/x` and frontend `fetch("/api/x")` connect across languages |
+
+Blast radius walks the dependency kinds as well as `calls`. A change to a writer puts its
+readers at risk, and a change to a route puts its clients at risk. Each kind carries its
+own confidence, and history replay decides which kinds earn a place in the default walk.
 
 The fact table is part of the project snapshot that `graph_store` saves today, as the
 `ProjectState` JSON. A new DB table is needed only for history-replay results; it gets an

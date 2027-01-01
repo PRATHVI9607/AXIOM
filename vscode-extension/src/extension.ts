@@ -18,6 +18,7 @@ let client: AxiomClient;
 let statusBar: vscode.StatusBarItem;
 let decorations: RiskDecorations;
 let live: LiveSocket;
+let riskView: RiskViewProvider;
 let nodes: GraphNode[] = [];
 let deadDiag: vscode.DiagnosticCollection;
 const execFileP = promisify(execFile);
@@ -154,6 +155,7 @@ async function refreshStatus(context: vscode.ExtensionContext): Promise<void> {
     try {
       const s = await client.getHealthScore(currentProjectId(context));
       statusBar.text = `$(pulse) ${formatStatus(s.current_score, s.trend_7d)}`;
+      riskView.update({ health: s });
     } catch {
       // No project/score yet or unauthorized: keep the plain status text.
     }
@@ -222,6 +224,7 @@ async function analyzeSaved(context: vscode.ExtensionContext, filePath: string):
       return;
     }
     nodes = decorations.update(filePath, result);
+    riskView.update({ nodes });
     void vscode.window.setStatusBarMessage(`$(check) AXIOM analyzed ${path.basename(filePath)}`, 3000);
   } catch (e) {
     // one message per outage, not one per save
@@ -307,7 +310,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const saved = debounceByKey((_file: string, fsPath: string) => void analyzeSaved(context, fsPath), 100);
   const watcher = vscode.workspace.createFileSystemWatcher(SOURCE_GLOB, true, true, false);
 
-  const riskView = new RiskViewProvider(context, client, setNodes, (pid) => live.start(pid));
+  riskView = new RiskViewProvider(context, client, setNodes, (pid) => live.start(pid));
   statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
   statusBar.command = `${RiskViewProvider.viewType}.focus`;
   deadDiag = vscode.languages.createDiagnosticCollection("axiom-dead-code");

@@ -1,7 +1,7 @@
 // RiskViewProvider.ts — AXIOM sidebar: scan the current workspace, show risk inline.
 import * as path from "path";
 import * as vscode from "vscode";
-import { AxiomClient, type GraphNode } from "../axiomClient";
+import { AxiomClient, type GraphNode, type HealthScore } from "../axiomClient";
 import { ensureBackend, serverUrl } from "../backend";
 import { withProject } from "../project";
 import { AxiomError, describeError } from "../util";
@@ -14,6 +14,7 @@ export class RiskViewProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = "axiom.riskView";
   private view?: vscode.WebviewView;
   private shownProject?: string; // set once results are on screen, so health_update can re-render them
+  private shown?: { health: HealthScore; nodes: GraphNode[] };
   private scanning = false;
 
   constructor(
@@ -45,11 +46,21 @@ export class RiskViewProvider implements vscode.WebviewViewProvider {
     try {
       const pid = this.shownProject;
       const graph = await this.client.getGraph(pid);
-      this.post({ type: "results", health: await this.client.getHealthScore(pid), nodes: topNodes(graph.nodes) });
+      this.showResults({ health: await this.client.getHealthScore(pid), nodes: graph.nodes });
       this.onNodes(graph.nodes);
     } catch {
       // Keep what is on screen; a real scan surfaces errors.
     }
+  }
+
+  /** Take the score or the functions a save changed into the shown results, without another graph request. */
+  update(part: { health?: HealthScore; nodes?: GraphNode[] }): void {
+    if (this.shown && !this.scanning) this.showResults({ ...this.shown, ...part });
+  }
+
+  private showResults(results: { health: HealthScore; nodes: GraphNode[] }): void {
+    this.shown = results;
+    this.post({ type: "results", health: results.health, nodes: topNodes(results.nodes) });
   }
 
   /** Poll an analysis job until done/failed (bounded). Returns an error message on failure, undefined otherwise. */
@@ -115,7 +126,7 @@ export class RiskViewProvider implements vscode.WebviewViewProvider {
       }
       const health = await this.client.getHealthScore(pid);
       this.shownProject = pid;
-      this.post({ type: "results", health, nodes: topNodes(graphNodes) });
+      this.showResults({ health, nodes: graphNodes });
       this.onNodes(graphNodes);
     } catch (e) {
       if (e instanceof AxiomError && e.status === 401) this.post({ type: "needToken" });

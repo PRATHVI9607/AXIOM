@@ -150,8 +150,21 @@ jobs:
         run: |
           npx playwright install --with-deps chromium
           npm run test:e2e
-      - name: Extension compile
+      - name: Extension compile + unit tests
         working-directory: vscode-extension
         run: |
           npm ci
+          npm run lint
           npm run compile
+          npm test
+      - name: Extension e2e (a real VS Code window and backend; newest and oldest supported version)
+        working-directory: vscode-extension
+        run: |
+          for version in stable "$(node -p 'require("./package.json").engines.vscode.slice(1)')"; do
+            AXIOM_E2E_VSCODE=$version xvfb-run -a -s "-screen 0 1600x1200x24" npm run test:e2e
+          done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: vscode-e2e
+          path: vscode-extension/test-results

@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- **VS Code: a pasted token replaces the whole login.** The refresh token of the earlier login was
+  kept, so after a wrong or expired token the extension silently went on as the earlier user.
+
+### Fixed
+
+- VS Code: requests refused at the same moment (at every start with an expired token) each used the
+  one-time refresh token, and the losers deleted the new one: the login ended at the next expiry.
+  They now share one refresh, also between windows.
+- VS Code: live updates stopped for good when the access token expired. The connection now renews
+  the token, and after any gap it fetches what it missed.
+- VS Code: the side bar kept the old score and functions after a save.
+- VS Code: a fixed risk stayed in the Problems list when its file was no longer in front.
+
+### Tests
+
+- The packaged extension is tested in a real VS Code window against a real backend, on the newest
+  and the oldest supported version (`npm run test:e2e` in `vscode-extension`).
+
 ## 3.2.1 — 2027-01-01
 
 Fixes from a second outside review, and more callers in the blast radius.

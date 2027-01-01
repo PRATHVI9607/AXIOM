@@ -2,6 +2,8 @@
 import type { AxiomClient } from "./axiomClient";
 import { backoffDelay, liveClose, wsUrl } from "./util";
 
+const WS_UNAUTHORIZED = 4401;
+
 export class LiveSocket {
   private ws?: WebSocket;
   private retry?: ReturnType<typeof setTimeout>;
@@ -20,6 +22,7 @@ export class LiveSocket {
   start(projectId: string): void {
     this.stop();
     const gen = ++this.generation;
+    this.attempt = 0;
     void this.connect(projectId, gen);
   }
 
@@ -43,17 +46,24 @@ export class LiveSocket {
     ws.onmessage = (m: MessageEvent) => {
       try {
         const ev = JSON.parse(String(m.data)) as { type?: string; error?: string; source?: string };
-        if (ev.type === "ready") this.attempt = 0;
+        if (ev.type === "ready") {
+          if (this.attempt > 0) this.onHealthUpdate(false); // what happened while there was no connection was never sent
+          this.attempt = 0;
+        }
         else if (ev.type === "health_update") this.onHealthUpdate(ev.source === "save");
         else if (ev.type === "analysis_failed") this.onFailure(ev.error ?? "unknown error");
       } catch {
         /* malformed frame: ignore */
       }
     };
-    ws.onclose = (ev: { code: number }) => {
+    ws.onclose = async (ev: { code: number }) => {
       clearInterval(this.ping);
       if (gen !== this.generation) return;
-      const { reconnect, message } = liveClose(ev.code);
+      let { reconnect, message } = liveClose(ev.code);
+      if (ev.code === WS_UNAUTHORIZED) {
+        reconnect = (await this.client.renew(token)) !== undefined; // an access token lasts minutes, a window days
+        if (gen !== this.generation) return;
+      }
       if (message) this.onRefused(message);
       if (!reconnect) return;
       this.retry = setTimeout(() => void this.connect(projectId, gen), backoffDelay(this.attempt++));

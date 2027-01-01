@@ -83,6 +83,6 @@ analysis_progress, health_update(version), analysis_failed, blast_radius, runtim
 .venv/bin/pytest tests/e2e -m e2e -q | tail -30                       # backend e2e
 .venv/bin/ruff check axiom tests && .venv/bin/black --check axiom tests && .venv/bin/mypy axiom
 cd dashboard && npm run lint && npm run build && npm test && npm run test:e2e
-cd vscode-extension && npm run compile
+cd vscode-extension && npm run lint && npm run compile && npm test && npm run test:e2e
 axiom check . --base origin/main --format text
 ```

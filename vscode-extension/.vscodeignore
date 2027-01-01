@@ -1,5 +1,9 @@
 src/**
-tsconfig.json
+e2e/**
+test-results/**
+.vscode-test/**
+playwright.config.ts
+tsconfig*.json
 .vscode/**
 **/*.map
 node_modules/**

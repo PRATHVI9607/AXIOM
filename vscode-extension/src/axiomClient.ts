@@ -67,6 +67,8 @@ export interface SearchResponse {
 }
 
 export class AxiomClient {
+  private refreshing?: Promise<string | undefined>;
+
   constructor(private readonly context: vscode.ExtensionContext) {}
 
   get baseUrl(): string {
@@ -77,20 +79,20 @@ export class AxiomClient {
     return this.context.secrets.get("axiom.token");
   }
 
-  /** Store a pasted token; accepts a raw access token or the JSON body of /auth/local (access + refresh). */
+  /**
+   * Store a pasted token: a raw access token or API key, or the JSON body of /auth/local (access + refresh).
+   * It replaces the whole login: a refresh token left from before would silently act as the earlier user.
+   */
   async saveToken(input: string): Promise<void> {
-    const text = input.trim();
+    let pair: Partial<TokenPair> = {};
     try {
-      const pair = JSON.parse(text) as Partial<TokenPair>;
-      if (pair.access_token) {
-        await this.context.secrets.store("axiom.token", pair.access_token);
-        if (pair.refresh_token) await this.context.secrets.store("axiom.refresh", pair.refresh_token);
-        return;
-      }
+      pair = (JSON.parse(input) as Partial<TokenPair> | null) ?? {};
     } catch {
-      /* not JSON: treat as a raw token */
+      /* not JSON: a raw token */
     }
-    await this.context.secrets.store("axiom.token", text);
+    if (pair.access_token && pair.refresh_token) await this.context.secrets.store("axiom.refresh", pair.refresh_token);
+    else await this.context.secrets.delete("axiom.refresh");
+    await this.context.secrets.store("axiom.token", pair.access_token ?? input.trim());
   }
 
   private async fetchJson<T>(path: string, init: RequestInit, timeoutMs: number, token: string | undefined): Promise<T> {
@@ -122,18 +124,32 @@ export class AxiomClient {
     }
   }
 
+  /** The access token to use after the server refused `used`; undefined when the login is over. */
+  async renew(used: string | undefined): Promise<string | undefined> {
+    const current = await this.getToken();
+    if (current !== used) return current; // renewed or replaced while the request was on its way
+    // A refresh token works once, so requests refused together share one refresh.
+    this.refreshing ??= this.refresh().finally(() => (this.refreshing = undefined));
+    return this.refreshing;
+  }
+
   private async refresh(): Promise<string | undefined> {
     const refresh = await this.context.secrets.get("axiom.refresh");
     if (!refresh) return undefined;
+    let pair: TokenPair | undefined;
+    let refused = false;
     try {
-      const pair = await this.fetchJson<TokenPair>("/api/v1/auth/refresh", { method: "POST", body: JSON.stringify({ refresh_token: refresh }) }, T_DEFAULT, undefined);
-      await this.context.secrets.store("axiom.token", pair.access_token);
-      await this.context.secrets.store("axiom.refresh", pair.refresh_token);
-      return pair.access_token;
+      pair = await this.fetchJson<TokenPair>("/api/v1/auth/refresh", { method: "POST", body: JSON.stringify({ refresh_token: refresh }) }, T_DEFAULT, undefined);
     } catch (e) {
-      if (e instanceof AxiomError && e.status === 401) await this.context.secrets.delete("axiom.refresh");
-      return undefined;
+      refused = e instanceof AxiomError && e.status === 401;
     }
+    // Another window renewed it, or the user pasted a new login meanwhile: that one counts.
+    if ((await this.context.secrets.get("axiom.refresh")) !== refresh) return this.getToken();
+    if (refused) await this.context.secrets.delete("axiom.refresh");
+    if (!pair) return undefined;
+    await this.context.secrets.store("axiom.token", pair.access_token);
+    await this.context.secrets.store("axiom.refresh", pair.refresh_token);
+    return pair.access_token;
   }
 
   private async request<T>(path: string, init: RequestInit = {}, timeoutMs = T_DEFAULT): Promise<T> {
@@ -142,7 +158,7 @@ export class AxiomClient {
       return await this.fetchJson<T>(path, init, timeoutMs, token);
     } catch (e) {
       if (!(e instanceof AxiomError && e.status === 401)) throw e;
-      const fresh = await this.refresh();
+      const fresh = await this.renew(token);
       if (!fresh) throw e;
       return this.fetchJson<T>(path, init, timeoutMs, fresh);
     }

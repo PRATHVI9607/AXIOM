@@ -42,7 +42,7 @@ Skills: ponytail for UI work and the smallest complete change; caveman for terse
 ```bash
 .venv/bin/pytest --cov=axiom --cov-fail-under=91        # backend, incl. e2e + wheel
 cd dashboard && npm run lint && npm test && npm run test:e2e
-cd vscode-extension && npm run compile && npm test
+cd vscode-extension && npm run lint && npm run compile && npm test && npm run test:e2e  # headless VS Code
 ```
 Every endpoint needs tests for the happy path, an auth failure and bad input. Every bug fix
 needs a regression test. Every patch pattern needs unit tests, and a verified patch must

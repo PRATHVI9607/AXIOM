@@ -266,3 +266,8 @@ def test_check_fails_on_a_stale_summary_and_writes_nothing(tmp_path: Path, monke
     summary.write_text("old\n")
     assert eval_all.main(["--check"]) == 1
     assert summary.read_text() == "old\n"
+
+
+def test_tracked_summary_matches_the_results() -> None:
+    """eval/SUMMARY.md and summary.json are regenerated whenever a results file changes."""
+    assert eval_all.main(["--check"]) == 0, "run: python scripts/eval_all.py"

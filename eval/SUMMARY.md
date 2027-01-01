@@ -13,9 +13,9 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | core | call graph default CALLS recall | 0.908 | 0.893-0.918 | 6830 | 0.9 | INSUFFICIENT | not met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
 | core | call graph REF precision | 0.997 | 0.990-1.000 | 858 | 0.9 | PASS | met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
 | core | call graph REF recall | 0.743 | 0.566-0.775 | 1150 | 0.9 | FAIL | not met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
-| core | test selection: commits with no missed test (static, fail-safe) | 0.783 | 0.581-0.903 | 23 | 0.9 | INSUFFICIENT | not met | eval/test_selection/results.json (2026-12-31) | mean recall 0.825; selects 73% of the suite |
-| core | test selection: commits with no missed test (coverage+static, fail-safe) | 1.000 | 0.857-1.000 | 23 | 0.9 | INSUFFICIENT | not met | eval/test_selection/results.json (2026-12-31) | mean recall 1.000; selects 84% of the suite |
-| core | test selection: commits with no missed test (coverage+static, listed only) | 0.609 | 0.408-0.778 | 23 | 0.9 | FAIL | not met | eval/test_selection/results.json (2026-12-31) | mean recall 0.952; selects 69% of the suite |
+| core | test selection: commits with no missed test (static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 85% of the suite |
+| core | test selection: commits with no missed test (coverage+static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 85% of the suite |
+| core | test selection: commits with no missed test (coverage+static, listed only) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 83% of the suite |
 | core | dead code precision, high | 1.000 | 0.207-1.000 | 1 | 0.9 | INSUFFICIENT | not met | eval/dead_code/results.json (2026-12-31) | 1 flagged, 0 ambiguous; 1.00 if ambiguous counts as wrong |
 | core | dead code precision, medium | 0.000 | 0.000-0.434 | 5 | 0.9 | FAIL | not met | eval/dead_code/results.json (2026-12-31) | 21 flagged, 16 ambiguous; 0.00 if ambiguous counts as wrong |
 | core | dead code precision, low | 0.009 | 0.000-0.059 | 106 | 0.9 | FAIL | not met | eval/dead_code/results.json (2026-12-31) | 117 flagged, 11 ambiguous; 0.01 if ambiguous counts as wrong |

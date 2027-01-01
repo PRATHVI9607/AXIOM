@@ -41,9 +41,11 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | ai | code search R@10 | 0.887 | 0.875-0.897 | 3070 | 0.9 | FAIL | not met | eval/embed/results.json (2026-12-31) | qwen3-embedding:0.6b; docstring-as-query proxy |
 | ai | code search MRR@10 | 0.676 | 0.662-0.689 | 3070 | 0.9 | FAIL | not met | eval/embed/results.json (2026-12-31) | qwen3-embedding:0.6b; docstring-as-query proxy |
 | - | similar_edges | - | - | - | - | PENDING MERGE | - | - | its branch has not merged |
-| ai | LLM patch verified (gates and benign-input property check) | 0.135 | 0.000-0.294 | 37 | 0.9 | FAIL | not met | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b; a skipped property check counts as not verified |
-| ai | LLM patch gates (compiles, finding gone, nothing new) | 0.378 | 0.167-0.615 | 37 | 0.9 | FAIL | not met | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b; of 57 findings not sent: 10 function already sent once (one call per function); 10 module level: no function to rewrite |
-| ai | LLM answers within the product's 120 s limit | 0.838 | 0.618-1.000 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | depends on hardware and load |
+| ai | LLM patch verified, first answer | 0.027 | 0.000-0.138 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b |
+| ai | LLM patch gates, first answer | 0.189 | 0.000-0.342 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b |
+| ai | LLM patch verified (gates and benign-input property check) | 0.162 | 0.000-0.359 | 37 | 0.9 | FAIL | not met | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b; with one repair round; a skipped property check counts as not verified |
+| ai | LLM patch gates (compiles, finding gone, nothing new) | 0.703 | 0.524-0.841 | 37 | 0.9 | FAIL | not met | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b; of 57 findings not sent: 10 function already sent once (one call per function); 10 module level: no function to rewrite |
+| ai | LLM answers within the product's 120 s limit | 0.595 | 0.412-0.781 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | depends on hardware and load |
 | ai | GNN ROC-AUC, CVE functions | 0.673 | 0.606-0.753 | - | 0.9 | FAIL | not met | eval/cve/manifest.json (2026-12-31) | held-out repos; the GNN was removed, a record of its last run |
 | ai | logistic regression ROC-AUC, CVE functions | 0.717 | 0.673-0.771 | - | 0.9 | FAIL | not met | eval/cve/manifest.json (2026-12-31) | held-out repos; the GNN was removed, a record of its last run |
 | cve | rule risk ROC-AUC, CVE functions | 0.706 | 0.673-0.748 | 205 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | published function-level detectors: about 0.7-0.8 |

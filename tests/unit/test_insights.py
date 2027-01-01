@@ -613,3 +613,18 @@ def test_duck_typed_public_method_is_never_high(tmp_path):
     )
     g, fns = build(tmp_path)
     assert conf_of(ins.dead_code(g, fns, root=str(tmp_path)), "read1") == "medium"
+
+
+def test_produces_never_keeps_code_alive_but_a_live_reader_demotes(tmp_path):
+    """A setter nobody calls stays flagged; a live reader of its field only lowers the band."""
+    write_files(tmp_path, {"m.py": "def main():\n    pass\n\ndef _set_total():\n    pass\n"})
+    g, fns = build(tmp_path)
+    ids = {f.function_name: f.id for f in fns}
+    assert conf_of(ins.dead_code(g, fns, root=str(tmp_path)), "_set_total") == "high"
+    g.edges += [
+        GraphEdge(ids["main"], "field:total", "CONSUMES"),
+        GraphEdge(ids["_set_total"], "field:total", "PRODUCES"),
+    ]
+    (hit,) = ins.dead_code(g, fns, root=str(tmp_path))
+    assert hit["confidence"] == "medium"
+    assert hit["reason"] == "field:total is read by main; another writer may exist"

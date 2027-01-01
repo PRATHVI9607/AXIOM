@@ -1716,7 +1716,7 @@ _DEAD_WHY = {
     "low": "only an uncertain call reaches it; check before deleting.",
 }
 _HELP = {
-    "dead": "Dead code candidates (unproven, check each): functions no entry point reaches. "
+    "dead": "Dead code: unproven candidates, functions no entry point reaches. "
     "They mislead readers and hide bugs; delete one, or add the test that proves it is needed.",
     "imports": "Unused imports: names imported but never used. They slow startup and confuse "
     "readers; remove them.",

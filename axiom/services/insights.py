@@ -23,7 +23,12 @@ import numpy as np
 from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.services.ast_service import ParsedFunction, collect_source_files
 from axiom.services.gc_pause import gc_paused
-from axiom.services.gnn_service import GUESS, IntentGraph
+from axiom.services.gnn_service import (
+    CALLS,
+    GUESS,
+    REF,
+    IntentGraph,
+)
 from axiom.services.static_select import MayReach
 from axiom.services.static_select import tarjan as _tarjan
 
@@ -43,6 +48,7 @@ class _Files:
         self.root = root
         self._text: dict[str, str | None] = {}
         self._rel: dict[str, str] = {}
+        self._lines: dict[str, list[str]] = {}
         self._project: ProjectDir | None = None
 
     def resolve(self, path: str) -> str:
@@ -82,8 +88,10 @@ class _Files:
         return out
 
     def lines(self, path: str) -> list[str]:
-        t = self.text(path)
-        return t.splitlines() if t else []
+        if path not in self._lines:
+            t = self.text(path)
+            self._lines[path] = t.splitlines() if t else []
+        return self._lines[path]
 
     def rel(self, path: str) -> str:
         if path not in self._rel:
@@ -171,7 +179,11 @@ _IMPORT_STMT = re.compile(
 )
 _DUNDER_ALL = re.compile(r"__all__[^=\n]*=\s*[\[(]([^\])]*)")
 _DEF_NAME = re.compile(r"\b(?:def|class|function|func|fn)[ \t]+\*?[ \t]*[A-Za-z_$][\w$]*")
+_QUALIFIED = re.compile(r"\.([A-Za-z_]\w*)")
 _ENTRY_POINT = re.compile(r"[\w.]+:([A-Za-z_]\w*)")
+# Liveness runs over calls and values only (a new value-flow kind belongs here). PRODUCES and
+# CONSUMES (function -> artifact) never keep code alive: a function never called produces nothing.
+_LIVENESS = {CALLS, REF}
 _RUNTIME_COUNTS = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
 
 
@@ -193,13 +205,14 @@ def _module_roots(
         outside += lines[done:]
         noise = _PY_NOISE if path.endswith(".py") else _JS_NOISE
         code = noise.sub(" ", "\n".join(outside))
-        imported = {w for m in _IMPORT_STMT.findall(text) for w in _WORD.findall(m)}
+        imported = set(_WORD.findall(" ".join(_IMPORT_STMT.findall(text))))
         code = _DEF_NAME.sub(" ", _IMPORT_STMT.sub(" ", code))  # stubs define, not use
         used[path] = set(_WORD.findall(code))
         shared |= used[path] & imported
-        shared.update(re.findall(r"\.([A-Za-z_]\w*)", code))
-        shared.update(w for m in _DUNDER_ALL.findall(text) for w in _WORD.findall(m))
-        if os.path.basename(path) == "__init__.py":
+        shared.update(_QUALIFIED.findall(code))
+        if "__all__" in text:
+            shared.update(_WORD.findall(" ".join(_DUNDER_ALL.findall(text))))
+        if path.endswith("__init__.py"):
             shared |= imported
     if files.root:
         for name in ("pyproject.toml", "setup.cfg", "setup.py"):
@@ -339,13 +352,12 @@ def dead_code(
                 external = True
         return seen, external
 
-    # every edge, guessed ones too: a function is dead only if nothing at all may reach it
-    strong: dict[str, list[str]] = defaultdict(list)
-    every: dict[str, list[str]] = defaultdict(list)
-    for e in graph.call_edges():
-        every[e.source].append(e.target)
-        if e.confidence != GUESS:
-            strong[e.source].append(e.target)
+    # (source, target, kind, guessed): guessed ones too, as dead means nothing at all may reach it
+    relations = [
+        (e.source, e.target, e.type, e.confidence == GUESS)
+        for e in graph.edges
+        if e.type in _LIVENESS
+    ]
     method_ids: dict[tuple[str, str], list[str]] = defaultdict(list)
     for fn in functions:
         if fn.class_name:
@@ -361,9 +373,14 @@ def dead_code(
         for base in anc:  # an override lives with its base method, and the base with it
             for other in method_ids.get((base, fn.function_name), ()):
                 related.update((fn.id, other))
-                for out in (strong, every):
-                    out[other].append(fn.id)
-                    out[fn.id].append(other)
+                relations += [(other, fn.id, "OVERRIDE", False), (fn.id, other, "OVERRIDE", False)]
+
+    strong: dict[str, list[str]] = defaultdict(list)
+    every: dict[str, list[str]] = defaultdict(list)
+    for source, target, _, guessed in relations:
+        every[source].append(target)
+        if not guessed:
+            strong[source].append(target)
 
     at_import = _module_roots(functions, texts, files)
     covered = _covered_lines(root)
@@ -402,11 +419,25 @@ def dead_code(
                 1, Counter(_WORD.findall(f.source_text or ""))[f.function_name]
             )
 
+    kept_by: dict[str, set[str]] = defaultdict(set)  # kinds of the guessed edges reaching a node
+    for source, target, kind, guessed in relations:
+        if guessed and source in maybe:
+            kept_by[target].add(kind)
+
+    # a live reader of what a function writes hints at a caller we cannot see
+    readers = {e.target: e.source for e in graph.edges if e.type == "CONSUMES" and e.source in live}
+    feeds = {
+        e.source: (e.target, readers[e.target])
+        for e in graph.edges
+        if e.type == "PRODUCES" and e.target in readers
+    }
+
     out_rows: list[dict[str, Any]] = []
     for fn in cands:
         name = fn.function_name
         if fn.id in maybe and fn.id not in unknown_base:
-            conf, reason = "low", "only uncertain call edges reach it"
+            kinds = ", ".join(sorted(kept_by[fn.id])) or "indirect"
+            conf, reason = "low", f"kept alive only through uncertain edges ({kinds})"
         elif fn.id in unknown_base:
             conf, reason = "medium", "no callers; a base class outside the project may call it"
         elif fn.id in related:
@@ -415,6 +446,10 @@ def dead_code(
             conf, reason = "medium", "unreachable; name matches a dynamically built prefix"
         elif corpus[name] > own[name]:
             conf, reason = "medium", "unreachable from any entry point, but the name is mentioned"
+        elif fn.id in feeds:
+            artifact, reader = feeds[fn.id]
+            label = graph.nodes[reader].label if reader in graph.nodes else reader
+            conf, reason = "medium", f"{artifact} is read by {label}; another writer may exist"
         elif fn.id not in private:
             conf, reason = "medium", "unreachable and unmentioned, but outside code may use it"
         else:
@@ -517,10 +552,6 @@ def _mod_parts(path: str) -> list[str]:
     return parts
 
 
-def _dotted(t: str) -> str:
-    return "." + _SEP.sub(".", t).strip(".") + "."
-
-
 _PY_IMPORT = re.compile(
     r"^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]*)|import[ \t]+([\w., \t]+))",
     re.M,
@@ -564,8 +595,7 @@ def dead_files(
     for path, text in files.bare_sources(set(by_file)).items():
         for t in _py_import_targets(text):
             targets.setdefault(t, set()).add(path)
-    padded = {(_dotted(t), q) for t, ps in targets.items() for q in ps}
-    out: list[dict[str, Any]] = []
+    candidates: dict[str, list[str]] = {}  # path -> the dotted segments an import would show
     for path, fns in sorted(by_file.items()):
         rel = files.rel(path)
         base = os.path.basename(path)
@@ -577,17 +607,25 @@ def dead_files(
         ):
             continue
         parts = _mod_parts(rel)
-        needle = "." + ".".join(parts[-2:] if len(parts) > 1 else parts) + "."
-        if any(needle in t and p != path for t, p in padded):
-            continue
-        out.append(
-            {
-                "file_path": rel,
-                "functions": len(fns),
-                "reason": "every function is unused and no module imports this file",
-            }
-        )
-    return out
+        candidates[path] = _SEP.split(".".join(parts[-2:]))
+    needles = {tuple(n) for n in candidates.values()}
+    sizes = {len(n) for n in needles}
+    importers: dict[tuple[str, ...], set[str]] = defaultdict(set)
+    for target, paths in targets.items() if needles else ():
+        words = _SEP.sub(".", target).strip(".").split(".")
+        for size in sizes:
+            for k in range(len(words) - size + 1):
+                if (window := tuple(words[k : k + size])) in needles:
+                    importers[window] |= paths
+    return [
+        {
+            "file_path": files.rel(path),
+            "functions": len(by_file[path]),
+            "reason": "every function is unused and no module imports this file",
+        }
+        for path, needle in candidates.items()
+        if not importers.get(tuple(needle), set()) - {path}
+    ]
 
 
 # ───────────────────────── cycles ─────────────────────────

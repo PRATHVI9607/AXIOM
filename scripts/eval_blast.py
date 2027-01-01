@@ -129,8 +129,9 @@ def evaluate(a: argparse.Namespace) -> dict[str, Any]:
     by_id = {f.id: f for f in functions}
     prod = {f.id for f in functions if not is_test_path(os.path.relpath(f.file_path, a.repo))}
     names = Names(functions, a.repo)
+    saved = json.loads(a.truth.read_text("utf-8")) if a.truth and a.truth.exists() else None
     with tempfile.TemporaryDirectory() as tmp:
-        ran = run_pytest(a, Path(tmp) / "record.json", [a.tests])
+        ran = saved["ran"] if saved else run_pytest(a, Path(tmp) / "record.json", [a.tests])
         if not ran:
             raise SystemExit("recording run failed")
         by_code: dict[str, list[str]] = defaultdict(list)
@@ -155,8 +156,14 @@ def evaluate(a: argparse.Namespace) -> dict[str, Any]:
             i, target = job
             return run_pytest(a, Path(tmp) / f"{i}.json", chosen[target], target)
 
-        with ThreadPoolExecutor(JOBS) as threads:
-            faults = list(threads.map(fault, enumerate(targets)))
+        if saved:
+            faults = [saved["faults"][t] for t in targets]
+        else:
+            with ThreadPoolExecutor(JOBS) as threads:
+                faults = list(threads.map(fault, enumerate(targets)))
+    if a.truth and not saved:
+        truth = {"ran": ran, "faults": dict(zip(targets, faults, strict=True))}
+        a.truth.write_text(json.dumps(truth), encoding="utf-8")
     rows = []
     for target, got in zip(targets, faults, strict=True):
         fid = starts[target]
@@ -219,6 +226,7 @@ def main() -> int:
     ap.add_argument("--name", default="")
     ap.add_argument("--pytest-arg", action="append", default=[], help="e.g. -n0 (no xdist)")
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--truth", type=Path, help="recorded runs: reused if the file exists")
     a = ap.parse_args()
     a.name = a.name or a.repo.name
     result = evaluate(a)

@@ -22,6 +22,8 @@ EV = MON.events
 
 runs: dict[str, set[str]] = {}  # test -> functions it ran
 broke: set[str] = set()  # functions the injected failure left
+via: set[tuple[str, int, str, str]] = set()  # caller, line, library between, function it came from
+last = ""  # the project function the current failure left last
 hits = 0
 now: set[str] | None = None  # what the current test ran; None = between tests
 names: dict[CodeType, str] = {}
@@ -58,7 +60,7 @@ def caused(exc: BaseException | None) -> bool:
 
 
 def on_start(code: CodeType, _offset: int) -> object:
-    global hits, in_tests
+    global hits, in_tests, last
     name = name_of(code)
     if now is None or not name:
         return MON.DISABLE if not name else None
@@ -66,6 +68,7 @@ def on_start(code: CodeType, _offset: int) -> object:
         if name == TARGET:
             hits += 1
             in_tests = False
+            last = name
             raise InjectedFault(name)
         return MON.DISABLE
     now.add(name)
@@ -86,7 +89,7 @@ def on_throw(code: CodeType, _offset: int, exc: BaseException) -> None:
 
 def on_unwind(code: CodeType, _offset: int, exc: BaseException) -> None:
     """A function that the failure leaves broke, if product code alone links it to the target."""
-    global in_tests
+    global in_tests, last
     if now is None or not (name := name_of(code)) or not caused(exc):
         return
     if code in thrown:
@@ -95,6 +98,12 @@ def on_unwind(code: CodeType, _offset: int, exc: BaseException) -> None:
         in_tests = True
     elif not in_tests:
         broke.add(name)
+        tb = exc.__traceback__
+        below = tb.tb_next if tb else None
+        lib = below.tb_frame.f_code if below else None
+        between = f"{lib.co_filename}:{lib.co_name}" if lib and not name_of(lib) else ""
+        via.add((name, tb.tb_lineno if tb else 0, between, last))
+        last = name
 
 
 def pytest_configure() -> None:
@@ -125,7 +134,7 @@ def pytest_runtest_protocol(item: pytest.Item):  # type: ignore[no-untyped-def]
 def pytest_sessionfinish() -> None:
     MON.set_events(TOOL, 0)
     data = (
-        {"hits": hits, "broke": sorted(broke)}
+        {"hits": hits, "broke": sorted(broke), "via": sorted(via)}
         if TARGET
         else {k: sorted(v) for k, v in runs.items()}
     )

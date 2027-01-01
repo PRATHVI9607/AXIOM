@@ -56,7 +56,7 @@ def _root_still_allowed(project: Project) -> bool:
 async def get_owned_project_row(
     project_id: str,
     user: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Project:
     """The project row if `user` owns it; 404 otherwise (never leaks existence).
 
@@ -73,7 +73,7 @@ async def get_owned_project_row(
 async def get_owned_project(
     project_id: str,
     user: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Project:
     """The project if `user` owns it and its root is still allowed; else 404 or 403."""
     project = await get_owned_project_row(project_id, user, db)

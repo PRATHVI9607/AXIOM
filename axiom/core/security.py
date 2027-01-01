@@ -294,7 +294,7 @@ async def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
     settings: Settings = Depends(get_settings),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CurrentUser:
     """Authenticate via Bearer JWT, Bearer `axk_` key, or `X-API-Key`; else 401.
 

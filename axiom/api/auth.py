@@ -151,7 +151,7 @@ async def callback(
     code: str,
     state: str,
     settings: Settings = Depends(get_settings),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RedirectResponse:
     """Verify `state`, exchange the GitHub code, upsert the user, issue AXIOM JWTs."""
     try:
@@ -243,7 +243,7 @@ def _verified_email(resp: httpx.Response) -> str | None:
 async def local_login(
     body: LocalLoginRequest,
     request: Request,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TokenResponse:
     """Local password login (air-gapped mode / no OAuth)."""
     email = canonical_email(body.email)
@@ -265,7 +265,7 @@ async def local_login(
 async def refresh(
     body: RefreshRequest,
     settings: Settings = Depends(get_settings),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TokenResponse:
     """Exchange a refresh token (JSON body) for a new access token and a rotated refresh token."""
     try:
@@ -283,7 +283,7 @@ async def refresh(
 @router.get("/me", response_model=UserOut)
 async def me(
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> UserOut:
     """Return the authenticated user's profile."""
     user = await db.get(User, current.user_id)
@@ -296,7 +296,7 @@ async def me(
 async def create_api_key(
     body: ApiKeyCreateRequest,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> ApiKeyCreateResponse:
     """Create a CI/CD API key. The plaintext key is returned exactly once."""
     if current.via_api_key:
@@ -318,7 +318,7 @@ async def create_api_key(
 @router.get("/apikeys", response_model=list[ApiKeyOut])
 async def list_api_keys(
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> list[ApiKeyOut]:
     """List the caller's API keys (never the key material)."""
     if current.via_api_key:
@@ -342,7 +342,7 @@ async def list_api_keys(
 async def revoke_api_key(
     key_id: str,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> None:
     """Revoke one of the caller's API keys (404 if not theirs)."""
     if current.via_api_key:

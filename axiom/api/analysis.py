@@ -89,7 +89,7 @@ async def analyze_file(
     body: AnalyzeFileRequest,
     background: BackgroundTasks,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> JobResponse:
     """Incrementally (re)analyze one file inside the project root."""
     project = await get_owned_project(body.project_id, current, db)
@@ -105,7 +105,7 @@ async def analyze_workspace(
     project_id: str,
     background: BackgroundTasks,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> JobResponse:
     """Full workspace scan for a project (honors the project's languages)."""
     project = await get_owned_project(project_id, current, db)
@@ -126,7 +126,7 @@ async def analyze_workspace(
 async def get_job(
     job_id: str,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> JobStatus:
     """Poll an analysis job (404 if unknown or not yours)."""
     job = await db.get(AnalysisJob, job_id)
@@ -150,7 +150,7 @@ async def get_job(
 async def analyze_function(
     body: AnalyzeFunctionRequest,
     current: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> FunctionAnalysis:
     """Blast radius for a function: 404 unknown function/project, 409 no graph yet."""
     project = await get_owned_project(body.project_id, current, db)

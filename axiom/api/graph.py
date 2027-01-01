@@ -262,7 +262,8 @@ async def get_subgraph(
 
 @router.get("/{project_id}/health", response_model=HealthScoreResponse)
 async def graph_health(
-    project: Project = Depends(get_owned_project), db: AsyncSession = Depends(get_db)
+    project: Project = Depends(get_owned_project),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> HealthScoreResponse:
     """Codebase health, risk buckets, 7/30-day score deltas and the last 30 days of history."""
     graph = await _graph_or_404(project.id)
@@ -314,7 +315,8 @@ async def graph_health(
 
 @router.get("/{project_id}/overview", response_model=OverviewResponse)
 async def overview(
-    project: Project = Depends(get_owned_project), db: AsyncSession = Depends(get_db)
+    project: Project = Depends(get_owned_project),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> OverviewResponse:
     """Everything the dashboard's first screen needs, in one request.
 

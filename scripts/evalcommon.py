@@ -75,9 +75,11 @@ def git(*args: str, cwd: Path) -> str:
     ).stdout.strip()
 
 
-def snapshot(name: str, dest: Path, *, source: Path | None = None) -> Path:
+def snapshot(
+    name: str, dest: Path, *, source: Path | None = None, pin: tuple[str, str] | None = None
+) -> Path:
     """A private clone of a pinned repo at `dest` (test runs write files, so never the cache)."""
-    url, commit = PINNED[name]
+    url, commit = pin or PINNED[name]
     if not (dest / ".git").exists():
         cached = source or CACHE / name
         dest.parent.mkdir(parents=True, exist_ok=True)

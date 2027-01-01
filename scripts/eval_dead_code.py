@@ -45,12 +45,24 @@ HISTORY = {
     "jinja": ("https://github.com/pallets/jinja", "b09c8735acaa4c2672efd24a254c417c161c0ded"),
     "werkzeug": ("https://github.com/pallets/werkzeug", "8c997aa1b7b7ebdf837be46896f26e1ac5d57ef9"),
     "httpx": ("https://github.com/encode/httpx", "e347fb5e93b91f7cf63a575f595f33db8d90fe20"),
-}
-HELD_OUT = ("flask", "jinja", "werkzeug", "httpx")
+    # Held out: chosen and committed before any run on them.
+    "marshmallow": ("https://github.com/marshmallow-code/marshmallow",
+                    "af53a62edab7ae500662c3fcd0d624c8cb1dbfca"),
+    "urllib3": ("https://github.com/urllib3/urllib3", "ef5335379ddafb8c40aa4427a77d8ff7b0e498ac"),
+    "attrs": ("https://github.com/python-attrs/attrs", "b40b7ba38e8eae7cc326e538347955cc314fa961"),
+}  # fmt: skip
+HELD_OUT = ("marshmallow", "urllib3", "attrs")
+# Coverage snapshots (precision). Everything not held out has been read case by case: it is dev.
+SNAPSHOTS = {"dev": tuple(PINNED), "held_out": HELD_OUT}
 TEST_DEPS = {  # exact versions of the recorded run
     "click": ["pytest==9.2.0", "pytest-timeout==2.4.0"],
     "requests": ["pytest==9.2.0", "pytest-httpbin==2.1.0", "pytest-mock==3.17.0",
                  "trustme==1.2.1", "PySocks==1.7.1", "chardet==7.8.0"],
+    "marshmallow": ["pytest==9.2.0", "simplejson"],
+    "urllib3": ["pytest==9.2.0", "pytest-timeout==2.4.0", "pytest-socket", "trustme==1.2.1",
+                "trio", "h2", "PySocks==1.7.1", "brotli", "zstandard", "httpx",
+                "hypercorn", "quart", "quart-trio", "pyopenssl", "cryptography", "idna"],
+    "attrs": ["pytest==9.2.0", "hypothesis", "pympler", "cloudpickle", "zope.interface"],
     "flask": ["pytest==9.2.0", "asgiref==3.14.0", "python-dotenv==1.2.5"],
 }  # fmt: skip
 COVERAGE = "coverage==7.18.1"
@@ -464,7 +476,8 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def snapshot_rows(name: str, work: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Label every function of one pinned repo."""
-    repo = snapshot(name, work / "snap" / name)
+    pin = PINNED.get(name) or HISTORY[name]
+    repo = snapshot(name, work / "snap" / name, pin=pin)
     flagged, dead_files = axiom_dead(repo)  # before the test run adds build output
     executed, hooks, unimported, tests = coverage_and_hooks(name, repo, work)
     defs, refs, table = scan(repo)
@@ -484,7 +497,7 @@ def snapshot_rows(name: str, work: Path) -> tuple[list[dict[str, Any]], dict[str
              "label": truth, "why": why, "band": band_of(d, flagged)}
         )  # fmt: skip
     ran = {f: bool(executed.get(f)) for f in dead_files}
-    return rows, {"tests": tests, "dead_files": ran, "commit": PINNED[name][1]}
+    return rows, {"tests": tests, "dead_files": ran, "commit": pin[1]}
 
 
 def is_private(d: Def) -> bool:
@@ -599,23 +612,26 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work", type=Path, required=True)
     ap.add_argument("--commits", type=int, default=80, help="message-matched commits per repo")
     ap.add_argument("--out", type=Path, default=ROOT / "eval" / "dead_code" / "results.json")
+    ap.add_argument("--split", choices=list(SNAPSHOTS), default="dev")
     a = ap.parse_args(argv)
+    names = HELD_OUT if a.split == "held_out" else tuple(n for n in HISTORY if n not in HELD_OUT)
     work = a.work.resolve()
     rows: list[dict[str, Any]] = []
     meta: dict[str, Any] = {}
-    for name in PINNED:
+    for name in SNAPSHOTS[a.split]:
         got, meta[name] = snapshot_rows(name, work)
         rows += got
         print(name, meta[name]["tests"], flush=True)
     past: list[dict[str, Any]] = []
-    for name in HISTORY:
+    for name in names:
         past += history_rows(name, work, a.commits)
         print(f"history {name}: {sum(r['repo'] == name for r in past)} removals", flush=True)
     write_result(
         a.out,
         {
             "held_out": list(HELD_OUT),
-            "history_heads": {n: head for n, (_, head) in HISTORY.items()},
+            "split": a.split,
+            "history_heads": {n: HISTORY[n][1] for n in names},
             "test_deps": TEST_DEPS | {"coverage": COVERAGE},
             "repos": meta,
             "snapshot": summarise(rows),

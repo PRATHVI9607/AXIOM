@@ -5,6 +5,7 @@ import ast
 import functools
 import hashlib
 import heapq
+import logging
 import os
 import re
 import sys
@@ -22,10 +23,11 @@ import numpy as np
 from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.services.ast_service import ParsedFunction, collect_source_files
 from axiom.services.gc_pause import gc_paused
-from axiom.services.gnn_service import IntentGraph
+from axiom.services.gnn_service import GUESS, IntentGraph
 from axiom.services.static_select import MayReach
 from axiom.services.static_select import tarjan as _tarjan
 
+logger = logging.getLogger(__name__)
 _CONF_ORDER = {"high": 0, "medium": 1, "low": 2}
 _JS = {"javascript", "typescript", "tsx", "jsx"}
 _WORD = re.compile(r"[A-Za-z_$][\w$]*")
@@ -162,6 +164,118 @@ def _base_name(b: str) -> str:
     return re.split(r"[\[<(]", b)[0].split(".")[-1].strip()
 
 
+_PY_NOISE = re.compile(r'''("""|\'\'\')[\s\S]*?\1|#[^\n]*''')
+_JS_NOISE = re.compile(r"/\*[\s\S]*?\*/|(?<![:\\])//[^\n]*")
+_IMPORT_STMT = re.compile(
+    r"^[ \t]*(?:(?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+(?:\([^)]*\)|\{[^}]*\}|[^\n]*))", re.M
+)
+_DUNDER_ALL = re.compile(r"__all__[^=\n]*=\s*[\[(]([^\])]*)")
+_DEF_NAME = re.compile(r"\b(?:def|class|function|func|fn)[ \t]+\*?[ \t]*[A-Za-z_$][\w$]*")
+_ENTRY_POINT = re.compile(r"[\w.]+:([A-Za-z_]\w*)")
+_RUNTIME_COUNTS = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
+
+
+def _module_roots(
+    functions: list[ParsedFunction], texts: dict[str, str], files: _Files
+) -> Callable[[ParsedFunction], bool]:
+    """Whether code outside every function uses (or exports) a function: it runs at import."""
+    spans: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for f in functions:
+        spans[f.file_path].append((f.start_line, f.end_line))
+    used: dict[str, set[str]] = {}
+    shared: set[str] = set()  # exported, or used by a module that imports or qualifies it
+    for path, text in texts.items():
+        lines, done = text.split("\n"), 0
+        outside: list[str] = []
+        for first, last in sorted(spans.get(path, ())):
+            outside += lines[done : max(first - 1, done)]
+            done = max(done, last)
+        outside += lines[done:]
+        noise = _PY_NOISE if path.endswith(".py") else _JS_NOISE
+        code = noise.sub(" ", "\n".join(outside))
+        imported = {w for m in _IMPORT_STMT.findall(text) for w in _WORD.findall(m)}
+        code = _DEF_NAME.sub(" ", _IMPORT_STMT.sub(" ", code))  # stubs define, not use
+        used[path] = set(_WORD.findall(code))
+        shared |= used[path] & imported
+        shared.update(re.findall(r"\.([A-Za-z_]\w*)", code))
+        shared.update(w for m in _DUNDER_ALL.findall(text) for w in _WORD.findall(m))
+        if os.path.basename(path) == "__init__.py":
+            shared |= imported
+    if files.root:
+        for name in ("pyproject.toml", "setup.cfg", "setup.py"):
+            shared.update(_ENTRY_POINT.findall(files.text(name) or ""))
+    return lambda f: f.function_name in shared or f.function_name in used.get(f.file_path, ())
+
+
+def _covered_lines(root: str | None) -> dict[str, dict[int, Any]]:
+    """Executed lines of a recording made by `axiom impact --record-coverage`, if there is one."""
+    from axiom.services import coverage_select as cov  # it imports this module
+
+    if not root:
+        return {}
+    data = Path(root) / cov.DATA_NAME
+    sidecar = data.with_name(data.name + cov.SIDECAR_SUFFIX)
+    try:
+        if not sidecar.is_file() or data.stat().st_size > cov.MAX_DATA_BYTES:
+            return {}
+        if sidecar.stat().st_size > cov.MAX_SIDECAR_BYTES:
+            return {}
+        with cov.slot() as free:
+            return cov.load(data.read_bytes(), sidecar.read_bytes()).lines if free else {}
+    except (OSError, cov.CoverageUnusable) as exc:
+        logger.info("dead code ignores the coverage recording: %s", exc)
+        return {}
+
+
+def _is_entry(fn: ParsedFunction, here: str, decos: list[str]) -> bool:
+    """Called by something other than our code: framework, runtime, test runner or API user."""
+    name, lang = fn.function_name, fn.language
+    if name in _ENTRY_NAMES or (name.startswith("__") and name.endswith("__")):
+        return True
+    if name.startswith(("test", "Test", "pytest_")):
+        return True
+    if os.path.basename(fn.file_path) in ("conftest.py", "__main__.py", "setup.py"):
+        return True
+    tails = {d.split(".")[-1] for d in decos}
+    if tails & (_ENTRY_DECO_TAILS | {"Override", "Test", "Bean", "Get", "Post", "RequestMapping"}):
+        return True
+    if not set(decos) <= _IGNORABLE_DECOS:  # registered by a decorator
+        return True
+    if lang in _JS:
+        callback = rf"(?:\.\s*{re.escape(name)}\s*=(?!=)|[{{,]\s*['\"]?{re.escape(name)}['\"]?\s*:)"
+        return bool(re.match(r"\s*export\b", here) or re.search(callback, here))
+    if lang == "go":
+        return name == "init" or name[:1].isupper()
+    if lang == "java":
+        return "public" in here
+    if lang == "rust":
+        return here.lstrip().startswith("pub")
+    return False
+
+
+def _is_private(fn: ParsedFunction, here: str) -> bool:
+    """Whether no code outside the project can name it. A public method goes where its object
+    goes (duck typing), and a public module function can be imported by anyone."""
+    name, lang = fn.function_name, fn.language
+    if lang == "go":
+        return name[:1].islower()
+    if lang == "java":
+        return "private" in here
+    if lang == "rust" or (lang in _JS and not fn.class_name):
+        return True  # exports are roots already
+    return name.startswith(("_", "#")) or (not fn.class_name and here[:1].isspace())  # nested
+
+
+def _reach(seeds: set[str], out: dict[str, list[str]]) -> set[str]:
+    seen, todo = set(seeds), list(seeds)
+    while todo:
+        for nxt in out.get(todo.pop(), ()):
+            if nxt not in seen:
+                seen.add(nxt)
+                todo.append(nxt)
+    return seen
+
+
 def dead_code(
     graph: IntentGraph,
     functions: list[ParsedFunction],
@@ -169,25 +283,25 @@ def dead_code(
     root: str | None = None,
     _files: _Files | None = None,
 ) -> list[dict[str, Any]]:
-    """Unreferenced functions with confidence (high only when private and truly unreferenced).
+    """Functions no entry root reaches through the call graph, banded by evidence.
 
-    `export` lives outside the parsed function text, so it is read from the line at start_line.
+    high: private and the name is mentioned nowhere else; medium: unreachable but mentioned,
+    public, or possibly an override; low: reached only through guessed edges. No band is proven
+    to 0.90 precision (eval/SUMMARY.md), so callers present all of them as candidates.
     """
     files = _files or _Files(root)
-    # guesses count: "nothing calls this" must not rest on the edges we are least sure of
-    called = {e.target for e in graph.call_edges() if e.source != e.target}
     # token corpus: every word in every file (or, if unreadable, the function texts)
     by_file: dict[str, list[ParsedFunction]] = defaultdict(list)
     for fn in functions:
         by_file[fn.file_path].append(fn)
     corpus: Counter[str] = Counter()
-    prefixes: set[str] = set()  # "_get_current_%s" % x -> functions named _get_current_* are live
-    texts = [
-        files.text(path) or "\n".join(f.source_text or "" for f in fns)
+    prefixes: set[str] = set()  # "_get_current_%s" % x -> functions named _get_current_*
+    texts = {
+        path: files.text(path) or "\n".join(f.source_text or "" for f in fns)
         for path, fns in by_file.items()
-    ]
-    texts += files.bare_sources(set(by_file)).values()  # e.g. Django urls.py: no functions
-    for text in texts:
+    }
+    texts |= files.bare_sources(set(by_file))  # e.g. Django urls.py: no functions
+    for text in texts.values():
         corpus.update(_WORD.findall(text))
         prefixes.update(p for g in _DYN_PREFIX.findall(text) for p in g if len(p) >= 4)
     # class -> bases / methods, to detect overrides
@@ -225,24 +339,61 @@ def dead_code(
                 external = True
         return seen, external
 
-    overridden = {  # base-class methods that a subclass overrides are polymorphic entry points
-        (a, m)
-        for c, ms in cls_methods.items()
-        for a in ancestors(c)[0]
-        for m in ms
-        if m in cls_methods.get(a, ())
-    }
-    cands = [
-        f
-        for f in functions
-        if f.id not in called
-        and (f.class_name, f.function_name) not in overridden
-        and f.function_name not in _ENTRY_NAMES
-        and not (f.function_name.startswith("__") and f.function_name.endswith("__"))
-        and not f.function_name.startswith(("test", "Test", "pytest_"))
-        and os.path.basename(f.file_path) not in ("conftest.py", "__main__.py", "setup.py")
-        and not _is_test_file(files.rel(f.file_path))
-    ]
+    # every edge, guessed ones too: a function is dead only if nothing at all may reach it
+    strong: dict[str, list[str]] = defaultdict(list)
+    every: dict[str, list[str]] = defaultdict(list)
+    for e in graph.call_edges():
+        every[e.source].append(e.target)
+        if e.confidence != GUESS:
+            strong[e.source].append(e.target)
+    method_ids: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for fn in functions:
+        if fn.class_name:
+            method_ids[fn.class_name, fn.function_name].append(fn.id)
+    unknown_base: set[str] = set()  # methods a class outside the project may call
+    related: set[str] = set()  # overrides or is overridden: a contract someone may rely on
+    for fn in functions:
+        if not fn.class_name:
+            continue
+        anc, external = ancestors(fn.class_name)
+        if external:
+            unknown_base.add(fn.id)
+        for base in anc:  # an override lives with its base method, and the base with it
+            for other in method_ids.get((base, fn.function_name), ()):
+                related.update((fn.id, other))
+                for out in (strong, every):
+                    out[other].append(fn.id)
+                    out[fn.id].append(other)
+
+    at_import = _module_roots(functions, texts, files)
+    covered = _covered_lines(root)
+    roots: set[str] = set()
+    private: set[str] = set()
+    for fn in functions:
+        lines = files.lines(fn.file_path)
+        here = lines[fn.start_line - 1] if 0 < fn.start_line <= len(lines) else ""
+        here = here or (fn.source_text or "").split("\n", 1)[0]
+        decos = [m.group(1) for d in fn.decorators if (m := _DECO.match(d))]
+        node = graph.nodes.get(fn.id)
+        ran = covered.get(files.rel(fn.file_path), {})
+        if _is_private(fn, here):
+            private.add(fn.id)
+        if (
+            _is_entry(fn, here, decos)
+            or _is_test_file(files.rel(fn.file_path))
+            or at_import(fn)
+            or (node and any(node.features.get(k) for k in _RUNTIME_COUNTS))
+            or any(fn.start_line < n <= fn.end_line for n in ran)
+        ):
+            roots.add(fn.id)
+    # an unknown base may call its methods, so what they call is live; the method is reported
+    seeds = roots | unknown_base
+    live = _reach(roots, strong) | _reach(
+        {i for s in unknown_base for i in strong.get(s, ())}, strong
+    )
+    maybe = _reach(seeds, every)
+
+    cands = [f for f in functions if f.id not in live and f.id not in roots]
     need = {f.function_name for f in cands}
     own: Counter[str] = Counter()
     for f in functions:
@@ -251,61 +402,24 @@ def dead_code(
                 1, Counter(_WORD.findall(f.source_text or ""))[f.function_name]
             )
 
-    out: list[dict[str, Any]] = []
+    out_rows: list[dict[str, Any]] = []
     for fn in cands:
         name = fn.function_name
-        lines = files.lines(fn.file_path)
-        here = lines[fn.start_line - 1] if 0 < fn.start_line <= len(lines) else ""
-        here = here or (fn.source_text or "").split("\n", 1)[0]
-        decos = [m.group(1) for d in fn.decorators if (m := _DECO.match(d))]
-        tails = {d.split(".")[-1] for d in decos}
-        if any(
-            d.startswith(("pytest.", "click.")) or d.split(".")[-1] in _ENTRY_DECO_TAILS
-            for d in decos
-        ):
-            continue
-        if tails & {"Override", "Test", "Bean", "Get", "Post", "RequestMapping"}:
-            continue
-        lang = fn.language
-        if lang in _JS and re.search(
-            rf"(?:\.\s*{re.escape(name)}\s*=(?!=)|[{{,]\s*['\"]?{re.escape(name)}['\"]?\s*:)", here
-        ):
-            continue  # ws.onopen = () => .. / { provideHover: .. }: a callback the runtime invokes
-        if lang in _JS and re.match(r"\s*export\b", here):
-            continue
-        if lang == "go" and name == "init":
-            continue
-        refs = corpus[name] - own[name]
-        conf, reason = "medium", "public, no callers or references"
-        if fn.class_name:
-            anc, external = ancestors(fn.class_name)
-            if any(name in cls_methods.get(a, ()) for a in anc):
-                continue  # overrides a project base-class method
-            if external:
-                conf, reason = "low", "method of a class with external base (may override)"
-        private = name.startswith("_")
-        exported = False
-        if lang == "go":
-            private, exported = name[:1].islower(), name[:1].isupper()
-        elif lang == "java":
-            private, exported = "private" in here, "public" in here
-        elif lang == "rust":
-            private, exported = not here.lstrip().startswith("pub"), here.lstrip().startswith("pub")
-        elif lang in _JS and not fn.class_name:
-            private = True  # not exported (checked above): file-local helper
-        if conf == "low":
-            pass
+        if fn.id in maybe and fn.id not in unknown_base:
+            conf, reason = "low", "only uncertain call edges reach it"
+        elif fn.id in unknown_base:
+            conf, reason = "medium", "no callers; a base class outside the project may call it"
+        elif fn.id in related:
+            conf, reason = "medium", "unreachable, but part of an override pair"
         elif any(name.startswith(p) for p in prefixes):
-            conf, reason = "low", "name matches a dynamically built prefix (getattr/format)"
-        elif decos and not set(decos) <= _IGNORABLE_DECOS:
-            conf, reason = "low", f"decorated (@{decos[0]}), may be registered dynamically"
-        elif refs > 0:
-            conf, reason = "low", "name referenced elsewhere (callback or dynamic call?)"
-        elif exported:
-            conf, reason = "low", "exported API, no in-repo callers"
-        elif private:
-            conf, reason = "high", "private, no callers or references"
-        out.append(
+            conf, reason = "medium", "unreachable; name matches a dynamically built prefix"
+        elif corpus[name] > own[name]:
+            conf, reason = "medium", "unreachable from any entry point, but the name is mentioned"
+        elif fn.id not in private:
+            conf, reason = "medium", "unreachable and unmentioned, but outside code may use it"
+        else:
+            conf, reason = "high", "private, unreachable and mentioned nowhere else"
+        out_rows.append(
             {
                 "function_id": fn.id,
                 "name": name,
@@ -316,8 +430,10 @@ def dead_code(
                 "reason": reason,
             }
         )
-    out.sort(key=lambda d: (_CONF_ORDER[d["confidence"]], d["file_path"], d["line"], d["name"]))
-    return out
+    out_rows.sort(
+        key=lambda d: (_CONF_ORDER[d["confidence"]], d["file_path"], d["line"], d["name"])
+    )
+    return out_rows
 
 
 # ───────────────────────── unused imports ─────────────────────────

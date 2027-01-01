@@ -60,7 +60,10 @@ def test_insights_text_explains_each_section(repo, capsys):
     code, out = _run(capsys, "insights", str(repo))
     assert code == 0
     assert "== Dead code ==" in out and "== Call cycles ==" in out
-    assert "dead (high): _old_parse in b.py:11 — nothing calls it; safe to delete." in out
+    assert (
+        "dead candidate (high): _old_parse in b.py:11 — private and nothing mentions it; check, then delete."
+        in out
+    )
     assert "cycle: a.py → b.py → a.py. Cut b.py → a.py:" in out
     assert "unused import: os in b.py:2" in out
     assert "_stale" not in out  # examples are excluded unless --include-tests

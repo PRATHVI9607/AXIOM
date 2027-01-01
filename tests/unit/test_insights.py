@@ -35,26 +35,28 @@ def test_entry_points_not_reported_dead():
     reported = {d["name"] for d in dead}
     for name in (
         "list_items", "add_item", "cli_cmd", "db", "on_start", "job",  # decorated entry points
-        "run", "__repr__", "size", "main", "exported",  # override, dunder, property, main, export
+        "__repr__", "size", "main", "exported",  # dunder, property, main, export
     ):  # fmt: skip
         assert name not in reported, name
+    assert conf_of(dead, "run") == "medium"  # override pair nobody calls: never high
     for name in ("cb_a", "cb_b"):  # callbacks passed as values: never high/medium
         assert conf_of(dead, name) in (None, "low"), name
-    assert "_used_helper" not in reported and "localHelper" not in reported
+    assert "localHelper" not in reported
+    assert conf_of(dead, "_used_helper") == "medium"  # only its dead caller mentions it
 
 
-def test_unused_private_helper_is_high_and_public_is_medium():
+def test_private_unmentioned_is_high_and_public_is_medium():
     root = FIX / "dead"
     g, fns = build(root)
     dead = ins.dead_code(g, fns, root=str(root))
     assert conf_of(dead, "_private_unused") == "high"
     assert conf_of(dead, "orphanLocal") == "high"  # file-local JS helper
-    assert conf_of(dead, "public_unused_thing") == "medium"
+    assert conf_of(dead, "public_unused_thing") == "medium"  # importable
     hit = next(d for d in dead if d["name"] == "_private_unused")
     assert hit["file_path"] == "base.py" and hit["line"] > 0 and hit["reason"]
 
 
-def test_go_java_exports_are_low_and_tests_skipped(tmp_path):
+def test_go_exports_are_roots_and_tests_skipped(tmp_path):
     write_files(
         tmp_path,
         {
@@ -64,7 +66,7 @@ def test_go_java_exports_are_low_and_tests_skipped(tmp_path):
     )
     g, fns = build(tmp_path)
     dead = ins.dead_code(g, fns, root=str(tmp_path))
-    assert conf_of(dead, "Exported") == "low"
+    assert conf_of(dead, "Exported") is None
     assert conf_of(dead, "hidden") == "high"
     assert conf_of(dead, "test_a") is None and conf_of(dead, "helper") is None
 
@@ -420,7 +422,7 @@ def test_summary_shape_on_fixture():
     assert set(s) >= {"dead_files", "cycles", "largest_cycle", "clones", "top_hotspot"}
 
 
-def test_dynamic_prefix_and_external_base_are_low(tmp_path: Path) -> None:
+def test_dynamic_prefix_and_external_base_are_medium(tmp_path: Path) -> None:
     write_files(
         tmp_path,
         {
@@ -434,8 +436,8 @@ def test_dynamic_prefix_and_external_base_are_low(tmp_path: Path) -> None:
     )
     g, fns = build(tmp_path)
     dead = ins.dead_code(g, fns, root=str(tmp_path))
-    assert conf_of(dead, "_get_current_year") == "low"
-    assert conf_of(dead, "wrap_it") == "low"
+    assert conf_of(dead, "_get_current_year") == "medium"
+    assert conf_of(dead, "wrap_it") == "medium"
 
 
 def test_cycles_ignore_edges_into_tests_and_suggest_on_path() -> None:
@@ -563,3 +565,51 @@ def test_uncalled_overloaded_function_is_judged_like_any_other(tmp_path):
     g, fns = build(tmp_path)
     assert conf_of(ins.dead_code(g, fns, root=str(tmp_path)), "_pick") == "high"
     assert ParsedFunction.from_dict(fns[0].to_dict()).stub_words == 2
+
+
+def test_dead_cycle_is_dead_and_entry_chain_is_live(tmp_path):
+    """Regression: "someone calls it" is not life; only a path from an entry point is."""
+    write_files(
+        tmp_path,
+        {
+            "m.py": "def _a():\n    return _b()\n\ndef _b():\n    return _a()\n\n"
+            "def _lone():\n    return _only_from_lone()\n\ndef _only_from_lone():\n    return 1\n\n"
+            "def _step():\n    return 2\n\ndef _boot():\n    return _step()\n\n_boot()\n",
+        },
+    )
+    g, fns = build(tmp_path)
+    dead = ins.dead_code(g, fns, root=str(tmp_path))
+    assert {d["name"]: d["confidence"] for d in dead} == {
+        "_a": "medium",
+        "_b": "medium",
+        "_lone": "high",
+        "_only_from_lone": "medium",
+    }
+
+
+def test_exports_entry_points_and_runtime_traces_are_roots(tmp_path):
+    write_files(
+        tmp_path,
+        {
+            "pkg/__init__.py": "from pkg.api import shown\n",
+            "pkg/api.py": "__all__ = ['listed']\n\ndef shown():\n    return 1\n\n"
+            "def listed():\n    return 2\n\ndef script():\n    return 3\n\n"
+            "def traced():\n    return 4\n",
+            "pyproject.toml": '[project.scripts]\nx = "pkg.api:script"\n',
+        },
+    )
+    g, fns = build(tmp_path)
+    traced = next(f.id for f in fns if f.function_name == "traced")
+    assert {d["name"] for d in ins.dead_code(g, fns, root=str(tmp_path))} == {"traced"}
+    g.nodes[traced].features["spawn_count"] = 2
+    assert ins.dead_code(g, fns, root=str(tmp_path)) == []
+
+
+def test_duck_typed_public_method_is_never_high(tmp_path):
+    """Regression: an object handed to a library has its public methods called there."""
+    write_files(
+        tmp_path,
+        {"m.py": "class Wrapper:\n    def read1(self, n):\n        return n\n"},
+    )
+    g, fns = build(tmp_path)
+    assert conf_of(ins.dead_code(g, fns, root=str(tmp_path)), "read1") == "medium"

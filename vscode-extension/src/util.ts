@@ -201,7 +201,7 @@ export function deadDiagnostics(fns: readonly DeadFunction[]): DeadDiagnostic[] 
         file: f.file_path,
         startLine,
         endLine: Math.max(startLine, (f.end_line ?? f.line) - 1),
-        message: `${f.name} looks unused (${f.confidence} confidence): ${f.reason}`,
+        message: `${f.name} is a dead-code candidate (${f.confidence} confidence): ${f.reason}`,
       };
     });
 }

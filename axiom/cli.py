@@ -1711,12 +1711,12 @@ SECTIONS = ("dead", "imports", "cycles", "hotspots", "modules", "clones")
 _ROWS = 10  # rows per text section; the JSON format has everything
 _CONF = {"low": 0, "medium": 1, "high": 2}
 _DEAD_WHY = {
-    "high": "nothing calls it; safe to delete.",
-    "medium": "public, but nothing in this repo calls it; delete unless outside code uses it.",
-    "low": "probably unused, but it may be reached dynamically; check before deleting.",
+    "high": "private and nothing mentions it; check, then delete.",
+    "medium": "no entry point reaches it; check outside and dynamic use before deleting.",
+    "low": "only an uncertain call reaches it; check before deleting.",
 }
 _HELP = {
-    "dead": "Dead code: functions and files nothing calls. It misleads readers and hides bugs; "
+    "dead": "Dead code candidates (unproven, check each): functions no entry point reaches. It misleads readers and hides bugs; "
     "delete it, or add the test that proves it is needed.",
     "imports": "Unused imports: names imported but never used. They slow startup and confuse "
     "readers; remove them.",
@@ -1891,7 +1891,7 @@ def _clone_text(g: dict[str, Any]) -> str:
 
 def _dead_text(d: dict[str, Any]) -> str:
     return (
-        f"dead ({d['confidence']}): {d['name']} in {d['file_path']}:{d['line']} "
+        f"dead candidate ({d['confidence']}): {d['name']} in {d['file_path']}:{d['line']} "
         f"— {_DEAD_WHY[d['confidence']]}"
     )
 

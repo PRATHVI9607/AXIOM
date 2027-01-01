@@ -393,7 +393,8 @@ def test_dead_code_counts_guessed_callers(tmp_path):
         },
     )
     fns, g = load_project(tmp_path)
-    assert "process_payment_now" not in {d["name"] for d in insights.dead_code(g, fns)}
+    dead = {d["name"]: d["confidence"] for d in insights.dead_code(g, fns)}
+    assert dead.get("process_payment_now") != "high"
 
 
 MRO = {

@@ -26,7 +26,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 from eval_corpus import checkout  # noqa: E402
 
 from axiom.cli import load_project  # noqa: E402
-from axiom.services.gnn_service import CALLS, FLOW, REF  # noqa: E402
+from axiom.services.gnn_service import CALLS, FLOW, REF, Use  # noqa: E402
 
 # parso drops cache entries older than 10 minutes once it holds 600 files; jedi still reads them
 # and raises, which silently shrank the truth set on large repos. One batch run: keep them all.
@@ -170,7 +170,7 @@ def measure(root: Path, trace: Path | None = None) -> tuple[dict[str, dict[str, 
     functions, graph = load_project(root)
     functions = [f for f in functions if f.language == "python"]
     ids = {f.id for f in functions}
-    edges = {(e.source, e.target): e for e in graph.call_edges() if e.source in ids}
+    edges = {(e.source, e.target): e for e in graph.call_edges(Use.VIEW) if e.source in ids}
     calls, refs, sites, errors = oracle(root, functions)
     observed, ran = runtime(root, functions, trace) if trace else (set(), set())
     out = {}

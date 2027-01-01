@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Python calls through function values are now in the call graph: callbacks, factories, registries
+  and stored attributes, as `flow` (one candidate) and `may` (several) edges. They are less certain
+  than name and type links, so only test selection, dead-code liveness and the graph view (drawn as
+  inferred) read them. Risk scores, blast radius, sink paths and hotspot or cycle metrics do not.
+
+### Changed
+- The first scan of a Python project is slower: on Django, about 16% more instructions without a
+  cache and 21% more while filling it. A warm run or an edit costs at most 4% more.
+
 ## 3.1.0 — 2027-01-01
 
 Security release. Items marked **BREAKING** may need action before the server starts.

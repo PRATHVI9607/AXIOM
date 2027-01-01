@@ -7,7 +7,7 @@ import pytest
 
 from axiom.cli import load_project, main
 from axiom.services import gnn_service, insights, scan_cache
-from axiom.services.gnn_service import IntentGraph, get_gnn
+from axiom.services.gnn_service import IntentGraph, Use, get_gnn
 from axiom.services.module_paths import file_segs as _file_segs
 from axiom.services.predict_service import get_predictor
 
@@ -28,14 +28,16 @@ def links(graph: IntentGraph, root: Path) -> dict[tuple[str, str], tuple[str, st
         cls = f"{n.label}@{n.start_line}"
         return f"{Path(n.file_path).relative_to(root).as_posix()}:{cls}"
 
-    return {(name(e.source), name(e.target)): (e.type, e.confidence) for e in graph.call_edges()}
+    return {
+        (name(e.source), name(e.target)): (e.type, e.confidence) for e in graph.call_edges(Use.VIEW)
+    }
 
 
 def pairs(graph: IntentGraph) -> set[tuple[str, str, str]]:
     """(caller label, callee label, edge type)."""
     return {
         (graph.nodes[e.source].label, graph.nodes[e.target].label, e.type)
-        for e in graph.call_edges()
+        for e in graph.call_edges(Use.VIEW)
     }
 
 

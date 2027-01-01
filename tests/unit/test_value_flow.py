@@ -8,9 +8,13 @@ from typing import Any
 
 import pytest
 
+from axiom.api import graph as graph_api
 from axiom.cli import load_project
 from axiom.facts.providers import BUILTIN
+from axiom.services import insights
 from axiom.services.flow_models import CALLS, IDENTITY, PARTIAL, REGISTRARS
+from axiom.services.gnn_service import Use, takes
+from axiom.services.predict_service import get_predictor
 from axiom.services.value_flow import CAP, live
 
 DEFS = "def f(x=None):\n    pass\n\n\ndef g(x=None):\n    pass\n\n\n"
@@ -25,7 +29,7 @@ def calls(root: Path, files: dict[str, str]) -> set[tuple[str, str]]:
     name = {fn.id: fn.qualified_name for fn in functions}
     return {
         (name[e.source], name[e.target])
-        for e in graph.call_edges(include_guessed=False, refs=False)
+        for e in graph.call_edges(Use.VIEW, include_guessed=False, refs=False)
     }
 
 
@@ -466,3 +470,94 @@ def test_a_class_passed_as_a_type_alias_is_any_of_the_classes_it_names(tmp_path:
     )
     found = calls(tmp_path, {"impl.py": impl, "use.py": use})
     assert {("go", "H11.data_received"), ("go", "Tools.data_received")} <= found
+
+
+# ── who reads the inferred edges ──
+APPLY = "def f():\n    pass\n\n\ndef apply(h):\n    h()\n\n\ndef go():\n    apply(f)\n"
+
+
+def inferred(root: Path, files: dict[str, str] | None = None) -> tuple[Any, Any, dict[str, str]]:
+    """A project whose `apply -> f` is only known from the function value passed to it."""
+    for name, text in (files or {"a.py": APPLY}).items():
+        (root / name).write_text(text)
+    functions, graph = load_project(root)
+    ids = {f.qualified_name: f.id for f in functions}
+    got = {(e.source, e.target): e.confidence for e in graph.edges}
+    assert got[(ids["apply"], ids["f"])] == "flow"
+    return functions, graph, ids
+
+
+def test_test_selection_reads_inferred_edges(tmp_path: Path) -> None:
+    made = APPLY + "\n\ndef make():\n    return f\n"
+    test = "from a import make\n\n\ndef test_it():\n    make()()\n"
+    functions, graph, ids = inferred(tmp_path, {"a.py": made, "test_a.py": test})
+    found = insights.direct_impact(graph, functions, {ids["f"]}, is_test=lambda p: "test_a" in p)
+    assert [t["name"] for t in found["tests"]] == ["test_it"]
+
+
+def test_dead_code_liveness_reads_inferred_edges(tmp_path: Path) -> None:
+    functions, graph, ids = inferred(tmp_path)
+    from axiom.facts.providers import ValueFlowProvider
+
+    asked: list[str] = []
+    real = ValueFlowProvider.facts
+
+    def spy(self: Any, fns: Any, g: Any) -> Any:
+        found = list(real(self, fns, g))
+        asked.extend(x.object for x in found)
+        return iter(found)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ValueFlowProvider, "facts", spy)
+        insights.dead_code(graph, functions, root=str(tmp_path))
+    assert ids["f"] in asked
+
+
+def test_the_graph_view_reads_inferred_edges_and_marks_them(tmp_path: Path) -> None:
+    _, graph, ids = inferred(tmp_path)
+    found = {
+        (e.source, e.target): e.confidence
+        for e in graph_api._edges(graph, set(graph.nodes), {"CALLS"})
+    }
+    assert found[(ids["apply"], ids["f"])] == "flow"
+
+
+def test_risk_scoring_ignores_inferred_edges(tmp_path: Path) -> None:
+    functions, graph, ids = inferred(tmp_path)
+    by = {f.id: f for f in functions}
+    assert ids["apply"] not in by[ids["f"]].called_by
+    assert graph.nodes[ids["f"]].features["fan_in"] == 1  # `go` only passes it: a reference
+
+
+def test_an_inferred_call_does_not_take_a_proven_reference_away(tmp_path: Path) -> None:
+    src = (
+        "import threading\n\n\ndef f():\n    pass\n\n\ndef go():\n    threading.Thread(target=f)\n"
+    )
+    (tmp_path / "a.py").write_text(src)
+    functions, graph = load_project(tmp_path)
+    ids = {fn.qualified_name: fn.id for fn in functions}
+    assert graph.callers(ids["f"]) == [ids["go"]]
+    assert [e.type for e in graph.call_edges(Use.BLAST)] == ["REF"]
+    assert [e.type for e in graph.call_edges(Use.TESTS)] == ["CALLS"]
+
+
+def test_blast_radius_ignores_inferred_edges(tmp_path: Path) -> None:
+    _, graph, ids = inferred(tmp_path)
+    assert ids["apply"] not in graph.callers(ids["f"])
+    reach = get_predictor().predict_blast_radius(graph, ids["f"], include_guessed=True)
+    assert ids["apply"] not in str(reach)
+
+
+def test_taint_paths_ignore_inferred_edges(tmp_path: Path) -> None:
+    assert not takes(Use.TAINT, "flow") and not takes(Use.TAINT, "may")
+    _, graph, ids = inferred(tmp_path)
+    assert (ids["apply"], ids["f"]) not in {
+        (e.source, e.target) for e in graph.edges_for(Use.TAINT)
+    }
+
+
+def test_metrics_ignore_inferred_edges(tmp_path: Path) -> None:
+    # `f` calls `apply` by name; `apply` reaches `f` only through the value: a cycle if read
+    src = "def f():\n    apply(None)\n\n\ndef apply(h):\n    h()\n\n\ndef go():\n    apply(f)\n"
+    _, graph, _ = inferred(tmp_path, {"a.py": src})
+    assert not insights.cycles(graph, level="function")

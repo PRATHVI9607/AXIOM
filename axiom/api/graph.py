@@ -38,7 +38,7 @@ from axiom.models.db_models import HealthHistory, Project
 from axiom.services import gnn_service, graph_store, insight_cache
 from axiom.services.ebpf_service import get_tracer
 from axiom.services.gnn_service import GraphNode as Function
-from axiom.services.gnn_service import IntentGraph, prod_nodes
+from axiom.services.gnn_service import IntentGraph, Use, prod_nodes
 from axiom.services.graph_view import (
     file_findings,
     matching,
@@ -85,7 +85,7 @@ def _edges(graph: IntentGraph, ids: set[str], wanted: set[str]) -> list[GraphEdg
             weight=e.weight,
             confidence=e.confidence,
         )
-        for e in graph.edges
+        for e in graph.edges_for(Use.VIEW)
         if e.type.upper() in wanted and e.source in ids and e.target in ids
     ]
 
@@ -466,7 +466,7 @@ async def function_detail(
         )
 
     def neighbours() -> tuple[list[FunctionRef], list[FunctionRef]]:
-        calls = graph.call_edges(include_guessed=False)
+        calls = graph.call_edges(Use.BLAST, include_guessed=False)
         return (
             [r for e in calls if e.target == function_id and (r := ref(e.source))],
             [r for e in calls if e.source == function_id and (r := ref(e.target))],

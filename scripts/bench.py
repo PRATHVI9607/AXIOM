@@ -11,6 +11,11 @@ an edit at most +3%; a cold run without the cache at most +27% and one that fill
 (`axiom/services/resolve_cache.py`) with the names each one looked up, so an edit resolves again
 only what it can change. Last measured: warm -13%, body edit -4%, added definition -6%, cold +27%,
 fill +38%.
+
+Following function values then raised the cold limits again (owner's decision): over v3.0.2, a cold
+run without the cache at most +16% and one that fills it at most +21% (extracting each function's
+value-flow facts); warm and edit stay at most +3%, an edit that moves a function value at most +5%.
+Last measured: cold +15.8%, fill +20.5%, warm +1.8%, edit +2.6%, value-moving edit +3.8%.
 """
 
 from __future__ import annotations

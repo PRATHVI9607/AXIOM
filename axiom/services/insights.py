@@ -22,7 +22,7 @@ import numpy as np
 
 from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.services.ast_service import ParsedFunction, collect_source_files
-from axiom.services.gnn_service import IntentGraph
+from axiom.services.gnn_service import IntentGraph, Use
 from axiom.services.static_select import MayReach
 from axiom.services.static_select import tarjan as _tarjan
 
@@ -110,7 +110,7 @@ def _arrays(
     pos = {k: i for i, k in enumerate(ids)}
     n = len(ids)
     s, t, w = [], [], []
-    for e in graph.call_edges(include_guessed=include_guessed, refs=False):
+    for e in graph.call_edges(Use.METRICS, include_guessed=include_guessed, refs=False):
         a, b = pos.get(e.source), pos.get(e.target)
         if a is not None and b is not None and a != b:
             s.append(a)
@@ -489,9 +489,10 @@ def dead_code(
 
     if store is None:
         from axiom.facts.build import build_store
-        from axiom.facts.providers import ResolverProvider
+        from axiom.facts.providers import ResolverProvider, ValueFlowProvider
 
-        store = build_store(functions, graph, (ResolverProvider(),))
+        # Use.DEAD takes inferred edges: both providers
+        store = build_store(functions, graph, (ResolverProvider(), ValueFlowProvider()))
     edges: dict[str, list[str]] = defaultdict(list)
     for kind in _LIVENESS:
         for fact in store.by_kind(kind):  # guessed ones too: dead means nothing may reach it
@@ -1259,7 +1260,7 @@ def modules(
             m[k]["risk"] += n.risk_score or 0.0
     fw: dict[tuple[str, str], float] = defaultdict(float)
     pw: dict[tuple[str, str], float] = defaultdict(float)
-    for e in graph.call_edges(include_guessed=False, refs=False):
+    for e in graph.call_edges(Use.METRICS, include_guessed=False, refs=False):
         if e.source in nodes and e.target in nodes:
             a, b = rel[e.source], rel[e.target]
             if a != b:
@@ -1570,7 +1571,7 @@ def direct_impact(
     it is the static part of fast mode, which gets the rest from a coverage recording."""
     by_id = {f.id: f for f in functions}
     near = set(changed_ids)
-    near.update(e.source for e in graph.call_edges() if e.target in changed_ids)
+    near.update(e.source for e in graph.call_edges(Use.TESTS) if e.target in changed_ids)
     tests = [_test_entry(i, by_id[i]) for i in near if i in by_id and is_test_fn(by_id[i], is_test)]
     tests.sort(key=lambda t: (t["node_id"], t["function_id"]))
     return {"tests": tests, "unmapped": [], "run_all": False, "reason": None}
@@ -1616,7 +1617,7 @@ def test_impact(
             sources[os.path.join(root or "", name)] = text
     reach = MayReach(
         functions,
-        ((e.source, e.target) for e in graph.call_edges()),
+        ((e.source, e.target) for e in graph.call_edges(Use.TESTS)),
         sources,
         is_test,
         scanned,

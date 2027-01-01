@@ -15,6 +15,7 @@ import tokenize
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -705,6 +706,30 @@ EDGE_TYPES = (
 )
 
 
+class Use(Enum):
+    """Who reads the edges. An edge inferred from function values (`flow`, `may`) is only
+    .49-.67 precise on its own, so it is read only where an extra edge is safe."""
+
+    TESTS = "test selection"
+    DEAD = "dead-code liveness"
+    VIEW = "graph view, which marks it inferred"
+    RISK = "risk scoring"
+    BLAST = "blast radius"
+    TAINT = "taint and sink paths"
+    METRICS = "hotspots, cycles and module metrics"
+
+
+_TAKES_INFERRED = frozenset({Use.TESTS, Use.DEAD, Use.VIEW})
+
+
+_INFERRED = (FLOW, MAY)
+
+
+def takes(use: Use, confidence: str) -> bool:
+    """Whether `use` reads an edge of this confidence: the one place that decides it."""
+    return confidence not in _INFERRED or use in _TAKES_INFERRED
+
+
 @dataclass
 class GraphEdge:
     source: str
@@ -775,7 +800,19 @@ class IntentGraph:
         """Changes whenever the graph is mutated (size change or touch())."""
         return (self.uid, len(self.nodes), len(self.edges), self._rev)
 
-    def call_edges(self, *, include_guessed: bool = True, refs: bool = True) -> list[GraphEdge]:
+    def edges_for(self, use: Use) -> list[GraphEdge]:
+        """Every edge `use` may read. A pair holds a second, inferred edge when that says more
+        than the proven one (a call, not a reference or a guess): readers of both get it alone."""
+        if use not in _TAKES_INFERRED:
+            return [e for e in self.edges if takes(use, e.confidence)]
+        said = {(e.source, e.target) for e in self.edges if e.confidence in _INFERRED}
+        return [
+            e for e in self.edges if e.confidence in _INFERRED or (e.source, e.target) not in said
+        ]
+
+    def call_edges(
+        self, use: Use = Use.BLAST, *, include_guessed: bool = True, refs: bool = True
+    ) -> list[GraphEdge]:
         """Edges where the source depends on the target: CALLS, plus REF unless `refs` is False.
 
         `include_guessed=False` drops guess-confidence edges (blast radius, cycles, hotspots
@@ -783,7 +820,9 @@ class IntentGraph:
         """
         types = (CALLS, REF) if refs else (CALLS,)
         return [
-            e for e in self.edges if e.type in types and (include_guessed or e.confidence != GUESS)
+            e
+            for e in self.edges_for(use)
+            if e.type in types and (include_guessed or e.confidence != GUESS)
         ]
 
     def index(self, include_guessed: bool = False) -> _Index:
@@ -961,6 +1000,8 @@ class _Resolver:
         self._shared: dict[tuple[str, str], int] = {}
         self.edges: dict[tuple[int, int], tuple[str, float, str]] = {}
         self.out: dict[int, dict[int, tuple[str, float, str]]] = {}  # the same, by caller
+        # kept apart: an inferred link never displaces a proven one, which more consumers read
+        self.inferred: dict[tuple[int, int], tuple[str, float, str]] = {}
         self._overrides: dict[int, tuple[list[int], set[str]]] = {}  # + files read for them
         self.reads: dict[str, set[str]] = {}  # dependency graph for `ResolveCache.save`
         self.tracking = False  # record dependencies, for `ResolveCache`
@@ -1410,9 +1451,12 @@ class _Resolver:
 
         new = rank(kind, conf, weight)
         for j in cands:
-            old = self.edges.get((i, j))
+            held = self.inferred if conf in _INFERRED else self.edges
+            old = held.get((i, j))
             if old is None or new > rank(old[0], old[2], old[1]):
-                self.edges[(i, j)] = self.out.setdefault(i, {})[j] = (kind, weight, conf)
+                held[(i, j)] = (kind, weight, conf)
+                if held is self.edges:
+                    self.out.setdefault(i, {})[j] = (kind, weight, conf)
 
     def overrides(self, j: int) -> tuple[list[int], set[str]]:
         """Subclass methods that run when abstract method `j` is called (`j` itself has no
@@ -1718,18 +1762,23 @@ class GNNEngine:
             dropped,
             get_settings().cross_file_taint,
         )
-        resolved = _Resolver(functions).resolve(cache_dir)
+        resolver = _Resolver(functions)
+        resolved = resolver.resolve(cache_dir)
         ids = [f.id for f in functions]
         graph.edges = [
             GraphEdge(ids[s], ids[t], kind, w, conf) for (s, t), (kind, w, conf) in resolved.items()
         ]
+        for (s, t), (kind, w, conf) in resolver.inferred.items():
+            old = resolved.get((s, t))
+            if old is None or old[2] == GUESS or (old[0], kind) == (REF, CALLS):
+                graph.edges.append(GraphEdge(ids[s], ids[t], kind, w, conf))
         graph.edges += flows
         self._js_wrapper_sinks(functions, graph, resolved, signal_names, sev_lists, taints, dropped)
         callers: list[list[str]] = [[] for _ in range(n)]
         fan_in = np.zeros(n, np.int64)
         fan_out = np.zeros(n, np.int64)
         for (s, t), (_, _, conf) in resolved.items():
-            if conf != GUESS:
+            if conf != GUESS:  # proven links only: `resolved` holds no inferred one
                 callers[t].append(ids[s])
                 fan_in[t] += 1
                 fan_out[s] += 1

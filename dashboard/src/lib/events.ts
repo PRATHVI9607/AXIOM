@@ -1,7 +1,7 @@
 // events.ts — typed WebSocket events and a defensive parser (pure, unit-tested).
 export type Stage = "parse" | "embed" | "graph" | "persist";
 export type WsEvent =
-  | { type: "ready" }
+  | { type: "ready"; version?: number }
   | { type: "pong" }
   | { type: "analysis_started"; job_id: string; files: number; full: boolean }
   | { type: "analysis_progress"; job_id: string; stage: Stage; done: number; total: number }

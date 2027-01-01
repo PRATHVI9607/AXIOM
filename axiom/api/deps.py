@@ -7,7 +7,7 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-from fastapi import Depends, HTTPException, Query, status
+from fastapi import Depends, HTTPException, Query, Response, status
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,7 @@ from axiom.core.config import get_settings
 from axiom.core.database import get_db, is_postgres
 from axiom.core.security import CurrentUser, get_current_user, require_role
 from axiom.models.db_models import Project
+from axiom.services import graph_store
 from axiom.services.ast_service import EXT_TO_LANG
 from axiom.services.paging import ListQuery
 
@@ -81,6 +82,17 @@ async def get_owned_project(
     if not await loop.run_in_executor(None, _root_still_allowed, project):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Project root is outside your allowed roots")
     return project
+
+
+async def stamp_graph_version(
+    response: Response, project: Project = Depends(get_owned_project)
+) -> None:
+    """Router dependency: `X-Graph-Version`, the analysis version a reply is at least as new as.
+
+    Read before the handler reads the graph, so it can understate that version but never overstate.
+    """
+    version = await graph_store.db_version(project.id)
+    response.headers["X-Graph-Version"] = str(version or 0)
 
 
 def resolve_in_project(project: Project, file_path: str, must_exist: bool = True) -> Path:

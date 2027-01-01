@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from axiom.api.deps import get_owned_project, list_query
+from axiom.api.deps import get_owned_project, list_query, stamp_graph_version
 from axiom.core.database import get_db
 from axiom.core.security import CurrentUser, get_current_user
 from axiom.models.api_models import (
@@ -49,7 +49,7 @@ from axiom.services.paging import ListQuery, paginate
 from axiom.workers.analysis_worker import get_worker
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/graph", tags=["graph"])
+router = APIRouter(prefix="/graph", tags=["graph"], dependencies=[Depends(stamp_graph_version)])
 
 MAX_HISTORY_POINTS = 120
 T = TypeVar("T")

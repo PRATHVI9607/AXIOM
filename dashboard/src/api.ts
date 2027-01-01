@@ -1,4 +1,5 @@
 // api.ts — typed client for the AXIOM REST API: timeouts, typed errors, 401 notification, paged lists.
+import { noteLoaded } from "./lib/freshness";
 import { getToken } from "./lib/session";
 
 export interface HealthResponse {
@@ -231,6 +232,10 @@ async function send<T>(path: string, init: RequestInit, timeout: number): Promis
         ...init.headers,
       },
     });
+    // which analysis this reply shows, for the live socket to compare with; 409 = none yet
+    const pid = /^\/(?:graph|insights|search)\/([^/?]+)/.exec(path)?.[1];
+    const version = res.status === 409 ? "0" : res.headers.get("X-Graph-Version");
+    if (pid && version !== null) noteLoaded(decodeURIComponent(pid), Number(version));
     if (!res.ok) {
       const err = await errorFromResponse(res);
       if (err.isUnauthorized) authEvents.dispatchEvent(new Event("unauthorized"));

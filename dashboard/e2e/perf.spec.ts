@@ -15,7 +15,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
     let requests = 0;
     await page.route(new RegExp(`/graph/${PID}/subgraph`), (r) => {
       requests++;
-      return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ nodes, edges, total_nodes: 9000, page: 1 }) });
+      return r.fulfill({ status: 200, contentType: "application/json", headers: { "x-graph-version": "1" }, body: JSON.stringify({ nodes, edges, total_nodes: 9000, page: 1 }) });
     });
     await page.emulateMedia({ reducedMotion: motion });
     await page.addInitScript(() => {
@@ -35,10 +35,10 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await page.goto("/graph");
     await expect(page.getByTestId("graph-summary")).toContainText("500 of 9,000 functions");
     await expect(page.locator('[data-layout="done"]')).toBeVisible({ timeout: 25_000 });
-    // the socket resyncs (as after a reconnect): the page asks again and gets the same graph back
+    // the server says there is a newer analysis: the page asks again, once, and gets the same graph back
     const before = requests;
     const refetched = page.waitForResponse((r) => r.url().includes("/subgraph"));
-    mock.ws()?.send(JSON.stringify({ type: "ready" }));
+    mock.ws()?.send(JSON.stringify({ type: "ready", version: 2 }));
     await (await refetched).finished();
     expect(requests).toBe(before + 1);
     // the reply is rendered before the next two frames
@@ -48,7 +48,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
       return { draws: w.draws, layouts: w.layouts, elements: document.getElementsByTagName("*").length };
     });
 
-    expect(before).toBeLessThanOrEqual(2); // the load, and one resync when the socket first became ready
+    expect(before).toBe(1); // a socket becoming ready asks for nothing again
     expect(layouts).toBe(1); // the resync returns the same graph: no new layout
     expect(elements).toBeLessThan(600); // a canvas: the DOM does not grow with the graph
     // reduced motion draws only results; otherwise one draw per slice, never more than one per tick

@@ -141,7 +141,7 @@ def test_full_flow(api: httpx.Client, server: str, token: str, tmp_path_factory)
     ws_url = server.replace("http", "ws") + f"/ws/{pid}"
     with connect(ws_url, open_timeout=10) as ws:
         ws.send(json.dumps({"type": "auth", "token": token}))
-        assert json.loads(ws.recv(timeout=10))["type"] == "ready"
+        assert json.loads(ws.recv(timeout=10)) == {"type": "ready", "version": 0}
         job_id = api.post("/analyze/workspace", params={"project_id": pid}).json()["job_id"]
         got_update = False
         end = time.time() + 60

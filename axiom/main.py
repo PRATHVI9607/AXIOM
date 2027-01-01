@@ -24,6 +24,7 @@ from axiom.core.security import (
     validate_startup,
 )
 from axiom.core.websocket import manager
+from axiom.services import graph_store
 
 _boot = get_settings()
 configure_logging(_boot.log_level)
@@ -89,7 +90,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-API-Key"],
-    expose_headers=["X-Total-Count"],
+    expose_headers=["X-Total-Count", "X-Graph-Version"],
 )
 
 # Added last = outermost: bind check runs first, then Host validation (DNS rebinding).
@@ -165,7 +166,9 @@ async def websocket_endpoint(websocket: WebSocket, project_id: str) -> None:
         if not await _ws_authorize(websocket, project_id):
             return
         await manager.connect(project_id, websocket, accept=False)
-        await websocket.send_json({"type": "ready"})
+        # what a client compares its pages with: events sent before now are lost to it
+        version = await graph_store.db_version(project_id) or 0
+        await websocket.send_json({"type": "ready", "version": version})
         while True:
             try:
                 msg = json.loads(await websocket.receive_text())

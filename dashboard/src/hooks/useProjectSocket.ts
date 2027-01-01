@@ -1,8 +1,9 @@
-// useProjectSocket.ts — live project events over /ws/{project_id}: auth frame, resync on ready, backoff reconnect, 25 s ping.
+// useProjectSocket.ts — live project events over /ws/{project_id}: auth frame, resync when a page is behind the server, backoff reconnect, 25 s ping.
 import { useEffect, useState } from "react";
 import { authEvents } from "../api";
 import { backoffDelay } from "../lib/backoff";
 import { closeAction, parseEvent, type Stage } from "../lib/events";
+import { onLoaded, takeStale } from "../lib/freshness";
 import { getToken } from "../lib/session";
 
 export interface SocketState {
@@ -39,6 +40,17 @@ export function useProjectSocket(projectId: string | null, session: number): Soc
     let failureId = 0;
     const patch = (p: Partial<SocketState>) => setState((s) => ({ ...s, ...p }));
 
+    // The newest version the server told us of. Events sent while we were not listening are gone, and
+    // a reply can arrive after them: refetch (once per version) when a page shows an older one.
+    let server = 0;
+    let resynced = 0;
+    const resync = () => {
+      if (server <= resynced || !takeStale(projectId, server)) return;
+      resynced = server;
+      setState((s) => ({ ...s, version: s.version + 1 }));
+    };
+    const unsubscribe = onLoaded(resync);
+
     const connect = () => {
       const scheme = location.protocol === "https:" ? "wss" : "ws";
       ws = new WebSocket(`${scheme}://${location.host}/ws/${encodeURIComponent(projectId)}`);
@@ -54,8 +66,10 @@ export function useProjectSocket(projectId: string | null, session: number): Soc
         switch (ev.type) {
           case "ready":
             attempt = 0;
-            // Events sent while we were not listening are gone: forget the job we were following and refetch.
-            setState((s) => ({ ...s, status: "open", analyzing: false, progress: null, version: s.version + 1 }));
+            // the job we were following may have ended unheard; a running one reports again
+            patch({ status: "open", analyzing: false, progress: null });
+            server = ev.version ?? server;
+            resync();
             break;
           case "analysis_started":
             patch({ analyzing: true, progress: { stage: "parse", done: 0, total: ev.files } });
@@ -64,6 +78,7 @@ export function useProjectSocket(projectId: string | null, session: number): Soc
             patch({ analyzing: true, progress: { stage: ev.stage, done: ev.done, total: ev.total } });
             break;
           case "health_update":
+            server = resynced = ev.version; // the bump below refetches
             setState((s) => ({
               ...s,
               analyzing: false,
@@ -95,6 +110,7 @@ export function useProjectSocket(projectId: string | null, session: number): Soc
     connect();
     return () => {
       disposed = true;
+      unsubscribe();
       clearTimeout(retry);
       clearInterval(ping);
       ws?.close();

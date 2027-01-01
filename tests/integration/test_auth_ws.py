@@ -62,7 +62,7 @@ def test_ws_first_frame_auth_ping_pong_and_malformed(client, owner):
     _, headers, pid = owner
     with client.websocket_connect(f"/ws/{pid}") as ws:
         ws.send_json({"type": "auth", "token": _token(headers)})
-        assert ws.receive_json() == {"type": "ready"}
+        assert ws.receive_json() == {"type": "ready", "version": 0}
         ws.send_text("{not json")
         ws.send_json({"type": "whatever"})
         ws.send_json({"type": "ping"})
@@ -108,7 +108,7 @@ def test_ws_local_mode_needs_no_token(client, set_env, make_project, make_user):
     )  # TestClient ws server is "testserver"
     pid = make_project({})
     with client.websocket_connect(f"/ws/{pid}") as ws:
-        assert ws.receive_json() == {"type": "ready"}
+        assert ws.receive_json() == {"type": "ready", "version": 0}
 
 
 def test_expired_access_token_rejected_on_ws(client, owner):

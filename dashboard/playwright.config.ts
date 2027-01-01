@@ -2,30 +2,32 @@
 import { execSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
+import { createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { defineConfig } from "@playwright/test";
 import { findPython } from "./e2e/python";
 
 const REPO = resolve(import.meta.dirname, "..");
-const freePort = () =>
-  new Promise<string>((done) => {
-    const s = createServer().listen(0, "127.0.0.1", () => {
-      const { port } = s.address() as AddressInfo;
-      s.close(() => done(String(port)));
-    });
-  });
+/** `n` distinct free ports: every listener stays open until all are chosen. */
+const freePorts = async (n: number): Promise<string[]> => {
+  const servers = await Promise.all(
+    Array.from({ length: n }, () => new Promise<Server>((done) => {
+      const s = createServer().listen(0, "127.0.0.1", () => done(s));
+    })),
+  );
+  const ports = servers.map((s) => String((s.address() as AddressInfo).port));
+  await Promise.all(servers.map((s) => new Promise((done) => s.close(done))));
+  return ports;
+};
 
 // Not the dev server: it transforms modules on demand (slow when the CPU is busy), can reload a page mid-test
 // after re-optimizing deps, and shares node_modules/.vite with `npm run dev`.
 // Workers re-evaluate this file and inherit the env vars, so only the runner builds, picks ports and secrets.
 if (!process.env.AXIOM_E2E_PORT) {
   // free ports per run: fixed ones let parallel checkouts reuse, then lose, each other's server.
-  process.env.AXIOM_E2E_PORT = await freePort();
-  process.env.AXIOM_E2E_REAL_PORT = await freePort();
-  process.env.AXIOM_E2E_API_PORT = await freePort();
-  process.env.AXIOM_E2E_TRACER_PORT = await freePort(); // nothing listens: the runtime pages see no tracer
+  // the last: nothing listens there, so the runtime pages see no tracer
+  [process.env.AXIOM_E2E_PORT, process.env.AXIOM_E2E_REAL_PORT, process.env.AXIOM_E2E_API_PORT, process.env.AXIOM_E2E_TRACER_PORT] = await freePorts(4);
   process.env.AXIOM_E2E_PYTHON = findPython(REPO);
   process.env.AXIOM_E2E_JWT_SECRET = randomBytes(32).toString("hex");
   process.env.AXIOM_E2E_PASSWORD = randomBytes(18).toString("base64url");

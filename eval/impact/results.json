@@ -1,0 +1,2189 @@
+{
+ "date": "2027-01-01",
+ "axiom_commit": "0adad7b",
+ "commits": 43,
+ "blast_radius": {
+  "precision": {
+   "value": 0.037849872773536894,
+   "lo": 0.007966286075552708,
+   "hi": 0.10120625474182801,
+   "k": 238,
+   "n": 6288
+  },
+  "recall": {
+   "value": 0.2707622298065984,
+   "lo": 0.050207358837287004,
+   "hi": 0.7157941451261289,
+   "k": 238,
+   "n": 879
+  }
+ },
+ "summary_diff": {
+  "precision": {
+   "value": 0.0354903078677309,
+   "lo": 0.008520640063584248,
+   "hi": 0.09281071484455823,
+   "k": 249,
+   "n": 7016
+  },
+  "recall": {
+   "value": 0.2832764505119454,
+   "lo": 0.05799606486563712,
+   "hi": 0.75,
+   "k": 249,
+   "n": 879
+  }
+ },
+ "call_plus_summary": {
+  "precision": {
+   "value": 0.03242609714806616,
+   "lo": 0.007817084248621526,
+   "hi": 0.08459468448226468,
+   "k": 249,
+   "n": 7679
+  },
+  "recall": {
+   "value": 0.2832764505119454,
+   "lo": 0.05799606486563712,
+   "hi": 0.75,
+   "k": 249,
+   "n": 879
+  }
+ },
+ "summary_diff_width_0": {
+  "precision": {
+   "value": 0.042318634423897585,
+   "lo": 0.008880453747032292,
+   "hi": 0.1140454300162603,
+   "k": 238,
+   "n": 5624
+  },
+  "recall": {
+   "value": 0.2707622298065984,
+   "lo": 0.050207358837287004,
+   "hi": 0.7157941451261289,
+   "k": 238,
+   "n": 879
+  }
+ },
+ "summary_diff_width_300": {
+  "precision": {
+   "value": 0.0354903078677309,
+   "lo": 0.008520640063584248,
+   "hi": 0.09281071484455823,
+   "k": 249,
+   "n": 7016
+  },
+  "recall": {
+   "value": 0.2832764505119454,
+   "lo": 0.05799606486563712,
+   "hi": 0.75,
+   "k": 249,
+   "n": 879
+  }
+ },
+ "summary_diff_hit_and_reached_by_channel": {
+  "effect": [
+   202,
+   4636
+  ],
+  "return": [
+   5,
+   627
+  ],
+  "tests": [
+   37,
+   1415
+  ],
+  "raise": [
+   5,
+   338
+  ],
+  "write": [
+   0,
+   0
+  ],
+  "signature": [
+   0,
+   0
+  ],
+  "mutate": [
+   0,
+   0
+  ]
+ },
+ "rows": [
+  {
+   "repo": "click",
+   "commit": "7996a89c5a",
+   "subject": "Help pages no longer break a line within a hyphenated word",
+   "changed": 4,
+   "kinds": {
+    "signature": 2,
+    "return contract": 2,
+    "side effect": 1,
+    "exception contract": 1
+   },
+   "tests": 605,
+   "broken": 12,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 396,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 396,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 396,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 396,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 396,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     0,
+     394
+    ],
+    "return": [
+     0,
+     0
+    ],
+    "tests": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "9f0bcdf0d8",
+   "subject": "Add `Parameter.spec` and deprecate `human_readable_name`",
+   "changed": 8,
+   "kinds": {
+    "signature": 2,
+    "return contract": 5,
+    "exception contract": 1,
+    "side effect": 1
+   },
+   "tests": 589,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 83,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 83,
+    "hit": 0
+   },
+   "call_plus_summary": {
+    "reached": 83,
+    "hit": 0
+   },
+   "summary_diff_width_0": {
+    "reached": 83,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 83,
+    "hit": 0
+   },
+   "channels": {
+    "raise": [
+     0,
+     81
+    ],
+    "return": [
+     0,
+     0
+    ],
+    "tests": [
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "b90faad178",
+   "subject": "Deprecate a parameter name that Click 9.0 will refuse or lower case",
+   "changed": 2,
+   "kinds": {
+    "return contract": 1,
+    "side effect": 2,
+    "exception contract": 1
+   },
+   "tests": 552,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 73,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 396,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 396,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 73,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 396,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     1,
+     90
+    ],
+    "return": [
+     0,
+     306
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "f67c2bb6c2",
+   "subject": "Fix short help abbreviation",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1
+   },
+   "tests": 547,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 1,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 1,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 1,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 1,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 1,
+    "hit": 1
+   },
+   "channels": {
+    "return": [
+     0,
+     0
+    ],
+    "tests": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "bc32a92cd2",
+   "subject": "Refactor pager stream handling; drop text/binary branching",
+   "changed": 9,
+   "kinds": {
+    "internal-only": 1,
+    "signature": 3,
+    "return contract": 5,
+    "side effect": 1
+   },
+   "tests": 522,
+   "broken": 3,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 390,
+    "hit": 3
+   },
+   "summary_diff": {
+    "reached": 16,
+    "hit": 3
+   },
+   "call_plus_summary": {
+    "reached": 390,
+    "hit": 3
+   },
+   "summary_diff_width_0": {
+    "reached": 16,
+    "hit": 3
+   },
+   "summary_diff_width_300": {
+    "reached": 16,
+    "hit": 3
+   },
+   "channels": {
+    "effect": [
+     0,
+     1
+    ],
+    "raise": [
+     0,
+     6
+    ],
+    "return": [
+     2,
+     7
+    ],
+    "tests": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "0585f456ba",
+   "subject": "`click.prompt` typing clarifications / improvements",
+   "changed": 5,
+   "kinds": {
+    "signature": 5,
+    "return contract": 3,
+    "side effect": 1
+   },
+   "tests": 512,
+   "broken": 512,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 6,
+    "hit": 6
+   },
+   "summary_diff": {
+    "reached": 6,
+    "hit": 6
+   },
+   "call_plus_summary": {
+    "reached": 6,
+    "hit": 6
+   },
+   "summary_diff_width_0": {
+    "reached": 6,
+    "hit": 6
+   },
+   "summary_diff_width_300": {
+    "reached": 6,
+    "hit": 6
+   },
+   "channels": {
+    "effect": [
+     3,
+     3
+    ],
+    "return": [
+     0,
+     0
+    ],
+    "tests": [
+     3,
+     3
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "c2ed41490b",
+   "subject": "Deprecate `isolated_filesystem` and document its limits",
+   "changed": 1,
+   "kinds": {
+    "internal-only": 1
+   },
+   "tests": 509,
+   "broken": 13,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 14,
+    "hit": 13
+   },
+   "summary_diff": {
+    "reached": 14,
+    "hit": 13
+   },
+   "call_plus_summary": {
+    "reached": 14,
+    "hit": 13
+   },
+   "summary_diff_width_0": {
+    "reached": 14,
+    "hit": 13
+   },
+   "summary_diff_width_300": {
+    "reached": 14,
+    "hit": 13
+   },
+   "channels": {
+    "tests": [
+     13,
+     14
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "051725fa7e",
+   "subject": "Add tests to deprecations. Better deprecate streams.",
+   "changed": 5,
+   "kinds": {
+    "internal-only": 2,
+    "signature": 2,
+    "return contract": 1,
+    "exception contract": 1
+   },
+   "tests": 505,
+   "broken": 35,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 3,
+    "hit": 3
+   },
+   "summary_diff": {
+    "reached": 3,
+    "hit": 3
+   },
+   "call_plus_summary": {
+    "reached": 3,
+    "hit": 3
+   },
+   "summary_diff_width_0": {
+    "reached": 3,
+    "hit": 3
+   },
+   "summary_diff_width_300": {
+    "reached": 3,
+    "hit": 3
+   },
+   "channels": {
+    "raise": [
+     3,
+     3
+    ],
+    "tests": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "7a0a3447f6",
+   "subject": "Mark clearly functions private status. Deprecated Python 2 utilities.",
+   "changed": 30,
+   "kinds": {
+    "return contract": 7,
+    "exception contract": 1,
+    "side effect": 2,
+    "signature": 21,
+    "internal-only": 2
+   },
+   "tests": 505,
+   "broken": 6,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 338,
+    "hit": 6
+   },
+   "summary_diff": {
+    "reached": 338,
+    "hit": 6
+   },
+   "call_plus_summary": {
+    "reached": 338,
+    "hit": 6
+   },
+   "summary_diff_width_0": {
+    "reached": 338,
+    "hit": 6
+   },
+   "summary_diff_width_300": {
+    "reached": 338,
+    "hit": 6
+   },
+   "channels": {
+    "effect": [
+     3,
+     321
+    ],
+    "raise": [
+     0,
+     4
+    ],
+    "return": [
+     0,
+     6
+    ],
+    "tests": [
+     3,
+     7
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "3495fba163",
+   "subject": "Warn when an argument name collide with other parameters",
+   "changed": 2,
+   "kinds": {
+    "internal-only": 1,
+    "side effect": 1
+   },
+   "tests": 490,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 347,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 347,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 347,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 347,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 347,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     1,
+     347
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "684b3f5b51",
+   "subject": "Add help parameter to arguments",
+   "changed": 3,
+   "kinds": {
+    "side effect": 3,
+    "signature": 1
+   },
+   "tests": 436,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 306,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 306,
+    "hit": 0
+   },
+   "call_plus_summary": {
+    "reached": 306,
+    "hit": 0
+   },
+   "summary_diff_width_0": {
+    "reached": 306,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 306,
+    "hit": 0
+   },
+   "channels": {
+    "effect": [
+     0,
+     289
+    ],
+    "tests": [
+     0,
+     17
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "ddf20d0673",
+   "subject": "Add changelog entry, fix admonition and add test",
+   "changed": 1,
+   "kinds": {
+    "internal-only": 1
+   },
+   "tests": 431,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 268,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 0,
+    "hit": 0
+   },
+   "call_plus_summary": {
+    "reached": 268,
+    "hit": 0
+   },
+   "summary_diff_width_0": {
+    "reached": 0,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 0,
+    "hit": 0
+   },
+   "channels": {}
+  },
+  {
+   "repo": "click",
+   "commit": "b7e5fd4cc7",
+   "subject": "Fix broken fish completion and multiline help string",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1
+   },
+   "tests": 432,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 269,
+    "hit": 2
+   },
+   "summary_diff": {
+    "reached": 269,
+    "hit": 2
+   },
+   "call_plus_summary": {
+    "reached": 269,
+    "hit": 2
+   },
+   "summary_diff_width_0": {
+    "reached": 269,
+    "hit": 2
+   },
+   "summary_diff_width_300": {
+    "reached": 269,
+    "hit": 2
+   },
+   "channels": {
+    "effect": [
+     2,
+     269
+    ],
+    "return": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "becbde5cf4",
+   "subject": "pager doesn't close std streams",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1
+   },
+   "tests": 431,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 8,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 6,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 8,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 6,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 6,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     0,
+     1
+    ],
+    "return": [
+     1,
+     5
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "32ae2acd34",
+   "subject": "choice shell autocompletion to use normalize_choice()",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1
+   },
+   "tests": 426,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 0,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 0,
+    "hit": 0
+   },
+   "call_plus_summary": {
+    "reached": 0,
+    "hit": 0
+   },
+   "summary_diff_width_0": {
+    "reached": 0,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 0,
+    "hit": 0
+   },
+   "channels": {}
+  },
+  {
+   "repo": "click",
+   "commit": "1aa2d53d63",
+   "subject": "Redesigned tests and get_pager_file branching to be more clear and not set color unknowingly.",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1
+   },
+   "tests": 420,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 6,
+    "hit": 2
+   },
+   "summary_diff": {
+    "reached": 5,
+    "hit": 2
+   },
+   "call_plus_summary": {
+    "reached": 6,
+    "hit": 2
+   },
+   "summary_diff_width_0": {
+    "reached": 5,
+    "hit": 2
+   },
+   "summary_diff_width_300": {
+    "reached": 5,
+    "hit": 2
+   },
+   "channels": {
+    "effect": [
+     0,
+     2
+    ],
+    "return": [
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "ad39d749be",
+   "subject": "Add `capture` parameter to `CliRunner` and revert default-mode `fileno` exposure",
+   "changed": 6,
+   "kinds": {
+    "signature": 3,
+    "side effect": 3,
+    "internal-only": 2,
+    "exception contract": 2,
+    "return contract": 1
+   },
+   "tests": 396,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 253,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 253,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 253,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 253,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 253,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     0,
+     0
+    ],
+    "signature": [
+     0,
+     0
+    ],
+    "tests": [
+     1,
+     253
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "831c8f0948",
+   "subject": "Add NoSuchCommand exception with suggestions for misspelled commands (#3228)",
+   "changed": 4,
+   "kinds": {
+    "return contract": 2,
+    "side effect": 2,
+    "exception contract": 2,
+    "signature": 1
+   },
+   "tests": 389,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 269,
+    "hit": 2
+   },
+   "summary_diff": {
+    "reached": 269,
+    "hit": 2
+   },
+   "call_plus_summary": {
+    "reached": 269,
+    "hit": 2
+   },
+   "summary_diff_width_0": {
+    "reached": 269,
+    "hit": 2
+   },
+   "summary_diff_width_300": {
+    "reached": 269,
+    "hit": 2
+   },
+   "channels": {
+    "effect": [
+     2,
+     240
+    ],
+    "raise": [
+     0,
+     29
+    ],
+    "return": [
+     0,
+     0
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "19fd4d6e18",
+   "subject": "Fix: Ensure fish completion handles multiline help strings correctly (#3126)",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1
+   },
+   "tests": 389,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 239,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 239,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 239,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 239,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 239,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     1,
+     239
+    ],
+    "return": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "2468b70997",
+   "subject": "Fix readline backspace/line-wrapping on linux (#2969)",
+   "changed": 3,
+   "kinds": {
+    "return contract": 3,
+    "side effect": 3,
+    "exception contract": 1
+   },
+   "tests": 388,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 5,
+    "hit": 2
+   },
+   "summary_diff": {
+    "reached": 5,
+    "hit": 2
+   },
+   "call_plus_summary": {
+    "reached": 5,
+    "hit": 2
+   },
+   "summary_diff_width_0": {
+    "reached": 5,
+    "hit": 2
+   },
+   "summary_diff_width_300": {
+    "reached": 5,
+    "hit": 2
+   },
+   "channels": {
+    "effect": [
+     0,
+     2
+    ],
+    "tests": [
+     2,
+     3
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "5989375dc3",
+   "subject": "ParamType typing improvements",
+   "changed": 28,
+   "kinds": {
+    "signature": 7,
+    "side effect": 4,
+    "exception contract": 4,
+    "internal-only": 4,
+    "return contract": 18
+   },
+   "tests": 384,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 71,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 299,
+    "hit": 0
+   },
+   "call_plus_summary": {
+    "reached": 299,
+    "hit": 0
+   },
+   "summary_diff_width_0": {
+    "reached": 70,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 299,
+    "hit": 0
+   },
+   "channels": {
+    "effect": [
+     0,
+     14
+    ],
+    "raise": [
+     0,
+     14
+    ],
+    "return": [
+     0,
+     213
+    ],
+    "signature": [
+     0,
+     0
+    ],
+    "tests": [
+     0,
+     58
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "4e4c7a69b7",
+   "subject": "Auto-detect `type=UNPROCESSED` when `flag_value` has non-basic types",
+   "changed": 1,
+   "kinds": {
+    "side effect": 1,
+    "exception contract": 1
+   },
+   "tests": 384,
+   "broken": 3,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 53,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 287,
+    "hit": 3
+   },
+   "call_plus_summary": {
+    "reached": 287,
+    "hit": 3
+   },
+   "summary_diff_width_0": {
+    "reached": 53,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 287,
+    "hit": 3
+   },
+   "channels": {
+    "effect": [
+     3,
+     228
+    ],
+    "raise": [
+     0,
+     1
+    ],
+    "return": [
+     0,
+     5
+    ],
+    "tests": [
+     0,
+     53
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "c653ec8200",
+   "subject": "Reconcile default value passing and default activation",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1
+   },
+   "tests": 379,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 14,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 14,
+    "hit": 0
+   },
+   "call_plus_summary": {
+    "reached": 14,
+    "hit": 0
+   },
+   "summary_diff_width_0": {
+    "reached": 14,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 14,
+    "hit": 0
+   },
+   "channels": {
+    "return": [
+     0,
+     12
+    ],
+    "tests": [
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "6c4a77ba24",
+   "subject": "Use `default=True` as a sentinel for non-boolean flags",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1
+   },
+   "tests": 369,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 14,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 14,
+    "hit": 0
+   },
+   "call_plus_summary": {
+    "reached": 14,
+    "hit": 0
+   },
+   "summary_diff_width_0": {
+    "reached": 14,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 14,
+    "hit": 0
+   },
+   "channels": {
+    "return": [
+     0,
+     12
+    ],
+    "tests": [
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "546f2851f4",
+   "subject": "Fix callable ``flag_value`` being instantiated when used as a default",
+   "changed": 1,
+   "kinds": {
+    "side effect": 1,
+    "exception contract": 1
+   },
+   "tests": 364,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 53,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 275,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 275,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 53,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 275,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     1,
+     216
+    ],
+    "raise": [
+     0,
+     1
+    ],
+    "return": [
+     0,
+     5
+    ],
+    "tests": [
+     0,
+     53
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "029bbeda76",
+   "subject": "Hide UNSET in the callback",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1,
+    "exception contract": 1
+   },
+   "tests": 329,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 2,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 2,
+    "hit": 0
+   },
+   "call_plus_summary": {
+    "reached": 2,
+    "hit": 0
+   },
+   "summary_diff_width_0": {
+    "reached": 2,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 2,
+    "hit": 0
+   },
+   "channels": {
+    "raise": [
+     0,
+     0
+    ],
+    "return": [
+     0,
+     0
+    ],
+    "tests": [
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "06847da912",
+   "subject": "Support legacy case of default aligning to flag_value for flag whose default=True",
+   "changed": 1,
+   "kinds": {
+    "side effect": 1,
+    "exception contract": 1
+   },
+   "tests": 329,
+   "broken": 5,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 53,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 251,
+    "hit": 5
+   },
+   "call_plus_summary": {
+    "reached": 251,
+    "hit": 5
+   },
+   "summary_diff_width_0": {
+    "reached": 53,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 251,
+    "hit": 5
+   },
+   "channels": {
+    "effect": [
+     5,
+     192
+    ],
+    "raise": [
+     0,
+     1
+    ],
+    "return": [
+     0,
+     5
+    ],
+    "tests": [
+     0,
+     53
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "b64ea07128",
+   "subject": "Differentiate absence of value and value of absence for `default` and `flag_value`",
+   "changed": 30,
+   "kinds": {
+    "return contract": 16,
+    "internal-only": 6,
+    "signature": 4,
+    "side effect": 7,
+    "exception contract": 9
+   },
+   "tests": 324,
+   "broken": 9,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 254,
+    "hit": 8
+   },
+   "summary_diff": {
+    "reached": 253,
+    "hit": 8
+   },
+   "call_plus_summary": {
+    "reached": 254,
+    "hit": 8
+   },
+   "summary_diff_width_0": {
+    "reached": 253,
+    "hit": 8
+   },
+   "summary_diff_width_300": {
+    "reached": 253,
+    "hit": 8
+   },
+   "channels": {
+    "effect": [
+     3,
+     177
+    ],
+    "mutate": [
+     0,
+     0
+    ],
+    "raise": [
+     0,
+     5
+    ],
+    "return": [
+     0,
+     2
+    ],
+    "signature": [
+     0,
+     0
+    ],
+    "tests": [
+     5,
+     69
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "e252437313",
+   "subject": "Revert \"Revert \"Merge Stable into master\"\"",
+   "changed": 5,
+   "kinds": {
+    "return contract": 3,
+    "signature": 2
+   },
+   "tests": 319,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 208,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 201,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 208,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 201,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 201,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     1,
+     189
+    ],
+    "return": [
+     0,
+     1
+    ],
+    "signature": [
+     0,
+     0
+    ],
+    "tests": [
+     0,
+     11
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "8bc9127107",
+   "subject": "Revert \"Merge Stable into master\"",
+   "changed": 6,
+   "kinds": {
+    "return contract": 3,
+    "signature": 3
+   },
+   "tests": 321,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 210,
+    "hit": 2
+   },
+   "summary_diff": {
+    "reached": 203,
+    "hit": 2
+   },
+   "call_plus_summary": {
+    "reached": 210,
+    "hit": 2
+   },
+   "summary_diff_width_0": {
+    "reached": 203,
+    "hit": 2
+   },
+   "summary_diff_width_300": {
+    "reached": 203,
+    "hit": 2
+   },
+   "channels": {
+    "effect": [
+     2,
+     191
+    ],
+    "return": [
+     0,
+     1
+    ],
+    "signature": [
+     0,
+     0
+    ],
+    "tests": [
+     0,
+     11
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "9caedb9206",
+   "subject": "Fix reconciliation of envvar with default, flag_value and type parameters for flag options",
+   "changed": 6,
+   "kinds": {
+    "side effect": 2,
+    "exception contract": 1,
+    "return contract": 5
+   },
+   "tests": 317,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 53,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 238,
+    "hit": 2
+   },
+   "call_plus_summary": {
+    "reached": 238,
+    "hit": 2
+   },
+   "summary_diff_width_0": {
+    "reached": 53,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 238,
+    "hit": 2
+   },
+   "channels": {
+    "effect": [
+     2,
+     179
+    ],
+    "raise": [
+     0,
+     1
+    ],
+    "return": [
+     0,
+     5
+    ],
+    "tests": [
+     0,
+     53
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "93c6966eb3",
+   "subject": "testing/CliRunner: Fix regression related to EOF introduced in 262bdf0",
+   "changed": 4,
+   "kinds": {
+    "signature": 1,
+    "internal-only": 1,
+    "exception contract": 2
+   },
+   "tests": 317,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 190,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 190,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 190,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 190,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 190,
+    "hit": 1
+   },
+   "channels": {
+    "raise": [
+     1,
+     184
+    ],
+    "tests": [
+     0,
+     6
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "80efdf6c10",
+   "subject": "Raise an exception on end of input in CliRunner",
+   "changed": 3,
+   "kinds": {
+    "internal-only": 1,
+    "return contract": 2,
+    "side effect": 1
+   },
+   "tests": 316,
+   "broken": 3,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 189,
+    "hit": 3
+   },
+   "summary_diff": {
+    "reached": 189,
+    "hit": 3
+   },
+   "call_plus_summary": {
+    "reached": 189,
+    "hit": 3
+   },
+   "summary_diff_width_0": {
+    "reached": 189,
+    "hit": 3
+   },
+   "summary_diff_width_300": {
+    "reached": 189,
+    "hit": 3
+   },
+   "channels": {
+    "effect": [
+     3,
+     183
+    ],
+    "tests": [
+     0,
+     6
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "4ece17a107",
+   "subject": "Expand `Choice` token normalization + make generic (#2796)",
+   "changed": 15,
+   "kinds": {
+    "signature": 9,
+    "return contract": 12,
+    "side effect": 2,
+    "exception contract": 1
+   },
+   "tests": 309,
+   "broken": 3,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 32,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 32,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 32,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 32,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 32,
+    "hit": 1
+   },
+   "channels": {
+    "tests": [
+     1,
+     32
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "b5464b7e06",
+   "subject": "Only try to set flag_value if is_flag is true (#2829)",
+   "changed": 1,
+   "kinds": {
+    "side effect": 1,
+    "exception contract": 1
+   },
+   "tests": 309,
+   "broken": 3,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 234,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 235,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 235,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 234,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 235,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     0,
+     172
+    ],
+    "raise": [
+     1,
+     7
+    ],
+    "return": [
+     0,
+     5
+    ],
+    "tests": [
+     0,
+     51
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "5961d31fb5",
+   "subject": "Introduce Parameter.deprecated + Command.deprecated message customization (#2271)",
+   "changed": 8,
+   "kinds": {
+    "signature": 3,
+    "return contract": 2,
+    "side effect": 5,
+    "exception contract": 2
+   },
+   "tests": 301,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 236,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 233,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 236,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 233,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 233,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     1,
+     167
+    ],
+    "raise": [
+     0,
+     1
+    ],
+    "return": [
+     0,
+     0
+    ],
+    "signature": [
+     0,
+     0
+    ],
+    "tests": [
+     0,
+     65
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "d8763b9302",
+   "subject": "Help shown via no_args_is_help results in exit code 2, was 0 (#1489)",
+   "changed": 3,
+   "kinds": {
+    "return contract": 2,
+    "side effect": 3,
+    "exception contract": 2
+   },
+   "tests": 299,
+   "broken": 2,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 201,
+    "hit": 2
+   },
+   "summary_diff": {
+    "reached": 201,
+    "hit": 2
+   },
+   "call_plus_summary": {
+    "reached": 201,
+    "hit": 2
+   },
+   "summary_diff_width_0": {
+    "reached": 201,
+    "hit": 2
+   },
+   "summary_diff_width_300": {
+    "reached": 201,
+    "hit": 2
+   },
+   "channels": {
+    "effect": [
+     2,
+     199
+    ],
+    "return": [
+     0,
+     0
+    ],
+    "tests": [
+     0,
+     2
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "0e0c00324a",
+   "subject": "Keep track of `<stderr>` and `<stdout>` mix in `CliRunner` results (#2523)",
+   "changed": 6,
+   "kinds": {
+    "signature": 2,
+    "side effect": 2,
+    "return contract": 3,
+    "exception contract": 1
+   },
+   "tests": 290,
+   "broken": 3,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 170,
+    "hit": 3
+   },
+   "summary_diff": {
+    "reached": 170,
+    "hit": 3
+   },
+   "call_plus_summary": {
+    "reached": 170,
+    "hit": 3
+   },
+   "summary_diff_width_0": {
+    "reached": 170,
+    "hit": 3
+   },
+   "summary_diff_width_300": {
+    "reached": 170,
+    "hit": 3
+   },
+   "channels": {
+    "return": [
+     0,
+     0
+    ],
+    "signature": [
+     0,
+     0
+    ],
+    "tests": [
+     3,
+     170
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "149683755e",
+   "subject": "remove suffixes from generated command name",
+   "changed": 2,
+   "kinds": {
+    "return contract": 2
+   },
+   "tests": 284,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 163,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 163,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 163,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 163,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 163,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     0,
+     6
+    ],
+    "return": [
+     0,
+     33
+    ],
+    "tests": [
+     1,
+     124
+    ]
+   }
+  },
+  {
+   "repo": "click",
+   "commit": "ec258fef82",
+   "subject": "use modern typing features",
+   "changed": 254,
+   "kinds": {
+    "signature": 162,
+    "return contract": 136,
+    "side effect": 23,
+    "exception contract": 10,
+    "internal-only": 2
+   },
+   "tests": 284,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 274,
+    "hit": 0
+   },
+   "summary_diff": {
+    "reached": 274,
+    "hit": 0
+   },
+   "call_plus_summary": {
+    "reached": 274,
+    "hit": 0
+   },
+   "summary_diff_width_0": {
+    "reached": 274,
+    "hit": 0
+   },
+   "summary_diff_width_300": {
+    "reached": 274,
+    "hit": 0
+   },
+   "channels": {
+    "effect": [
+     0,
+     0
+    ],
+    "return": [
+     0,
+     0
+    ],
+    "signature": [
+     0,
+     0
+    ],
+    "tests": [
+     0,
+     274
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "repo": "requests",
+   "commit": "fd628095d7",
+   "subject": "Preserve leading slashes in request path_url (#7315)",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1
+   },
+   "tests": 337,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 143,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 143,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 143,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 143,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 143,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     0,
+     142
+    ],
+    "return": [
+     0,
+     0
+    ],
+    "tests": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "repo": "requests",
+   "commit": "f0198e6dfc",
+   "subject": "Fix malformed value parsing for Content-Type (#7309)",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1
+   },
+   "tests": 333,
+   "broken": 1,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 2,
+    "hit": 1
+   },
+   "summary_diff": {
+    "reached": 2,
+    "hit": 1
+   },
+   "call_plus_summary": {
+    "reached": 2,
+    "hit": 1
+   },
+   "summary_diff_width_0": {
+    "reached": 2,
+    "hit": 1
+   },
+   "summary_diff_width_300": {
+    "reached": 2,
+    "hit": 1
+   },
+   "channels": {
+    "effect": [
+     0,
+     0
+    ],
+    "return": [
+     0,
+     1
+    ],
+    "tests": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "repo": "requests",
+   "commit": "01353d3b4a",
+   "subject": "Invert major version check",
+   "changed": 1,
+   "kinds": {
+    "return contract": 1,
+    "side effect": 1
+   },
+   "tests": 325,
+   "broken": 227,
+   "broken_unmapped": 0,
+   "blast_radius": {
+    "reached": 195,
+    "hit": 166
+   },
+   "summary_diff": {
+    "reached": 195,
+    "hit": 166
+   },
+   "call_plus_summary": {
+    "reached": 195,
+    "hit": 166
+   },
+   "summary_diff_width_0": {
+    "reached": 195,
+    "hit": 166
+   },
+   "summary_diff_width_300": {
+    "reached": 195,
+    "hit": 166
+   },
+   "channels": {
+    "effect": [
+     166,
+     183
+    ],
+    "tests": [
+     0,
+     12
+    ],
+    "write": [
+     0,
+     0
+    ]
+   }
+  }
+ ]
+}

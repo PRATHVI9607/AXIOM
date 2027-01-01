@@ -1,0 +1,2947 @@
+{
+ "date": "2027-01-01",
+ "axiom_commit": "80c1703",
+ "repos": {
+  "rich": {
+   "commit": "7d1483398facc2a90e7dd247cf5a355980fb2d97",
+   "functions": 969,
+   "tests": 981,
+   "targets": 60,
+   "skipped": 0,
+   "broken_callers": 657,
+   "axiom": {
+    "recall": [
+     0.531,
+     0.389,
+     0.657
+    ],
+    "precision": [
+     0.594,
+     0.527,
+     0.667
+    ]
+   },
+   "axiom_top10": {
+    "recall": [
+     0.205,
+     0.155,
+     0.266
+    ],
+    "precision": [
+     0.767,
+     0.703,
+     0.833
+    ]
+   },
+   "name_match": {
+    "recall": [
+     0.484,
+     0.331,
+     0.647
+    ],
+    "precision": [
+     0.229,
+     0.199,
+     0.262
+    ]
+   },
+   "rows": [
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 18,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 14,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      12,
+      37
+     ]
+    },
+    {
+     "broke": 29,
+     "axiom": [
+      25,
+      35
+     ],
+     "axiom_top10": [
+      6,
+      9
+     ],
+     "name_match": [
+      25,
+      69
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 12,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      10,
+      67
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      3,
+      15
+     ]
+    },
+    {
+     "broke": 42,
+     "axiom": [
+      39,
+      65
+     ],
+     "axiom_top10": [
+      7,
+      7
+     ],
+     "name_match": [
+      38,
+      177
+     ]
+    },
+    {
+     "broke": 33,
+     "axiom": [
+      16,
+      21
+     ],
+     "axiom_top10": [
+      8,
+      8
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 7,
+     "axiom": [
+      6,
+      9
+     ],
+     "axiom_top10": [
+      4,
+      5
+     ],
+     "name_match": [
+      6,
+      23
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 7,
+     "axiom": [
+      7,
+      25
+     ],
+     "axiom_top10": [
+      5,
+      8
+     ],
+     "name_match": [
+      5,
+      55
+     ]
+    },
+    {
+     "broke": 9,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 21,
+     "axiom": [
+      18,
+      29
+     ],
+     "axiom_top10": [
+      5,
+      9
+     ],
+     "name_match": [
+      18,
+      67
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      13
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      3,
+      3
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      2,
+      24
+     ]
+    },
+    {
+     "broke": 23,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 14,
+     "axiom": [
+      12,
+      15
+     ],
+     "axiom_top10": [
+      4,
+      5
+     ],
+     "name_match": [
+      12,
+      40
+     ]
+    },
+    {
+     "broke": 20,
+     "axiom": [
+      19,
+      28
+     ],
+     "axiom_top10": [
+      8,
+      9
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 34,
+     "axiom": [
+      26,
+      45
+     ],
+     "axiom_top10": [
+      3,
+      6
+     ],
+     "name_match": [
+      30,
+      152
+     ]
+    },
+    {
+     "broke": 19,
+     "axiom": [
+      18,
+      48
+     ],
+     "axiom_top10": [
+      7,
+      8
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 10,
+     "axiom": [
+      3,
+      4
+     ],
+     "axiom_top10": [
+      3,
+      4
+     ],
+     "name_match": [
+      9,
+      35
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 14,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      12,
+      41
+     ]
+    },
+    {
+     "broke": 16,
+     "axiom": [
+      5,
+      7
+     ],
+     "axiom_top10": [
+      5,
+      7
+     ],
+     "name_match": [
+      11,
+      42
+     ]
+    },
+    {
+     "broke": 13,
+     "axiom": [
+      8,
+      34
+     ],
+     "axiom_top10": [
+      4,
+      7
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      2,
+      17
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      1,
+      1
+     ]
+    },
+    {
+     "broke": 15,
+     "axiom": [
+      14,
+      22
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      14,
+      48
+     ]
+    },
+    {
+     "broke": 36,
+     "axiom": [
+      26,
+      46
+     ],
+     "axiom_top10": [
+      3,
+      5
+     ],
+     "name_match": [
+      0,
+      1
+     ]
+    },
+    {
+     "broke": 9,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 12,
+     "axiom": [
+      11,
+      15
+     ],
+     "axiom_top10": [
+      5,
+      6
+     ],
+     "name_match": [
+      11,
+      37
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      2,
+      3
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      0,
+      6
+     ]
+    },
+    {
+     "broke": 16,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      14,
+      63
+     ]
+    },
+    {
+     "broke": 13,
+     "axiom": [
+      4,
+      4
+     ],
+     "axiom_top10": [
+      4,
+      4
+     ],
+     "name_match": [
+      11,
+      38
+     ]
+    },
+    {
+     "broke": 16,
+     "axiom": [
+      6,
+      9
+     ],
+     "axiom_top10": [
+      6,
+      9
+     ],
+     "name_match": [
+      12,
+      40
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      2,
+      34
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      3,
+      24
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 16,
+     "axiom": [
+      6,
+      8
+     ],
+     "axiom_top10": [
+      3,
+      4
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 44,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 17,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      2,
+      4
+     ],
+     "axiom_top10": [
+      2,
+      4
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 9,
+     "axiom": [
+      6,
+      11
+     ],
+     "axiom_top10": [
+      5,
+      9
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 35,
+     "axiom": [
+      25,
+      41
+     ],
+     "axiom_top10": [
+      6,
+      7
+     ],
+     "name_match": [
+      23,
+      66
+     ]
+    },
+    {
+     "broke": 12,
+     "axiom": [
+      11,
+      17
+     ],
+     "axiom_top10": [
+      8,
+      9
+     ],
+     "name_match": [
+      6,
+      35
+     ]
+    },
+    {
+     "broke": 20,
+     "axiom": [
+      18,
+      28
+     ],
+     "axiom_top10": [
+      3,
+      6
+     ],
+     "name_match": [
+      19,
+      115
+     ]
+    }
+   ]
+  },
+  "networkx": {
+   "commit": "ceb64428f8f97c3984a97f26a6a2f79ae2ec31ad",
+   "functions": 2495,
+   "tests": 10358,
+   "targets": 60,
+   "skipped": 0,
+   "broken_callers": 318,
+   "axiom": {
+    "recall": [
+     0.358,
+     0.251,
+     0.483
+    ],
+    "precision": [
+     0.803,
+     0.721,
+     0.883
+    ]
+   },
+   "axiom_top10": {
+    "recall": [
+     0.352,
+     0.246,
+     0.472
+    ],
+    "precision": [
+     0.83,
+     0.742,
+     0.91
+    ]
+   },
+   "name_match": {
+    "recall": [
+     0.412,
+     0.295,
+     0.545
+    ],
+    "precision": [
+     0.305,
+     0.217,
+     0.528
+    ]
+   },
+   "rows": [
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 7,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      2,
+      2
+     ]
+    },
+    {
+     "broke": 5,
+     "axiom": [
+      4,
+      5
+     ],
+     "axiom_top10": [
+      4,
+      5
+     ],
+     "name_match": [
+      5,
+      27
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 9,
+     "axiom": [
+      7,
+      11
+     ],
+     "axiom_top10": [
+      6,
+      10
+     ],
+     "name_match": [
+      7,
+      11
+     ]
+    },
+    {
+     "broke": 11,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      10,
+      55
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      1,
+      2
+     ],
+     "axiom_top10": [
+      1,
+      2
+     ],
+     "name_match": [
+      1,
+      2
+     ]
+    },
+    {
+     "broke": 5,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      3,
+      3
+     ]
+    },
+    {
+     "broke": 6,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      2
+     ]
+    },
+    {
+     "broke": 6,
+     "axiom": [
+      4,
+      4
+     ],
+     "axiom_top10": [
+      4,
+      4
+     ],
+     "name_match": [
+      5,
+      35
+     ]
+    },
+    {
+     "broke": 5,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      3,
+      3
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ]
+    },
+    {
+     "broke": 6,
+     "axiom": [
+      6,
+      8
+     ],
+     "axiom_top10": [
+      6,
+      8
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      6,
+      7
+     ],
+     "axiom_top10": [
+      6,
+      7
+     ],
+     "name_match": [
+      5,
+      6
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 13,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      6,
+      6
+     ],
+     "axiom_top10": [
+      6,
+      6
+     ],
+     "name_match": [
+      6,
+      6
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      1,
+      2
+     ],
+     "axiom_top10": [
+      1,
+      2
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 7,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      6,
+      6
+     ],
+     "axiom_top10": [
+      6,
+      6
+     ],
+     "name_match": [
+      7,
+      89
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 20,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 9,
+     "axiom": [
+      7,
+      11
+     ],
+     "axiom_top10": [
+      7,
+      7
+     ],
+     "name_match": [
+      5,
+      10
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      2,
+      4
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      0,
+      6
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 5,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      1,
+      1
+     ]
+    },
+    {
+     "broke": 4,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      1,
+      3
+     ]
+    },
+    {
+     "broke": 15,
+     "axiom": [
+      0,
+      1
+     ],
+     "axiom_top10": [
+      0,
+      1
+     ],
+     "name_match": [
+      14,
+      87
+     ]
+    },
+    {
+     "broke": 7,
+     "axiom": [
+      5,
+      6
+     ],
+     "axiom_top10": [
+      5,
+      6
+     ],
+     "name_match": [
+      5,
+      6
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ]
+    },
+    {
+     "broke": 6,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      3,
+      3
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 6,
+     "axiom": [
+      4,
+      4
+     ],
+     "axiom_top10": [
+      4,
+      4
+     ],
+     "name_match": [
+      4,
+      4
+     ]
+    },
+    {
+     "broke": 4,
+     "axiom": [
+      3,
+      5
+     ],
+     "axiom_top10": [
+      3,
+      5
+     ],
+     "name_match": [
+      4,
+      19
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      4
+     ],
+     "axiom_top10": [
+      0,
+      4
+     ],
+     "name_match": [
+      0,
+      4
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 22,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      0,
+      1
+     ],
+     "axiom_top10": [
+      0,
+      1
+     ],
+     "name_match": [
+      6,
+      7
+     ]
+    },
+    {
+     "broke": 4,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      2,
+      3
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      5,
+      5
+     ],
+     "axiom_top10": [
+      5,
+      5
+     ],
+     "name_match": [
+      5,
+      5
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 4,
+     "axiom": [
+      4,
+      7
+     ],
+     "axiom_top10": [
+      4,
+      7
+     ],
+     "name_match": [
+      3,
+      3
+     ]
+    },
+    {
+     "broke": 5,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      3,
+      3
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      6,
+      6
+     ],
+     "axiom_top10": [
+      6,
+      6
+     ],
+     "name_match": [
+      6,
+      6
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      6,
+      8
+     ],
+     "axiom_top10": [
+      5,
+      6
+     ],
+     "name_match": [
+      5,
+      6
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      3
+     ]
+    }
+   ]
+  },
+  "beets": {
+   "commit": "675c129152d15eaa49852132716aa342450a0683",
+   "functions": 2470,
+   "tests": 3072,
+   "targets": 60,
+   "skipped": 0,
+   "broken_callers": 446,
+   "axiom": {
+    "recall": [
+     0.464,
+     0.345,
+     0.583
+    ],
+    "precision": [
+     0.635,
+     0.519,
+     0.819
+    ]
+   },
+   "axiom_top10": {
+    "recall": [
+     0.296,
+     0.208,
+     0.391
+    ],
+    "precision": [
+     0.841,
+     0.752,
+     0.917
+    ]
+   },
+   "name_match": {
+    "recall": [
+     0.563,
+     0.406,
+     0.713
+    ],
+    "precision": [
+     0.049,
+     0.038,
+     0.06
+    ]
+   },
+   "rows": [
+    {
+     "broke": 7,
+     "axiom": [
+      6,
+      6
+     ],
+     "axiom_top10": [
+      6,
+      6
+     ],
+     "name_match": [
+      7,
+      151
+     ]
+    },
+    {
+     "broke": 11,
+     "axiom": [
+      10,
+      10
+     ],
+     "axiom_top10": [
+      7,
+      7
+     ],
+     "name_match": [
+      11,
+      128
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      1,
+      19
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 4,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      2,
+      142
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      0,
+      2
+     ]
+    },
+    {
+     "broke": 10,
+     "axiom": [
+      4,
+      4
+     ],
+     "axiom_top10": [
+      4,
+      4
+     ],
+     "name_match": [
+      2,
+      2
+     ]
+    },
+    {
+     "broke": 10,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      114
+     ]
+    },
+    {
+     "broke": 23,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 13,
+     "axiom": [
+      12,
+      13
+     ],
+     "axiom_top10": [
+      9,
+      9
+     ],
+     "name_match": [
+      13,
+      154
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      2,
+      136
+     ]
+    },
+    {
+     "broke": 4,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 25,
+     "axiom": [
+      18,
+      41
+     ],
+     "axiom_top10": [
+      1,
+      3
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 7,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 4,
+     "axiom": [
+      4,
+      4
+     ],
+     "axiom_top10": [
+      4,
+      4
+     ],
+     "name_match": [
+      4,
+      4
+     ]
+    },
+    {
+     "broke": 19,
+     "axiom": [
+      5,
+      5
+     ],
+     "axiom_top10": [
+      4,
+      4
+     ],
+     "name_match": [
+      18,
+      283
+     ]
+    },
+    {
+     "broke": 14,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      5
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      3
+     ]
+    },
+    {
+     "broke": 5,
+     "axiom": [
+      4,
+      5
+     ],
+     "axiom_top10": [
+      4,
+      5
+     ],
+     "name_match": [
+      5,
+      111
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      2,
+      77
+     ]
+    },
+    {
+     "broke": 29,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      22,
+      300
+     ]
+    },
+    {
+     "broke": 4,
+     "axiom": [
+      1,
+      5
+     ],
+     "axiom_top10": [
+      1,
+      5
+     ],
+     "name_match": [
+      4,
+      287
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      2
+     ]
+    },
+    {
+     "broke": 16,
+     "axiom": [
+      12,
+      30
+     ],
+     "axiom_top10": [
+      6,
+      6
+     ],
+     "name_match": [
+      16,
+      318
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      63
+     ]
+    },
+    {
+     "broke": 7,
+     "axiom": [
+      5,
+      7
+     ],
+     "axiom_top10": [
+      4,
+      6
+     ],
+     "name_match": [
+      5,
+      7
+     ]
+    },
+    {
+     "broke": 9,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 25,
+     "axiom": [
+      17,
+      27
+     ],
+     "axiom_top10": [
+      5,
+      7
+     ],
+     "name_match": [
+      24,
+      283
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 7,
+     "axiom": [
+      6,
+      6
+     ],
+     "axiom_top10": [
+      6,
+      6
+     ],
+     "name_match": [
+      7,
+      150
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 4,
+     "axiom": [
+      4,
+      5
+     ],
+     "axiom_top10": [
+      4,
+      5
+     ],
+     "name_match": [
+      4,
+      47
+     ]
+    },
+    {
+     "broke": 8,
+     "axiom": [
+      6,
+      6
+     ],
+     "axiom_top10": [
+      5,
+      5
+     ],
+     "name_match": [
+      8,
+      287
+     ]
+    },
+    {
+     "broke": 11,
+     "axiom": [
+      10,
+      15
+     ],
+     "axiom_top10": [
+      6,
+      6
+     ],
+     "name_match": [
+      3,
+      10
+     ]
+    },
+    {
+     "broke": 19,
+     "axiom": [
+      9,
+      11
+     ],
+     "axiom_top10": [
+      8,
+      10
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      2,
+      19
+     ]
+    },
+    {
+     "broke": 0,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      54
+     ]
+    },
+    {
+     "broke": 27,
+     "axiom": [
+      13,
+      18
+     ],
+     "axiom_top10": [
+      4,
+      9
+     ],
+     "name_match": [
+      22,
+      316
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      3,
+      8
+     ]
+    },
+    {
+     "broke": 13,
+     "axiom": [
+      11,
+      13
+     ],
+     "axiom_top10": [
+      8,
+      8
+     ],
+     "name_match": [
+      13,
+      297
+     ]
+    },
+    {
+     "broke": 5,
+     "axiom": [
+      4,
+      4
+     ],
+     "axiom_top10": [
+      4,
+      4
+     ],
+     "name_match": [
+      5,
+      113
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      1
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      32
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      3,
+      152
+     ]
+    },
+    {
+     "broke": 5,
+     "axiom": [
+      3,
+      3
+     ],
+     "axiom_top10": [
+      3,
+      3
+     ],
+     "name_match": [
+      5,
+      281
+     ]
+    },
+    {
+     "broke": 21,
+     "axiom": [
+      15,
+      55
+     ],
+     "axiom_top10": [
+      2,
+      4
+     ],
+     "name_match": [
+      20,
+      339
+     ]
+    },
+    {
+     "broke": 11,
+     "axiom": [
+      2,
+      3
+     ],
+     "axiom_top10": [
+      2,
+      3
+     ],
+     "name_match": [
+      2,
+      3
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 16,
+     "axiom": [
+      1,
+      2
+     ],
+     "axiom_top10": [
+      1,
+      2
+     ],
+     "name_match": [
+      1,
+      2
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 2,
+     "axiom": [
+      2,
+      2
+     ],
+     "axiom_top10": [
+      2,
+      2
+     ],
+     "name_match": [
+      2,
+      22
+     ]
+    },
+    {
+     "broke": 5,
+     "axiom": [
+      5,
+      8
+     ],
+     "axiom_top10": [
+      4,
+      6
+     ],
+     "name_match": [
+      5,
+      138
+     ]
+    },
+    {
+     "broke": 5,
+     "axiom": [
+      0,
+      0
+     ],
+     "axiom_top10": [
+      0,
+      0
+     ],
+     "name_match": [
+      0,
+      0
+     ]
+    },
+    {
+     "broke": 1,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      1,
+      17
+     ]
+    },
+    {
+     "broke": 3,
+     "axiom": [
+      1,
+      1
+     ],
+     "axiom_top10": [
+      1,
+      1
+     ],
+     "name_match": [
+      3,
+      272
+     ]
+    }
+   ]
+  }
+ },
+ "pooled": {
+  "targets": 180,
+  "skipped": 0,
+  "broken_callers": 1421,
+  "axiom": {
+   "recall": [
+    0.471,
+    0.392,
+    0.551
+   ],
+   "precision": [
+    0.634,
+    0.576,
+    0.701
+   ]
+  },
+  "axiom_top10": {
+   "recall": [
+    0.267,
+    0.222,
+    0.319
+   ],
+   "precision": [
+    0.81,
+    0.764,
+    0.855
+   ]
+  },
+  "name_match": {
+   "recall": [
+    0.493,
+    0.406,
+    0.582
+   ],
+   "precision": [
+    0.1,
+    0.081,
+    0.128
+   ]
+  }
+ },
+ "before": {
+  "axiom_commit": "d658bd3",
+  "repos": {
+   "rich": {
+    "broken_callers": 657,
+    "axiom": {
+     "recall": [
+      0.387,
+      0.255,
+      0.514
+     ],
+     "precision": [
+      0.624,
+      0.541,
+      0.736
+     ]
+    }
+   },
+   "networkx": {
+    "broken_callers": 318,
+    "axiom": {
+     "recall": [
+      0.327,
+      0.22,
+      0.446
+     ],
+     "precision": [
+      0.819,
+      0.727,
+      0.903
+     ]
+    }
+   },
+   "beets": {
+    "broken_callers": 446,
+    "axiom": {
+     "recall": [
+      0.365,
+      0.25,
+      0.488
+     ],
+     "precision": [
+      0.542,
+      0.419,
+      0.707
+     ]
+    }
+   }
+  },
+  "pooled": {
+   "recall": [
+    0.367,
+    0.293,
+    0.443
+   ],
+   "precision": [
+    0.624,
+    0.55,
+    0.708
+   ]
+  }
+ }
+}

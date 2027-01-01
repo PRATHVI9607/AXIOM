@@ -331,3 +331,30 @@ def test_load_refuses_a_shallow_clone(tmp_path: Path) -> None:
     assert eval_all.load("embed", src)[2] == "2020-01-02"  # type: ignore[index]
     with pytest.raises(RuntimeError, match="fetch-depth"):
         eval_all.load("embed", shallow)
+
+
+def test_a_refreshed_call_graph_result_feeds_the_table(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refresh wrote the names of the fields where their values belong."""
+    eval_callgraph = pytest.importorskip("eval_callgraph")
+    import eval_corpus
+
+    row = {"edges": 50, "judged": 40, "tp": 40, "truth": 50, "precision": 1.0, "recall": 0.8}
+    rows = {kind: dict(row) for kind in eval_callgraph.ROWS}
+    saved: dict[str, dict] = {}
+    monkeypatch.setattr(eval_callgraph, "measure", lambda root, trace: (rows, 9, 0))
+    monkeypatch.setattr(eval_corpus, "checkout", lambda name, spec, cache: cache)
+    monkeypatch.setattr(eval_all, "write_result", lambda path, payload: saved.update(payload))
+    eval_all.run_callgraph()
+    table = {r["metric"]: r["value"] for r in eval_all.callgraph_rows(saved)}
+    assert table["call graph default CALLS precision"] == 1.0
+    assert table["call graph default CALLS recall"] == pytest.approx(0.8)
+
+
+def test_the_blast_row_is_the_pooled_held_out_result() -> None:
+    one = {"recall": [0.4, 0.3, 0.5], "precision": [0.6, 0.5, 0.7]}
+    data = {"pooled": {"broken_callers": 100, "axiom": one, "name_match": one}}
+    found = eval_all.blast_rows(data)
+    assert [(r["value"], r["target"], r["n"]) for r in found] == [
+        (0.4, 0.85, 100),
+        (0.6, 0.85, 100),
+    ]

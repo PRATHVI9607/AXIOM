@@ -19,6 +19,9 @@
 - **Blast radius of Python code follows calls, not mere mentions.** It now includes callers reached
   through callbacks, overrides and properties, and no longer lists a function that only names the
   target without calling it.
+  Measured on three held-out projects by making functions fail under their own tests
+  (`eval/blast`): it finds 47% of the callers that break (37% before), and 63% of what it lists
+  broke. The goal of 85% is not reached.
 - The first scan of a Python project is slower: on Django the graph step takes 21 s of CPU, where
   function-value links alone had it at 17 s.
 - The call-graph benchmark counts a property read as a call, and no longer asks jedi about methods

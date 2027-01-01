@@ -113,7 +113,11 @@ def test_an_edit_to_an_abstract_body_reaches_its_callers(project: Path) -> None:
         lib.read_text().replace("raise NotImplementedError", "return 0"), encoding="utf-8"
     )
     edited = _graph(project, use_cache=True)
-    assert ("run", "Disk.save") not in edited[1]
+    functions, graph = load_project(project, use_cache=True)
+    name = {f.id: f.qualified_name for f in functions}
+    how = {(name[e.source], name[e.target]): e.confidence for e in graph.edges}
+    # no longer abstract: the override is possible, not what surely runs
+    assert how[("run", "Disk.save")] == "may" and how[("run", "Base.save")] != "may"
     assert edited == _graph(project, use_cache=False)
 
 

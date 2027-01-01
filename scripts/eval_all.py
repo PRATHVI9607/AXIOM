@@ -28,11 +28,13 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 from evalcommon import CACHE, ROOT, clustered, git, proportion, write_result  # noqa: E402
 
 CORE, AI, CVE_TARGET = 0.90, 0.90, 0.85  # CVE: the weak area
+BLAST_TARGET = 0.85  # eval/blast/PROTOCOL.md
 GOAL = 0.93  # stretch goal of the core and AI metrics
 MIN_N = 30
 SOURCES = {
     "corpus": "eval/corpus_results/results.json",
     "callgraph": "eval/callgraph/results.json",
+    "blast": "eval/blast/results.json",
     "test_selection": "eval/test_selection/results.json",
     "dead_code": "eval/dead_code/results.json",
     "clones": "eval/clones/results.json",
@@ -126,16 +128,32 @@ def corpus_rows(d: dict[str, Any]) -> list[Row]:
 
 def callgraph_rows(d: dict[str, Any]) -> list[Row]:
     out = []
-    note = "vs jedi; tuning repos (not held-out)"
+    note = "vs jedi and recorded runs; tuning repos (not held-out)"
     for kind, label in (("exact", "exact CALLS"), ("default", "default CALLS"), ("ref", "REF")):
         per_repo = [r[kind] for r in d["repos"].values()]
-        found = [(r["tp"], r["edges"]) for r in per_repo]
+        # a recorded run also proves edges jedi cannot follow; without one only jedi judges
+        found = [
+            (r["proven"], r["edges"]) if "proven" in r else (r["tp"], r.get("judged", r["edges"]))
+            for r in per_repo
+        ]
         truth = [(r["tp"], round(r["tp"] / r["recall"]) if r["recall"] else 0) for r in per_repo]
         for name, pairs in (("precision", found), ("recall", truth)):
             if kind == "exact" and name == "recall":
                 continue
             p = proportion(sum(k for k, _ in pairs), sum(n for _, n in pairs), pairs)
             out.append(prop("core", f"call graph {label} {name}", p, CORE, note))
+    return out
+
+
+def blast_rows(d: dict[str, Any]) -> list[Row]:
+    """Held-out repositories pooled: callers that broke when their function was made to fail."""
+    n, out = d["pooled"]["broken_callers"], []
+    for key, label in (("recall", "recall"), ("precision", "observed precision (lower bound)")):
+        value, lo, hi = d["pooled"]["axiom"][key]
+        base = d["pooled"]["name_match"][key][0]
+        note = f"rich, networkx, beets with injected faults; name search: {base:.3f}"
+        out.append(row("core", f"blast radius {label}, held-out repos", value, BLAST_TARGET,
+                       lo=lo, hi=hi, n=n, note=note))  # fmt: skip
     return out
 
 
@@ -312,7 +330,7 @@ def semantic_clone_rows(d: dict[str, Any]) -> list[Row]:
 
 
 BUILDERS = {
-    "corpus": corpus_rows, "callgraph": callgraph_rows, "test_selection": selection_rows,
+    "corpus": corpus_rows, "callgraph": callgraph_rows, "blast": blast_rows, "test_selection": selection_rows,
     "dead_code": dead_rows, "clones": clone_rows, "embed": embed_rows, "llm_patch": llm_rows,
     "gnn": gnn_rows, "cve_rules": cve_rows,
     "fusion": fusion_rows, "semantic_clones": semantic_clone_rows,
@@ -420,18 +438,16 @@ def run_corpus() -> None:
 def run_callgraph() -> None:
     """Refresh the call-graph benchmark."""
     import yaml
-    from eval_callgraph import EXTERNAL, measure
+    from eval_callgraph import EXTERNAL, TRACES, measure
     from eval_corpus import checkout
 
     specs = yaml.safe_load((ROOT / "eval" / "corpus.yaml").read_text())["repos"]
     repos = {"axiom": ROOT} | {n: checkout(n, specs[n], CACHE) for n in EXTERNAL}
     out = {}
     for name, path in repos.items():
-        result, sites, errors = measure(path.resolve())
-        out[name] = {
-            kind: {"edges": n, "tp": tp, "precision": p, "recall": r}
-            for kind, (n, tp, p, r) in result.items()
-        } | {"jedi_sites": sites, "jedi_errors": errors}
+        trace = next(TRACES.glob(f"{name}.json*"), None)
+        result, sites, errors = measure(path.resolve(), trace)
+        out[name] = result | {"jedi_sites": sites, "jedi_errors": errors}
     write_result(ROOT / SOURCES["callgraph"], {"repos": out})
 
 

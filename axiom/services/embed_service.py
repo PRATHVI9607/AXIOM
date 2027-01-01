@@ -376,11 +376,6 @@ class Embedder:
             raise RuntimeError("OpenAI returned wrong number of embeddings")
         return [list(d["embedding"]) for d in data]
 
-    @staticmethod
-    def _embed_fallback(text: str, dim: int = FALLBACK_DIM) -> list[float]:
-        """Offline token n-gram hashing embedding (kept for compatibility)."""
-        return hash_embedding(text, dim)
-
 
 _embedder: Embedder | None = None
 

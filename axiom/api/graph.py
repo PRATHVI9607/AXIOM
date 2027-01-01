@@ -34,7 +34,7 @@ from axiom.models.api_models import (
     TracerStatus,
 )
 from axiom.models.db_models import HealthHistory, Project
-from axiom.services import graph_store, insight_cache
+from axiom.services import gnn_service, graph_store, insight_cache
 from axiom.services.ebpf_service import get_tracer
 from axiom.services.gnn_service import GraphNode as Function
 from axiom.services.gnn_service import IntentGraph, prod_nodes
@@ -89,8 +89,17 @@ def _edges(graph: IntentGraph, ids: set[str], wanted: set[str]) -> list[GraphEdg
     ]
 
 
-def _types(edge_types: str) -> set[str]:
-    return {t.strip().upper() for t in edge_types.split(",") if t.strip()}
+def _edge_types(
+    edge_types: str = Query("CALLS,REF", max_length=200, description="Comma-separated edge types"),
+) -> set[str]:
+    """The requested edge types, upper-cased; an unknown one is a 422."""
+    wanted = {t.strip().upper() for t in edge_types.split(",") if t.strip()}
+    if unknown := sorted(wanted - set(gnn_service.EDGE_TYPES)):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Unknown edge types: {', '.join(unknown)}. Known: {', '.join(gnn_service.EDGE_TYPES)}",
+        )
+    return wanted
 
 
 def _utc(dt: datetime) -> datetime:
@@ -121,8 +130,8 @@ async def get_graph(
     risk_max: float = Query(1.0, ge=0.0, le=1.0),
     q: str = Query("", max_length=200),
     include_tests: bool = Query(False, description="Also list test/fixture functions"),
-    edge_types: str = Query("CALLS,REF", max_length=200, description="Comma-separated edge types"),
     project: Project = Depends(get_owned_project),
+    wanted: set[str] = Depends(_edge_types),
 ) -> GraphResponse:
     """Return one page of the intent graph, riskiest first. Edges only join nodes on the page."""
     graph = await _graph_or_404(project.id)
@@ -136,7 +145,7 @@ async def get_graph(
         page_nodes = matched[start : start + page_size]
         return GraphResponse(
             nodes=[_node(n) for n in page_nodes],
-            edges=_edges(graph, {n.id for n in page_nodes}, _types(edge_types)),
+            edges=_edges(graph, {n.id for n in page_nodes}, wanted),
             total_nodes=len(matched),
             page=page,
             page_size=page_size,
@@ -222,8 +231,8 @@ async def get_subgraph(
     min_risk: float = Query(0.0, ge=0.0, le=1.0),
     q: str = Query("", max_length=200),
     include_tests: bool = Query(False),
-    edge_types: str = Query("CALLS,REF", max_length=200),
     project: Project = Depends(get_owned_project),
+    wanted: set[str] = Depends(_edge_types),
 ) -> GraphResponse:
     """The riskiest matching functions plus their neighbourhoods, never the whole graph."""
     graph = await _graph_or_404(project.id)
@@ -232,7 +241,6 @@ async def get_subgraph(
         matched = sorted(
             matching(graph, q=q, min_risk=min_risk, include_tests=include_tests), key=risk_order
         )
-        wanted = _types(edge_types)
         nodes = neighbourhood(
             graph, matched[:seeds], focus=focus, include=include, wanted=wanted, limit=limit
         )

@@ -50,7 +50,7 @@ def cos(a, b):
 
 def test_fallback_deterministic_normalized_768():
     a = hash_embedding("hello world")
-    assert a == hash_embedding("hello world") == Embedder._embed_fallback("hello world")
+    assert a == hash_embedding("hello world")
     assert len(a) == 768
     assert math.isclose(math.sqrt(sum(v * v for v in a)), 1.0, rel_tol=1e-6)
 

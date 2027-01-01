@@ -168,8 +168,13 @@ def _is_test_file(path: str) -> bool:
 _DYN_PREFIX = re.compile(r"""["']([A-Za-z_]\w*)(?:%[sd]|\{)|["']([A-Za-z_]\w*)["']\s*\+""")
 
 
+@functools.lru_cache(maxsize=8192)  # the same few bases repeat on every method of a class
+def _base_head(b: str) -> str:
+    return re.split(r"[\[<(]", b)[0].strip()
+
+
 def _base_name(b: str) -> str:
-    return re.split(r"[\[<(]", b)[0].split(".")[-1].strip()
+    return _base_head(b).split(".")[-1].strip()
 
 
 # separate literal-prefixed patterns: one alternation is tried at every character
@@ -341,14 +346,14 @@ def dead_code(
             ext_cls.update(
                 [fn.class_name]
                 if any(
-                    "." in re.split(r"[\[<(]", b)[0].strip() or _base_name(b) == fn.class_name
-                    for b in fn.class_bases
+                    "." in _base_head(b) or _base_name(b) == fn.class_name for b in fn.class_bases
                 )
                 else []
             )
             cls_bases[fn.class_name].update(_base_name(b) for b in fn.class_bases)
             cls_methods[fn.class_name].add(fn.function_name)
 
+    @functools.cache  # asked once per method; the sets are only read
     def ancestors(cls: str) -> tuple[set[str], bool]:
         seen: set[str] = set()
         external = cls in ext_cls

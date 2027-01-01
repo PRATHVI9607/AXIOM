@@ -186,3 +186,7 @@ def test_crashed_patch_scan_is_not_cached_as_clean(
     assert functions and patches == []
     [(_, patches)] = sc.scan_files(tasks, 1, cache_env)
     assert [c.pattern for c in patches] == ["weak_hash"]
+
+
+def test_rules_hash_covers_the_modules_the_rules_import() -> None:
+    assert {"axiom.services.sink_models", "axiom.services.module_paths"} <= set(sc._RULE_MODULES)

@@ -34,6 +34,8 @@ _RULE_MODULES = (
     "axiom.services.type_flow",
     "axiom.services.resolve_cache",
     "axiom.services.taint",
+    "axiom.services.sink_models",
+    "axiom.services.module_paths",
     "axiom.services.patch_service",
     "axiom.services.credentials",
     "axiom.services.static_select",  # the test-selection facts stored with each file

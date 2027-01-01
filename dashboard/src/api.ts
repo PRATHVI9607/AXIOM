@@ -40,7 +40,7 @@ export interface GraphEdge {
   type: string;
   weight: number;
   /** How the call was resolved; absent from older backends. */
-  confidence?: "exact" | "import" | "flow" | "guess";
+  confidence?: "exact" | "import" | "flow" | "may" | "guess";
 }
 export interface GraphResponse {
   nodes: GraphNode[];

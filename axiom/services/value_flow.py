@@ -15,6 +15,7 @@ from axiom.services.flow_models import (
     IDENTITY,
     LOADS,
     PARTIAL,
+    REGISTRARS,
     STORES,
     Summary,
 )
@@ -51,6 +52,37 @@ def _local(fid: str, name: str) -> str:
 
 def _merged(sources: Iterable[_Srcs]) -> _Srcs:
     return list(dict.fromkeys(s for srcs in sources for s in srcs))
+
+
+def live(fid: str, facts: Facts) -> Facts:
+    """Drop the reads of own nodes that nothing ever writes, and what then does nothing. Only
+    for a body without nested functions, which could write its variables."""
+    own = (f"v{fid}\t", f"c{fid}\t", f"d{fid}\t")
+    params = next((f for f in facts if f[0] == "P"), ["P", [], "", [], ""])
+    given = {f"v{fid}\t{n}" for n in (*params[1], params[2], *params[3], params[4])}
+    while True:
+        written = given | {f[1] for f in facts if f[0] == "="}
+        written |= {f[6] for f in facts if f[0] == "c" and f[6]}
+
+        def kept(sources: _Srcs, known: set[str] = written) -> _Srcs:
+            return [s for s in sources if s in known or not s.startswith(own)]
+
+        out: Facts = []
+        for fact in facts:
+            if fact[0] == "=":
+                if srcs := kept(fact[2]):
+                    out.append(["=", fact[1], srcs])
+            elif fact[0] == "c":
+                _, mode, callee, args, kws, stars, dst = fact
+                if callee := kept(callee):
+                    args = [kept(a) for a in args]
+                    kws = {k: v for k, value in kws.items() if (v := kept(value))}
+                    out.append(["c", mode, callee, args, kws, kept(stars), dst])
+            else:
+                out.append(fact)
+        if out == facts:
+            return out
+        facts = out
 
 
 def pruned(facts: Facts) -> Facts:
@@ -113,7 +145,7 @@ def inert(fid: str, facts: Facts) -> bool:
         elif fact[0] == "c":
             groups = (fact[2], *fact[3], *fact[4].values(), fact[5], [fact[6]])
             nodes = [node for group in groups for node in group if node]
-        elif fact[0] == "e":
+        elif fact[0] in ("e", "g"):
             return False
         else:
             continue
@@ -202,6 +234,9 @@ class Extractor:
             elif isinstance(n, ast.Return) and n.value is not None:
                 self.copy(f"r{self.f.id}", self.value(frame, n.value))
         self.decorators(frame)
+        if i not in self.r.children:
+            self.out = live(self.f.id, self.out)
+        self.fixtures(frame)
         return pruned(self.out)
 
     def copy(self, dst: str, srcs: _Srcs) -> None:
@@ -622,8 +657,33 @@ class Extractor:
             # applying `@deco` is a call nothing else links; what a factory `@f()` returns
             # runs only as far as it is a function, not an object it built
             factory = isinstance(deco, ast.Call)
+            func = deco.func if isinstance(deco, ast.Call) else deco
+            if isinstance(func, (ast.Attribute, ast.Name)) and not self.value(frame, func):
+                self.registered(frame, func, target)
             if callee:
                 self.out.append(["c", 4 if factory else 1, callee, [target], {}, [], ""])
+
+    def registered(self, frame: Frame, func: ast.expr, target: _Srcs) -> None:
+        """`@app.route(..)` of a library: it keeps the function, to run it later."""
+        spelled = self.dotted(frame, func)
+        name = func.attr if isinstance(func, ast.Attribute) else spelled.rsplit(".", 1)[-1]
+        # a library's: either its object's method or a name imported from outside
+        if name in REGISTRARS and (spelled or isinstance(func, ast.Attribute)):
+            self.out.append(["g", sorted(t.partition("\t")[2] for t in target if is_const(t))])
+
+    def fixtures(self, frame: Frame) -> None:
+        """A test or fixture asks for a pytest fixture by naming it as a parameter."""
+        f = self.f
+        if not (f.function_name.startswith("test") or any("fixture" in d for d in f.decorators)):
+            return
+        a = frame.node.args
+        found = [
+            self.r.functions[j].id
+            for arg in (*a.posonlyargs, *a.args, *a.kwonlyargs)
+            if (j := self.tf.fixture_function(self.i, arg.arg)) is not None
+        ]
+        if found:
+            self.out.append(["g", sorted(found)])
 
     def decorators(self, frame: Frame) -> None:
         """Bind the function's own decorators when no function defines it (its enclosing one
@@ -788,12 +848,21 @@ class Solver:
             self.done.add((n, value))
             self.bind(call, value)
 
-    def links(self, fid: str) -> list[str]:
-        """The functions the call sites of `fid` can run."""
-        out: dict[str, None] = {}
+    def links(self, fid: str) -> list[list[Any]]:
+        """[function, n, kind] for what the sites of `fid` can run ("CALLS", one of `n`
+        candidates at its surest site) or hand to a library to run later ("REF")."""
+        out: dict[str, int] = {}
+        kept: dict[str, None] = {}
+
+        def note(target: str, n: int) -> None:
+            out[target] = min(n, out.get(target, n))
+
         for fact in self.facts.get(fid, ()):
-            if fact[0] == "e":
-                out.update(dict.fromkeys(fact[1]))
+            if fact[0] == "g":
+                kept.update(dict.fromkeys(fact[1]))
+            elif fact[0] == "e":  # overrides: the method itself is the other candidate
+                for t in fact[1]:
+                    note(t, len(fact[1]) + 1)
             elif fact[0] == "c" and fact[1] not in (2, 3):
                 found: dict[str, None] = {}
                 for src in fact[2]:
@@ -805,12 +874,15 @@ class Solver:
                     elif fact[1] == 1:
                         found[src] = None
                 if len(found) <= CAP:
-                    out.update(dict.fromkeys(v.partition("\t")[2] for v in found))
-        return list(out)
+                    for v in found:
+                        note(v.partition("\t")[2], len(found))
+        return [[t, n, "CALLS"] for t, n in out.items()] + [
+            [t, 1, "REF"] for t in kept if t not in out
+        ]
 
 
-def solve(facts: dict[str, Facts], order: Sequence[str]) -> dict[str, list[str]]:
-    """caller id -> callee ids, for the functions of `order` that have any."""
+def solve(facts: dict[str, Facts], order: Sequence[str]) -> dict[str, list[list[Any]]]:
+    """caller id -> its `Solver.links`, for the functions of `order` that have any."""
     solver = Solver({i: facts[i] for i in order if i in facts})
     solver.solve()
     return {i: found for i in order if (found := solver.links(i))}

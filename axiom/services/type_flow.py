@@ -488,7 +488,12 @@ class TypeFlow:
         return None
 
     def fixture(self, i: int, name: str) -> Value | None:
-        """A pytest fixture parameter: same file, else the nearest conftest.py above."""
+        """What the pytest fixture parameter `name` of function `i` is given."""
+        j = self.fixture_function(i, name)
+        return None if j is None else self.result(j, None, unwrap=True)
+
+    def fixture_function(self, i: int, name: str) -> int | None:
+        """The fixture behind parameter `name`: same file, else the nearest conftest.py above."""
         path = self.functions[i].file_path
         directory = path.replace("\\", "/").rsplit("/", 1)[0]
         cands = []
@@ -501,9 +506,7 @@ class TypeFlow:
                 cands.append((len(directory) + 1, j))
             elif file == "conftest.py" and f"{directory}/".startswith(f"{where}/"):
                 cands.append((len(where), j))
-        if not cands:
-            return None
-        return self.result(max(cands)[1], None, unwrap=True)
+        return max(cands)[1] if cands else None
 
     # ── expressions ─────────────────────────────────────
     def expr(self, frame: Frame, node: ast.AST) -> Value | None:

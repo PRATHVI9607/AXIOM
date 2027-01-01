@@ -687,8 +687,9 @@ REF = "REF"
 # How an edge was resolved: same file/class or a known receiver type; through an import; or a
 # guess (unique method name on an unknown receiver, several candidates).
 # `flow`: a function value was followed from where it is made to this call site
-EXACT, IMPORT, FLOW, GUESS = "exact", "import", "flow", "guess"
-_CONFIDENCE_RANK = {GUESS: 0, FLOW: 1, IMPORT: 2, EXACT: 3}
+# `may`: the same, but the site may run any of several: its weight is 1/how many
+EXACT, IMPORT, FLOW, MAY, GUESS = "exact", "import", "flow", "may", "guess"
+_CONFIDENCE_RANK = {GUESS: 0, MAY: 1, FLOW: 2, IMPORT: 3, EXACT: 4}
 # Relation types beyond calls; the call-graph analyses ignore them (see IntentGraph.call_edges).
 TOUCHES_SAME_FILE = "TOUCHES_SAME_FILE"
 SHARES_SYSCALL_PATTERN = "SHARES_SYSCALL_PATTERN"
@@ -1468,7 +1469,11 @@ class _Resolver:
             self.functions[j].id for j in cands
         )
         linked = cands if declared else [j for j in cands if not is_stub(self.functions[j])]
-        self.link(i, linked, FLOW if flow else IMPORT, kind=kind)
+        if flow:
+            for j in linked:
+                self.link(i, [j], MAY, kind=kind, weight=1 / max(len(linked), 2))
+        else:
+            self.link(i, linked, IMPORT, kind=kind)
         if virtual:  # not for `Foo()`, which is exactly a Foo
             self.dispatch(i, cands, kind)
 
@@ -1635,8 +1640,8 @@ class _Resolver:
         for i in python:
             targets = found.get(self.functions[i].id, [])
             self.log = [] if cache else None
-            for t in targets:
-                self.link(i, [ids[t]], FLOW)
+            for t, n, kind in targets:
+                self.link(i, [ids[t]], FLOW if n == 1 else MAY, kind=kind, weight=1 / n)
             if cache:
                 cache.put(self.functions[i], 2, self.log or [])
             self.log = None

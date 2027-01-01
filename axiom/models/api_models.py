@@ -183,7 +183,7 @@ class GraphEdge(BaseModel):
     target: str
     type: str
     weight: float = 1.0
-    confidence: str = "exact"  # exact | import | flow | guess
+    confidence: str = "exact"  # exact | import | flow | may | guess
 
 
 class GraphResponse(BaseModel):

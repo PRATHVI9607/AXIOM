@@ -45,7 +45,7 @@ MIN_EXACT, MIN_DEFAULT, MIN_REF = 0.98, 0.95, 0.95  # precision
 # that silently drops edges fails. AXIOM's own floors allow for its code changing.
 MIN_RECALL = {"axiom": (0.85, 0.68), "click": (0.86, 0.69), "requests": (0.83, 0.51)}
 MAX_JEDI_ERRORS = 0.02  # share of sites; more and the truth set is too biased to judge by
-ROWS = ("exact", "import", "flow", "guess", "default", "all", "ref")
+ROWS = ("exact", "import", "flow", "may", "guess", "default", "all", "ref")
 DEFAULT = ("exact", "import", "flow")
 Pairs = set[tuple[str, str]]
 
@@ -175,7 +175,7 @@ def measure(root: Path, trace: Path | None = None) -> tuple[dict[str, dict[str, 
     observed, ran = runtime(root, functions, trace) if trace else (set(), set())
     out = {}
     for row in ROWS:
-        keep = {"default": DEFAULT, "all": (*DEFAULT, "guess")}.get(row, (row,))
+        keep = {"default": DEFAULT, "all": (*DEFAULT, "may", "guess")}.get(row, (row,))
         if row == "ref":
             found = {k for k, e in edges.items() if e.type == REF}
             truth = refs - calls  # a pair that also calls is one CALLS edge

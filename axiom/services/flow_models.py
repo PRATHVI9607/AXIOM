@@ -42,6 +42,20 @@ CALLS: dict[str, Summary] = {
     "django.urls.path": Summary(1, "view", ""),
     "django.urls.re_path": Summary(1, "view", ""),
 }
+# Decorators of a library's object that keep the function and have the library run it later:
+# web routes and hooks (Flask, Quart, FastAPI, Starlette), Click commands, Django signals and
+# template or admin registries. Matched on the last name; the edge is a reference.
+REGISTRARS = frozenset(
+    {
+        "route", "get", "post", "put", "patch", "delete", "head", "options", "websocket",
+        "before_request", "after_request", "teardown_request", "teardown_appcontext",
+        "before_first_request", "before_serving", "after_serving", "errorhandler",
+        "exception_handler", "middleware", "on_event", "context_processor", "url_defaults",
+        "url_value_preprocessor", "template_filter", "template_test", "template_global",
+        "command", "group", "result_callback", "receiver", "register", "filter", "simple_tag",
+        "inclusion_tag",
+    }
+)  # fmt: skip
 # `partial(f, a)` is `f` with `a` bound.
 PARTIAL = frozenset({"functools.partial", "functools.partialmethod"})
 # These hand back their first argument (a decorator registry keeps the name it decorates).

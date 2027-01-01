@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 
 from axiom.cli import load_project
-from axiom.services.flow_models import CALLS, IDENTITY, PARTIAL
-from axiom.services.value_flow import CAP
+from axiom.services.flow_models import CALLS, IDENTITY, PARTIAL, REGISTRARS
+from axiom.services.value_flow import CAP, live
 
 DEFS = "def f(x=None):\n    pass\n\n\ndef g(x=None):\n    pass\n\n\n"
 
@@ -289,3 +289,49 @@ def test_wraps_returns_a_decorator_not_what_it_copies_from(tmp_path: Path) -> No
     )
     assert ("outer.wrapper", "f") in found
     assert ("outer", "f") not in found
+
+
+def test_a_site_with_one_target_is_flow_and_with_several_is_may(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text(
+        DEFS + "def one_(h):\n    h()\n\n\ndef two(h):\n    h()\n\n\n"
+        "def go():\n    one_(f)\n    two(f)\n    two(g)\n"
+    )
+    functions, graph = load_project(tmp_path)
+    name = {fn.id: fn.qualified_name for fn in functions}
+    got = {(name[e.source], name[e.target]): (e.confidence, e.weight) for e in graph.edges}
+    assert got[("one_", "f")] == ("flow", 1.0)
+    assert got[("two", "f")] == got[("two", "g")] == ("may", 0.5)
+
+
+def refs(root: Path, files: dict[str, str]) -> set[tuple[str, str]]:
+    for name, text in files.items():
+        (root / name).write_text(text)
+    functions, graph = load_project(root)
+    name = {fn.id: fn.qualified_name for fn in functions}
+    return {(name[e.source], name[e.target]) for e in graph.edges if e.type == "REF"}
+
+
+@pytest.mark.parametrize("key", sorted(REGISTRARS))
+def test_a_registry_decorator_refers_to_what_it_registers(tmp_path: Path, key: str) -> None:
+    src = (
+        "from web import app\n\n\ndef build():\n"
+        f"    @app.{key}('/')\n    def handler():\n        pass\n"
+    )
+    assert ("build", "build.handler") in refs(tmp_path, {"a.py": src})
+
+
+def test_a_plain_decorator_registers_nothing(tmp_path: Path) -> None:
+    src = "from web import app\n\n\ndef build():\n    @app.helper\n    def h():\n        pass\n"
+    assert not refs(tmp_path, {"a.py": src})
+
+
+def test_a_test_refers_to_the_fixtures_it_asks_for(tmp_path: Path) -> None:
+    fixture = "import pytest\n\n\n@pytest.fixture\ndef store():\n    return 1\n"
+    test = "def test_one(store):\n    assert store\n\n\ndef helper(store):\n    pass\n"
+    found = refs(tmp_path, {"conftest.py": fixture, "test_a.py": test})
+    assert ("test_one", "store") in found and ("helper", "store") not in found
+
+
+def test_reads_of_a_name_nothing_writes_are_dropped() -> None:
+    facts = [["P", ["a"], "", [], ""], ["c", 0, ["vX\tlocal"], [["vX\ta"]], {}, [], "cX\t0"]]
+    assert live("X", facts) == facts[:1]

@@ -351,7 +351,15 @@ def render(rows: list[Row]) -> str:
 
 
 README_MARKS = ("<!-- accuracy:start (scripts/eval_all.py) -->", "<!-- accuracy:end -->")
-_RESULTS = {"PASS": "PASS", "FAIL": "not reached", "INSUFFICIENT": "not reached"}
+_RESULTS = {"PASS": "PASS", "FAIL": "not reached", "UNREVIEWED (not independent)": "unreviewed"}
+_COUNTED = ("PASS", "not reached", "not proven", "unreviewed", "unmeasured")
+
+
+def _result(r: Row) -> str:
+    """README verdict; an under-sampled value at or above target is unproven, not missed."""
+    if r["status"] == "INSUFFICIENT":
+        return "not proven" if r["value"] >= r["target"] else "not reached"
+    return _RESULTS.get(r["status"], "unmeasured")
 
 
 def readme_table(rows: list[Row]) -> str:
@@ -364,7 +372,7 @@ def readme_table(rows: list[Row]) -> str:
         unmeasured = r["value"] is None
         if broken_down or removed or (r["target"] is None and not unmeasured):
             continue
-        result = _RESULTS.get(r["status"], "unmeasured")
+        result = _result(r)
         value = "-" if unmeasured else f"{r['value']:.3f}"
         span = "-" if r["lo"] is None else f"{r['lo']:.3f}-{r['hi']:.3f}"
         n = "-" if r["n"] is None else r["n"]
@@ -372,7 +380,7 @@ def readme_table(rows: list[Row]) -> str:
         body.append(
             f"| {name} | {value} | {span} | {n} | {r['target'] or '-'} | {result} | {r['note']} |"
         )
-    counts = ", ".join(f"{results.count(k)} {k}" for k in ("PASS", "not reached", "unmeasured"))
+    counts = ", ".join(f"{results.count(k)} {k}" for k in _COUNTED if k in results)
     return (
         f"Of {len(results)} metrics: {counts}.\n\n"
         "| Metric | Value | 95% CI | n | Target | Result | Note |\n|---|---|---|---|---|---|---|\n"

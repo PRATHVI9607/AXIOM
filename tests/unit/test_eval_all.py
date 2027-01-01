@@ -279,13 +279,21 @@ def test_readme_table_says_what_passed_missed_and_was_not_measured() -> None:
     rows = [
         eval_all.row("core", "good", 0.99, 0.9, lo=0.97, hi=1.0, n=1000),
         eval_all.row("core", "unproven", 0.95, 0.9, lo=0.5, hi=1.0, n=5),
+        eval_all.row("core", "short", 0.5, 0.9, lo=0.2, hi=0.95, n=5),
         eval_all.row("core", "absent", None, 0.9),
+        eval_all.row("core", "self-labelled", 0.93, 0.9, lo=0.8, hi=1.0, n=40)
+        | {"status": "UNREVIEWED (not independent)", "goal": None},
         eval_all.row("cve", "  detected: x", 0.1, 0.85),
         eval_all.row("ai", "info only", 0.5, None),
     ]
     start, end = eval_all.README_MARKS
     text = eval_all.readme(f"a\n{start}\nstale\n{end}\nb\n", rows)
-    assert "Of 3 metrics: 1 PASS, 1 not reached, 1 unmeasured." in text
+    assert (
+        "Of 5 metrics: 1 PASS, 1 not reached, 1 not proven, 1 unreviewed, 1 unmeasured." in text
+    )
+    assert "| unproven | 0.950 | 0.500-1.000 | 5 | 0.9 | not proven |" in text
+    assert "| short | 0.500 | 0.200-0.950 | 5 | 0.9 | not reached |" in text
+    assert "| self-labelled | 0.930 | 0.800-1.000 | 40 | 0.9 | unreviewed |" in text
     assert "| good | 0.990 | 0.970-1.000 | 1000 | 0.9 | PASS |  |" in text
     assert "stale" not in text and "detected" not in text and "info only" not in text
     assert text.startswith("a\n") and text.endswith("\nb\n")

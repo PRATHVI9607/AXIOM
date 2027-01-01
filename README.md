@@ -127,32 +127,34 @@ Django (3k files): about 8 s cold on one core, about 3.5 s with a warm cache.
 ## Measured accuracy
 
 From [eval/SUMMARY.md](eval/SUMMARY.md); regenerate both with `python scripts/eval_all.py`.
-PASS needs at least 30 cases and a 95% interval wholly at or above the target. "not reached" also
-covers too few cases to prove it. Most rows use repositories the rules were tuned on.
+PASS needs at least 30 cases and a 95% interval wholly at or above the target. "not proven" means
+the value is at or above the target but the interval or case count cannot show it; "unreviewed"
+means the labels came from an AI agent and no human has checked them. Most rows use repositories
+the rules were tuned on.
 
 Targets are not reached for CVE detection, call-graph recall, code-search R@10, calibrated fusion
 (not shipped), semantic clones (MT3, T4) or the LLM patch behaviour check. Do not rely on AXIOM to
 find a given CVE.
 
 <!-- accuracy:start (scripts/eval_all.py) -->
-Of 38 metrics: 9 PASS, 26 not reached, 3 unmeasured.
+Of 38 metrics: 9 PASS, 21 not reached, 5 not proven, 2 unreviewed, 1 unmeasured.
 
 | Metric | Value | 95% CI | n | Target | Result | Note |
 |---|---|---|---|---|---|---|
-| vulnerability precision (corpus) | 0.957 | 0.858-1.000 | 47 | 0.9 | not reached | tuning repos (not held-out) |
+| vulnerability precision (corpus) | 0.957 | 0.858-1.000 | 47 | 0.9 | not proven | tuning repos (not held-out) |
 | vulnerability recall (corpus) | 1.000 | 0.932-1.000 | 53 | 0.9 | PASS | tuning repos (not held-out); see the CVE rows |
 | call graph exact CALLS precision | 0.999 | 0.997-1.000 | 2544 | 0.9 | PASS | vs jedi; tuning repos (not held-out) |
 | call graph default CALLS precision | 0.991 | 0.987-0.997 | 6259 | 0.9 | PASS | vs jedi; tuning repos (not held-out) |
-| call graph default CALLS recall | 0.908 | 0.893-0.918 | 6830 | 0.9 | not reached | vs jedi; tuning repos (not held-out) |
+| call graph default CALLS recall | 0.908 | 0.893-0.918 | 6830 | 0.9 | not proven | vs jedi; tuning repos (not held-out) |
 | call graph REF precision | 0.997 | 0.990-1.000 | 858 | 0.9 | PASS | vs jedi; tuning repos (not held-out) |
 | call graph REF recall | 0.743 | 0.566-0.775 | 1150 | 0.9 | not reached | vs jedi; tuning repos (not held-out) |
 | test selection: commits with no missed test (static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 85% of the suite |
 | test selection: commits with no missed test (coverage+static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 85% of the suite |
 | test selection: commits with no missed test (coverage+static, listed only) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 83% of the suite |
-| dead code precision, high | 1.000 | 0.207-1.000 | 1 | 0.9 | not reached | 1 flagged, 0 ambiguous; 1.00 if ambiguous counts as wrong |
+| dead code precision, high | 1.000 | 0.207-1.000 | 1 | 0.9 | not proven | 1 flagged, 0 ambiguous; 1.00 if ambiguous counts as wrong |
 | dead code precision, medium | 0.000 | 0.000-0.434 | 5 | 0.9 | not reached | 21 flagged, 16 ambiguous; 0.00 if ambiguous counts as wrong |
 | dead code precision, low | 0.009 | 0.000-0.059 | 106 | 0.9 | not reached | 117 flagged, 11 ambiguous; 0.01 if ambiguous counts as wrong |
-| dead code recall, pinned repos (all bands) | 1.000 | 0.342-1.000 | 2 | 0.9 | not reached | click, requests, flask: coverage + reference oracle |
+| dead code recall, pinned repos (all bands) | 1.000 | 0.342-1.000 | 2 | 0.9 | not proven | click, requests, flask: coverage + reference oracle |
 | dead code recall on directly-unreferenced deletions (high+medium) | 0.480 | 0.182-0.812 | 25 | 0.9 | not reached | truth filtered to names nothing mentions, AXIOM's own signal |
 | dead code recall on directly-unreferenced deletions (high+medium), held-out repos | 0.611 | 0.250-0.917 | 18 | 0.9 | not reached | truth filtered to names nothing mentions, AXIOM's own signal |
 | dead code recall on declared dead-code removals (high+medium) | 0.267 | 0.109-1.000 | 15 | 0.9 | not reached | commit message says unused/dead; no reference filter |
@@ -162,12 +164,12 @@ Of 38 metrics: 9 PASS, 26 not reached, 3 unmeasured.
 | clone spec conformance, precision, exact | 0.974 | 0.909-1.000 | 76 | 0.9 | PASS | 76 pairs reported |
 | clone spec conformance, recall | 0.778 | 0.692-0.887 | 167 | 0.9 | not reached | the oracle re-implements AXIOM's definition with an independent tokenizer |
 | clone recall vs jscpd | 0.632 | 0.000-0.809 | 19 | 0.9 | not reached | independent detector |
-| clone precision, hand labels | 0.925 | 0.800-1.000 | 40 | 0.9 | unmeasured | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
-| clone recall, hand labels | 0.339 | 0.194-0.733 | 56 | 0.9 | unmeasured | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
+| clone precision, hand labels | 0.925 | 0.800-1.000 | 40 | 0.9 | unreviewed | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
+| clone recall, hand labels | 0.339 | 0.194-0.733 | 56 | 0.9 | unreviewed | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
 | code search R@10 | 0.887 | 0.875-0.897 | 3070 | 0.9 | not reached | qwen3-embedding:0.6b; docstring-as-query proxy |
 | code search MRR@10 | 0.676 | 0.662-0.689 | 3070 | 0.9 | not reached | qwen3-embedding:0.6b; docstring-as-query proxy |
 | LLM patch verified (gates and benign-input property check) | 0.054 | 0.000-0.177 | 37 | 0.9 | not reached | qwen2.5-coder:7b; with one repair round; a skipped property check counts as not verified |
-| LLM patch gates (compiles, finding gone, nothing new) | 0.946 | 0.823-1.000 | 37 | 0.9 | not reached | qwen2.5-coder:7b; of 57 findings not sent: 10 function already sent once (one call per function); 10 module level: no function to rewrite |
+| LLM patch gates (compiles, finding gone, nothing new) | 0.946 | 0.823-1.000 | 37 | 0.9 | not proven | qwen2.5-coder:7b; of 57 findings not sent: 10 function already sent once (one call per function); 10 module level: no function to rewrite |
 | rule risk ROC-AUC, CVE functions | 0.706 | 0.673-0.748 | 205 | 0.85 | not reached | published function-level detectors: about 0.7-0.8 |
 | CVE function detected, covered CWE classes | 0.198 | 0.116-0.293 | 96 | 0.85 | not reached | 117 of 205 snapshots have no covered CWE |
 | rule risk ROC-AUC, single-function fixes | 0.740 | 0.674-0.797 | 83 | 0.85 | not reached | less label noise |

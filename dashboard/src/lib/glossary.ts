@@ -5,7 +5,7 @@ export const TIP = {
   blast: "Functions that break if this one fails. Found by following callers upstream; fewer is safer.",
   distribution: "How many functions fall in each risk band. Most should be Low; Critical and High are the ones to fix first.",
   trend: "Change in the health score over the last 7 and 30 days. Up is better.",
-  dead: "Functions, imports and files nothing refers to. Computed from the call graph; high confidence means no references at all.",
+  dead: "Dead-code candidates. Functions no entry point reaches in the call graph; high confidence means private and mentioned nowhere. Unproven: check before deleting.",
   cycles: "Groups of files whose functions call each other in a loop. Zero is best; each one makes changes ripple.",
   clones: "Groups of near-identical code. Computed from token similarity; fewer is better.",
   modules: "Files grouped by how they depend on each other. Unstable files depend on many others and change often.",

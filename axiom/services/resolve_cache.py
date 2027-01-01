@@ -6,7 +6,7 @@ import hashlib
 import json
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -80,7 +80,7 @@ class ResolveCache:
         self.files: dict[str, str] = {}
         for f in functions:
             if f.file_path not in self.files:
-                decls = (f.imports, f.bare_classes, f.module_vars)
+                decls = (f.imports, f.bare_classes, f.module_vars, f.value_refs)
                 self.files[f.file_path] = json.dumps(decls, sort_keys=True)
             decl = (f.function_name, f.qualified_name, f.class_name, f.class_bases, f.decorators)
             self.symbols[f.id] = list(decl)
@@ -108,10 +108,13 @@ class ResolveCache:
         self.stale = (changed | {n[1:] for n in dirty if n[0] == "L"}) & self.hashes.keys()
         for node in dirty:
             self.graph.pop(node, None)
+        # a stale function keeps its flow links: they stand while no value moves differently
+        self.flow_links = {i: links[2] for i, links in self.links.items() if links[2]}
         for i in [*self.links]:
             if i in self.stale or i not in self.hashes:
                 del self.links[i]
         self.resave = bool(self.stale) or old_hashes.keys() != self.hashes.keys()
+        self.flows: dict[str, str] = stored.get("flows", {})  # id -> digest of its flow facts
 
     def dependants(self, dirty: set[str]) -> set[str]:
         """`dirty` and every node of the stored graph that reaches one of them."""
@@ -147,12 +150,14 @@ class ResolveCache:
                 changed.update(f"?M {s}" for s in path.replace("\\", "/").split("/"))
                 changed.add(f"?M {Path(path).stem}")
             decls: list[list[dict[str, Any]]] = [
-                json.loads(d) if d else [{}, {}, {}] for d in (was, now)
+                json.loads(d) if d else [{}, {}, {}, {}] for d in (was, now)
             ]
-            for before, after in zip(*decls, strict=True):  # imports, bare classes, variables
+            # imports, bare classes, variables, value references
+            for before, after in zip(*decls, strict=True):
                 for name in before.keys() | after.keys():
                     if before.get(name) != after.get(name):
                         changed.add(f"?N {name}")
+                        changed.add(f"?N {name.rpartition('.')[2]}")
                         for value in (before.get(name), after.get(name)):
                             if isinstance(value, list):
                                 changed.update(f"?N {v}" for v in value)
@@ -167,7 +172,51 @@ class ResolveCache:
 
     def put(self, f: ParsedFunction, phase: int, links: Links) -> None:
         if links:
-            self.links.setdefault(f.id, [[], []])[phase] = links
+            self.links.setdefault(f.id, [[], [], []])[phase] = links
+        elif f.id in self.links:
+            self.links[f.id][phase] = []
+
+    def flow_facts(
+        self,
+        functions: Sequence[ParsedFunction],
+        wanted: Sequence[int],
+        extract: Callable[[int], list[Any]],
+        inert: Callable[[str, list[Any]], bool],
+    ) -> dict[str, list[Any]] | None:
+        """The value-flow facts of `wanted`, extracted again where stale; None when no value
+        moves differently, so the stored solution stands. The facts live in their own file,
+        read only when something has to be solved."""
+        index = {functions[i].id: i for i in wanted}
+        fresh: dict[str, str] = {}
+        digests: dict[str, str] = {}  # "-" first: inert facts
+
+        def add(fid: str) -> None:
+            facts = extract(index[fid])
+            fresh[fid] = json.dumps(facts, separators=(",", ":"))
+            digests[fid] = ("-" if inert(fid, facts) else "+") + _sha(fresh[fid])[:16]
+
+        for fid in index:
+            if fid in self.stale or fid not in self.flows:
+                add(fid)
+        changed = any(
+            d != self.flows[fid] if fid in self.flows else d[0] != "-" for fid, d in digests.items()
+        ) or any(d[0] != "-" for fid, d in self.flows.items() if fid not in index)
+        if digests or self.flows.keys() != index.keys():
+            self.resave = True
+        if not changed:
+            self.flows = {fid: digests.get(fid) or self.flows[fid] for fid in index}
+            return None
+        try:
+            stored: dict[str, str] = json.loads(self.facts_path.read_bytes())
+        except (OSError, ValueError):
+            stored = {}
+        for fid in index:
+            if fid not in fresh and fid not in stored:
+                add(fid)
+        texts = {fid: fresh.get(fid) or stored[fid] for fid in index}
+        self.flows = {fid: digests.get(fid) or self.flows[fid] for fid in index}
+        self._write(self.facts_path, texts)
+        return {fid: json.loads(text) for fid, text in texts.items()}
 
     def save(self, reads: dict[str, set[str]]) -> None:
         """Store what was resolved again, with the dependency graph the resolver recorded."""
@@ -196,12 +245,20 @@ class ResolveCache:
             "links": self.links,
             "graph": graph,
             "keys": list(table),
+            "flows": self.flows,
         }
-        tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
+        self._write(self.path, blob)
+
+    @property
+    def facts_path(self) -> Path:
+        return self.path.with_name(f"{self.path.name}.flow")
+
+    def _write(self, path: Path, blob: dict[str, Any]) -> None:
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_bytes(json.dumps(blob, separators=(",", ":")).encode())
-            os.replace(tmp, self.path)
+            os.replace(tmp, path)
         except OSError as exc:
             logger.warning("cache write failed: %s", exc)
             tmp.unlink(missing_ok=True)

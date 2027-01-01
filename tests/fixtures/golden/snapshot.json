@@ -271,8 +271,20 @@
 1.0
 ],
 [
+"sha256:2ef75ebaefe8b71d99fba736b93bb232",
+"sha256:cb306565f59f8a43e9300dc8b673af14",
+"CALLS",
+1.0
+],
+[
 "sha256:300119c5e8f73ea375fb54dd3340e362",
 "sha256:449e09e04231bcf28439dcbe3a045061",
+"CALLS",
+1.0
+],
+[
+"sha256:30a8d47b830e7952fec9d272d577a09b",
+"sha256:12b330908917ca8ef138ad0c28cd9100",
 "CALLS",
 1.0
 ],
@@ -536,6 +548,12 @@
 ],
 [
 "sha256:599372975d354294a9cf8b3f062f9cb8",
+"sha256:6457aca54f1613d2f63d80cefeeb583e",
+"CALLS",
+1.0
+],
+[
+"sha256:599372975d354294a9cf8b3f062f9cb8",
 "sha256:6924f9099f95f1430b57e0fca501d35c",
 "REF",
 1.0
@@ -555,6 +573,12 @@
 [
 "sha256:599372975d354294a9cf8b3f062f9cb8",
 "sha256:e354d5905ac31d4cd3681fccd3e21373",
+"CALLS",
+1.0
+],
+[
+"sha256:599372975d354294a9cf8b3f062f9cb8",
+"sha256:e69b29c9a8e78f81668f84ca65d8d52d",
 "CALLS",
 1.0
 ],
@@ -584,6 +608,12 @@
 ],
 [
 "sha256:5cc1467fed690b1f6790933830ad4c81",
+"sha256:4201d281489b6614fe9a3f10767124b8",
+"CALLS",
+1.0
+],
+[
+"sha256:5cc1467fed690b1f6790933830ad4c81",
 "sha256:87e583c7c420eef41676d1ca22c2b9fd",
 "CALLS",
 1.0
@@ -591,6 +621,12 @@
 [
 "sha256:5cc1467fed690b1f6790933830ad4c81",
 "sha256:9f849515d44a8e6de568794982f9f564",
+"CALLS",
+1.0
+],
+[
+"sha256:5cc1467fed690b1f6790933830ad4c81",
+"sha256:c0f57f2e10c96003a3762d5156309bde",
 "CALLS",
 1.0
 ],
@@ -607,6 +643,12 @@
 1.0
 ],
 [
+"sha256:5f283dbd3a8f4445138c7a4c4db84cc0",
+"sha256:e9f78673fa17d77238d8b33ae9b336e5",
+"CALLS",
+1.0
+],
+[
 "sha256:618461144d7a6f5c63a9ce49e069a79d",
 "sha256:c61e1fb4d5f92cdf93560b33285146fd",
 "CALLS",
@@ -615,7 +657,7 @@
 [
 "sha256:62b1f44dc75a0ecda25e73a32949c379",
 "sha256:e71ec530f7f973e94f18f887efdfba1e",
-"REF",
+"CALLS",
 1.0
 ],
 [
@@ -676,6 +718,12 @@
 "sha256:767bd6fca1e36bd5558be9b317840bdb",
 "sha256:1b030d121bfc877d3949b27cb3e4bfd8",
 "REF",
+1.0
+],
+[
+"sha256:767bd6fca1e36bd5558be9b317840bdb",
+"sha256:43f9e096a30ca1a755493a80ba4c3acc",
+"CALLS",
 1.0
 ],
 [
@@ -812,7 +860,19 @@
 ],
 [
 "sha256:93e49ee65144ca006814cccdaa7837af",
+"sha256:618461144d7a6f5c63a9ce49e069a79d",
+"CALLS",
+1.0
+],
+[
+"sha256:93e49ee65144ca006814cccdaa7837af",
 "sha256:c61e1fb4d5f92cdf93560b33285146fd",
+"CALLS",
+1.0
+],
+[
+"sha256:93e49ee65144ca006814cccdaa7837af",
+"sha256:e9f78673fa17d77238d8b33ae9b336e5",
 "CALLS",
 1.0
 ],
@@ -914,6 +974,12 @@
 ],
 [
 "sha256:a9979fd74aa37aa19bb7081c7741a9c7",
+"sha256:370c30881accfef19c4960aae1b3d9e4",
+"CALLS",
+1.0
+],
+[
+"sha256:a9979fd74aa37aa19bb7081c7741a9c7",
 "sha256:5f283dbd3a8f4445138c7a4c4db84cc0",
 "CALLS",
 1.0
@@ -986,6 +1052,12 @@
 ],
 [
 "sha256:b19e1096a59e64efc7b7601158fa79bb",
+"sha256:2040b10630c7c32bf1a9dc42bf21649b",
+"CALLS",
+1.0
+],
+[
+"sha256:b19e1096a59e64efc7b7601158fa79bb",
 "sha256:3a1fcd68c79b2d895779c861998abdf0",
 "CALLS",
 1.0
@@ -1009,6 +1081,12 @@
 1.0
 ],
 [
+"sha256:b19e1096a59e64efc7b7601158fa79bb",
+"sha256:cb306565f59f8a43e9300dc8b673af14",
+"CALLS",
+1.0
+],
+[
 "sha256:b2e5e1be22dae0bbfb105e1f7ef3f1af",
 "sha256:0a983e7ba13d5d8f3a3d3822ef567e92",
 "CALLS",
@@ -1023,7 +1101,7 @@
 [
 "sha256:b2e5e1be22dae0bbfb105e1f7ef3f1af",
 "sha256:b096e1997641d7e699aad91ed046a509",
-"REF",
+"CALLS",
 1.0
 ],
 [
@@ -1239,7 +1317,13 @@
 [
 "sha256:d66d5c92905a3c312bb21542013fade8",
 "sha256:462e21f76e6c7d41da62224c9bcd8a1a",
-"REF",
+"CALLS",
+1.0
+],
+[
+"sha256:d66d5c92905a3c312bb21542013fade8",
+"sha256:77045f582f64c855aa47d27d095484cb",
+"CALLS",
 1.0
 ],
 [
@@ -1286,6 +1370,12 @@
 ],
 [
 "sha256:d7b8fa3767f611159f964f4cc8797f8e",
+"sha256:2040b10630c7c32bf1a9dc42bf21649b",
+"CALLS",
+1.0
+],
+[
+"sha256:d7b8fa3767f611159f964f4cc8797f8e",
 "sha256:4cf4aa8d41e851691c5bae89bccb74b5",
 "CALLS",
 1.0
@@ -1293,6 +1383,12 @@
 [
 "sha256:d7b8fa3767f611159f964f4cc8797f8e",
 "sha256:c5c22ef155e0234d4c9501d5395ff1f3",
+"CALLS",
+1.0
+],
+[
+"sha256:d7b8fa3767f611159f964f4cc8797f8e",
+"sha256:cb306565f59f8a43e9300dc8b673af14",
 "CALLS",
 1.0
 ],
@@ -1461,6 +1557,12 @@
 [
 "sha256:f418243c395bb4586ef76995efeb5882",
 "sha256:4773fa192c8bebb25cca35b08478e52d",
+"CALLS",
+1.0
+],
+[
+"sha256:f418243c395bb4586ef76995efeb5882",
+"sha256:e07744fcec947ce204e52d17a53c6bf5",
 "CALLS",
 1.0
 ],
@@ -2811,7 +2913,11 @@
 },
 "qualified_name": "_complete_visible_commands",
 "source_text": "b78663294dfb6f634b2d23d2971039a9",
-"start_line": 62
+"start_line": 62,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -2918,7 +3024,11 @@
 },
 "qualified_name": "_check_nested_chain",
 "source_text": "55ec560bfe0b5d214fb6baf267a821b2",
-"start_line": 81
+"start_line": 81,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -3024,7 +3134,11 @@
 },
 "qualified_name": "_echo_aborted",
 "source_text": "f247bd04a8768e4640dd04d2396c7477",
-"start_line": 101
+"start_line": 101,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -3137,7 +3251,11 @@
 },
 "qualified_name": "_outside_click_stacklevel",
 "source_text": "4b18b6ca7d9e2023afdbf3bac1874b3e",
-"start_line": 106
+"start_line": 106,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -3250,7 +3368,11 @@
 },
 "qualified_name": "_format_deprecated_label",
 "source_text": "95a4a70d8304b62ef4e9ff70ab124d2d",
-"start_line": 130
+"start_line": 130,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -3352,7 +3474,11 @@
 },
 "qualified_name": "_format_deprecated_suffix",
 "source_text": "4b5f5288e098b6cb1a8dc656893e9486",
-"start_line": 138
+"start_line": 138,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -3468,7 +3594,11 @@
 },
 "qualified_name": "batch",
 "source_text": "49405f5972d31b8fcf3028fd683973c7",
-"start_line": 147
+"start_line": 147,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -3566,7 +3696,11 @@
 },
 "qualified_name": "augment_usage_errors",
 "source_text": "a75e3059e9fce5a5184f96f73439a2ef",
-"start_line": 152
+"start_line": 152,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -3667,7 +3801,11 @@
 },
 "qualified_name": "iter_params_for_processing",
 "source_text": "725f4e06f3394b612b077cc62412f4c8",
-"start_line": 170
+"start_line": 170,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -3773,7 +3911,11 @@
 },
 "qualified_name": "iter_params_for_processing.sort_key",
 "source_text": "ee5b718ec6d80dc601bd1035928378fc",
-"start_line": 186
+"start_line": 186,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -3818,7 +3960,10 @@
 ""
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:5f283dbd3a8f4445138c7a4c4db84cc0",
+"sha256:93e49ee65144ca006814cccdaa7837af"
+],
 "calls": [
 "set",
 "getattr",
@@ -3901,7 +4046,11 @@
 },
 "qualified_name": "Context.__init__",
 "source_text": "4de246367c309e9befd82689b35def93",
-"start_line": 368
+"start_line": 368,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -4003,7 +4152,11 @@
 },
 "qualified_name": "Context.protected_args",
 "source_text": "cea5692e48f22948868b44952433c34b",
-"start_line": 544
+"start_line": 544,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -4102,7 +4255,11 @@
 },
 "qualified_name": "Context.to_info_dict",
 "source_text": "b17c5fce4f6b3e078bf122e804c6b27f",
-"start_line": 555
+"start_line": 555,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -4207,7 +4364,11 @@
 },
 "qualified_name": "Context.__enter__",
 "source_text": "70ec1d23525051b38d4d796195e1506f",
-"start_line": 576
+"start_line": 576,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -4317,7 +4478,11 @@
 },
 "qualified_name": "Context.__exit__",
 "source_text": "da5491bbbd54d51936caa53d718e9b57",
-"start_line": 581
+"start_line": 581,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -4414,7 +4579,11 @@
 },
 "qualified_name": "Context.scope",
 "source_text": "dffc7d6441e48a2ddf746c57d017c816",
-"start_line": 596
+"start_line": 596,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -4509,7 +4678,11 @@
 },
 "qualified_name": "Context.meta",
 "source_text": "6434ad078b83dbf38faf83a159d7b744",
-"start_line": 634
+"start_line": 634,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -4611,7 +4784,11 @@
 },
 "qualified_name": "Context.make_formatter",
 "source_text": "5700eb6ebda1b00340efc65301c58cd5",
-"start_line": 661
+"start_line": 661,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -4710,7 +4887,11 @@
 },
 "qualified_name": "Context.with_resource",
 "source_text": "0a3435a55ac39ee5799ea8034d1af009",
-"start_line": 675
+"start_line": 675,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -4809,7 +4990,11 @@
 },
 "qualified_name": "Context.call_on_close",
 "source_text": "2c56059d77b348244f815afd5b1f0bb3",
-"start_line": 704
+"start_line": 704,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -4910,7 +5095,11 @@
 },
 "qualified_name": "Context.close",
 "source_text": "fc798f10234aa37b5274923b1490f95c",
-"start_line": 716
+"start_line": 716,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -5017,7 +5206,11 @@
 },
 "qualified_name": "Context._close_with_exception_info",
 "source_text": "60bce6a0b1599d00b6aacfe4700790d2",
-"start_line": 723
+"start_line": 723,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -5146,7 +5339,11 @@
 },
 "qualified_name": "Context.command_path",
 "source_text": "5909c4e9588f1d279ec2e791f42edb7f",
-"start_line": 742
+"start_line": 742,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -5238,7 +5435,11 @@
 },
 "qualified_name": "Context.find_root",
 "source_text": "1d2222429176802f3887ff0672a74afa",
-"start_line": 760
+"start_line": 760,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -5339,7 +5540,11 @@
 },
 "qualified_name": "Context.find_object",
 "source_text": "800699f7bce1de3e586ff7489048589e",
-"start_line": 767
+"start_line": 767,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -5443,7 +5648,11 @@
 },
 "qualified_name": "Context.ensure_object",
 "source_text": "afbf8158fd6a4f4c2317696a5d3624ac",
-"start_line": 779
+"start_line": 779,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -5539,7 +5748,11 @@
 },
 "qualified_name": "Context._default_map_has",
 "source_text": "9fe131ef57a52d791dfb50df10cd4a0c",
-"start_line": 788
+"start_line": 788,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -5652,7 +5865,11 @@
 "qualified_name": "Context.lookup_default",
 "source_text": "d8fa318f32d6d12206ac19eca0be65f6",
 "start_line": 812,
-"stub_words": 2
+"stub_words": 2,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -5754,7 +5971,11 @@
 },
 "qualified_name": "Context.fail",
 "source_text": "7d062650d2d4c55db2bbe2687a38b108",
-"start_line": 834
+"start_line": 834,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -5853,7 +6074,11 @@
 },
 "qualified_name": "Context.abort",
 "source_text": "4f21181389479192b1d75dd85abb76ff",
-"start_line": 842
+"start_line": 842,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -5959,7 +6184,11 @@
 },
 "qualified_name": "Context.exit",
 "source_text": "a3ce57c020497285d1a4441938854f78",
-"start_line": 846
+"start_line": 846,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -6058,7 +6287,11 @@
 },
 "qualified_name": "Context.get_usage",
 "source_text": "d2f6edac377e009a4949ec9f44f80b6a",
-"start_line": 856
+"start_line": 856,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -6157,7 +6390,11 @@
 },
 "qualified_name": "Context.get_help",
 "source_text": "f8a77f4efd708c4208c3faa076f8df04",
-"start_line": 862
+"start_line": 862,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -6259,7 +6496,11 @@
 },
 "qualified_name": "Context._make_sub_context",
 "source_text": "b741c8b59c9785deb1d8ab785b647d64",
-"start_line": 868
+"start_line": 868,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -6403,7 +6644,11 @@
 "qualified_name": "Context.invoke",
 "source_text": "9c147d3f1a83b3228eb8494094eeedcb",
 "start_line": 884,
-"stub_words": 2
+"stub_words": 2,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -6512,7 +6757,11 @@
 },
 "qualified_name": "Context.forward",
 "source_text": "3b36ccbad622f05bcd344f4be39229a3",
-"start_line": 936
+"start_line": 936,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -6606,7 +6855,11 @@
 },
 "qualified_name": "Context.set_parameter_source",
 "source_text": "40b933f479086229b17706c7dcb8b7cc",
-"start_line": 955
+"start_line": 955,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -6708,7 +6961,11 @@
 },
 "qualified_name": "Context.get_parameter_source",
 "source_text": "a3ac48e3e3f1771e32d67ed7181d7bab",
-"start_line": 964
+"start_line": 964,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -6802,7 +7059,11 @@
 },
 "qualified_name": "Command.__init__",
 "source_text": "247bb24f3d9447e2e58787457dae3767",
-"start_line": 1059
+"start_line": 1059,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -6909,7 +7170,11 @@
 },
 "qualified_name": "Command.to_info_dict",
 "source_text": "ba8e03ebdcae6eb591e8eefe7a10ca93",
-"start_line": 1103
+"start_line": 1103,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -7001,7 +7266,11 @@
 },
 "qualified_name": "Command.__repr__",
 "source_text": "efebacc25c3970089785115dd2708938",
-"start_line": 1114
+"start_line": 1114,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -7117,7 +7386,11 @@
 },
 "qualified_name": "Command.get_usage",
 "source_text": "2dc14515f764a7bfc6bd9060f699243a",
-"start_line": 1117
+"start_line": 1117,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -7254,7 +7527,11 @@
 },
 "qualified_name": "Command.get_params",
 "source_text": "9ecab9bb30a1280bc94dcf1a667d7365",
-"start_line": 1126
+"start_line": 1126,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -7366,7 +7643,11 @@
 },
 "qualified_name": "Command.format_usage",
 "source_text": "69f07a775917245a4f542e5b26c733ec",
-"start_line": 1182
+"start_line": 1182,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -7478,7 +7759,11 @@
 },
 "qualified_name": "Command.collect_usage_pieces",
 "source_text": "5e1e831f32ee247cb3c6943795ea146f",
-"start_line": 1190
+"start_line": 1190,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -7589,7 +7874,11 @@
 },
 "qualified_name": "Command.get_help_option_names",
 "source_text": "4cff8c08f8f7e3a91d4efea4f8e2169b",
-"start_line": 1201
+"start_line": 1201,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -7700,7 +7989,11 @@
 },
 "qualified_name": "Command.get_help_option",
 "source_text": "b8e3a4572c5f1478219ab6673b35dc11",
-"start_line": 1216
+"start_line": 1216,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -7811,7 +8104,11 @@
 },
 "qualified_name": "Command.make_parser",
 "source_text": "338f33e1a6a3e501784a11957d86f751",
-"start_line": 1250
+"start_line": 1250,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -7927,7 +8224,11 @@
 },
 "qualified_name": "Command.get_help",
 "source_text": "9e1d3e51af02b930b0372a2cd4ab66bc",
-"start_line": 1257
+"start_line": 1257,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -8041,7 +8342,11 @@
 },
 "qualified_name": "Command.get_short_help_str",
 "source_text": "1e00d5538442ef88724c9c8ad2acef58",
-"start_line": 1266
+"start_line": 1266,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -8162,7 +8467,11 @@
 },
 "qualified_name": "Command.format_help",
 "source_text": "f62df0838e395b5ba47834c24f4ffc04",
-"start_line": 1282
+"start_line": 1282,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -8288,7 +8597,11 @@
 },
 "qualified_name": "Command.format_help_text",
 "source_text": "4a9c7538e4008886be4b968ffddf4005",
-"start_line": 1301
+"start_line": 1301,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -8420,7 +8733,11 @@
 },
 "qualified_name": "Command.format_options",
 "source_text": "cb6f972fd1b2e34efab538c73d2e7855",
-"start_line": 1319
+"start_line": 1319,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -8551,7 +8868,11 @@
 },
 "qualified_name": "Command.format_arguments",
 "source_text": "b656b0fd84674f0b9f8ed7f3397fb870",
-"start_line": 1331
+"start_line": 1331,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -8667,7 +8988,11 @@
 },
 "qualified_name": "Command.format_epilog",
 "source_text": "e8de9c62c771f0e7558a7c94a4b79004",
-"start_line": 1344
+"start_line": 1344,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -8783,7 +9108,11 @@
 },
 "qualified_name": "Command.make_context",
 "source_text": "5be706721277a9c149a0fd886644cf4a",
-"start_line": 1353
+"start_line": 1353,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -8950,7 +9279,11 @@
 },
 "qualified_name": "Command.parse_args",
 "source_text": "4222651f43e7218a1395efdd33dbac02",
-"start_line": 1390
+"start_line": 1390,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -9077,7 +9410,11 @@
 },
 "qualified_name": "Command.invoke",
 "source_text": "3554035db176995fa9ae3b676ced0d05",
-"start_line": 1423
+"start_line": 1423,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -9218,7 +9555,11 @@
 },
 "qualified_name": "Command.shell_complete",
 "source_text": "d6ca144ef50f557351038bf713f06ae6",
-"start_line": 1439
+"start_line": 1439,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -9379,7 +9720,11 @@
 "qualified_name": "Command.main",
 "source_text": "90a651b4c91928aa4320a97d6b8e5c0b",
 "start_line": 1506,
-"stub_words": 2
+"stub_words": 2,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -9504,7 +9849,11 @@
 },
 "qualified_name": "Command._main_shell_completion",
 "source_text": "a0374d5ae18964010c9f3d2a490d9164",
-"start_line": 1642
+"start_line": 1642,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -9525,7 +9874,9 @@
 "self"
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:a9979fd74aa37aa19bb7081c7741a9c7"
+],
 "calls": [
 "main"
 ],
@@ -9603,7 +9954,11 @@
 },
 "qualified_name": "Command.__call__",
 "source_text": "c9c34b1758795c705be32b52c7bf9c5f",
-"start_line": 1674
+"start_line": 1674,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -9704,7 +10059,11 @@
 },
 "qualified_name": "_FakeSubclassCheck.__subclasscheck__",
 "source_text": "94ca92273bc83c2e9967c3d676297ec2",
-"start_line": 1680
+"start_line": 1680,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -9805,7 +10164,11 @@
 },
 "qualified_name": "_FakeSubclassCheck.__instancecheck__",
 "source_text": "f7f103c3484e97014d12f7e930fab988",
-"start_line": 1683
+"start_line": 1683,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -9923,7 +10286,11 @@
 },
 "qualified_name": "Group.__init__",
 "source_text": "f00f38fd33fe16822fb901b086040edd",
-"start_line": 1753
+"start_line": 1753,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -10058,7 +10425,11 @@
 },
 "qualified_name": "Group.to_info_dict",
 "source_text": "ff45125e678ee6145324f19ac6d6c27d",
-"start_line": 1808
+"start_line": 1808,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -10167,7 +10538,11 @@
 },
 "qualified_name": "Group.add_command",
 "source_text": "494c4a47b5a79dfd7c0a407e6e72a93d",
-"start_line": 1826
+"start_line": 1826,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -10284,7 +10659,11 @@
 "qualified_name": "Group.command",
 "source_text": "6f1a58988d70e09bd06e419e871bca60",
 "start_line": 1844,
-"stub_words": 2
+"stub_words": 2,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -10392,7 +10771,11 @@
 },
 "qualified_name": "Group.command.decorator",
 "source_text": "969d353a12a6bd9f7a86cc44d85cb514",
-"start_line": 1875
+"start_line": 1875,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -10514,7 +10897,11 @@
 "qualified_name": "Group.group",
 "source_text": "0dfeb5111f206ca55bb099e8c12d53da",
 "start_line": 1893,
-"stub_words": 2
+"stub_words": 2,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -10622,7 +11009,11 @@
 },
 "qualified_name": "Group.group.decorator",
 "source_text": "afeee46799062a27d953acaa32f2d09c",
-"start_line": 1927
+"start_line": 1927,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -10716,7 +11107,11 @@
 },
 "qualified_name": "Group.result_callback",
 "source_text": "44f26cb7179603a1dfde23d112b869d5",
-"start_line": 1937
+"start_line": 1937,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -10824,7 +11219,11 @@
 },
 "qualified_name": "Group.result_callback.decorator",
 "source_text": "6606a6aafc2307ae5df9823329906ebc",
-"start_line": 1966
+"start_line": 1966,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -10932,7 +11331,11 @@
 },
 "qualified_name": "Group.result_callback.decorator.function",
 "source_text": "a23d5618df92209e8537f3c5746ed8b3",
-"start_line": 1973
+"start_line": 1973,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -11039,7 +11442,11 @@
 },
 "qualified_name": "Group.get_command",
 "source_text": "392ea21400dab4323bc57f65c8c9246c",
-"start_line": 1982
+"start_line": 1982,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -11145,7 +11552,11 @@
 },
 "qualified_name": "Group.list_commands",
 "source_text": "f7cfb4adf1a32b9cdc22ea802041952d",
-"start_line": 1988
+"start_line": 1988,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -11174,7 +11585,9 @@
 "rv"
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:767bd6fca1e36bd5558be9b317840bdb"
+],
 "calls": [
 "collect_usage_pieces",
 "super",
@@ -11256,7 +11669,11 @@
 },
 "qualified_name": "Group.collect_usage_pieces",
 "source_text": "6a81cdd35e3c70dd7b1d4e171da20737",
-"start_line": 1992
+"start_line": 1992,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -11285,7 +11702,9 @@
 "self"
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:30a8d47b830e7952fec9d272d577a09b"
+],
 "calls": [
 "format_options",
 "super",
@@ -11367,7 +11786,11 @@
 },
 "qualified_name": "Group.format_options",
 "source_text": "d7188fc615cfb330f1d1741d2fd04f2f",
-"start_line": 1997
+"start_line": 1997,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -11514,7 +11937,11 @@
 },
 "qualified_name": "Group.format_commands",
 "source_text": "e207c9bc6bd23f98cf0c166cf213ecfb",
-"start_line": 2001
+"start_line": 2001,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -11544,7 +11971,8 @@
 ]
 ],
 "called_by": [
-"sha256:2ef75ebaefe8b71d99fba736b93bb232"
+"sha256:2ef75ebaefe8b71d99fba736b93bb232",
+"sha256:93e49ee65144ca006814cccdaa7837af"
 ],
 "calls": [
 "NoArgsIsHelpError",
@@ -11627,7 +12055,11 @@
 },
 "qualified_name": "Group.parse_args",
 "source_text": "abacc85ea339ec0c0eb3220048e7ca21",
-"start_line": 2029
+"start_line": 2029,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -11684,7 +12116,9 @@
 "rv"
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:d66d5c92905a3c312bb21542013fade8"
+],
 "calls": [
 "invoke",
 "super",
@@ -11771,7 +12205,11 @@
 },
 "qualified_name": "Group.invoke",
 "source_text": "45886627c7084b63058c0660887fc162",
-"start_line": 2043
+"start_line": 2043,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -11874,7 +12312,11 @@
 },
 "qualified_name": "Group.invoke._process_result",
 "source_text": "8077999445a6510a985ea823dc4504d3",
-"start_line": 2044
+"start_line": 2044,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -12002,7 +12444,11 @@
 },
 "qualified_name": "Group.resolve_command",
 "source_text": "8aec4ca2b93dabc36a49461eb93ef12e",
-"start_line": 2111
+"start_line": 2111,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -12128,7 +12574,11 @@
 },
 "qualified_name": "Group.shell_complete",
 "source_text": "b875bd064f3946ab215e14355d068949",
-"start_line": 2137
+"start_line": 2137,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -12235,7 +12685,11 @@
 },
 "qualified_name": "CommandCollection.__init__",
 "source_text": "7fe04e95321670ad601658289d3ac595",
-"start_line": 2182
+"start_line": 2182,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -12337,7 +12791,11 @@
 },
 "qualified_name": "CommandCollection.add_source",
 "source_text": "23b26a604173175cca92908c8936a673",
-"start_line": 2192
+"start_line": 2192,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -12370,7 +12828,11 @@
 ""
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:2ef75ebaefe8b71d99fba736b93bb232",
+"sha256:b19e1096a59e64efc7b7601158fa79bb",
+"sha256:d7b8fa3767f611159f964f4cc8797f8e"
+],
 "calls": [
 "get_command",
 "super",
@@ -12453,7 +12915,11 @@
 },
 "qualified_name": "CommandCollection.get_command",
 "source_text": "b4c20d6e560dc550e30606269b4f08e5",
-"start_line": 2196
+"start_line": 2196,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -12494,7 +12960,10 @@
 ""
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:b19e1096a59e64efc7b7601158fa79bb",
+"sha256:d7b8fa3767f611159f964f4cc8797f8e"
+],
 "calls": [
 "set",
 "list_commands",
@@ -12579,7 +13048,11 @@
 },
 "qualified_name": "CommandCollection.list_commands",
 "source_text": "5fa89c3e23979072b38c72fc2c30d8b4",
-"start_line": 2213
+"start_line": 2213,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -12685,7 +13158,11 @@
 },
 "qualified_name": "_check_iter",
 "source_text": "7892bb06cc998eb4f0f484ba4b944549",
-"start_line": 2222
+"start_line": 2222,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -12801,7 +13278,11 @@
 },
 "qualified_name": "Parameter.__init_subclass__",
 "source_text": "adfb83c04795af98c5d9326d945824ca",
-"start_line": 2383
+"start_line": 2383,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -12925,7 +13406,11 @@
 },
 "qualified_name": "Parameter.__init__",
 "source_text": "f73de1a5e2e066c6d60b920c1dcfaaf7",
-"start_line": 2397
+"start_line": 2397,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -13026,7 +13511,11 @@
 },
 "qualified_name": "Parameter._hide_unset",
 "source_text": "0c2d667bc4d6b56ac77b20993831c353",
-"start_line": 2479
+"start_line": 2479,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -13134,7 +13623,11 @@
 },
 "qualified_name": "Parameter.to_info_dict",
 "source_text": "e1649b88182aa8b5b339d60068b589b5",
-"start_line": 2486
+"start_line": 2486,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -13228,7 +13721,11 @@
 },
 "qualified_name": "Parameter.__repr__",
 "source_text": "efebacc25c3970089785115dd2708938",
-"start_line": 2512
+"start_line": 2512,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -13327,7 +13824,11 @@
 },
 "qualified_name": "Parameter._parse_decls",
 "source_text": "7fdac398d20963554fc46879b9cfc21f",
-"start_line": 2516
+"start_line": 2516,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -13456,7 +13957,11 @@
 },
 "qualified_name": "Parameter._check_name_is_usable",
 "source_text": "87a2f158dc7f729a352fd872d168a372",
-"start_line": 2520
+"start_line": 2520,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -13576,7 +14081,11 @@
 },
 "qualified_name": "Parameter.spec",
 "source_text": "714a164527ab49d04562e0cc205c8326",
-"start_line": 2558
+"start_line": 2558,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -13680,7 +14189,11 @@
 },
 "qualified_name": "Parameter.human_readable_name",
 "source_text": "a4fbb0b28b9a0f9e0e2dce0363cb286b",
-"start_line": 2574
+"start_line": 2574,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -13774,7 +14287,11 @@
 },
 "qualified_name": "Parameter.get_help_spec",
 "source_text": "7527b94328f9754e28e9e7173c99062d",
-"start_line": 2593
+"start_line": 2593,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -13882,7 +14399,11 @@
 },
 "qualified_name": "Parameter.make_metavar",
 "source_text": "6545ccc252e825692753210c79681653",
-"start_line": 2608
+"start_line": 2608,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -14002,7 +14523,11 @@
 "qualified_name": "Parameter.get_default",
 "source_text": "bca4f4f60195096ecb7ed6d08e6ce02c",
 "start_line": 2632,
-"stub_words": 2
+"stub_words": 2,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -14099,7 +14624,11 @@
 },
 "qualified_name": "Parameter.add_to_parser",
 "source_text": "c71ae51fe633d840ef45e2c93b5d9502",
-"start_line": 2666
+"start_line": 2666,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -14233,7 +14762,11 @@
 },
 "qualified_name": "Parameter.consume_value",
 "source_text": "debb93023daf2e4da4f24f30b1e069cc",
-"start_line": 2668
+"start_line": 2668,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -14346,7 +14879,11 @@
 },
 "qualified_name": "Parameter.type_cast_value",
 "source_text": "2025f5b4c1cc8f628b1decc79bd96700",
-"start_line": 2716
+"start_line": 2716,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -14461,7 +14998,11 @@
 },
 "qualified_name": "Parameter.type_cast_value.check_iter",
 "source_text": "d94370eb74c75c08a511f8c92d586c9b",
-"start_line": 2726
+"start_line": 2726,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -14562,7 +15103,11 @@
 },
 "qualified_name": "Parameter.type_cast_value.convert",
 "source_text": "6887e58004fa42e3b8325992bc3829ff",
-"start_line": 2741
+"start_line": 2741,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -14673,7 +15218,11 @@
 },
 "qualified_name": "Parameter.type_cast_value.convert",
 "source_text": "47a1032b7c30b38a7ebcdbde5a2fee4d",
-"start_line": 2746
+"start_line": 2746,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -14804,7 +15353,11 @@
 },
 "qualified_name": "Parameter.type_cast_value.convert",
 "source_text": "869f3b8c39ff0367f03d307ff7a922e1",
-"start_line": 2751
+"start_line": 2751,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -14900,7 +15453,11 @@
 },
 "qualified_name": "Parameter.value_is_missing",
 "source_text": "583bc49d1cbd1e78bcc4c7b6b2066125",
-"start_line": 2772
+"start_line": 2772,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -15029,7 +15586,11 @@
 },
 "qualified_name": "Parameter.process_value",
 "source_text": "ee695394d8312ab7497986eeab6a574e",
-"start_line": 2790
+"start_line": 2790,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -15138,7 +15699,11 @@
 },
 "qualified_name": "Parameter.resolve_envvar_value",
 "source_text": "85ec377e1a463315f4fba26afa0eded3",
-"start_line": 2852
+"start_line": 2852,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -15246,7 +15811,11 @@
 },
 "qualified_name": "Parameter.value_from_envvar",
 "source_text": "bf812e5f701b6820991c07213558cd9c",
-"start_line": 2897
+"start_line": 2897,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -15401,7 +15970,11 @@
 },
 "qualified_name": "Parameter.handle_parse_result",
 "source_text": "ea908c0dfd5f2cf053fad909dad2a7bd",
-"start_line": 2913
+"start_line": 2913,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -15495,7 +16068,11 @@
 },
 "qualified_name": "Parameter.get_help_record",
 "source_text": "46e29effaeca722c37ab7808972aaac5",
-"start_line": 3001
+"start_line": 3001,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -15589,7 +16166,11 @@
 },
 "qualified_name": "Parameter.get_usage_pieces",
 "source_text": "8adf7db75c54d290565169ac8a9626d6",
-"start_line": 3004
+"start_line": 3004,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -15692,7 +16273,11 @@
 },
 "qualified_name": "Parameter.get_error_hint",
 "source_text": "a953b2f86058958577555c629473a1d1",
-"start_line": 3007
+"start_line": 3007,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -15813,7 +16398,11 @@
 },
 "qualified_name": "Parameter.shell_complete",
 "source_text": "929a6f6d0e523e41a870d8c9b01bc38d",
-"start_line": 3017
+"start_line": 3017,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -15950,7 +16539,11 @@
 },
 "qualified_name": "Option.__init__",
 "source_text": "aa5fd3e98d6194b214d42ce33bb0823b",
-"start_line": 3133
+"start_line": 3133,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -16063,7 +16656,11 @@
 },
 "qualified_name": "Option.is_bool_flag",
 "source_text": "95549c2df4188a08b423f60aaeecd4ee",
-"start_line": 3211
+"start_line": 3211,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -16166,7 +16763,11 @@
 },
 "qualified_name": "Option.flag_activation_value",
 "source_text": "f0dad7931629579258c33a0d0ac9f504",
-"start_line": 3220
+"start_line": 3220,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -16270,7 +16871,11 @@
 },
 "qualified_name": "Option._infer_flag_kind",
 "source_text": "ecb8ffb7025bd214377887e86f81bcf6",
-"start_line": 3232
+"start_line": 3232,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -16389,7 +16994,11 @@
 },
 "qualified_name": "Option._pick_type",
 "source_text": "c14fb494375d982ceea274b93ea30894",
-"start_line": 3265
+"start_line": 3265,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -16487,7 +17096,11 @@
 },
 "qualified_name": "Option._resolve_lazy_default",
 "source_text": "5d5d63782a8445701e6dcdebeb4e29c2",
-"start_line": 3304
+"start_line": 3304,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -16596,7 +17209,11 @@
 },
 "qualified_name": "Option._validate",
 "source_text": "731be672ac3f53769a8c5431309d4e1b",
-"start_line": 3328
+"start_line": 3328,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -16718,7 +17335,11 @@
 },
 "qualified_name": "Option.to_info_dict",
 "source_text": "6b9586fae692b60574357b1742f1831d",
-"start_line": 3350
+"start_line": 3350,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -16757,6 +17378,7 @@
 ],
 "called_by": [
 "sha256:468b4e579966b9d33f669bbefdfea286",
+"sha256:5cc1467fed690b1f6790933830ad4c81",
 "sha256:75e8e856f7510c498d6a132bf09f55da"
 ],
 "calls": [
@@ -16843,7 +17465,11 @@
 },
 "qualified_name": "Option.get_default",
 "source_text": "a33701644917769a2b1c428b9bb89804",
-"start_line": 3372
+"start_line": 3372,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -16960,7 +17586,11 @@
 },
 "qualified_name": "Option.get_error_hint",
 "source_text": "a1ba946ecb7371e536506705c0f34760",
-"start_line": 3404
+"start_line": 3404,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -17079,7 +17709,11 @@
 },
 "qualified_name": "Option._check_name_is_normalized",
 "source_text": "259ad0c0c0e473b0c9a81a0ce206fb20",
-"start_line": 3414
+"start_line": 3414,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -17282,7 +17916,11 @@
 },
 "qualified_name": "Option._parse_decls",
 "source_text": "a9ea0343e3ab763525b826bcd4fee118",
-"start_line": 3434
+"start_line": 3434,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -17384,7 +18022,11 @@
 },
 "qualified_name": "Option.add_to_parser",
 "source_text": "5949c5f44807d096e8559ed45a6cef32",
-"start_line": 3501
+"start_line": 3501,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -17498,7 +18140,11 @@
 },
 "qualified_name": "Option.get_help_spec",
 "source_text": "4e1af27672ccc0f36f1acfaa744adf37",
-"start_line": 3543
+"start_line": 3543,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -17607,7 +18253,11 @@
 },
 "qualified_name": "Option.get_help_spec._write_opts",
 "source_text": "4faaa1a212e8a3816d16b2d489ba6790",
-"start_line": 3554
+"start_line": 3554,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -17742,7 +18392,11 @@
 },
 "qualified_name": "Option.get_help_record",
 "source_text": "78a63f2b5418beef82ab54fe05cdbdf6",
-"start_line": 3574
+"start_line": 3574,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -17891,7 +18545,11 @@
 },
 "qualified_name": "Option.get_help_extra",
 "source_text": "1c194a30618df92bfbada7a2bdf96d90",
-"start_line": 3599
+"start_line": 3599,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -18020,7 +18678,11 @@
 },
 "qualified_name": "Option.prompt_for_value",
 "source_text": "94642757715aa22577fe99409190b77e",
-"start_line": 3682
+"start_line": 3682,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -18054,7 +18716,8 @@
 ]
 ],
 "called_by": [
-"sha256:4201d281489b6614fe9a3f10767124b8"
+"sha256:4201d281489b6614fe9a3f10767124b8",
+"sha256:f418243c395bb4586ef76995efeb5882"
 ],
 "calls": [
 "resolve_envvar_value",
@@ -18139,7 +18802,11 @@
 },
 "qualified_name": "Option.resolve_envvar_value",
 "source_text": "3932ee96b55ecda44b8b5f1fb2984721",
-"start_line": 3731
+"start_line": 3731,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -18176,7 +18843,9 @@
 ""
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:5cc1467fed690b1f6790933830ad4c81"
+],
 "calls": [
 "resolve_envvar_value",
 "str_to_bool",
@@ -18261,7 +18930,11 @@
 },
 "qualified_name": "Option.value_from_envvar",
 "source_text": "6e0400e58db988f7ff4bfd182920452e",
-"start_line": 3755
+"start_line": 3755,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -18298,7 +18971,9 @@
 ""
 ]
 ],
-"called_by": [],
+"called_by": [
+"sha256:599372975d354294a9cf8b3f062f9cb8"
+],
 "calls": [
 "consume_value",
 "super",
@@ -18383,7 +19058,11 @@
 },
 "qualified_name": "Option.consume_value",
 "source_text": "1c40318b863e74431f9e7663e248ff79",
-"start_line": 3803
+"start_line": 3803,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -18413,7 +19092,8 @@
 ]
 ],
 "called_by": [
-"sha256:468b4e579966b9d33f669bbefdfea286"
+"sha256:468b4e579966b9d33f669bbefdfea286",
+"sha256:599372975d354294a9cf8b3f062f9cb8"
 ],
 "calls": [
 "callback",
@@ -18497,7 +19177,11 @@
 },
 "qualified_name": "Option.process_value",
 "source_text": "da8daca4d2a951c7035429da9ebfea5b",
-"start_line": 3859
+"start_line": 3859,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -18614,7 +19298,11 @@
 },
 "qualified_name": "Argument.__init__",
 "source_text": "460f09640a8bb1082df4e173e39c951d",
-"start_line": 3889
+"start_line": 3889,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -18721,7 +19409,11 @@
 },
 "qualified_name": "Argument.spec",
 "source_text": "5bc2d772850ec1fb51c4a3480ddc69fc",
-"start_line": 3912
+"start_line": 3912,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -18841,7 +19533,11 @@
 },
 "qualified_name": "Argument.make_metavar",
 "source_text": "237c296b807a377b97e2a6709ec5f381",
-"start_line": 3924
+"start_line": 3924,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -18975,7 +19671,11 @@
 },
 "qualified_name": "Argument._parse_decls",
 "source_text": "07a6df648543e933f926ce64b27cd7a7",
-"start_line": 3943
+"start_line": 3943,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -19077,7 +19777,11 @@
 },
 "qualified_name": "Argument.get_usage_pieces",
 "source_text": "e56066e9dcedf7d9a39b93ba5e03bdc0",
-"start_line": 3964
+"start_line": 3964,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -19182,7 +19886,11 @@
 },
 "qualified_name": "Argument.get_help_spec",
 "source_text": "227cb24e9de83063e0c832006d401323",
-"start_line": 3967
+"start_line": 3967,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -19284,7 +19992,11 @@
 },
 "qualified_name": "Argument.get_help_record",
 "source_text": "d8aa6e8d619db2430acba2beb05349e4",
-"start_line": 3975
+"start_line": 3975,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -19386,7 +20098,11 @@
 },
 "qualified_name": "Argument.get_error_hint",
 "source_text": "e75d50e63a922ecdfddda12b52116dcd",
-"start_line": 3988
+"start_line": 3988,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -19488,7 +20204,11 @@
 },
 "qualified_name": "Argument.add_to_parser",
 "source_text": "f3046bfc5906a1a75253178f198f57f2",
-"start_line": 3993
+"start_line": 3993,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -19592,7 +20312,11 @@
 },
 "qualified_name": "__getattr__",
 "source_text": "75f7ca4646091e3a3b3e7824270d46bc",
-"start_line": 3997
+"start_line": 3997,
+"value_refs": {
+"Command.context_class": "Context",
+"Context.formatter_class": "HelpFormatter"
+}
 },
 {
 "bare_classes": {
@@ -19660,7 +20384,10 @@
 ],
 "qualified_name": "FETCH",
 "source_text": "54b5f679d69fea25ba2c2235d93f5a5d",
-"start_line": 7
+"start_line": 7,
+"value_refs": {
+"ReqHandler.do_HEAD": "do_GET"
+}
 },
 {
 "bare_classes": {
@@ -19728,7 +20455,10 @@
 ],
 "qualified_name": "LATIN1",
 "source_text": "876d6343510cbce9c5a69bcab692fc5a",
-"start_line": 7
+"start_line": 7,
+"value_refs": {
+"ReqHandler.do_HEAD": "do_GET"
+}
 },
 {
 "bare_classes": {
@@ -19819,7 +20549,10 @@
 ],
 "qualified_name": "init",
 "source_text": "2dd7e296fbbc417bc5024f97289f9a38",
-"start_line": 12
+"start_line": 12,
+"value_refs": {
+"ReqHandler.do_HEAD": "do_GET"
+}
 },
 {
 "bare_classes": {
@@ -20238,7 +20971,10 @@
 ],
 "qualified_name": "ReqHandler.do_GET",
 "source_text": "bf1cd295cf4a542418b7eb3af9823c1a",
-"start_line": 16
+"start_line": 16,
+"value_refs": {
+"ReqHandler.do_HEAD": "do_GET"
+}
 },
 {
 "bare_classes": {
@@ -20331,7 +21067,10 @@
 ],
 "qualified_name": "ReqHandler.do_POST",
 "source_text": "dc6d16bb981d62e3959557cb62432d54",
-"start_line": 80
+"start_line": 80,
+"value_refs": {
+"ReqHandler.do_HEAD": "do_GET"
+}
 },
 {
 "call_refs": [
@@ -25377,7 +26116,7 @@
 "sha256:12b330908917ca8ef138ad0c28cd9100": {
 "features": {
 "branches": 0,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 2,
 "loc": 3,
 "risk_breakdown": {
@@ -25884,7 +26623,7 @@
 "sha256:2040b10630c7c32bf1a9dc42bf21649b": {
 "features": {
 "branches": 1,
-"fan_in": 0,
+"fan_in": 2,
 "fan_out": 1,
 "loc": 7,
 "risk_breakdown": {
@@ -26301,7 +27040,7 @@
 "features": {
 "branches": 8,
 "fan_in": 1,
-"fan_out": 2,
+"fan_out": 3,
 "loc": 25,
 "risk_breakdown": {
 "complexity": 0.06,
@@ -26355,7 +27094,7 @@
 "features": {
 "branches": 1,
 "fan_in": 1,
-"fan_out": 5,
+"fan_out": 6,
 "loc": 18,
 "risk_breakdown": {
 "complexity": 0.018,
@@ -26462,7 +27201,7 @@
 "sha256:370c30881accfef19c4960aae1b3d9e4": {
 "features": {
 "branches": 1,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 1,
 "loc": 3,
 "risk_breakdown": {
@@ -26756,7 +27495,7 @@
 "sha256:4201d281489b6614fe9a3f10767124b8": {
 "features": {
 "branches": 21,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 3,
 "loc": 47,
 "risk_breakdown": {
@@ -26828,7 +27567,7 @@
 "sha256:43f9e096a30ca1a755493a80ba4c3acc": {
 "features": {
 "branches": 0,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 1,
 "loc": 4,
 "risk_breakdown": {
@@ -27362,7 +28101,7 @@
 "features": {
 "branches": 24,
 "fan_in": 0,
-"fan_out": 7,
+"fan_out": 9,
 "loc": 87,
 "risk_breakdown": {
 "complexity": 0.1469,
@@ -27455,7 +28194,7 @@
 "features": {
 "branches": 12,
 "fan_in": 2,
-"fan_out": 4,
+"fan_out": 6,
 "loc": 47,
 "risk_breakdown": {
 "complexity": 0.09,
@@ -27509,7 +28248,7 @@
 "features": {
 "branches": 1,
 "fan_in": 2,
-"fan_out": 0,
+"fan_out": 1,
 "loc": 7,
 "risk_breakdown": {
 "complexity": 0.0075,
@@ -27526,7 +28265,7 @@
 "sha256:618461144d7a6f5c63a9ce49e069a79d": {
 "features": {
 "branches": 5,
-"fan_in": 1,
+"fan_in": 2,
 "fan_out": 1,
 "loc": 13,
 "risk_breakdown": {
@@ -27598,7 +28337,7 @@
 "sha256:6457aca54f1613d2f63d80cefeeb583e": {
 "features": {
 "branches": 6,
-"fan_in": 1,
+"fan_in": 2,
 "fan_out": 2,
 "loc": 13,
 "risk_breakdown": {
@@ -27976,7 +28715,7 @@
 "features": {
 "branches": 0,
 "fan_in": 2,
-"fan_out": 2,
+"fan_out": 3,
 "loc": 7,
 "risk_breakdown": {
 "complexity": 0.007,
@@ -27993,7 +28732,7 @@
 "sha256:77045f582f64c855aa47d27d095484cb": {
 "features": {
 "branches": 13,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 6,
 "loc": 67,
 "risk_breakdown": {
@@ -28402,7 +29141,7 @@
 "features": {
 "branches": 9,
 "fan_in": 1,
-"fan_out": 1,
+"fan_out": 3,
 "loc": 36,
 "risk_breakdown": {
 "complexity": 0.0675,
@@ -28848,7 +29587,7 @@
 "features": {
 "branches": 13,
 "fan_in": 3,
-"fan_out": 4,
+"fan_out": 5,
 "loc": 51,
 "risk_breakdown": {
 "complexity": 0.0975,
@@ -29093,7 +29832,7 @@
 "features": {
 "branches": 2,
 "fan_in": 0,
-"fan_out": 5,
+"fan_out": 7,
 "loc": 17,
 "risk_breakdown": {
 "complexity": 0.017,
@@ -29449,7 +30188,7 @@
 "sha256:c0f57f2e10c96003a3762d5156309bde": {
 "features": {
 "branches": 11,
-"fan_in": 2,
+"fan_in": 3,
 "fan_out": 2,
 "loc": 31,
 "risk_breakdown": {
@@ -29725,7 +30464,7 @@
 "sha256:cb306565f59f8a43e9300dc8b673af14": {
 "features": {
 "branches": 4,
-"fan_in": 0,
+"fan_in": 3,
 "fan_out": 2,
 "loc": 16,
 "risk_breakdown": {
@@ -29876,7 +30615,7 @@
 "features": {
 "branches": 36,
 "fan_in": 1,
-"fan_out": 7,
+"fan_out": 8,
 "loc": 135,
 "risk_breakdown": {
 "complexity": 0.1485,
@@ -29948,7 +30687,7 @@
 "features": {
 "branches": 9,
 "fan_in": 1,
-"fan_out": 2,
+"fan_out": 4,
 "loc": 27,
 "risk_breakdown": {
 "complexity": 0.0675,
@@ -30019,7 +30758,7 @@
 "sha256:e07744fcec947ce204e52d17a53c6bf5": {
 "features": {
 "branches": 5,
-"fan_in": 1,
+"fan_in": 2,
 "fan_out": 1,
 "loc": 23,
 "risk_breakdown": {
@@ -30199,7 +30938,7 @@
 "sha256:e69b29c9a8e78f81668f84ca65d8d52d": {
 "features": {
 "branches": 25,
-"fan_in": 0,
+"fan_in": 1,
 "fan_out": 3,
 "loc": 55,
 "risk_breakdown": {
@@ -30289,7 +31028,7 @@
 "sha256:e9f78673fa17d77238d8b33ae9b336e5": {
 "features": {
 "branches": 55,
-"fan_in": 0,
+"fan_in": 2,
 "fan_out": 0,
 "loc": 174,
 "risk_breakdown": {
@@ -30422,7 +31161,7 @@
 "features": {
 "branches": 5,
 "fan_in": 1,
-"fan_out": 1,
+"fan_out": 2,
 "loc": 15,
 "risk_breakdown": {
 "complexity": 0.0375,

@@ -21,12 +21,14 @@ _PROPERTY = ("property", "cached_property", "abc.abstractproperty", "functools.c
 _GENERATORS = ("Iterator", "Iterable", "Generator", "AsyncIterator", "AsyncGenerator")
 _Def = ast.FunctionDef | ast.AsyncFunctionDef
 _CONTEXT = frozenset({"__enter__", "__exit__", "__aenter__", "__aexit__"})
+_MAX_TYPES = 4  # a receiver that may be more classes than this proves nothing
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
 class Value(NamedTuple):
     """What an expression is: an `inst`ance or the `class` itself (`where` = file, `name` =
-    class), a `super` proxy, a `func`tion (`name` = its index) or a `module`."""
+    class), a `super` proxy, a `func`tion (`name` = its index), a `module`, or a `union`
+    (`name` = the values it may be)."""
 
     kind: str
     where: str
@@ -41,6 +43,29 @@ class Value(NamedTuple):
 
     def __hash__(self) -> int:
         return hash(self[:3])
+
+
+def parts(value: Value | None) -> tuple[Value, ...]:
+    """The single values `value` may be."""
+    if value is None:
+        return ()
+    return value.name if value.kind == "union" else (value,)
+
+
+def join(values: Any) -> Value | None:
+    """The one value, or the small union, of the known `values`; None beyond the cap."""
+    flat = {p for v in values for p in parts(v)}
+    if len(flat) < 2:
+        return flat.pop() if flat else None
+    if len(flat) > _MAX_TYPES:
+        return None
+    ordered = sorted(flat, key=lambda v: (v.kind, v.where, str(v.name)))
+    return Value("union", "", tuple(ordered))
+
+
+def agreement(values: set[Value | None]) -> Value | None:
+    """`join` where one unknown value makes the whole unknown."""
+    return None if None in values else join(values)
 
 
 class Frame(NamedTuple):
@@ -409,11 +434,11 @@ class TypeFlow:
             )
             (again if reads else plain).append((how, what))
         kinds = {self.binding(at, name, how, what) for how, what in plain}
-        value = kinds.pop() if len(kinds) == 1 else None
+        value = agreement(kinds)
         if value and again:
             self.seeds[key] = value  # what the self-referring bindings read
-            if {self.binding(at, name, how, what) for how, what in again} - {value, None}:
-                value = None
+            more = {p for how, what in again for p in parts(self.binding(at, name, how, what))}
+            value = join([value, *more])
         return value
 
     def is_receiver(self, frame: Frame | None, name: str) -> bool:
@@ -493,9 +518,8 @@ class TypeFlow:
         if isinstance(node, (ast.Await, ast.NamedExpr)):
             return self.expr(frame, node.value)
         if isinstance(node, (ast.IfExp, ast.BoolOp)):
-            parts = [node.body, node.orelse] if isinstance(node, ast.IfExp) else node.values
-            found = {self.expr(frame, p) for p in parts} - {None}
-            return found.pop() if len(found) == 1 else None
+            operands = [node.body, node.orelse] if isinstance(node, ast.IfExp) else node.values
+            return join({self.expr(frame, p) for p in operands})
         return None
 
     def submodule(self, frame: Frame, node: ast.Attribute) -> Value | None:
@@ -515,9 +539,11 @@ class TypeFlow:
             return Value("super", path, cls) if cls else None
         if _dotted(func).rsplit(".", 1)[-1] == "cast" and len(node.args) == 2:
             return self.annotation(path, node.args[0], None)
-        made = self.expr(frame, func)
-        if made is None:
-            return None
+        value = self.expr(frame, func)
+        return join({self.called(frame, func, made) for made in parts(value)})
+
+    def called(self, frame: Frame, func: ast.expr, made: Value) -> Value | None:
+        """What calling `made`, written as `func`, gives."""
         if made.kind == "class":
             built = _dotted(func).rsplit(".", 1)[-1] == made.name
             return Value("inst", made.where, made.name, built)
@@ -540,6 +566,8 @@ class TypeFlow:
     def attribute(self, base: Value | None, name: str) -> Value | None:
         if base is None or base.kind == "func":
             return None
+        if base.kind == "union":
+            return join({self.attribute(p, name) for p in base.name})
         if base.kind == "module":
             for where in self.r.closest(base.where, set(self.module(base.where, base.name)))[0]:
                 if found := self.lookup(where, name):
@@ -607,7 +635,7 @@ class TypeFlow:
             frame = self.frame(j)
             if frame is not None:
                 found.add(self.binding(frame, "", how, what))
-        return found.pop() if len(found) == 1 else None
+        return agreement(found)
 
     # ── types of functions ──────────────────────────────
     def annotation(self, path: str, node: Any, owner: Value | None) -> Value | None:
@@ -643,13 +671,14 @@ class TypeFlow:
             return Value("inst", found.where, found.name)
         return None
 
-    def union(self, path: str, parts: list[Any], owner: Value | None) -> Value | None:
-        found = {
-            self.annotation(path, p, owner)
-            for p in parts
-            if not (isinstance(p, ast.Constant) and p.value is None)
-        }
-        return found.pop() if len(found) == 1 else None
+    def union(self, path: str, members: list[Any], owner: Value | None) -> Value | None:
+        return agreement(
+            {
+                self.annotation(path, p, owner)
+                for p in members
+                if not (isinstance(p, ast.Constant) and p.value is None)
+            }
+        )
 
     def result(self, j: int, owner: Value | None, unwrap: bool = False) -> Value | None:
         previous = self.r.reading(self.functions[j].id)
@@ -698,10 +727,12 @@ class TypeFlow:
             if value is None or (isinstance(value, ast.Constant) and value.value is None):
                 continue
             values.add(self.expr(frame, value))
-        return values.pop() if len(values) == 1 else None
+        return agreement(values)
 
     def enter(self, manager: Value | None) -> Value | None:
         """What `with manager as x` binds."""
+        if manager is not None and manager.kind == "union":
+            return join({self.enter(m) for m in manager.name})
         if manager is None or manager.kind != "inst":
             return manager  # a `@contextmanager` call already gave the yielded item
         if found := self.member(manager, "__enter__") or self.member(manager, "__aenter__"):
@@ -828,10 +859,12 @@ class TypeFlow:
         base: Value | None = None
         if node.attr in self.method_names and not called:
             base = self.expr(frame, node.value)
-            if base and base.kind in ("inst", "class", "super"):
-                found = self.member(base, node.attr)[:1]
-                if found and (base.kind != "class" or not self.is_property(found[0])):
-                    self.r.typed_link(i, found, "REF", virtual=not base.built)
+            typed = [b for b in parts(base) if b.kind in ("inst", "class", "super")]
+            for b in typed:
+                found = self.member(b, node.attr)[:1]
+                if found and (b.kind != "class" or not self.is_property(found[0])):
+                    self.r.typed_link(i, found, "REF", virtual=not b.built)
+            if typed:
                 return
         if isinstance(node.value, ast.Name) and node.value.id in self.cached:
             owner = self.expr(frame, node.value)
@@ -847,10 +880,10 @@ class TypeFlow:
         """`with x:` calls x's `__enter__` and `__exit__`."""
         prefix = "__a" if isinstance(node, ast.AsyncWith) else "__"
         for item in node.items:
-            value = self.expr(frame, item.context_expr)
-            if value and value.kind == "inst":
-                for name in (f"{prefix}enter__", f"{prefix}exit__"):
-                    self.r.typed_link(i, self.member(value, name), "CALLS")
+            for value in parts(self.expr(frame, item.context_expr)):
+                if value.kind == "inst":
+                    for name in (f"{prefix}enter__", f"{prefix}exit__"):
+                        self.r.typed_link(i, self.member(value, name), "CALLS")
 
     def link_call(self, i: int, frame: Frame, func: ast.expr) -> None:
         if isinstance(func, ast.Attribute):
@@ -858,20 +891,26 @@ class TypeFlow:
                 value = self.attribute(self.expr(frame, func.value), func.attr)
             else:
                 base = self.expr(frame, func.value)
-                if base and base.kind in ("inst", "class", "super"):
-                    found = self.member(base, func.attr)
-                    self.r.typed_link(i, found, "CALLS", virtual=not base.built)
+                typed = [b for b in parts(base) if b.kind in ("inst", "class", "super")]
+                for b in typed:
+                    found = self.member(b, func.attr)
+                    flow = base is not b  # one of several classes: may, not must
+                    self.r.typed_link(i, found, "CALLS", virtual=not b.built, flow=flow)
+                if typed:
                     return
                 value = self.attribute(base, func.attr)
         else:
             value = self.expr(frame, func)
-        if value and value.kind == "func":  # through a re-export or a local import
-            self.r.typed_link(i, [value.name], "CALLS")
-        elif value and value.kind == "class":  # running the class runs its initialiser
-            self.r.typed_link(i, self.member(value, "__init__"), "CALLS")
-        elif value and value.kind == "inst":
-            # an instance call never runs a stub: `factory: SomeProtocol` only declares it
-            self.r.typed_link(i, self.member(value, "__call__"), "CALLS", declared=False)
+        for made in parts(value):
+            flow = made is not value
+            if made.kind == "func":  # through a re-export or a local import
+                self.r.typed_link(i, [made.name], "CALLS", flow=flow)
+            elif made.kind == "class":  # running the class runs its initialiser
+                self.r.typed_link(i, self.member(made, "__init__"), "CALLS", flow=flow)
+            elif made.kind == "inst":
+                # an instance call never runs a stub: `factory: SomeProtocol` only declares it
+                found = self.member(made, "__call__")
+                self.r.typed_link(i, found, "CALLS", declared=False, flow=flow)
 
     def link_reference(self, i: int, frame: Frame, node: ast.expr) -> None:
         value = self.expr(frame, node)

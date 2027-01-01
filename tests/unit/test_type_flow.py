@@ -8,8 +8,7 @@ from pathlib import Path
 import pytest
 
 from axiom.cli import load_project
-from axiom.services.ast_service import ParsedFunction
-from axiom.services.gnn_service import _is_stub
+from axiom.services.ast_service import ParsedFunction, is_stub
 
 
 def _edges(root: Path, files: dict[str, str]) -> dict[tuple[str, str], tuple[str, str]]:
@@ -135,7 +134,7 @@ def use_method_reference():
         ("use_module_var", "Group.command", "CALLS"),
         ("use_method_less_class", "Base.hook", "CALLS"),
         ("Owner.go", "Base.hook", "CALLS"),
-        ("use_method_reference", "Base.hook", "REF"),
+        ("use_method_reference", "Base.hook", "CALLS"),  # `sorted` runs its key
     ],
 )
 def test_typed_receivers_are_linked(tmp_path: Path, caller: str, callee: str, kind: str) -> None:
@@ -405,4 +404,4 @@ def test_only_the_first_body_statement_makes_a_method_abstract(source: str, stub
         start_line=1,
         end_line=source.count("\n") + 1,
     )
-    assert _is_stub(f) is stub
+    assert is_stub(f) is stub

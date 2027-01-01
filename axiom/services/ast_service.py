@@ -163,6 +163,8 @@ class ParsedFunction:
     bare_classes: dict[str, list[str]] = field(default_factory=dict)
     # file level too: module variable -> the call or annotation that types it (Python)
     module_vars: dict[str, str] = field(default_factory=dict)
+    # file level too: `name` / `Cls.name` bound at module or class level to a dotted name (Python)
+    value_refs: dict[str, str] = field(default_factory=dict)
     decorators: list[str] = field(default_factory=list)  # `@app.route(..)`, `#[test]`, ...
     decorator_line: int = 0  # line of the first decorator/attribute/annotation (0 = none)
     sql_consts: list[str] = field(default_factory=list)  # module-level SQL string names it uses
@@ -196,6 +198,7 @@ class ParsedFunction:
             **({"sql_consts": list(self.sql_consts)} if self.sql_consts else {}),
             **({"bare_classes": dict(self.bare_classes)} if self.bare_classes else {}),
             **({"module_vars": dict(self.module_vars)} if self.module_vars else {}),
+            **({"value_refs": dict(self.value_refs)} if self.value_refs else {}),
             **({"decorator_line": self.decorator_line} if self.decorator_line else {}),
             **({"stub_words": self.stub_words} if self.stub_words else {}),
             **({"public_name": self.public_name} if self.public_name else {}),
@@ -231,6 +234,7 @@ class ParsedFunction:
             sql_consts=list(d.get("sql_consts", [])),
             bare_classes=dict(d.get("bare_classes", {})),
             module_vars=dict(d.get("module_vars", {})),
+            value_refs=dict(d.get("value_refs", {})),
             decorator_line=int(d.get("decorator_line", 0)),
             stub_words=int(d.get("stub_words", 0)),
             public_name=d.get("public_name", ""),
@@ -580,6 +584,7 @@ class ASTParser:
             else {}
         )
         module_vars = _module_vars(source) if language == "python" else {}
+        value_refs = _value_refs(source) if language == "python" else {}
         for u in sorted(done, key=lambda x: x.node.start_byte):
             head = u.head or u.node
             if u.is_stub:
@@ -611,6 +616,7 @@ class ASTParser:
                     class_bases=_ancestors(u.bases, file_bases),
                     bare_classes=bare_classes,
                     module_vars=module_vars,
+                    value_refs=value_refs,
                     decorators=decorators,
                     decorator_line=decorator_line,
                     sql_consts=[n for n in sql_names if n in body],
@@ -1802,6 +1808,55 @@ _MODULE_VAR = re.compile(
     r"^([A-Za-z_]\w*)[ \t]*(?::[ \t]*([\w.\[\] |\"']+?))?[ \t]*(?:=[ \t]*([A-Za-z_][\w.]*)\(|=|$)",
     re.M,
 )
+
+
+_VALUE_REF = re.compile(
+    r"^(?:class[ \t]+(\w+)|(?:    )?([A-Za-z_]\w*)[ \t]*(?::[^=\n]+)?=[ \t]*"
+    r"([A-Za-z_][\w.]*)[ \t]*(?:#.*)?$|(?=\S))",
+    re.M,
+)
+
+
+def _value_refs(source: str) -> dict[str, str]:
+    """`x = y` at module level and `x = y` in the body of a module-level class (`Cls.x`)."""
+    out: dict[str, str] = {}
+    cls = ""
+    for m in _VALUE_REF.finditer(source):
+        name, target, value = m.groups()
+        if name:
+            cls = name
+        elif target is None:
+            cls = ""  # any other module-level statement ends the class body
+        elif value not in ("None", "True", "False"):
+            indented = source.startswith("    ", m.start())
+            if not indented:
+                out[target] = value
+                cls = ""
+            elif cls:
+                out[f"{cls}.{target}"] = value
+    return out
+
+
+# A `def` whose first statement, after comments and a docstring, does nothing. Anchored at the
+# signature: `except: pass` further down is not an abstract body. (A regex: parsing each
+# candidate with `ast` cost 2% of a whole run.)
+_STUB_RE = re.compile(
+    r"\A(?:[ \t]*(?:@(?:[^\n(]|\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\))*+|#[^\n]*+)?\n)*+"
+    r"[ \t]*(?:async[ \t]+)?def\s+\w+\s*(?:\[[^\]]*+\])?"
+    r"\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\)(?:\s*->[^:]*+)?:"
+    r"(?:\s|#[^\n]*+)*+"
+    r"(?:[rRuU]?(?:\"\"\"(?:[^\"]|\"(?!\"\"))*+\"\"\"|'''(?:[^']|'(?!''))*+'''|\"[^\"\n]*+\"|'[^'\n]*+')"
+    r"(?:\s|;|#[^\n]*+)*+)?+"
+    r"(?:pass\b|\.\.\.|raise\s+NotImplementedError\b)",
+)
+
+
+def is_stub(f: ParsedFunction) -> bool:
+    """`f` is abstract: decorated so, or its first statement after the docstring is `pass`,
+    `...` or `raise NotImplementedError`."""
+    if any("abstractmethod" in d for d in f.decorators):
+        return True
+    return bool(_STUB_RE.search(f.source_text))
 
 
 def _module_vars(source: str) -> dict[str, str]:

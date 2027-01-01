@@ -45,8 +45,8 @@ MIN_EXACT, MIN_DEFAULT, MIN_REF = 0.98, 0.95, 0.95  # precision
 # that silently drops edges fails. AXIOM's own floors allow for its code changing.
 MIN_RECALL = {"axiom": (0.85, 0.68), "click": (0.86, 0.69), "requests": (0.83, 0.51)}
 MAX_JEDI_ERRORS = 0.02  # share of sites; more and the truth set is too biased to judge by
-ROWS = ("exact", "import", "guess", "default", "all", "ref")
-DEFAULT = ("exact", "import")
+ROWS = ("exact", "import", "flow", "guess", "default", "all", "ref")
+DEFAULT = ("exact", "import", "flow")
 Pairs = set[tuple[str, str]]
 
 

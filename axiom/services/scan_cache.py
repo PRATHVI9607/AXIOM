@@ -32,6 +32,8 @@ _RULE_MODULES = (
     "axiom.services.gnn_service",
     "axiom.services.scope_scan",
     "axiom.services.type_flow",
+    "axiom.services.value_flow",
+    "axiom.services.flow_models",
     "axiom.services.resolve_cache",
     "axiom.services.taint",
     "axiom.services.sink_models",

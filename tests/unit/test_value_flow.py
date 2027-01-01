@@ -1,0 +1,280 @@
+# Function values followed from where they are made to where they are called.
+"""Tests for the value-flow analysis and its library summaries."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from axiom.cli import load_project
+from axiom.services.flow_models import CALLS, IDENTITY, PARTIAL
+from axiom.services.value_flow import CAP
+
+DEFS = "def f(x=None):\n    pass\n\n\ndef g(x=None):\n    pass\n\n\n"
+
+
+def calls(root: Path, files: dict[str, str]) -> set[tuple[str, str]]:
+    """(caller, callee) qualified names of every certain-enough CALLS edge."""
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    functions, graph = load_project(root)
+    name = {fn.id: fn.qualified_name for fn in functions}
+    return {
+        (name[e.source], name[e.target])
+        for e in graph.call_edges(include_guessed=False, refs=False)
+    }
+
+
+def one(root: Path, body: str) -> set[tuple[str, str]]:
+    return calls(root, {"a.py": DEFS + body})
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def apply(h):\n    h()\n\n\ndef go():\n    apply(f)\n",
+        "def apply(*, cb):\n    cb()\n\n\ndef go():\n    apply(cb=f)\n",
+        "def apply(h=f):\n    h()\n",
+        "def make():\n    return f\n\n\ndef apply():\n    make()()\n",
+        "def apply():\n    h = f\n    k = h\n    k()\n",
+        "def apply():\n    table = {'a': f}\n    table['a']()\n",
+        "def apply():\n    d = {}\n    d['a'] = f\n    d['a']()\n",
+        "def apply():\n    todo = []\n    todo.append(f)\n    for h in todo:\n        h()\n",
+        "def apply():\n    d = {'a': f}\n    d.get('a')()\n",
+        "def wrap(*args, **kwargs):\n    inner(*args, **kwargs)\n\n\n"
+        "def inner(h):\n    h()\n\n\ndef go():\n    wrap(f)\n",
+        "import functools\n\n\ndef apply():\n    h = functools.partial(f, 1)\n    h()\n",
+        "class S:\n    def __init__(self, cb):\n        self.cb = cb\n\n"
+        "    def apply(self):\n        self.cb()\n\n\ndef go():\n    S(f)\n",
+        "class S:\n    def apply(self):\n        self.cb()\n\n\n" "def go(s: S):\n    s.cb = f\n",
+        "REG = None\n\n\ndef add():\n    global REG\n    REG = f\n\n\ndef apply():\n    REG()\n",
+    ],
+)
+def test_a_function_value_reaches_the_call_that_runs_it(tmp_path: Path, body: str) -> None:
+    assert {callee for _, callee in one(tmp_path, body)} & {"f"}
+    assert "g" not in {callee for _, callee in one(tmp_path, body)}
+
+
+def test_the_wrapper_of_a_decorator_calls_what_it_decorates(tmp_path: Path) -> None:
+    found = one(
+        tmp_path,
+        "def deco(func):\n    def wrapper():\n        return func()\n\n    return wrapper\n\n\n"
+        "@deco\ndef target():\n    pass\n",
+    )
+    assert ("deco.wrapper", "target") in found
+
+
+def test_a_callable_instance_runs_its_call(tmp_path: Path) -> None:
+    found = one(
+        tmp_path,
+        "class C:\n    def __call__(self):\n        return 1\n\n\n"
+        "def apply(h):\n    h()\n\n\ndef go():\n    apply(C())\n",
+    )
+    assert ("apply", "C.__call__") in found
+
+
+def test_a_self_call_may_run_an_override(tmp_path: Path) -> None:
+    found = one(
+        tmp_path,
+        "class A:\n    def m(self):\n        return 1\n\n    def go(self):\n        self.m()\n\n\n"
+        "class B(A):\n    def m(self):\n        return 2\n",
+    )
+    assert {("A.go", "A.m"), ("A.go", "B.m")} <= found
+
+
+@pytest.mark.parametrize(
+    "bind",
+    ["x = A() if c else B()", "x = c or B()\n    x = A()", "x = A()\n    x = B()", "x = make(c)"],
+)
+def test_a_receiver_of_several_classes_links_each(tmp_path: Path, bind: str) -> None:
+    src = (
+        "class A:\n    def m(self):\n        pass\n\n\nclass B:\n    def m(self):\n        pass\n\n\n"
+        "def make(c):\n    if c:\n        return A()\n    return B()\n\n\n"
+        f"def go(c: A):\n    {bind}\n    x.m()\n"
+    )
+    assert {("go", "A.m"), ("go", "B.m")} <= calls(tmp_path, {"a.py": src})
+
+
+def test_past_the_cap_a_site_says_nothing(tmp_path: Path) -> None:
+    many = "".join(f"def h{k}():\n    pass\n\n\n" for k in range(CAP + 1))
+    uses = "".join(f"    apply(h{k})\n" for k in range(CAP + 1))
+    found = one(tmp_path, f"{many}def apply(h):\n    h()\n\n\ndef go():\n{uses}")
+    assert not {c for s, c in found if s == "apply"}
+
+
+HOF = {  # summary key -> (import, statement that hands `f` to it)
+    "threading.Thread": ("import threading", "threading.Thread(target=f)"),
+    "multiprocessing.Process": ("import multiprocessing", "multiprocessing.Process(target=f)"),
+    "threading.Timer": ("import threading", "threading.Timer(1, f)"),
+    ".submit": ("", "pool.submit(f, 1)"),
+    ".map": ("", "pool.map(f, [1])"),
+    "map": ("", "map(f, [1])"),
+    "filter": ("", "filter(f, [1])"),
+    "sorted": ("", "sorted([1], key=f)"),
+    "min": ("", "min([1], key=f)"),
+    "max": ("", "max([1], key=f)"),
+    ".sort": ("", "[1].sort(key=f)"),
+    "functools.reduce": ("from functools import reduce", "reduce(f, [1])"),
+    "atexit.register": ("import atexit", "atexit.register(f)"),
+    "signal.signal": ("import signal", "signal.signal(2, f)"),
+    ".call_soon": ("", "loop.call_soon(f)"),
+    ".call_soon_threadsafe": ("", "loop.call_soon_threadsafe(f)"),
+    ".call_later": ("", "loop.call_later(1, f)"),
+    ".call_at": ("", "loop.call_at(1, f)"),
+    ".run_in_executor": ("", "loop.run_in_executor(None, f)"),
+    ".add_done_callback": ("", "task.add_done_callback(f)"),
+    "asyncio.to_thread": ("import asyncio", "asyncio.to_thread(f)"),
+    "fastapi.Depends": ("from fastapi import Depends", "Depends(f)"),
+    "django.urls.path": ("from django.urls import path", "path('a', f)"),
+    "django.urls.re_path": ("from django.urls import re_path", "re_path('a', f)"),
+}
+
+
+def test_every_summary_has_a_case() -> None:
+    assert set(HOF) == set(CALLS)
+
+
+@pytest.mark.parametrize("key", sorted(HOF))
+def test_a_library_summary_runs_what_it_is_handed(tmp_path: Path, key: str) -> None:
+    imports, statement = HOF[key]
+    found = one(tmp_path, f"{imports}\n\n\ndef go(pool, loop, task):\n    {statement}\n")
+    assert ("go", "f") in found and ("go", "g") not in found
+
+
+def test_a_project_function_is_not_taken_for_the_library_one(tmp_path: Path) -> None:
+    found = one(tmp_path, "def submit(x):\n    pass\n\n\ndef go():\n    map = submit\n    map(f)\n")
+    assert ("go", "f") not in found
+
+
+WRAPPERS = sorted(IDENTITY - {"typing.cast"} | PARTIAL)
+
+
+@pytest.mark.parametrize("key", WRAPPERS)
+def test_a_wrapping_helper_keeps_the_function(tmp_path: Path, key: str) -> None:
+    module, _, name = key.rpartition(".")
+    imports = f"from {module} import {name}" if module else ""
+    found = one(tmp_path, f"{imports}\n\n\ndef go():\n    h = {name}(f)\n    h()\n")
+    assert ("go", "f") in found
+
+
+def test_a_cached_run_solves_like_a_cold_one_through_edits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Seeded edits of where values are made, passed and called."""
+    import random
+
+    from axiom.core.config import get_settings
+
+    monkeypatch.setenv("AXIOM_CACHE_DIR", str(tmp_path / "cache"))
+    get_settings.cache_clear()
+    root = tmp_path / "p"
+    root.mkdir()
+
+    def edges(cached: bool) -> set[tuple[str, str, str, str]]:
+        functions, graph = load_project(root, use_cache=cached)
+        name = {fn.id: fn.qualified_name for fn in functions}
+        return {(name[e.source], name[e.target], e.type, e.confidence) for e in graph.edges}
+
+    rng = random.Random(7)
+    leaves = ["f", "g", "k"]
+    for _ in range(40):
+        made, passed, extra = rng.choice(leaves), rng.choice(leaves), rng.choice(leaves)
+        defined = [n for n in leaves if n != rng.choice(leaves) or rng.random() < 0.7]
+        files = {
+            "defs.py": "".join(f"def {n}():\n    pass\n\n\n" for n in defined),
+            "make.py": f"from defs import *\n\n\ndef make():\n    return {made}\n",
+            "use.py": "from defs import *\nfrom make import make\n\n\n"
+            "def apply(h):\n    h()\n    make()()\n\n\n"
+            f"def go():\n    apply({passed})\n"
+            + (f"    apply({extra})\n" if rng.random() < 0.5 else "")
+            + ("\n\ndef other():\n    pass\n" if rng.random() < 0.3 else ""),
+        }
+        for name, text in files.items():
+            if rng.random() < 0.6 or not (root / name).exists():
+                (root / name).write_text(text)
+        assert edges(True) == edges(False)
+        assert edges(True) == edges(False)  # and replayed unchanged
+    get_settings.cache_clear()
+
+
+def test_decorating_is_a_call_of_the_enclosing_function_not_of_the_decorated(
+    tmp_path: Path,
+) -> None:
+    found = one(
+        tmp_path,
+        "class App:\n    def hook(self, func):\n        return func\n\n\n"
+        "def build(app: App):\n    @app.hook\n    def handler():\n        pass\n\n    return handler\n",
+    )
+    assert ("build", "App.hook") in found
+    assert ("build.handler", "App.hook") not in found
+
+
+def test_a_decorator_factory_does_not_make_the_caller_run_what_it_builds(tmp_path: Path) -> None:
+    found = one(
+        tmp_path,
+        "class Command:\n    def __call__(self):\n        return 1\n\n\n"
+        "def command():\n    def deco(func) -> Command:\n        return Command()\n\n    return deco\n\n\n"
+        "def build():\n    @command()\n    def cli():\n        pass\n\n    return cli\n",
+    )
+    assert ("build", "Command.__call__") not in found
+
+
+def test_a_function_that_returns_its_argument_gives_each_caller_its_own(tmp_path: Path) -> None:
+    found = one(
+        tmp_path,
+        "def same(h):\n    return h\n\n\ndef first():\n    same(f)()\n\n\n"
+        "def second():\n    same(g)()\n",
+    )
+    assert ("first", "f") in found and ("second", "g") in found
+    assert ("first", "g") not in found and ("second", "f") not in found
+
+
+def test_a_property_value_is_not_the_property(tmp_path: Path) -> None:
+    found = one(
+        tmp_path,
+        "class C:\n    @property\n    def kind(self):\n        return 1\n\n"
+        "    @kind.setter\n    def kind(self, value):\n        pass\n\n"
+        "    def go(self):\n        self.kind()\n",
+    )
+    assert ("C.go", "C.kind") not in found
+
+
+def test_a_method_is_not_the_function_nested_in_it_under_the_same_name(tmp_path: Path) -> None:
+    found = one(
+        tmp_path,
+        "class C:\n    def wrap(self, h):\n        def wrap():\n            return h()\n\n"
+        "        return wrap\n\n\ndef apply(h):\n    h(1)\n\n\ndef go(c: C):\n    apply(c.wrap)\n",
+    )
+    assert ("apply", "C.wrap") in found and ("apply", "C.wrap.wrap") not in found
+
+
+def test_a_class_attribute_holds_what_the_class_body_names(tmp_path: Path) -> None:
+    found = one(
+        tmp_path,
+        "class Store:\n    def __init__(self):\n        self.data = 1\n\n\n"
+        "class App:\n    store_class = Store\n\n    def go(self):\n        self.store_class()\n",
+    )
+    assert ("App.go", "Store.__init__") in found
+
+
+def test_cls_may_build_a_subclass(tmp_path: Path) -> None:
+    found = one(
+        tmp_path,
+        "class A:\n    def __init__(self):\n        self.a = 1\n\n    @classmethod\n"
+        "    def make(cls):\n        return cls()\n\n\n"
+        "class B(A):\n    def __init__(self):\n        self.b = 1\n",
+    )
+    assert {("A.make", "A.__init__"), ("A.make", "B.__init__")} <= found
+
+
+def test_an_unbound_cls_is_not_the_class(tmp_path: Path) -> None:
+    found = one(tmp_path, "class A:\n    def go(self):\n        return cls()\n")
+    assert not {c for s, c in found if s == "A.go"}
+
+
+def test_the_dashboard_sees_the_flow_tier(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text(DEFS + "def apply(h):\n    h()\n\n\ndef go():\n    apply(f)\n")
+    _, graph = load_project(tmp_path)
+    assert "flow" in {e["confidence"] for e in graph.to_dict()["edges"]}

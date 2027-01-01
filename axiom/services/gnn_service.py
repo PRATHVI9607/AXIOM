@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 
 from axiom.core.config import get_settings
-from axiom.services.ast_service import ParsedFunction, c3_merge
+from axiom.services.ast_service import ParsedFunction, c3_merge, is_stub
 from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
 from axiom.services.module_paths import (
     ModuleIndex,
@@ -50,6 +50,7 @@ from axiom.services.taint import (
     wrapper_sinks,
 )
 from axiom.services.type_flow import TypeFlow
+from axiom.services.value_flow import Extractor, Facts, inert, solve
 
 logger = logging.getLogger(__name__)
 
@@ -685,8 +686,9 @@ CALLS = "CALLS"
 REF = "REF"
 # How an edge was resolved: same file/class or a known receiver type; through an import; or a
 # guess (unique method name on an unknown receiver, several candidates).
-EXACT, IMPORT, GUESS = "exact", "import", "guess"
-_CONFIDENCE_RANK = {GUESS: 0, IMPORT: 1, EXACT: 2}
+# `flow`: a function value was followed from where it is made to this call site
+EXACT, IMPORT, FLOW, GUESS = "exact", "import", "flow", "guess"
+_CONFIDENCE_RANK = {GUESS: 0, FLOW: 1, IMPORT: 2, EXACT: 3}
 # Relation types beyond calls; the call-graph analyses ignore them (see IntentGraph.call_edges).
 TOUCHES_SAME_FILE = "TOUCHES_SAME_FILE"
 SHARES_SYSCALL_PATTERN = "SHARES_SYSCALL_PATTERN"
@@ -905,28 +907,6 @@ _Cands = tuple[list[int], str]  # candidate callee indexes and how they were fou
 _Ancestor = tuple[str, str, str]  # (file, class, confidence)
 
 
-# A `def` whose first statement, after comments and a docstring, does nothing. Anchored at the
-# signature: `except: pass` further down is not an abstract body. (A regex: parsing each
-# candidate with `ast` cost 2% of a whole run.)
-_STUB_RE = re.compile(
-    r"\A(?:[ \t]*(?:@(?:[^\n(]|\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\))*+|#[^\n]*+)?\n)*+"
-    r"[ \t]*(?:async[ \t]+)?def\s+\w+\s*(?:\[[^\]]*+\])?"
-    r"\((?:[^()]++|\((?:[^()]++|\([^()]*+\))*+\))*+\)(?:\s*->[^:]*+)?:"
-    r"(?:\s|#[^\n]*+)*+"
-    r"(?:[rRuU]?(?:\"\"\"(?:[^\"]|\"(?!\"\"))*+\"\"\"|'''(?:[^']|'(?!''))*+'''|\"[^\"\n]*+\"|'[^'\n]*+')"
-    r"(?:\s|;|#[^\n]*+)*+)?+"
-    r"(?:pass\b|\.\.\.|raise\s+NotImplementedError\b)",
-)
-
-
-def _is_stub(f: ParsedFunction) -> bool:
-    """`f` is abstract: decorated so, or its first statement after the docstring is `pass`,
-    `...` or `raise NotImplementedError`."""
-    if any("abstractmethod" in d for d in f.decorators):
-        return True
-    return bool(_STUB_RE.search(f.source_text))
-
-
 class _Resolver:
     """Resolves call and function references to (caller, callee) edges. Never crosses languages."""
 
@@ -987,6 +967,7 @@ class _Resolver:
         self.log: list[list[Any]] | None = None  # link calls of the function being resolved
         self._subclasses: dict[tuple[str, str], list[tuple[str, str]]] = {}
         self.module_vars = {f.file_path: f.module_vars for f in functions}
+        self.value_refs = {f.file_path: f.value_refs for f in functions}
         for f in functions:  # classes without methods still take part in every MRO
             lang = _link_lang(f.language)
             for cls, bases in f.bare_classes.items():
@@ -1026,6 +1007,7 @@ class _Resolver:
         self.classes = TrackedSet(self.classes, self, names)
         self.imports = Tracked(self.imports, self, files)
         self.module_vars = Tracked(self.module_vars, self, files)
+        self.value_refs = Tracked(self.value_refs, self, files)
         find, parts = self.modules.files, re.compile(r"[./:\\]+")
         modules: dict[str, list[str]] = {}
 
@@ -1437,7 +1419,7 @@ class _Resolver:
             f = self.functions[j]
             found: list[int] = []
             read = {f.id}
-            if f.language == "python" and f.class_name and _is_stub(f):
+            if f.language == "python" and f.class_name and is_stub(f):
                 lang = self.lang[j]
                 if self.tracking:  # a subclass that overrides it defines this name
                     self.note(f"?N {f.function_name}")
@@ -1447,7 +1429,7 @@ class _Resolver:
                 for path, cls in sorted(self._subclasses.get((f.file_path, f.class_name), [])):
                     methods = self.members(lang, cls, f.function_name, [path])
                     read |= {self.functions[k].id for k in methods}
-                    found += [k for k in methods if not _is_stub(self.functions[k])]
+                    found += [k for k in methods if not is_stub(self.functions[k])]
             self._overrides[j] = (found, read)
         if self.tracking:
             self.seen = previous
@@ -1472,15 +1454,21 @@ class _Resolver:
                 self.link(i, [k], IMPORT, kind=kind)
 
     def typed_link(
-        self, i: int, cands: list[int], kind: str, declared: bool = True, virtual: bool = True
+        self,
+        i: int,
+        cands: list[int],
+        kind: str,
+        declared: bool = True,
+        virtual: bool = True,
+        flow: bool = False,
     ) -> None:
         """An edge type propagation proved: the receiver's class is inferred, so never exact."""
         cands = self.visible(i, cands)
         self.reads.setdefault(f"L{self.functions[i].id}", set()).update(
             self.functions[j].id for j in cands
         )
-        linked = cands if declared else [j for j in cands if not _is_stub(self.functions[j])]
-        self.link(i, linked, IMPORT, kind=kind)
+        linked = cands if declared else [j for j in cands if not is_stub(self.functions[j])]
+        self.link(i, linked, FLOW if flow else IMPORT, kind=kind)
         if virtual:  # not for `Foo()`, which is exactly a Foo
             self.dispatch(i, cands, kind)
 
@@ -1598,17 +1586,60 @@ class _Resolver:
             run(i, 0, names)
         flow: TypeFlow | None = None  # after the name pass: it skips what that already settled
 
-        def types(i: int) -> None:
+        def typing() -> TypeFlow:
             nonlocal flow
             flow = flow or TypeFlow(self)
-            flow.run(i)
+            return flow
 
-        for i, f in enumerate(self.functions):
-            if f.language == "python" and f.source_text:
+        def types(i: int) -> None:
+            typing().run(i)
+
+        python = [i for i, f in enumerate(self.functions) if f.language == "python"]
+        for i in python:
+            if self.functions[i].source_text:
                 run(i, 1, types)
+        self.value_flow(python, cache, typing)
         if cache:
             cache.save(self.reads)
         return self.edges
+
+    def value_flow(
+        self, python: list[int], cache: ResolveCache | None, typing: Callable[[], TypeFlow]
+    ) -> None:
+        """Link the calls of function values. Each function's facts are cached like its links;
+        while none of them changes, neither does the solution, and it is replayed."""
+        extractor: Extractor | None = None
+
+        def extract(i: int) -> Facts:
+            nonlocal extractor
+            extractor = extractor or Extractor(typing())
+            if cache:
+                self.seen = self.reads.setdefault(f"L{self.functions[i].id}", set())
+            return extractor.facts(i) if self.functions[i].source_text else []
+
+        order = [self.functions[i].id for i in python]
+        if cache is None:
+            facts = {self.functions[i].id: extract(i) for i in python}
+        elif (changed := cache.flow_facts(self.functions, python, extract, inert)) is not None:
+            facts = changed
+        else:  # nothing a value moves through changed
+            ids = {f.id: i for i, f in enumerate(self.functions)}
+            for i in python:
+                kept = cache.flow_links.get(self.functions[i].id, [])
+                for cands, conf, kind, weight in kept:
+                    self.link(i, [ids[c] for c in cands], conf, kind=kind, weight=weight)
+                cache.put(self.functions[i], 2, kept)
+            return
+        found = solve(facts, order)
+        ids = {f.id: i for i, f in enumerate(self.functions)}
+        for i in python:
+            targets = found.get(self.functions[i].id, [])
+            self.log = [] if cache else None
+            for t in targets:
+                self.link(i, [ids[t]], FLOW)
+            if cache:
+                cache.put(self.functions[i], 2, self.log or [])
+            self.log = None
 
 
 class GNNEngine:

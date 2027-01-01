@@ -121,7 +121,9 @@ def test_functions_passed_by_reference_get_ref_edges(tmp_path):
             "        return {'k': fb}\n"
         },
     )
-    assert pairs(g) == {("run", t, "REF") for t in ("from_dict", "parse", "fa", "fb", "fc")}
+    # what a library is known to run is a call of the function that hands it over
+    run = {("run", t, "CALLS") for t in ("from_dict", "parse", "fa", "fc")}
+    assert pairs(g) == run | {("run", "fb", "REF")}
     assert [r["function_name"] for r in get_predictor().predict_blast_radius(g, _id(g, "fa"))] == [
         "run"
     ]
@@ -341,12 +343,11 @@ FOOBAR = (
 @pytest.mark.parametrize(
     "body",
     [
-        "def go():\n    x = Foo()\n    x = Bar()\n    x.run()\n",
         "class C:\n    def go(self, x):\n        self.x = Foo()\n        x.run()\n",
         "def go(x):\n    mk(x=Foo())\n    x.run()\n",
         "def go(x: Foo):\n    x = load()\n    x.run()\n",
     ],
-    ids=["reassigned", "attribute", "keyword", "annotated-then-reassigned"],
+    ids=["attribute", "keyword", "annotated-then-reassigned"],
 )
 def test_no_receiver_type_from_unrelated_or_conflicting_bindings(tmp_path, body):
     g = build(tmp_path, {"a.py": FOOBAR + body})

@@ -26,7 +26,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 from eval_corpus import checkout  # noqa: E402
 
 from axiom.cli import load_project  # noqa: E402
-from axiom.services.gnn_service import CALLS, REF  # noqa: E402
+from axiom.services.gnn_service import CALLS, FLOW, REF  # noqa: E402
 
 # parso drops cache entries older than 10 minutes once it holds 600 files; jedi still reads them
 # and raises, which silently shrank the truth set on large repos. One batch run: keep them all.
@@ -177,7 +177,8 @@ def measure(root: Path, trace: Path | None = None) -> tuple[dict[str, dict[str, 
     for row in ROWS:
         keep = {"default": DEFAULT, "all": (*DEFAULT, "may", "guess")}.get(row, (row,))
         if row == "ref":
-            found = {k for k, e in edges.items() if e.type == REF}
+            # registry and fixture references are `flow`: dependencies no name spells
+            found = {k for k, e in edges.items() if e.type == REF and e.confidence != FLOW}
             truth = refs - calls  # a pair that also calls is one CALLS edge
         else:
             found = {k for k, e in edges.items() if e.type == CALLS and e.confidence in keep}

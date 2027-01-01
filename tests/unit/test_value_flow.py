@@ -278,3 +278,14 @@ def test_the_dashboard_sees_the_flow_tier(tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text(DEFS + "def apply(h):\n    h()\n\n\ndef go():\n    apply(f)\n")
     _, graph = load_project(tmp_path)
     assert "flow" in {e["confidence"] for e in graph.to_dict()["edges"]}
+
+
+def test_wraps_returns_a_decorator_not_what_it_copies_from(tmp_path: Path) -> None:
+    found = one(
+        tmp_path,
+        "import functools\n\n\ndef outer(func):\n    @functools.wraps(func)\n"
+        "    def wrapper():\n        return func()\n\n    return wrapper\n\n\n"
+        "def go():\n    outer(f)\n",
+    )
+    assert ("outer.wrapper", "f") in found
+    assert ("outer", "f") not in found

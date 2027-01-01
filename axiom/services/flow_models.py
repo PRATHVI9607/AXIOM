@@ -47,7 +47,7 @@ PARTIAL = frozenset({"functools.partial", "functools.partialmethod"})
 # These hand back their first argument (a decorator registry keeps the name it decorates).
 IDENTITY = frozenset(
     {
-        "property", "classmethod", "staticmethod", "functools.wraps", "functools.lru_cache",
+        "property", "classmethod", "staticmethod", "functools.lru_cache",
         "functools.cache", "functools.cached_property", "contextlib.contextmanager",
         "contextlib.asynccontextmanager", "typing.cast",
     }

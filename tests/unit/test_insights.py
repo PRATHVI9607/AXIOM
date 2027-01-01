@@ -7,6 +7,8 @@ from collections import defaultdict
 from pathlib import Path
 
 from axiom.cli import is_test_path
+from axiom.facts.build import build_store
+from axiom.facts.model import Fact
 from axiom.services import insights as ins
 from axiom.services.ast_service import ParsedFunction, collect_source_files, get_parser
 from axiom.services.gnn_service import GraphEdge, GraphNode, IntentGraph, get_gnn
@@ -621,10 +623,11 @@ def test_produces_never_keeps_code_alive_but_a_live_reader_demotes(tmp_path):
     g, fns = build(tmp_path)
     ids = {f.function_name: f.id for f in fns}
     assert conf_of(ins.dead_code(g, fns, root=str(tmp_path)), "_set_total") == "high"
-    g.edges += [
-        GraphEdge(ids["main"], "field:total", "CONSUMES"),
-        GraphEdge(ids["_set_total"], "field:total", "PRODUCES"),
-    ]
-    (hit,) = ins.dead_code(g, fns, root=str(tmp_path))
+    store = build_store(fns, g)
+    store.add(
+        Fact(kind, ids[name], "field:total", "test", "1")
+        for kind, name in (("consumes", "main"), ("produces", "_set_total"))
+    )
+    (hit,) = ins.dead_code(g, fns, root=str(tmp_path), store=store)
     assert hit["confidence"] == "medium"
     assert hit["reason"] == "field:total is read by main; another writer may exist"

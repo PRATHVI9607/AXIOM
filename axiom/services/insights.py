@@ -21,14 +21,12 @@ from typing import Any
 import numpy as np
 
 from axiom.core.safe_open import ProjectDir, read_beneath
+from axiom.facts.build import build_store
+from axiom.facts.providers import ResolverProvider
+from axiom.facts.store import FactStore
 from axiom.services.ast_service import ParsedFunction, collect_source_files
 from axiom.services.gc_pause import gc_paused
-from axiom.services.gnn_service import (
-    CALLS,
-    GUESS,
-    REF,
-    IntentGraph,
-)
+from axiom.services.gnn_service import GUESS, IntentGraph
 from axiom.services.static_select import MayReach
 from axiom.services.static_select import tarjan as _tarjan
 
@@ -195,9 +193,10 @@ _DEF_NAME = re.compile(
 )
 _QUALIFIED = re.compile(r"\.([A-Za-z_]\w*)")
 _ENTRY_POINT = re.compile(r"[\w.]+:([A-Za-z_]\w*)")
-# Liveness runs over calls and values only (a new value-flow kind belongs here). PRODUCES and
-# CONSUMES (function -> artifact) never keep code alive: a function never called produces nothing.
-_LIVENESS = {CALLS, REF}
+# Liveness runs over calls and values only (a new value-flow fact kind belongs here). `produces`
+# and `consumes` (function -> artifact) never keep code alive: a function never called produces
+# nothing.
+_LIVENESS = ("calls", "refs")
 _RUNTIME_COUNTS = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
 
 
@@ -314,6 +313,7 @@ def dead_code(
     functions: list[ParsedFunction],
     *,
     root: str | None = None,
+    store: FactStore | None = None,
     _files: _Files | None = None,
 ) -> list[dict[str, Any]]:
     """Functions no entry root reaches through the call graph, banded by evidence.
@@ -373,10 +373,12 @@ def dead_code(
         return seen, external
 
     # (source, target, kind, guessed): guessed ones too, as dead means nothing at all may reach it
+    if store is None:
+        store = build_store(functions, graph, (ResolverProvider(),))
     relations = [
-        (e.source, e.target, e.type, e.confidence == GUESS)
-        for e in graph.edges
-        if e.type in _LIVENESS
+        (f.subject, f.object, kind, f.confidence == GUESS)
+        for kind in _LIVENESS
+        for f in store.by_kind(kind)
     ]
     method_ids: dict[tuple[str, str], list[str]] = defaultdict(list)
     for fn in functions:
@@ -448,11 +450,11 @@ def dead_code(
             kept_by[target].add(kind)
 
     # a live reader of what a function writes hints at a caller we cannot see
-    readers = {e.target: e.source for e in graph.edges if e.type == "CONSUMES" and e.source in live}
+    readers = {f.object: f.subject for f in store.by_kind("consumes") if f.subject in live}
     feeds = {
-        e.source: (e.target, readers[e.target])
-        for e in graph.edges
-        if e.type == "PRODUCES" and e.target in readers
+        f.subject: (f.object, readers[f.object])
+        for f in store.by_kind("produces")
+        if f.object in readers
     }
 
     out_rows: list[dict[str, Any]] = []

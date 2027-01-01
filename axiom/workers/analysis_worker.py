@@ -37,7 +37,7 @@ from axiom.cli import is_test_path
 from axiom.core import database
 from axiom.core.safe_open import ProjectDir, read_beneath
 from axiom.core.websocket import manager
-from axiom.services import graph_store, insight_cache
+from axiom.services import graph_store, insight_cache, recorded_calls
 from axiom.services.ast_service import (
     MAX_FILE_BYTES,
     ParsedFunction,
@@ -837,6 +837,7 @@ class AnalysisWorker:
         loop = asyncio.get_running_loop()
         edited = {f.id for f in functions if f.file_path == path}
         edited -= {f.id for f in functions if bodies.get(f.id) == f.content_hash}
+        await loop.run_in_executor(None, recorded_calls.attach, graph, functions, root)
         report = functools.partial(self._diagnostics, before, graph, path, edited)
         out = await loop.run_in_executor(None, report)
         out["failed"] = bool(failed)
@@ -874,16 +875,23 @@ class AnalysisWorker:
         return {"functions": functions, "risk_changes": moved}
 
     async def analyze_function(
-        self, project_id: str, function_id: str, include_guessed: bool = False
+        self,
+        project_id: str,
+        function_id: str,
+        include_guessed: bool = False,
+        root: str | None = None,
     ) -> dict[str, Any]:
         """Blast radius for one function; KeyError if no graph or unknown function."""
         start = time.perf_counter()
-        graph = await self.ensure_graph(project_id)
-        if graph is None:
+        snapshot = await self.ensure_snapshot(project_id)
+        if snapshot is None:
             raise KeyError(f"no graph for project {project_id}")
+        graph, functions = snapshot
         if function_id not in graph.nodes:
             raise KeyError(function_id)
         loop = asyncio.get_running_loop()
+        if root:
+            await loop.run_in_executor(None, recorded_calls.attach, graph, functions, root)
         predict = functools.partial(
             self.predictor.predict_blast_radius, include_guessed=include_guessed
         )

@@ -796,6 +796,8 @@ class IntentGraph:
 
     # results computed from this graph (`insight_cache.GraphInsights`); freed with it
     insights: Any = field(default=None, init=False, repr=False, compare=False)
+    # calls seen while the tests ran (`recorded_calls.Observed`), if the project has a recording
+    observed: Any = field(default=None, init=False, repr=False, compare=False)
 
     def touch(self) -> None:
         """Invalidate cached indexes/predictions after in-place mutation."""

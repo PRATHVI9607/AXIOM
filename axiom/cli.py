@@ -1190,6 +1190,7 @@ def run_check(
 
     `parsed`, if given, is filled with `functions`, `graph` and `scope` so callers can reuse them.
     """
+    from axiom.services import recorded_calls
     from axiom.services.ast_service import collect_source_files, looks_vendored
     from axiom.services.gc_pause import gc_paused
     from axiom.services.gnn_service import get_gnn
@@ -1254,6 +1255,7 @@ def run_check(
             is_test=lambda p: test_of.get(p, False),
             cache_dir=_cache_dir(root) if use_cache else None,
         )
+    recorded_calls.attach(graph, functions, str(root))
     if parsed is not None:
         parsed.update(functions=functions, graph=graph, scope=scope, top=rel_base)
     predictor = get_predictor()
@@ -2268,6 +2270,40 @@ def _read_coverage(root: Path, given: str | None) -> Any:
         return str(exc)
 
 
+def cmd_record(args: argparse.Namespace) -> int:
+    """Run the project's tests and keep which functions called which. Exit 2 on errors."""
+    from axiom.services import recorded_calls as rec
+
+    root = _insight_root(args.path)
+    if root is None:
+        return EXIT_ERROR
+    try:
+        if not args.test_command:
+            raise RuntimeError("give the test command: axiom record -- pytest")
+        before = {f.id: f.content_hash for f in load_project(root)[0]}
+        raws = rec.run(root, args.test_command)
+        functions, _ = load_project(root)
+        if before != {f.id: f.content_hash for f in functions}:
+            raise RuntimeError("the code changed while the tests ran: run them again")
+        text = rec.merge(raws, functions, str(root))
+        if len(text.encode()) > rec.MAX_BYTES:
+            raise RuntimeError("the recording is too large: record a part of the tests")
+        out = root / rec.NAME
+        if out.parent.is_symlink():
+            raise RuntimeError(f"{out.parent} is a link: not writing through it")
+        out.parent.mkdir(exist_ok=True)
+        fd, temporary = tempfile.mkstemp(dir=out.parent, prefix="calls-")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(temporary, out)  # never half a recording, never through a link
+    except (RuntimeError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    seen = sum(bool(raw) for raw in rec.match(text.encode(), functions, str(root)).tests.values())
+    print(f"recorded: {out} ({seen} of {len(functions)} functions ran)")
+    return EXIT_OK
+
+
 def cmd_impact(args: argparse.Namespace) -> int:
     """Tests that exercise code changed vs --base. Exit 2 on git or scan errors, else 0."""
     from axiom.services import coverage_select
@@ -2487,12 +2523,18 @@ def main(argv: list[str] | None = None) -> int:
     _add_scan_flags(p_imp)
     p_imp.set_defaults(func=cmd_impact)
 
+    p_rec = sub.add_parser(
+        "record", help="Run the tests given after `--`; the blast radius then uses the calls seen"
+    )
+    p_rec.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
+    p_rec.set_defaults(func=cmd_record)
+
     p_ver = sub.add_parser("version", help="Print version")
     p_ver.set_defaults(func=lambda _a: (print(f"AXIOM {__version__}"), 0)[1])
 
     argv = list(sys.argv[1:] if argv is None else argv)
     command: list[str] = []
-    if argv[:1] == ["impact"] and "--" in argv:  # the test command of --record-coverage
+    if argv[:1] in (["impact"], ["record"]) and "--" in argv:  # the test command
         at = argv.index("--")
         argv, command = argv[:at], argv[at + 1 :]
     args = parser.parse_args(argv)

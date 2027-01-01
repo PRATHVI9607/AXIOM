@@ -5,9 +5,13 @@ from __future__ import annotations
 import heapq
 import threading
 from collections import OrderedDict
-from typing import Any
+from itertools import chain
+from typing import TYPE_CHECKING, Any
 
-from axiom.services.gnn_service import GraphNode, IntentGraph
+from axiom.services.gnn_service import GraphNode, IntentGraph, _Index
+
+if TYPE_CHECKING:
+    from axiom.services.recorded_calls import Observed
 
 MIN_IMPACT = 0.001  # a caller less likely to fail than this is not listed
 DECAY = 0.85
@@ -79,7 +83,9 @@ class FailurePredictor:
         self, graph: IntentGraph, start: int, min_impact: float, include_guessed: bool
     ) -> dict[int, tuple[float, int, int]]:
         """Best-impact (impact, hops, parent) for every node reaching `start`; start excluded."""
-        key = (*graph.version_key, start, min_impact, include_guessed)
+        observed = graph.observed
+        seen = observed.digest if observed else ""
+        key = (*graph.version_key, seen, start, min_impact, include_guessed)
         with self._lock:
             hit = self._cache.get(key)
             if hit is not None:
@@ -87,6 +93,7 @@ class FailurePredictor:
                 return hit
         idx = graph.index(include_guessed)
         in_ptr, in_idx, in_w = idx.in_ptr, idx.in_idx, idx.in_w
+        extra, ruled_out = self._evidence(idx, start, observed) if observed else ({}, set())
         best: dict[int, tuple[float, int, int]] = {start: (1.0, 0, -1)}
         done: set[int] = set()
         heap: list[tuple[float, int]] = [(-1.0, start)]
@@ -97,11 +104,10 @@ class FailurePredictor:
             done.add(v)
             imp_v, hops_v, _ = best[v]
             decayed = imp_v * DECAY
-            for k in range(in_ptr[v], in_ptr[v + 1]):  # in_idx[k] calls v
-                u = in_idx[k]
-                w = in_w[k]
+            span = range(in_ptr[v], in_ptr[v + 1])  # in_idx[k] calls v
+            for u, w in chain(((in_idx[k], in_w[k]) for k in span), extra.get(v, ())):
                 cand = decayed * (w if w < 1.0 else 1.0)
-                if cand < min_impact or u in done:
+                if cand < min_impact or u in done or u in ruled_out:
                     continue
                 cur = best.get(u)
                 if cur is None or cand > cur[0]:
@@ -113,6 +119,37 @@ class FailurePredictor:
             while len(self._cache) > _CACHE_SIZE:
                 self._cache.popitem(last=False)
         return best
+
+    @staticmethod
+    def _evidence(
+        idx: _Index, start: int, observed: Observed
+    ) -> tuple[dict[int, list[tuple[int, float]]], set[int]]:
+        """What the recorded tests say about the callers of `start`.
+
+        Returns the calls seen on a stack that led to it, and the callers they rule out. A caller
+        that can reach it through code edited since the recording is not ruled out.
+        """
+        ids, pos, target = idx.ids, idx.pos, idx.ids[start]
+        above = {i for i in observed.above.get(target, ()) if i in pos}
+        extra = {
+            pos[i]: [(pos[c], 1.0) for c in sorted(observed.callers.get(i, set()) & above)]
+            for i in above | {target}
+        }
+
+        def reach(todo: list[int]) -> set[int]:
+            found = set(todo)
+            while todo:
+                v = todo.pop()
+                near = list(idx.in_idx[idx.in_ptr[v] : idx.in_ptr[v + 1]])
+                for u in near + [c for c, _ in extra.get(v, ())]:
+                    if u not in found:
+                        found.add(u)
+                        todo.append(u)
+            return found
+
+        callers = reach([start]) - {start}
+        edited = reach([u for u in callers if ids[u] not in observed.current])
+        return extra, {u for u in callers - edited if observed.rules_out(ids[u], target)}
 
     @staticmethod
     def _chain(reach: dict[int, tuple[float, int, int]], p: int, start: int) -> list[int]:

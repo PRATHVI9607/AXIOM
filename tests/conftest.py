@@ -226,7 +226,11 @@ class FakeWorker:
         return self.graphs.get(project_id, SimpleNamespace(nodes={})), [object()] * len(paths)
 
     async def analyze_function(
-        self, project_id: str, function_id: str, include_guessed: bool = False
+        self,
+        project_id: str,
+        function_id: str,
+        include_guessed: bool = False,
+        root: str | None = None,
     ) -> dict[str, Any]:
         graph = self.graphs.get(project_id)
         if graph is None or function_id not in graph.nodes:

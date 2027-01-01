@@ -99,6 +99,8 @@ axiom = [
     "migrations/*.mako",
     "migrations/versions/*.py",
     "ebpf/*.c",
+    # a pytest plugin that runs in the analysed project, never imported by axiom
+    "recorder/*.py",
 ]
 
 [tool.black]

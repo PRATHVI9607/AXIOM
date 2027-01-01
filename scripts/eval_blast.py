@@ -2,6 +2,8 @@
 
 Protocol: eval/blast/PROTOCOL.md. Usage:
   python scripts/eval_blast.py REPO_DIR --python VENV_PYTHON --tests DIR [--name N] [--out F]
+With --recorded, half of the test files are recorded as `axiom record` does, and the faults are
+injected only under the other half.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from axiom.cli import is_test_path
+from axiom.services import recorded_calls
 from axiom.services.ast_service import ParsedFunction, collect_source_files, get_parser
 from axiom.services.gnn_service import get_gnn
 from axiom.services.predict_service import get_predictor
@@ -86,6 +89,20 @@ class Names:
         return None
 
 
+def recorded_half(ran: dict[str, list[str]]) -> set[str]:
+    """Every second test file, in an order drawn with the seed."""
+    files = sorted({test.split("::")[0] for test in ran})
+    random.Random(SEED).shuffle(files)
+    return set(files[::2])
+
+
+def record(a: argparse.Namespace, files: set[str]) -> list[dict[str, Any]]:
+    """What `axiom record` sees while the tests in `files` run."""
+    cmd = [str(a.python), "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:randomly"]
+    cmd += ["--continue-on-collection-errors", *a.pytest_arg, *sorted(files)]
+    return recorded_calls.run(a.repo, cmd)
+
+
 def name_match(functions: list[ParsedFunction], target: ParsedFunction) -> set[str]:
     """Baseline, what a text search gives: callers by bare name, followed transitively."""
     callers: dict[str, list[ParsedFunction]] = defaultdict(list)
@@ -134,8 +151,12 @@ def evaluate(a: argparse.Namespace) -> dict[str, Any]:
         ran = saved["ran"] if saved else run_pytest(a, Path(tmp) / "record.json", [a.tests])
         if not ran:
             raise SystemExit("recording run failed")
+        half = recorded_half(ran) if a.recorded else set()
+        raws = (saved["calls"] if saved else record(a, half)) if half else []
         by_code: dict[str, list[str]] = defaultdict(list)
         for test, codes in ran.items():
+            if test.split("::")[0] in half:
+                continue
             for code in codes:
                 by_code[code].append(test)
         # a code object is a target if it is the function itself, not a lambda or class body in it
@@ -162,8 +183,17 @@ def evaluate(a: argparse.Namespace) -> dict[str, Any]:
             with ThreadPoolExecutor(JOBS) as threads:
                 faults = list(threads.map(fault, enumerate(targets)))
     if a.truth and not saved:
-        truth = {"ran": ran, "faults": dict(zip(targets, faults, strict=True))}
+        truth = {"ran": ran, "faults": dict(zip(targets, faults, strict=True)), "calls": raws}
         a.truth.write_text(json.dumps(truth), encoding="utf-8")
+    observed = None
+    if raws:
+        text = recorded_calls.merge(raws, functions, str(a.repo))
+        observed = recorded_calls.match(text.encode(), functions, str(a.repo))
+
+    def listed(fid: str) -> list[str]:
+        found = get_predictor().predict_blast_radius(graph, fid, top_k=10**6)
+        return [r["function_id"] for r in found if r["function_id"] in prod]
+
     rows = []
     for target, got in zip(targets, faults, strict=True):
         fid = starts[target]
@@ -172,9 +202,12 @@ def evaluate(a: argparse.Namespace) -> dict[str, Any]:
             continue
         broke = ({names(c) for c in got["broke"]} & prod) - {fid}
         ran_here = {names(c) for t in chosen[target] for c in ran[t]} & prod
-        found = get_predictor().predict_blast_radius(graph, fid, top_k=10**6)
-        ranked = [r["function_id"] for r in found if r["function_id"] in prod]
+        graph.observed = None
+        static = {"axiom_static": set(listed(fid))} if observed else {}
+        graph.observed = observed
+        ranked = listed(fid)
         said = {
+            **static,
             "axiom": set(ranked),
             "axiom_top10": set(ranked[:10]),
             "name_match": name_match(functions, by_id[fid]) & prod,
@@ -209,7 +242,9 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "skipped": len(rows) - len(ok),
         "broken_callers": sum(r["broke"] for r in ok),
     }
-    for m in ("axiom", "axiom_top10", "name_match"):
+    for m in ("axiom", "axiom_static", "axiom_top10", "name_match"):
+        if any(m not in r for r in ok):
+            continue
         out[m] = {
             "recall": interval([(r[m][0], r["broke"]) for r in ok]),
             "precision": interval([(r[m][0], r[m][1]) for r in ok]),
@@ -226,6 +261,7 @@ def main() -> int:
     ap.add_argument("--name", default="")
     ap.add_argument("--pytest-arg", action="append", default=[], help="e.g. -n0 (no xdist)")
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--recorded", action="store_true", help="measure with recorded calls")
     ap.add_argument("--truth", type=Path, help="recorded runs: reused if the file exists")
     a = ap.parse_args()
     a.name = a.name or a.repo.name

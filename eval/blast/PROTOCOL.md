@@ -43,3 +43,27 @@ goal is published as not reached.
 
 **Limits.** Python only. A wrong return value instead of an exception, and callers that no test
 executes, are not measured.
+
+## With recorded calls (since 3.4.0)
+
+Written and committed before the first run of this mode on the held-out repositories.
+
+**Question.** How much does `axiom record` (the calls seen while the project's tests run) help on
+failures that the recorded tests did not show?
+
+**No shared tests.** The recording and the truth must not come from the same tests, or the recording
+would contain the answer. The test files are put in an order drawn with seed 20270101. Every second
+file is recorded with the code behind `axiom record`; the targets are drawn from what the *other*
+files run, and the faults are injected only under those. A function that both halves run is still
+known from its use in the recorded half: that is what a recording is for.
+
+**Comparison.** The blast radius without the recording, on the same graph, targets and fault runs
+(`axiom_static`). These numbers are not comparable with the ones above, whose targets and tests are
+drawn from the whole suite.
+
+**Repositories, targets, measures, goal and limits** are as above. The rule that a caller is ruled out
+after three shared tests was chosen on the development repositories. Rows of the held-out runs may not
+be read.
+
+**Limits.** Python 3.12 or newer, pytest. Halves of one suite resemble each other more than a suite
+resembles production, so the gain for a project with few or narrow tests will be smaller.

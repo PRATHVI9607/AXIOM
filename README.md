@@ -80,6 +80,23 @@ Every section opens with what it is and what to do:
 
 `--format json|sarif` for tooling (SARIF results are level `note`). `axiom check --base REF` also prints report-only notes for dead code, cycles and duplicates in the changed files (gating covers changed lines only: functions or module statements); they never change the exit code. The same data is served at `/api/v1/insights/{project_id}` and shown on the dashboard's Insights page. Tests and example code are skipped unless you pass `--include-tests`.
 
+### Blast radius with recorded calls (Python)
+
+The source does not show every call: names built at run time, callbacks kept by a library, plugin
+tables. Your tests do run them. Record them once, and the blast radius uses what was seen:
+
+```bash
+axiom record . -- pytest        # needs pytest on Python 3.12+; takes 2 to 4 times as long as the tests
+```
+
+- It adds callers that were on the stack when a function ran.
+- It drops a listed caller that ran in at least three of the same tests without ever being above the
+  function. Code edited since the recording is never dropped, nor what reaches the function through it.
+- The result is `.axiom/calls.json` in the project. `axiom check`, the dashboard and the VS Code
+  extension read it on the next request. Record again when the code has moved on; delete the file to
+  go back to the source alone.
+- It holds paths, names, hashes and test numbers, no source code.
+
 ### Test selection with coverage (Python)
 
 `axiom impact` selects tests from the call graph. With per-test coverage it also adds every test

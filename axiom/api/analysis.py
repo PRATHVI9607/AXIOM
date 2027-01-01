@@ -187,7 +187,10 @@ async def analyze_function(
         )
     try:
         result = await worker.analyze_function(
-            project.id, body.function_id, include_guessed=body.include_guessed
+            project.id,
+            body.function_id,
+            include_guessed=body.include_guessed,
+            root=project.root_path,
         )
     except KeyError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown function") from exc

@@ -13,6 +13,10 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | core | call graph default CALLS recall | 0.987 | 0.985-0.992 | 8538 | 0.9 | PASS | met | eval/callgraph/results.json (2027-01-01) | vs jedi and recorded runs; tuning repos (not held-out) |
 | core | call graph REF precision | 0.989 | 0.978-1.000 | 964 | 0.9 | PASS | met | eval/callgraph/results.json (2027-01-01) | vs jedi and recorded runs; tuning repos (not held-out) |
 | core | call graph REF recall | 0.962 | 0.948-0.979 | 991 | 0.9 | PASS | met | eval/callgraph/results.json (2027-01-01) | vs jedi and recorded runs; tuning repos (not held-out) |
+| core | JS/TS call graph precision (lower bound), held-out | 0.947 | 0.723-0.971 | 7019 | 0.9 | INSUFFICIENT | not met | eval/callgraph/results_js.json (2027-01-01) | immer, fastify (held-out); truth: calls their tests made |
+| core | JS/TS call graph recall, held-out | 0.549 | 0.165-0.677 | 12099 | 0.9 | FAIL | not met | eval/callgraph/results_js.json (2027-01-01) | immer, fastify (held-out); truth: calls their tests made |
+| core | JS/TS call graph precision (lower bound), dev | 0.954 | 0.863-0.962 | 5186 | - | info | - | eval/callgraph/results_js.json (2027-01-01) | express, koa, commander (tuning repos); truth: calls their tests made |
+| core | JS/TS call graph recall, dev | 0.942 | 0.715-0.964 | 5253 | - | info | - | eval/callgraph/results_js.json (2027-01-01) | express, koa, commander (tuning repos); truth: calls their tests made |
 | core | blast radius recall, held-out repos | 0.471 | 0.392-0.551 | 1421 | 0.85 | FAIL | not met | eval/blast/results.json (2027-01-01) | rich, networkx, beets with injected faults; name search: 0.493 |
 | core | blast radius observed precision (lower bound), held-out repos | 0.634 | 0.576-0.701 | 1421 | 0.85 | FAIL | not met | eval/blast/results.json (2027-01-01) | rich, networkx, beets with injected faults; name search: 0.100 |
 | core | test selection: commits with no missed test (static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 85% of the suite |

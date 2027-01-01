@@ -22,7 +22,7 @@ import yaml
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
 from eval_corpus import checkout  # noqa: E402
-from evalcommon import ci, wilson  # noqa: E402
+from evalcommon import ci, wilson, write_result  # noqa: E402
 
 from axiom.cli import load_project  # noqa: E402
 from axiom.services.gnn_service import CALLS, REF  # noqa: E402
@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
             summary.setdefault(group, {})[metric] = [k, n, *ci(clusters)]
             print(f"{group + ' pooled':18}{metric:17}{text(k, n, ci(clusters))}")
     if args.json:
-        args.json.write_text(json.dumps(summary, indent=1) + "\n")
+        write_result(args.json.resolve(), summary)
     for line in failed:
         print(f"FAIL {line}", file=sys.stderr)
     return 1 if failed else 0

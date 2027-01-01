@@ -34,6 +34,7 @@ MIN_N = 30
 SOURCES = {
     "corpus": "eval/corpus_results/results.json",
     "callgraph": "eval/callgraph/results.json",
+    "callgraph_js": "eval/callgraph/results_js.json",
     "blast": "eval/blast/results.json",
     "test_selection": "eval/test_selection/results.json",
     "dead_code": "eval/dead_code/results.json",
@@ -142,6 +143,18 @@ def callgraph_rows(d: dict[str, Any]) -> list[Row]:
                 continue
             p = proportion(sum(k for k, _ in pairs), sum(n for _, n in pairs), pairs)
             out.append(prop("core", f"call graph {label} {name}", p, CORE, note))
+    return out
+
+
+def callgraph_js_rows(d: dict[str, Any]) -> list[Row]:
+    """JS/TS call edges against the calls seen while each repository's own tests ran."""
+    out = []
+    for group, label, goal in (("held-out", "immer, fastify (held-out)", CORE),
+                               ("dev", "express, koa, commander (tuning repos)", None)):  # fmt: skip
+        for key, name in (("precision", "precision (lower bound)"), ("recall", "recall")):
+            k, n, lo, hi = d[group][key]
+            out.append(row("core", f"JS/TS call graph {name}, {group}", k / n, goal,
+                           lo=lo, hi=hi, n=n, note=f"{label}; truth: calls their tests made"))  # fmt: skip
     return out
 
 
@@ -330,7 +343,7 @@ def semantic_clone_rows(d: dict[str, Any]) -> list[Row]:
 
 
 BUILDERS = {
-    "corpus": corpus_rows, "callgraph": callgraph_rows, "blast": blast_rows, "test_selection": selection_rows,
+    "corpus": corpus_rows, "callgraph": callgraph_rows, "callgraph_js": callgraph_js_rows, "blast": blast_rows, "test_selection": selection_rows,
     "dead_code": dead_rows, "clones": clone_rows, "embed": embed_rows, "llm_patch": llm_rows,
     "gnn": gnn_rows, "cve_rules": cve_rows,
     "fusion": fusion_rows, "semantic_clones": semantic_clone_rows,

@@ -67,3 +67,8 @@ be read.
 
 **Limits.** Python 3.12 or newer, pytest. Halves of one suite resemble each other more than a suite
 resembles production, so the gain for a project with few or narrow tests will be smaller.
+
+**Run notes.** Totals are in `recorded.json`, without rows. The first two runs on `beets` were not
+valid and were repeated: one stopped at a pytest option that `beets` refuses, and in the other the
+tests ran in parallel worker processes, where 58 of 60 faults were never reached. The valid run uses
+`-n0`, as the runs without a recording do. Recorder and predictor did not change in between.

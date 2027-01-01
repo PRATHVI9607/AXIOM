@@ -355,6 +355,11 @@ def test_the_blast_row_is_the_pooled_held_out_result() -> None:
     pooled = {"broken_callers": 100, "axiom": one, "name_match": one}
     found = eval_all.blast_rows({"repos": {"aa": {}, "bb": {}}, "pooled": pooled})
     assert all(r["note"].startswith("aa, bb with") for r in found)
+    static = {"recall": [0.3, 0.2, 0.4], "precision": [0.5, 0.4, 0.6]}
+    with_calls = eval_all.blast_rows(
+        {"repos": {"aa": {}}, "pooled": pooled | {"axiom_static": static}}
+    )
+    assert "recorded calls" in with_calls[0]["metric"] and "0.300" in with_calls[0]["note"]
     assert [(r["value"], r["target"], r["n"]) for r in found] == [
         (0.4, 0.85, 100),
         (0.6, 0.85, 100),

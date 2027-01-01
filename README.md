@@ -154,7 +154,7 @@ Targets are not reached for CVE detection, call-graph recall, code-search R@10, 
 find a given CVE.
 
 <!-- accuracy:start (scripts/eval_all.py) -->
-Of 40 metrics: 12 PASS, 18 not reached, 4 not proven, 2 unreviewed, 4 unmeasured.
+Of 42 metrics: 12 PASS, 20 not reached, 4 not proven, 2 unreviewed, 4 unmeasured.
 
 | Metric | Value | 95% CI | n | Target | Result | Note |
 |---|---|---|---|---|---|---|
@@ -169,6 +169,8 @@ Of 40 metrics: 12 PASS, 18 not reached, 4 not proven, 2 unreviewed, 4 unmeasured
 | JS/TS call graph recall, held-out | 0.549 | 0.165-0.677 | 12099 | 0.9 | not reached | immer, fastify (held-out); truth: calls their tests made |
 | blast radius recall, held-out repos | 0.404 | 0.339-0.469 | 1193 | 0.85 | not reached | networkx, beets, jsonschema, paramiko with injected faults; name search: 0.496 |
 | blast radius observed precision (lower bound), held-out repos | 0.572 | 0.484-0.696 | 1193 | 0.85 | not reached | networkx, beets, jsonschema, paramiko with injected faults; name search: 0.069 |
+| blast radius with recorded calls, recall, held-out repos | 0.689 | 0.625-0.746 | 1162 | 0.85 | not reached | networkx, beets, jsonschema, paramiko with injected faults; name search: 0.418; without the recording: 0.374 |
+| blast radius with recorded calls, observed precision (lower bound), held-out repos | 0.481 | 0.408-0.572 | 1162 | 0.85 | not reached | networkx, beets, jsonschema, paramiko with injected faults; name search: 0.047; without the recording: 0.503 |
 | test selection: commits with no missed test (static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 85% of the suite |
 | test selection: commits with no missed test (coverage+static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 85% of the suite |
 | test selection: commits with no missed test (coverage+static, listed only) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | mean recall 1.000; selects 83% of the suite |

@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.4.0 — 2027-01-02
+
+### Added
+- **`axiom record -- pytest`: the blast radius uses the calls your tests really made** (Python 3.12+,
+  pytest, also with pytest-xdist). It adds callers that the source does not show, and drops a listed
+  caller that shared at least three tests with the function without ever being above it on the stack.
+  Code edited since the recording is never dropped. `axiom check`, the dashboard and the VS Code
+  extension use the recording, `.axiom/calls.json`, when it exists; without it nothing changes.
+
+### Measured
+- On four held-out projects (networkx, beets, jsonschema, paramiko; 1162 callers that broke), with
+  one half of the test files recorded and the failures caused only under the other half:
+  - recall 0.689 (95% interval 0.625–0.746), against 0.374 (0.303–0.445) without the recording;
+  - observed precision 0.481 (0.408–0.572), against 0.503 (0.415–0.605): no proven change.
+- **The goal of 0.85 is not reached.** Without a recording the blast radius is as it was in 3.3.0.
+
 ## 3.3.0 — 2027-01-02
 
 The VS Code extension is now tested in a real window, which found four bugs. The blast radius follows

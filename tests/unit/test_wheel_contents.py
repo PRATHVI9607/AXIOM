@@ -48,6 +48,7 @@ def test_wheel_ships_runtime_data(tmp_path: Path) -> None:
         "axiom/migrations/script.py.mako",
         "axiom/ebpf/syscall_tracer.bpf.c",
         "axiom/cli.py",
+        "axiom/recorder/axiom_calls.py",
     }
     assert required <= names, required - names
     assert any(n.startswith("axiom/migrations/versions/0001") for n in names)

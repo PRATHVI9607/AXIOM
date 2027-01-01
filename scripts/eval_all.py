@@ -36,6 +36,7 @@ SOURCES = {
     "callgraph": "eval/callgraph/results.json",
     "callgraph_js": "eval/callgraph/results_js.json",
     "blast": "eval/blast/results.json",
+    "blast_recorded": "eval/blast/recorded.json",
     "test_selection": "eval/test_selection/results.json",
     "dead_code": "eval/dead_code/results.json",
     "orphans": "eval/orphans/results.json",
@@ -166,7 +167,11 @@ def blast_rows(d: dict[str, Any]) -> list[Row]:
         value, lo, hi = d["pooled"]["axiom"][key]
         base = d["pooled"]["name_match"][key][0]
         note = f"{', '.join(d['repos'])} with injected faults; name search: {base:.3f}"
-        out.append(row("core", f"blast radius {label}, held-out repos", value, BLAST_TARGET,
+        what = "blast radius"
+        if static := d["pooled"].get("axiom_static"):  # truth from tests that were not recorded
+            what = "blast radius with recorded calls,"
+            note += f"; without the recording: {static[key][0]:.3f}"
+        out.append(row("core", f"{what} {label}, held-out repos", value, BLAST_TARGET,
                        lo=lo, hi=hi, n=n, note=note))  # fmt: skip
     return out
 
@@ -350,7 +355,7 @@ def semantic_clone_rows(d: dict[str, Any]) -> list[Row]:
 
 
 BUILDERS = {
-    "corpus": corpus_rows, "callgraph": callgraph_rows, "callgraph_js": callgraph_js_rows, "blast": blast_rows, "test_selection": selection_rows,
+    "corpus": corpus_rows, "callgraph": callgraph_rows, "callgraph_js": callgraph_js_rows, "blast": blast_rows, "blast_recorded": blast_rows, "test_selection": selection_rows,
     "dead_code": dead_rows, "orphans": orphan_rows, "clones": clone_rows, "embed": embed_rows, "llm_patch": llm_rows,
     "gnn": gnn_rows, "cve_rules": cve_rows,
     "fusion": fusion_rows, "semantic_clones": semantic_clone_rows,

@@ -1,9 +1,18 @@
 # AXIOM handoff
 
-**Date:** 2027-01-02. **Version:** 3.3.0. Older session logs are in git history; what each release
+**Date:** 2027-01-02. **Version:** 3.4.0. Older session logs are in git history; what each release
 changed is in `CHANGELOG.md`.
 
 ## What was done
+3.4.0: `axiom record -- pytest`.
+- `axiom/recorder/axiom_calls.py`: pytest plugin that runs in the project's own Python (standard
+  library and pytest only). It keeps no frames and knows code objects by id: keeping a frame broke a
+  flask test, hashing code made it several times slower.
+- `axiom/services/recorded_calls.py`: merges the processes, writes and matches `.axiom/calls.json`.
+- `axiom/services/predict_service.py` (`_evidence`): adds recorded callers, drops disproved ones.
+- `scripts/eval_blast.py --recorded`, `eval/blast/recorded.json`: records half of the test files and
+  breaks functions under the other half. `beets` needs `--pytest-arg=-n0`.
+
 3.3.0:
 - `vscode-extension/e2e/`: the packaged extension runs in a real VS Code window against a real
   backend. It found four bugs, fixed in `axiomClient.ts` (token refresh, pasted token), `live.ts`
@@ -21,8 +30,9 @@ so a rescore takes seconds.
   trace`), FastAPI server, React dashboard, VS Code extension `LokiPrathvi.axiom-intelligence`,
   GitHub Action (`axiom-action/`), `ghcr.io/prathvi9607/axiom`, Helm chart, PyPI `loki-axiom`.
 - **Accuracy:** the README table is generated from `eval/` and checked by `scripts/eval_all.py --check`.
-  Of 40 metrics, 12 pass, 18 are not reached, 4 are not proven, 2 are unreviewed and 4 unmeasured.
-- **Weakest held-out results:** blast radius recall 0.40 and precision 0.57 (goal 0.85); JS/TS call
+  Of 42 metrics, 12 pass, 20 are not reached, 4 are not proven, 2 are unreviewed and 4 unmeasured.
+- **Weakest held-out results:** blast radius recall 0.40 and precision 0.57, or 0.69 and 0.48 with a
+  recording (other targets; goal 0.85); JS/TS call
   recall 0.55 (goal 0.90), with immer alone at 0.16; CVE function detection 0.20 (goal 0.85).
 - **Dead code:** 91% of 405 orphaned functions listed (interval 84% to 97%, so the 90% goal is not
   proven); 10 of 8,631 live functions listed, none as high.
@@ -116,8 +126,7 @@ None.
 - Timing tests are sensitive to machine load.
 
 ## Next session: first 3 steps
-1. Blast radius: recall rose from 0.62 to 0.70 on the development projects but only from 0.398 to
-   0.404 on the held-out ones, so more rules of this kind will not reach the goal. Try another source
-   of evidence, such as calls recorded while the project's own tests run.
+1. Blast radius precision (about 0.5): many listed callers catch the failure. Reading `try`/`except`
+   around the call could tell "calls it" from "fails with it".
 2. JavaScript and TypeScript recall (0.55) is the next weakest: immer-style proxies and plugin tables.
 3. Ask the owner when to finish the calibration branch.

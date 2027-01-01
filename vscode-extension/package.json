@@ -2,7 +2,7 @@
   "name": "axiom-intelligence",
   "displayName": "AXIOM Code Intelligence",
   "description": "Inline failure-risk scoring and blast-radius prediction powered by AXIOM",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "publisher": "LokiPrathvi",
   "icon": "media/icon.png",
   "repository": {

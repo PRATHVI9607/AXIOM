@@ -490,18 +490,6 @@
   "date": "2026-12-31"
  },
  {
-  "group": "-",
-  "metric": "similar_edges",
-  "value": null,
-  "lo": null,
-  "hi": null,
-  "n": null,
-  "target": null,
-  "status": "PENDING MERGE",
-  "goal": null,
-  "note": "its branch has not merged"
- },
- {
   "group": "ai",
   "metric": "LLM patch verified, first answer",
   "value": 0.05405405405405406,
@@ -849,6 +837,76 @@
   "goal": null,
   "note": "less label noise",
   "source": "eval/cve_rules/results.json",
+  "date": "2026-12-31"
+ },
+ {
+  "group": "cve",
+  "metric": "calibrated fusion ROC-AUC, CVE functions, noisy labels",
+  "value": 0.7145770293993489,
+  "lo": 0.651991726816432,
+  "hi": 0.7910369662636938,
+  "n": 833,
+  "target": 0.85,
+  "status": "FAIL",
+  "goal": null,
+  "note": "held-out repos; not shipped",
+  "source": "eval/cve/fusion.json",
+  "date": "2027-01-01"
+ },
+ {
+  "group": "cve",
+  "metric": "calibrated fusion ROC-AUC, CVE functions, clean labels",
+  "value": 0.7599761196240236,
+  "lo": 0.6843335921728052,
+  "hi": 0.8275980743022588,
+  "n": 532,
+  "target": 0.85,
+  "status": "FAIL",
+  "goal": null,
+  "note": "held-out repos; not shipped",
+  "source": "eval/cve/fusion.json",
+  "date": "2027-01-01"
+ },
+ {
+  "group": "core",
+  "metric": "semantic clone recall, BigCloneBench ST3",
+  "value": 0.837,
+  "lo": 0.785,
+  "hi": 0.882,
+  "n": null,
+  "target": 0.9,
+  "status": "FAIL",
+  "goal": "not met",
+  "note": "verifier not wired into the product",
+  "source": "eval/clones/SEMANTIC.md",
+  "date": "2026-12-31"
+ },
+ {
+  "group": "core",
+  "metric": "semantic clone recall, BigCloneBench MT3",
+  "value": 0.055,
+  "lo": 0.042,
+  "hi": 0.07,
+  "n": null,
+  "target": 0.9,
+  "status": "FAIL",
+  "goal": "not met",
+  "note": "verifier not wired into the product",
+  "source": "eval/clones/SEMANTIC.md",
+  "date": "2026-12-31"
+ },
+ {
+  "group": "core",
+  "metric": "semantic clone recall, BigCloneBench T4",
+  "value": 0.0,
+  "lo": null,
+  "hi": null,
+  "n": null,
+  "target": 0.9,
+  "status": "FAIL",
+  "goal": "not met",
+  "note": "verifier not wired into the product",
+  "source": "eval/clones/SEMANTIC.md",
   "date": "2026-12-31"
  }
 ]

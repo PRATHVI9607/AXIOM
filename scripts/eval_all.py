@@ -8,8 +8,8 @@ appended to the summary.
 
 PASS needs at least 30 cases and a 95% interval wholly at or above the target. The other
 benchmarks are produced by eval_dead_code.py, eval_clones.py, eval_cve_rules.py,
-eval_llm_patch.py and eval_test_selection.py; a benchmark whose branch has not merged is listed
-as pending, without numbers.
+eval_llm_patch.py, eval_test_selection.py, train_fusion.py and eval_semantic_clones.py. The
+same run rewrites the "Measured accuracy" table in README.md.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -36,23 +37,22 @@ SOURCES = {
     "dead_code": "eval/dead_code/results.json",
     "clones": "eval/clones/results.json",
     "embed": "eval/embed/results.json",
-    "similar_edges": "eval/embed/thresholds.json",
     "llm_patch": "eval/llm_patch/results.json",
     "gnn": "eval/cve/manifest.json",
     "cve_rules": "eval/cve_rules/results.json",
+    "fusion": "eval/cve/fusion.json",
+    "semantic_clones": "eval/clones/SEMANTIC.md",
 }
 Loaded = tuple[dict[str, Any], str, str]  # payload, source label, date
 Row = dict[str, Any]
-
-
-PENDING = {"embed", "similar_edges"}  # produced by branches that have not merged
 
 
 def load(name: str, root: Path = ROOT) -> Loaded | None:
     """A benchmark's result file; None when it does not exist."""
     path = SOURCES[name]
     try:
-        data = json.loads((root / path).read_text(encoding="utf-8"))
+        text = (root / path).read_text(encoding="utf-8")
+        data = {"text": text} if path.endswith(".md") else json.loads(text)
     except OSError:
         return None
     date = data.get("date", "")
@@ -229,18 +229,6 @@ def embed_rows(d: dict[str, Any]) -> list[Row]:
     ]  # fmt: skip
 
 
-def similar_rows(d: dict[str, Any]) -> list[Row]:
-    best = d["source"]["qwen3-embedding:0.6b"]
-    note = (f"qwen3 at {best['threshold']}; truth = AXIOM's own clone groups ({d['positives']} "
-            "pairs), so not an independent oracle")  # fmt: skip
-    return [
-        row("ai", "embedding SIMILAR edges precision", best["precision"], AI, n=best["edges"],
-            note=note),
-        row("ai", "embedding SIMILAR edges recall", best["recall"], AI, n=d["positives"],
-            note=note),
-    ]  # fmt: skip
-
-
 def llm_rows(d: dict[str, Any]) -> list[Row]:
     causes = "; ".join(f"{n} {why}" for why, n in sorted(d["not_asked"].items())) or "none"
     return [
@@ -292,10 +280,37 @@ def cve_rows(d: dict[str, Any]) -> list[Row]:
     return out
 
 
+def fusion_rows(d: dict[str, Any]) -> list[Row]:
+    out = []
+    for labels in ("noisy", "clean"):
+        s = d[labels]
+        lo, hi = s["ci95"]["fusion"]["roc_auc"]
+        out.append(row("cve", f"calibrated fusion ROC-AUC, CVE functions, {labels} labels",
+                       s["scores"]["fusion"]["roc_auc"], CVE_TARGET, lo=lo, hi=hi,
+                       n=s["positives"], note="held-out repos; not shipped"))  # fmt: skip
+    return out
+
+
+def semantic_clone_rows(d: dict[str, Any]) -> list[Row]:
+    """BigCloneBench recall of the verifier, read from the table in SEMANTIC.md."""
+    lines = [x.strip().strip("|").split("|") for x in d["text"].splitlines() if x.startswith("|")]
+    table = {cells[0].strip(): [c.strip() for c in cells[1:]] for cells in lines}
+    out = []
+    for kind, cell in zip(table["Recall"], table["candidates + verify"], strict=True):
+        value, *span = (float(x) for x in re.findall(r"\d+\.\d+", cell))
+        lo, hi = span or (None, None)
+        if lo is None and value >= CORE:
+            continue  # T1/T2: no interval recorded, so neither passed nor missed
+        out.append(row("core", f"semantic clone recall, BigCloneBench {kind}", value, CORE,
+                       lo=lo, hi=hi, note="verifier not wired into the product"))  # fmt: skip
+    return out
+
+
 BUILDERS = {
     "corpus": corpus_rows, "callgraph": callgraph_rows, "test_selection": selection_rows,
-    "dead_code": dead_rows, "clones": clone_rows, "embed": embed_rows, "similar_edges": similar_rows, "llm_patch": llm_rows,
+    "dead_code": dead_rows, "clones": clone_rows, "embed": embed_rows, "llm_patch": llm_rows,
     "gnn": gnn_rows, "cve_rules": cve_rows,
+    "fusion": fusion_rows, "semantic_clones": semantic_clone_rows,
 }  # fmt: skip
 
 
@@ -306,8 +321,6 @@ def assemble(loaded: dict[str, Loaded | None]) -> list[Row]:
         got = loaded.get(name)
         if got is None:
             missing = row("-", name, None, None, note=f"no {SOURCES[name]} here")
-            if name in PENDING:
-                missing |= {"status": "PENDING MERGE", "note": "its branch has not merged"}
             rows.append(missing)
             continue
         data, source, date = got
@@ -335,6 +348,46 @@ def render(rows: list[Row]) -> str:
             f"{r['note']} |"
         )
     return "\n".join(lines) + "\n"
+
+
+README_MARKS = ("<!-- accuracy:start (scripts/eval_all.py) -->", "<!-- accuracy:end -->")
+_RESULTS = {"PASS": "PASS", "FAIL": "not reached", "INSUFFICIENT": "not reached"}
+
+
+def readme_table(rows: list[Row]) -> str:
+    """Every targeted metric except per-class and per-band breakdowns and the removed GNN run."""
+    body, results = [], []
+    for r in rows:
+        name = r["metric"]
+        broken_down = name.startswith(" ") or ", near " in name or ", type " in name
+        removed = "GNN was removed" in r["note"]
+        unmeasured = r["value"] is None
+        if broken_down or removed or (r["target"] is None and not unmeasured):
+            continue
+        result = _RESULTS.get(r["status"], "unmeasured")
+        value = "-" if unmeasured else f"{r['value']:.3f}"
+        span = "-" if r["lo"] is None else f"{r['lo']:.3f}-{r['hi']:.3f}"
+        n = "-" if r["n"] is None else r["n"]
+        results.append(result)
+        body.append(
+            f"| {name} | {value} | {span} | {n} | {r['target'] or '-'} | {result} | {r['note']} |"
+        )
+    counts = ", ".join(f"{results.count(k)} {k}" for k in ("PASS", "not reached", "unmeasured"))
+    return (
+        f"Of {len(results)} metrics: {counts}.\n\n"
+        "| Metric | Value | 95% CI | n | Target | Result | Note |\n|---|---|---|---|---|---|---|\n"
+        + "\n".join(body)
+    )
+
+
+def readme(text: str, rows: list[Row]) -> str:
+    """README.md with the block between the accuracy markers regenerated."""
+    start, end = README_MARKS
+    head, _, rest = text.partition(start)
+    _, found, tail = rest.partition(end)
+    if not found:
+        raise ValueError("README.md has no accuracy markers")
+    return f"{head}{start}\n{readme_table(rows)}\n{end}{tail}"
 
 
 def run_corpus() -> None:
@@ -401,6 +454,7 @@ def main(argv: list[str] | None = None) -> int:
             rows, loaded, gaps.read_text(encoding="utf-8") if gaps.exists() else ""
         ),
         ROOT / "eval" / "summary.json": json.dumps(rows, indent=1) + "\n",
+        ROOT / "README.md": readme((ROOT / "README.md").read_text(encoding="utf-8"), rows),
     }
     if a.check:
         stale = False

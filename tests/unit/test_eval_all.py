@@ -6,6 +6,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import eval_all  # noqa: E402
@@ -113,7 +115,7 @@ def test_interval_never_claims_certainty() -> None:
     assert proportion(0, 0)["value"] is None
 
 
-def test_table_assembly_marks_status_missing_and_pending(tmp_path: Path) -> None:
+def test_table_assembly_marks_status_and_missing(tmp_path: Path) -> None:
     p = {"value": 0.5, "lo": 0.3, "hi": 0.7, "k": 50, "n": 100}
     high = {"value": 0.99, "lo": 0.97, "hi": 1.0, "k": 990, "n": 1000}
     llm = {"model": "m", "findings": 12, "not_asked": {"module level": 6}, "verified": p,
@@ -123,8 +125,7 @@ def test_table_assembly_marks_status_missing_and_pending(tmp_path: Path) -> None
     assert status["LLM patch verified (gates and benign-input property check)"] == "FAIL"
     assert status["LLM patch gates (compiles, finding gone, nothing new)"] == "PASS"
     assert status["corpus"] == status["cve_rules"] == "NOT MEASURED"
-    assert status["embed"] == status["similar_edges"] == "PENDING MERGE"
-    assert status["gnn"] == "NOT MEASURED"  # merged: a missing file is not "pending"
+    assert status["embed"] == status["gnn"] == "NOT MEASURED"
     assert "| 0.500 | 0.300-0.700 | 100 | 0.9 | FAIL | not met | f (d) |" in eval_all.render(rows)
     assert eval_all.load("clones", tmp_path) is None
 
@@ -261,6 +262,7 @@ def test_declared_removals_and_product_paths() -> None:
 def test_check_fails_on_a_stale_summary_and_writes_nothing(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(eval_all, "ROOT", tmp_path)
     (tmp_path / "eval").mkdir()
+    (tmp_path / "README.md").write_text("a\n" + "\n".join(eval_all.README_MARKS) + "\nb\n")
     assert eval_all.main([]) == 0 and eval_all.main(["--check"]) == 0
     summary = tmp_path / "eval" / "SUMMARY.md"
     summary.write_text("old\n")
@@ -271,3 +273,29 @@ def test_check_fails_on_a_stale_summary_and_writes_nothing(tmp_path: Path, monke
 def test_tracked_summary_matches_the_results() -> None:
     """eval/SUMMARY.md and summary.json are regenerated whenever a results file changes."""
     assert eval_all.main(["--check"]) == 0, "run: python scripts/eval_all.py"
+
+
+def test_readme_table_says_what_passed_missed_and_was_not_measured() -> None:
+    rows = [
+        eval_all.row("core", "good", 0.99, 0.9, lo=0.97, hi=1.0, n=1000),
+        eval_all.row("core", "unproven", 0.95, 0.9, lo=0.5, hi=1.0, n=5),
+        eval_all.row("core", "absent", None, 0.9),
+        eval_all.row("cve", "  detected: x", 0.1, 0.85),
+        eval_all.row("ai", "info only", 0.5, None),
+    ]
+    start, end = eval_all.README_MARKS
+    text = eval_all.readme(f"a\n{start}\nstale\n{end}\nb\n", rows)
+    assert "Of 3 metrics: 1 PASS, 1 not reached, 1 unmeasured." in text
+    assert "| good | 0.990 | 0.970-1.000 | 1000 | 0.9 | PASS |  |" in text
+    assert "stale" not in text and "detected" not in text and "info only" not in text
+    assert text.startswith("a\n") and text.endswith("\nb\n")
+    with pytest.raises(ValueError):
+        eval_all.readme("no markers", rows)
+
+
+def test_semantic_clone_rows_come_from_the_report() -> None:
+    got = eval_all.load("semantic_clones")
+    assert got
+    rows = {r["metric"].split()[-1]: r for r in eval_all.semantic_clone_rows(got[0])}
+    assert set(rows) == {"ST3", "MT3", "T4"}
+    assert rows["MT3"]["status"] == rows["T4"]["status"] == "FAIL"

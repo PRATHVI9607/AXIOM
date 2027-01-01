@@ -11,7 +11,7 @@
   blind. They count once the owner fills every verdict in `eval/clones/to_label.md`, which names
   no sample.
 - The LLM gates are AXIOM's own gates, by definition of the metric.
-- Embed and SIMILAR-edge benchmarks have not merged: pending, no numbers. The GNN rows are the
+- The GNN rows are the
   recorded result of a model that has since been removed (`eval/cve/manifest.json`).
 
 ## Backlog, weakest first
@@ -61,17 +61,11 @@ the precision of what is flagged; report ROC-AUC without gating on it.
 
 ### 3. LLM patches
 
-- Verified acceptance is not measurable: the property check runs only pure module-level
-  functions, and every finding sits in a route handler, a method or code with side effects, or is
-  a class of fix that changes behaviour on purpose. It needs a request-context harness.
-- Each finding's outcome and rejecting gate is in `eval/llm_patch/results.json` (`cases`).
-  Rejected: two replies that were not one function with the same signature
-  (`Vulnerable-Flask-App app/app.py:setup_users`, PyGoat `lab1`), and
-  DSVW `ReqHandler.do_GET`, which did not answer within 600 s on this machine. Ask for a smaller
-  edit than a whole long handler.
-- Never sent: module-level secrets (no function to rewrite) and the other findings inside a
-  function already sent once.
-- n is small; a larger labelled finding set is needed.
+- Verified acceptance is 2 of 37. A skipped property check counts as not verified, and most are
+  skipped: a generated input reaches a sink, the method's class cannot be built, or the patch drops
+  the sink so its input cannot be followed. It needs a request-context harness.
+- Each finding's outcome and skip reason is in `eval/llm_patch/results.json` (`cases`).
+- The gates row is AXIOM's own checks and says nothing about behaviour.
 
 ### 4. Clone recall
 
@@ -99,9 +93,6 @@ rules were never tuned on. `eval/PRECISION.md` reports CVE recall 0.24 on its ow
 
 ### 7. Test selection
 
-- The share of commits with no missed test is the gate. The fail-safe union misses none but 23
-  commits cannot prove 0.90: run more commits and more repos.
-- Listed-only misses tests on many commits (`tests/test_compat.py::test_is_jupyter_kernel_output`).
-  Never advertise it as safe.
-- static alone: `click 74f0191909`, `b15f28270a`, `flask d73fa1cdcb` miss most affected tests.
-- The cached rows predate the newest selector; re-run `eval_test_selection.py` after it merges.
+- Safe mode caught every measured commit, but on click, flask and requests it selected the whole
+  suite, so it saved no time there (`eval/test_selection/README.md`). Narrowing is the gap.
+- Fast mode's listed tests alone can miss tests. Never advertise that as safe.

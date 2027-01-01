@@ -40,7 +40,6 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | core | clone recall, hand labels | 0.339 | 0.194-0.733 | 56 | 0.9 | UNREVIEWED (not independent) | - | eval/clones/results.json (2026-12-31) | labelled by Claude, an AI agent, reading both functions; no human has reviewed them |
 | ai | code search R@10 | 0.887 | 0.875-0.897 | 3070 | 0.9 | FAIL | not met | eval/embed/results.json (2026-12-31) | qwen3-embedding:0.6b; docstring-as-query proxy |
 | ai | code search MRR@10 | 0.676 | 0.662-0.689 | 3070 | 0.9 | FAIL | not met | eval/embed/results.json (2026-12-31) | qwen3-embedding:0.6b; docstring-as-query proxy |
-| - | similar_edges | - | - | - | - | PENDING MERGE | - | - | its branch has not merged |
 | ai | LLM patch verified, first answer | 0.054 | 0.000-0.177 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b |
 | ai | LLM patch gates, first answer | 0.919 | 0.787-1.000 | 37 | - | info | - | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b |
 | ai | LLM patch verified (gates and benign-input property check) | 0.054 | 0.000-0.177 | 37 | 0.9 | FAIL | not met | eval/llm_patch/results.json (2027-01-01) | qwen2.5-coder:7b; with one repair round; a skipped property check counts as not verified |
@@ -66,6 +65,11 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | cve |   detected: xss | 0.294 | 0.111-0.531 | 17 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) |  |
 | cve | rule risk ROC-AUC, single-function fixes | 0.740 | 0.674-0.797 | 83 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | less label noise |
 | cve | CVE function detected, single-function fixes | 0.033 | 0.000-0.167 | 30 | 0.85 | FAIL | - | eval/cve_rules/results.json (2026-12-31) | less label noise |
+| cve | calibrated fusion ROC-AUC, CVE functions, noisy labels | 0.715 | 0.652-0.791 | 833 | 0.85 | FAIL | - | eval/cve/fusion.json (2027-01-01) | held-out repos; not shipped |
+| cve | calibrated fusion ROC-AUC, CVE functions, clean labels | 0.760 | 0.684-0.828 | 532 | 0.85 | FAIL | - | eval/cve/fusion.json (2027-01-01) | held-out repos; not shipped |
+| core | semantic clone recall, BigCloneBench ST3 | 0.837 | 0.785-0.882 | - | 0.9 | FAIL | not met | eval/clones/SEMANTIC.md (2026-12-31) | verifier not wired into the product |
+| core | semantic clone recall, BigCloneBench MT3 | 0.055 | 0.042-0.070 | - | 0.9 | FAIL | not met | eval/clones/SEMANTIC.md (2026-12-31) | verifier not wired into the product |
+| core | semantic clone recall, BigCloneBench T4 | 0.000 | - | - | 0.9 | FAIL | not met | eval/clones/SEMANTIC.md (2026-12-31) | verifier not wired into the product |
 
 CVE dataset filters:
 
@@ -88,7 +92,7 @@ CVE dataset filters:
   blind. They count once the owner fills every verdict in `eval/clones/to_label.md`, which names
   no sample.
 - The LLM gates are AXIOM's own gates, by definition of the metric.
-- Embed and SIMILAR-edge benchmarks have not merged: pending, no numbers. The GNN rows are the
+- The GNN rows are the
   recorded result of a model that has since been removed (`eval/cve/manifest.json`).
 
 ## Backlog, weakest first
@@ -138,17 +142,11 @@ the precision of what is flagged; report ROC-AUC without gating on it.
 
 ### 3. LLM patches
 
-- Verified acceptance is not measurable: the property check runs only pure module-level
-  functions, and every finding sits in a route handler, a method or code with side effects, or is
-  a class of fix that changes behaviour on purpose. It needs a request-context harness.
-- Each finding's outcome and rejecting gate is in `eval/llm_patch/results.json` (`cases`).
-  Rejected: two replies that were not one function with the same signature
-  (`Vulnerable-Flask-App app/app.py:setup_users`, PyGoat `lab1`), and
-  DSVW `ReqHandler.do_GET`, which did not answer within 600 s on this machine. Ask for a smaller
-  edit than a whole long handler.
-- Never sent: module-level secrets (no function to rewrite) and the other findings inside a
-  function already sent once.
-- n is small; a larger labelled finding set is needed.
+- Verified acceptance is 2 of 37. A skipped property check counts as not verified, and most are
+  skipped: a generated input reaches a sink, the method's class cannot be built, or the patch drops
+  the sink so its input cannot be followed. It needs a request-context harness.
+- Each finding's outcome and skip reason is in `eval/llm_patch/results.json` (`cases`).
+- The gates row is AXIOM's own checks and says nothing about behaviour.
 
 ### 4. Clone recall
 
@@ -176,9 +174,6 @@ rules were never tuned on. `eval/PRECISION.md` reports CVE recall 0.24 on its ow
 
 ### 7. Test selection
 
-- The share of commits with no missed test is the gate. The fail-safe union misses none but 23
-  commits cannot prove 0.90: run more commits and more repos.
-- Listed-only misses tests on many commits (`tests/test_compat.py::test_is_jupyter_kernel_output`).
-  Never advertise it as safe.
-- static alone: `click 74f0191909`, `b15f28270a`, `flask d73fa1cdcb` miss most affected tests.
-- The cached rows predate the newest selector; re-run `eval_test_selection.py` after it merges.
+- Safe mode caught every measured commit, but on click, flask and requests it selected the whole
+  suite, so it saved no time there (`eval/test_selection/README.md`). Narrowing is the gap.
+- Fast mode's listed tests alone can miss tests. Never advertise that as safe.

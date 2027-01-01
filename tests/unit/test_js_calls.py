@@ -118,6 +118,18 @@ def test_a_user_merge_function_copies_members(tmp_path: Path) -> None:
     assert ("m.js:run", "m.js:hit") in found
 
 
+def test_computed_keys_from_known_constants_only(tmp_path: Path) -> None:
+    found = pairs(graph(tmp_path, {
+        "k.js": "export const verbs = ['get', 'put']\n",
+        "a.js": "import {verbs} from './k.js'\nconst api = function api() {}\n"
+                "for (const verb of verbs) { api[verb] = function send() {} }\n"
+                "const bag = {}\nfunction other() {}\n"
+                "export function wire(name) { bag[name] = other }\n"
+                "function run() { api.get(); bag.thing() }\n",
+    }))  # fmt: skip
+    assert found == {("a.js:run", "a.js:send")}
+
+
 def test_module_level_change_invalidates_the_resolve_cache(tmp_path: Path) -> None:
     files = {
         "a.js": "function one() {}\nfunction two() {}\nexports.pick = one\n",

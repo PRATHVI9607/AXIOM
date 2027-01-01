@@ -33,8 +33,8 @@ from axiom.services.gnn_service import CALLS, REF  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 TRACES = ROOT / "eval" / "callgraph_traces"
 DEV = ("express", "koa", "commander")
-SEEN = ("ky", "zod")  # held out once; their misses have since been read
-HELD_OUT = ("hono", "pino")
+SEEN = ("ky", "zod", "hono", "pino")  # held out once; their edges have since been read
+HELD_OUT = ("immer", "fastify")
 Pairs = set[tuple[str, str]]
 
 

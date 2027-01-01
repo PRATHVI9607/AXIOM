@@ -82,6 +82,8 @@ class Obj:
     # property -> nodes loading it (an ordered set)
     readers: dict[str, dict[int, None]] = field(default_factory=dict)
     is_class: bool = False
+    text: str | None = None  # a string constant: a property name known in full
+    key_lists: list[int] = field(default_factory=list)  # nodes holding `Object.keys` of this
     base: int | None = None  # the class it extends
 
 
@@ -129,6 +131,9 @@ class Solver:
         self.calls: list[list[Call]] = []
         self.spreads: list[list[tuple[int | None, int | None]]] = []  # (heir, parent)
         self.todo: list[tuple[int, Obj]] = []
+        self.keyed: list[list[tuple[str, int, int]]] = []  # key node -> (op, base, other)
+        self.keys_of: list[list[int]] = []  # object node -> nodes wanting its property names
+        self.strings: dict[str, Obj] = {}
         self.targets: dict[int, dict[str, set[int]]] = {}  # unit -> name -> units run
 
     def node(self) -> int:
@@ -138,6 +143,8 @@ class Solver:
         self.stores.append([])
         self.calls.append([])
         self.spreads.append([])
+        self.keyed.append([])
+        self.keys_of.append([])
         return len(self.points) - 1
 
     def of(self, obj: Obj) -> int:
@@ -164,6 +171,9 @@ class Solver:
             # `o[key]` ("[]") may be any property
             for dest in (*obj.readers.get(name, ()), *obj.readers.get("[]", ())):
                 self.flow(node, dest)
+            if obj.key_lists and name != "[]":
+                for dest in obj.key_lists:
+                    self.add(dest, self.string(name))
         return node
 
     def read(self, obj: Obj, name: str, dest: int) -> None:
@@ -189,6 +199,34 @@ class Solver:
         for name, readers in list(heir.readers.items()):
             for dest in list(readers):
                 self.read(parent, name, dest)
+
+    def string(self, text: str) -> Obj:
+        if (obj := self.strings.get(text)) is None:
+            obj = self.strings[text] = Obj(text=text)
+        return obj
+
+    def by_key(self, key: int, op: str, base: int, other: int) -> None:
+        """`base[key]` loaded into or stored from `other`, for each constant `key` can be."""
+        self.keyed[key].append((op, base, other))
+        for obj in list(self.points[key]):
+            if obj.text is not None:
+                (
+                    self.load(base, obj.text, other)
+                    if op == "load"
+                    else self.store(base, obj.text, other)
+                )
+
+    def names_of(self, node: int, dest: int) -> None:
+        """`dest` holds the property names of the objects of `node`."""
+        self.keys_of[node].append(dest)
+        for obj in list(self.points[node]):
+            self.list_keys(obj, dest)
+
+    def list_keys(self, obj: Obj, dest: int) -> None:
+        obj.key_lists.append(dest)
+        for name in list(obj.fields):
+            if name != "[]":
+                self.add(dest, self.string(name))
 
     def load(self, base: int, name: str, dest: int) -> None:
         self.loads[base].append((name, dest))
@@ -250,6 +288,14 @@ class Solver:
                 self.flow(source, self.member(obj, name))
             for site in list(self.calls[node]):
                 self.invoke(obj, site)
+            for dest in list(self.keys_of[node]):
+                self.list_keys(obj, dest)
+            if obj.text is not None:
+                for op, base, end in list(self.keyed[node]):
+                    if op == "load":
+                        self.load(base, obj.text, end)
+                    else:
+                        self.store(base, obj.text, end)
             for heir, parent in list(self.spreads[node]):
                 other = self.points[heir if parent is None else parent]  # type: ignore[index]
                 for o in list(other):
@@ -379,6 +425,7 @@ class _Walker:
         self.used: dict[tuple[int, int], int] = {}
         # loop variable over an object's keys or entries -> that object
         self.keys: dict[str, int] = {}
+        self.constants: set[str] = set()  # `for (const name of list)` variables
 
     @staticmethod
     def text(node: Node | None) -> str:
@@ -485,6 +532,8 @@ class _Walker:
                     each = s.node()
                     s.load(self.expr(right, scope), "[]", each)
                     self.assign(left, each, scope)
+                    if left.type == "identifier" and not any(c.type == "in" for c in node.children):
+                        self.constants.add(self.text(left))
                 if source := self.keyed(node, right, scope):
                     for name in _IDENTIFIER.findall(self.text(left)):
                         self.keys[name] = source
@@ -610,6 +659,8 @@ class _Walker:
                     s.spread(target, copied)  # `dst[key] = src[key]` copies every member
                 else:
                     s.store(target, self.key(index), source)
+                    if self.text(index) in self.constants:
+                        s.by_key(self.expr(index, scope), "store", target, source)
                 self.expr(index, scope)
         elif pattern.named_children:  # parenthesised, `x!`, `x as T`
             self.assign(pattern.named_children[0], source, scope)
@@ -943,8 +994,10 @@ class _Walker:
             if obj is None or index is None:
                 return s.node()
             base, out = self.expr(obj, scope), s.node()
-            self.expr(index, scope)
+            key = self.expr(index, scope)
             s.load(base, self.key(index), out)
+            if self.text(index) in self.constants:
+                s.by_key(key, "load", base, out)
             return out
         if kind in ("call_expression", "new_expression"):
             return self.call(node, scope)
@@ -958,7 +1011,9 @@ class _Walker:
             holder = Obj()
             items = s.member(holder, "[]")
             for child in node.named_children:
-                if child.type == "spread_element" and child.named_children:
+                if child.type == "string":
+                    s.add(items, s.string(self.text(child)[1:-1]))
+                elif child.type == "spread_element" and child.named_children:
                     s.load(self.expr(child.named_children[0], scope), "[]", items)
                 else:
                     s.flow(self.expr(child, scope), items)
@@ -1117,6 +1172,11 @@ class _Walker:
                 s.flow(made, result)
             elif args:
                 s.flow(args[0], result)
+            return True
+        if self.text(obj) == "Object" and name == "keys" and args:
+            listed = Obj()
+            s.names_of(args[0], s.member(listed, "[]"))
+            s.add(result, listed)
             return True
         if name in ("call", "apply", "bind") and receiver is not None:
             this = args[0] if args else None

@@ -146,7 +146,9 @@ class ResolveCache:
             if was is None or now is None:  # a module appeared or vanished
                 changed.update(f"?M {s}" for s in path.replace("\\", "/").split("/"))
                 changed.add(f"?M {Path(path).stem}")
-            decls = [json.loads(d) if d else [{}, {}, {}] for d in (was, now)]
+            decls: list[list[dict[str, Any]]] = [
+                json.loads(d) if d else [{}, {}, {}] for d in (was, now)
+            ]
             for before, after in zip(*decls, strict=True):  # imports, bare classes, variables
                 for name in before.keys() | after.keys():
                     if before.get(name) != after.get(name):

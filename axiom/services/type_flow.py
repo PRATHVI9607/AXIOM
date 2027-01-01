@@ -34,6 +34,38 @@ _BUILTINS = frozenset(dir(builtins))
 _Def = ast.FunctionDef | ast.AsyncFunctionDef
 _CONTEXT = frozenset({"__enter__", "__exit__", "__aenter__", "__aexit__"})
 _MAX_TYPES = 4  # a receiver that may be more classes than this proves nothing
+# What the syntax itself calls: builtin -> the method of its arguments.
+_BUILTIN_CALLS = {
+    "len": "__len__", "str": "__str__", "print": "__str__", "repr": "__repr__",
+    "bool": "__bool__", "int": "__int__", "float": "__float__", "hash": "__hash__",
+    "next": "__next__", "abs": "__abs__",
+    **dict.fromkeys(
+        ("iter", "list", "tuple", "set", "frozenset", "dict", "sorted", "sum", "any", "all",
+         "min", "max", "enumerate", "zip", "map", "filter"), "__iter__",
+    ),
+}  # fmt: skip
+_SUBSCRIPTS: dict[type, str] = {
+    ast.Load: "__getitem__", ast.Store: "__setitem__", ast.Del: "__delitem__",
+}  # fmt: skip
+_OPERATORS: dict[type, str] = {
+    ast.Add: "__add__", ast.Sub: "__sub__", ast.Mult: "__mul__", ast.Div: "__truediv__",
+    ast.FloorDiv: "__floordiv__", ast.Mod: "__mod__", ast.Pow: "__pow__", ast.BitOr: "__or__",
+    ast.BitAnd: "__and__", ast.BitXor: "__xor__", ast.LShift: "__lshift__",
+    ast.RShift: "__rshift__", ast.MatMult: "__matmul__", ast.Eq: "__eq__", ast.NotEq: "__eq__",
+    ast.Lt: "__lt__", ast.LtE: "__le__", ast.Gt: "__gt__", ast.GtE: "__ge__",
+}  # fmt: skip
+# dunder -> what a body that runs it must contain
+_IMPLICIT = {
+    "__iter__": re.compile(r"\bfor\b|\b(?:iter|list|tuple|set|frozenset|dict|sorted|sum|any|all"
+                           r"|min|max|enumerate|zip|map|filter)\("),
+    "__aiter__": re.compile(r"\basync\s+for\b"),
+    "__contains__": re.compile(r"\bin\b"),
+    "__str__": re.compile(r"\b(?:str|print)\(|\{"),
+    **{n: re.compile(rf"\b{b}\(") for b, n in _BUILTIN_CALLS.items()
+       if n not in ("__iter__", "__str__")},
+    **dict.fromkeys(_SUBSCRIPTS.values(), re.compile(r"[\w)\]]\[")),
+    **dict.fromkeys(_OPERATORS.values(), re.compile(r"[-+*/%|&^@<>]|==|!=")),
+}  # fmt: skip
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
@@ -115,7 +147,8 @@ _KEPT = frozenset(
     {
         *_SCOPES, ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.For, ast.AsyncFor,
         ast.comprehension, ast.withitem, ast.Import, ast.ImportFrom, ast.Yield, ast.Return,
-        ast.Call, ast.With, ast.AsyncWith, ast.Attribute,
+        ast.Call, ast.With, ast.AsyncWith, ast.Attribute, ast.Subscript, ast.Compare, ast.BinOp,
+        ast.FormattedValue,
     }
 )  # fmt: skip
 _SKIPPED = frozenset(
@@ -671,6 +704,9 @@ class TypeFlow:
             return None
         ancestors = self.r.mro("python", base.where, base.name)
         for where, cls in [(base.where, base.name), *((w, c) for w, c, _ in ancestors)]:
+            declared = self.r.module_vars.get(where, {}).get(f"{cls}.{name}")
+            if declared and (found := self.variable(where, name, declared)):
+                return found
             if sites := self.attributes(where, cls).get(name):
                 return self.agreed(sites, f"s{where}\0{cls}\0{name}")
         return None
@@ -941,6 +977,8 @@ class TypeFlow:
             # `self.convert()` may hold an object with a `__call__`
             if objects and name not in self.function_names and name not in _BUILTINS:
                 return True
+        if any(n in self.method_names and seen.search(source) for n, seen in _IMPLICIT.items()):
+            return True
         # methods and properties read but not called
         return not (written - called - done).isdisjoint(self.method_names) or (
             not self.cached.isdisjoint(_OWNER_RE.findall(source))
@@ -952,6 +990,7 @@ class TypeFlow:
             return
         called: set[int] = set()
         nodes = self.nodes(i)
+        implicit = {name for name in _IMPLICIT if name in self.method_names}
         for node in nodes:
             if isinstance(node, ast.Call):
                 called.add(id(node.func))
@@ -962,9 +1001,43 @@ class TypeFlow:
                 for deco in node.decorator_list:
                     if not isinstance(deco, ast.Call):
                         self.link_reference(i, frame, deco)
+        for node in nodes if implicit else ():
+            for operand, name in self.implicit(node, frame):
+                if name in implicit:
+                    for value in parts(self.expr(frame, operand)):
+                        if value.kind == "inst":
+                            self.r.typed_link(i, self.member(value, name)[:1], "CALLS")
         for node in nodes:
             if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
                 self.link_attribute(i, frame, node, id(node) in called)
+
+    def implicit(self, node: ast.AST, frame: Frame) -> list[tuple[ast.expr, str]]:
+        """(object, method) of every method the syntax of `node` runs without naming it."""
+        if isinstance(node, (ast.For, ast.comprehension)):
+            return [(node.iter, "__aiter__" if getattr(node, "is_async", 0) else "__iter__")]
+        if isinstance(node, ast.AsyncFor):
+            return [(node.iter, "__aiter__")]
+        if isinstance(node, ast.Subscript):
+            return [(node.value, _SUBSCRIPTS[type(node.ctx)])]
+        if isinstance(node, ast.FormattedValue):
+            return [(node.value, "__repr__" if node.conversion == ord("r") else "__str__")]
+        if isinstance(node, ast.BinOp):
+            return [(node.left, _OPERATORS[type(node.op)])]
+        if isinstance(node, ast.Compare):
+            out = []
+            for left, op, right in zip(
+                [node.left, *node.comparators], node.ops, node.comparators, strict=False
+            ):
+                if isinstance(op, (ast.In, ast.NotIn)):
+                    out.append((right, "__contains__"))
+                elif name := _OPERATORS.get(type(op)):
+                    out.append((left, name))
+            return out
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            name = _BUILTIN_CALLS.get(node.func.id, "")
+            if name and node.func.id not in frame.bindings:
+                return [(a, name) for a in node.args]
+        return []
 
     def link_attribute(self, i: int, frame: Frame, node: ast.Attribute, called: bool) -> None:
         """A property read, a method or function handed around, `func.attribute`."""

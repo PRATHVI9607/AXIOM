@@ -30,6 +30,11 @@ logger = logging.getLogger(__name__)
 CAP = 12
 # Subclass overrides are a closed set read off the class tree, not a guess that piles up.
 OVERRIDE_CAP = 48
+# Methods of builtin containers, strings and loggers: they call nothing of what they are given.
+LOCAL_METHODS = (
+    frozenset(n for t in (list, dict, set, str, bytes) for n in dir(t))
+    | {"appendleft", "popleft", "debug", "info", "warning", "error", "exception", "critical"}
+)  # fmt: skip
 _DEPTH = 6  # of nested expressions
 # The last parts of the names the library tables speak of: anything else is not looked up.
 _BUILTINS = frozenset(dir(builtins))
@@ -539,6 +544,7 @@ class Extractor:
         if callee:
             # what a type or a name already settled is theirs to link: only bind it
             self.out.append(["c", 0, callee, args, kws, stars, dst])
+        self.handed(frame, node)
         self.dispatch(frame, func)
         self.construction(frame, func)
 
@@ -656,6 +662,55 @@ class Extractor:
             }
         if found and len(found) <= OVERRIDE_CAP:
             self.out.append(["e", sorted(found)])
+
+    def handed(self, frame: Frame, node: ast.Call) -> None:
+        """A library given an object of the project may call its methods back, and so may the
+        library's own method of a class that extends it: `TextWrapper.fill` runs the override
+        of `_wrap_chunks`."""
+        func = node.func
+        given: list[Value] = []
+        if isinstance(func, ast.Attribute):
+            if func.attr in LOCAL_METHODS:
+                return
+            base = self.tf.expr(frame, func.value)
+            for b in parts(base):
+                if b.kind != "inst" or self.tf.member(b, func.attr):
+                    return  # the project's own code, linked as such
+                if self.tf.attribute(b, func.attr) is None and self.extends_library(b):
+                    given.append(b)
+            outside = base is None and func.attr not in self.tf.method_names
+        else:
+            outside = False
+        if outside or "." in self.dotted(frame, func):
+            for a in (*node.args, *(k.value for k in node.keywords)):
+                if not isinstance(a, ast.Constant):
+                    given += [v for v in parts(self.tf.expr(frame, a)) if v.kind == "inst"]
+        for value in given:
+            found = self.runnable(self.methods(value))
+            if found and len(found) <= CAP:
+                self.out.append(["e", sorted(self.r.functions[j].id for j in found)])
+
+    def extends_library(self, value: Value) -> bool:
+        """The class, or an ancestor, has a base that is not in the project."""
+        classes = [(value.where, value.name)]
+        classes += [(w, c) for w, c, _ in self.r.mro("python", value.where, value.name)]
+        return any(
+            base not in ("object", "Protocol", "ABC", "abc.ABC", "Generic")
+            and not self.r.resolve_class("python", where, base, base=True)[1]
+            for where, cls in classes
+            for base in (
+                b.split("[")[0].split("(")[0].strip()
+                for b in self.r.bases_file.get((where, "python", cls), [])
+            )
+        )
+
+    def methods(self, value: Value) -> list[int]:
+        """The methods a library can know by name: those of the class, without dunders."""
+        return [
+            j
+            for j in self.tf.members_of.get((value.where, value.name), [])
+            if not self.r.functions[j].function_name.startswith("__")
+        ]
 
     def receivers(self, frame: Frame, node: ast.expr) -> tuple[Value, ...]:
         """The values the object of a method call may be."""

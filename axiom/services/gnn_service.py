@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import itertools
 import logging
+import os
 import re
 import tokenize
 from collections import defaultdict
@@ -26,6 +27,7 @@ from axiom.core.config import get_settings
 from axiom.services.ast_service import ParsedFunction, c3_merge, is_stub
 from axiom.services.credentials import SECRET_MATCHER, SecretMatcher
 from axiom.services.js_flow import JSFlow
+from axiom.services.js_modules import program_stamp
 from axiom.services.module_paths import (
     ModuleIndex,
     file_segs,
@@ -1673,6 +1675,12 @@ class _Resolver:
         cache = None
         if cache_dir or memory is not None:
             cache = ResolveCache(cache_dir, self.functions, memory)
+        js = [i for i, f in enumerate(self.functions) if f.language in _JS]
+        if cache and js:
+            root = os.path.commonpath([os.path.dirname(self.functions[i].file_path) for i in js])
+            if (stamp := program_stamp(root)) != cache.js_stamp:
+                self.js = JSFlow(self.functions, js)
+                cache.refresh_js(stamp, {self.functions[i].id: self.js.digest(i) for i in js})
         if cache and cache.stale:
             self.track()
         ids = {f.id: i for i, f in enumerate(self.functions)} if cache else {}
@@ -1696,8 +1704,6 @@ class _Resolver:
             while (up := self.parent.get(at)) is not None:
                 around.add(self.functions[up].id)
                 at = up
-            if cache and self.functions[i].language in _JS:
-                around.add("?J")  # value flow reads the whole JS/TS program
             if around:
                 self.reads.setdefault(f"L{self.functions[i].id}", set()).update(around)
             self.calls(i)

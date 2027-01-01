@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 
 # one function's link calls: [[callee ids, confidence, edge type, weight], ...]
 Links = list[list[Any]]
-_JS_FILES = (".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts")
 
 
 class Keys(dict[Any, str]):
@@ -91,8 +90,6 @@ class ResolveCache:
             if f.file_path not in self.files:
                 decls = (f.imports, f.bare_classes, f.module_vars, f.value_refs)
                 self.files[f.file_path] = json.dumps(decls, sort_keys=True)
-                if f.file_path.endswith(_JS_FILES):  # value flow reads module-level code too
-                    self.files[f.file_path] += "\0" + _file_sha(f.file_path)
             decl = (f.function_name, f.qualified_name, f.class_name, f.class_bases, f.decorators)
             self.symbols[f.id] = list(decl)
         stored = self._load(cache_dir) if memory is None else memory
@@ -122,6 +119,9 @@ class ResolveCache:
         # names the facts file written with these digests: any other one is not believed
         self.flow_stamp: str = stored.get("flow_stamp", "")
         self.flow_lines: dict[str, bytes] = {}
+        # the JS/TS program value flow last read, and what it said of each function
+        self.js_stamp: str = stored.get("js_stamp", "")
+        self.js: dict[str, str] = stored.get("js", {})
 
     def _load(self, cache_dir: Path | None) -> dict[str, Any]:
         """The entry on disk for these files' root; empty when missing or corrupt."""
@@ -180,13 +180,11 @@ class ResolveCache:
             if was == now:
                 continue
             changed.add(f"?F {path}")
-            if path.endswith(_JS_FILES):
-                changed.add("?J")
             if was is None or now is None:  # a module appeared or vanished
                 changed.update(f"?M {s}" for s in path.replace("\\", "/").split("/"))
                 changed.add(f"?M {Path(path).stem}")
             decls: list[list[dict[str, Any]]] = [
-                json.loads(d.split("\0")[0]) if d else [{}, {}, {}, {}] for d in (was, now)
+                json.loads(d) if d else [{}, {}, {}, {}] for d in (was, now)
             ]
             # imports, bare classes, variables, value references
             for before, after in zip(*decls, strict=True):
@@ -205,6 +203,15 @@ class ResolveCache:
             return None
         links = self.links.get(f.id)
         return [] if links is None else links[phase]
+
+    def refresh_js(self, stamp: str, digests: dict[str, str]) -> None:
+        """The JS/TS program changed: the functions value flow now answers differently for are
+        resolved again, the others keep their links."""
+        for i, digest in digests.items():
+            if self.js.get(i, "") != digest and i not in self.stale:
+                self.stale.add(i)
+                self.links.pop(i, None)
+        self.js_stamp, self.js, self.resave = stamp, digests, True
 
     def put(self, f: ParsedFunction, phase: int, links: Links) -> None:
         if links:
@@ -336,6 +343,8 @@ class ResolveCache:
             "keys": list(table),
             "flows": self.flows,
             "flow_stamp": self.flow_stamp,
+            "js_stamp": self.js_stamp,
+            "js": self.js,
         }
         self._write(self.path, json.dumps(blob, separators=(",", ":")).encode())
 
@@ -365,6 +374,8 @@ class ResolveCache:
             users=self.users,
             pruned=self.pruned,
             flows=self.flows,
+            js_stamp=self.js_stamp,
+            js=self.js,
         )
 
 
@@ -374,13 +385,6 @@ class _Numbers(dict[str, str]):
     def __missing__(self, key: str) -> str:
         out = self[key] = str(len(self))
         return out
-
-
-def _file_sha(path: str) -> str:
-    try:
-        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-    except OSError:
-        return ""
 
 
 def _sha(text: str) -> str:

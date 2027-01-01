@@ -7,8 +7,11 @@ instances share the prototype object. Library code is not analysed: its values a
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import re
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cache
@@ -19,7 +22,7 @@ import tree_sitter_typescript
 from tree_sitter import Language, Node, Parser
 
 from axiom.services.ast_service import ParsedFunction
-from axiom.services.js_modules import Resolver, project_root
+from axiom.services.js_modules import Resolver
 
 logger = logging.getLogger(__name__)
 
@@ -123,29 +126,24 @@ class Solver:
     """Points-to sets and the constraints that fill them."""
 
     def __init__(self) -> None:
+        # nodes are numbers, and most hold little: only what a node has is stored
+        self.count = 0
         # ordered sets: what a full set keeps must not depend on memory addresses
-        self.points: list[dict[Obj, None]] = []
-        self.edges: list[set[int]] = []
-        self.loads: list[list[tuple[str, int]]] = []
-        self.stores: list[list[tuple[str, int]]] = []
-        self.calls: list[list[Call]] = []
-        self.spreads: list[list[tuple[int | None, int | None]]] = []  # (heir, parent)
+        self.points: dict[int, dict[Obj, None]] = defaultdict(dict)
+        self.edges: dict[int, set[int]] = defaultdict(set)
+        self.loads: dict[int, list[tuple[str, int]]] = defaultdict(list)
+        self.stores: dict[int, list[tuple[str, int]]] = defaultdict(list)
+        self.calls: dict[int, list[Call]] = defaultdict(list)
+        self.spreads: dict[int, list[tuple[int | None, int | None]]] = defaultdict(list)
         self.todo: list[tuple[int, Obj]] = []
-        self.keyed: list[list[tuple[str, int, int]]] = []  # key node -> (op, base, other)
-        self.keys_of: list[list[int]] = []  # object node -> nodes wanting its property names
+        self.keyed: dict[int, list[tuple[str, int, int]]] = defaultdict(list)  # (op, base, other)
+        self.keys_of: dict[int, list[int]] = defaultdict(list)  # nodes wanting its property names
         self.strings: dict[str, Obj] = {}
         self.targets: dict[int, dict[str, set[int]]] = {}  # unit -> name -> units run
 
     def node(self) -> int:
-        self.points.append({})
-        self.edges.append(set())
-        self.loads.append([])
-        self.stores.append([])
-        self.calls.append([])
-        self.spreads.append([])
-        self.keyed.append([])
-        self.keys_of.append([])
-        return len(self.points) - 1
+        self.count += 1
+        return self.count - 1
 
     def of(self, obj: Obj) -> int:
         node = self.node()
@@ -161,7 +159,7 @@ class Solver:
     def flow(self, source: int, dest: int) -> None:
         if source != dest and dest not in self.edges[source]:
             self.edges[source].add(dest)
-            for obj in list(self.points[source]):
+            for obj in list(self.points.get(source, ())):
                 self.add(dest, obj)
 
     def member(self, obj: Obj, name: str) -> int:
@@ -208,7 +206,7 @@ class Solver:
     def by_key(self, key: int, op: str, base: int, other: int) -> None:
         """`base[key]` loaded into or stored from `other`, for each constant `key` can be."""
         self.keyed[key].append((op, base, other))
-        for obj in list(self.points[key]):
+        for obj in list(self.points.get(key, ())):
             if obj.text is not None:
                 (
                     self.load(base, obj.text, other)
@@ -219,7 +217,7 @@ class Solver:
     def names_of(self, node: int, dest: int) -> None:
         """`dest` holds the property names of the objects of `node`."""
         self.keys_of[node].append(dest)
-        for obj in list(self.points[node]):
+        for obj in list(self.points.get(node, ())):
             self.list_keys(obj, dest)
 
     def list_keys(self, obj: Obj, dest: int) -> None:
@@ -230,25 +228,25 @@ class Solver:
 
     def load(self, base: int, name: str, dest: int) -> None:
         self.loads[base].append((name, dest))
-        for obj in list(self.points[base]):
+        for obj in list(self.points.get(base, ())):
             self.read(obj, name, dest)
 
     def store(self, base: int, name: str, source: int) -> None:
         self.stores[base].append((name, source))
-        for obj in list(self.points[base]):
+        for obj in list(self.points.get(base, ())):
             self.flow(source, self.member(obj, name))
 
     def call(self, callee: int, site: Call) -> None:
         self.calls[callee].append(site)
-        for obj in list(self.points[callee]):
+        for obj in list(self.points.get(callee, ())):
             self.invoke(obj, site)
 
     def spread(self, heir: int, parent: int) -> None:
         """Every object of `heir` has the members of every object of `parent`."""
         self.spreads[heir].append((None, parent))
         self.spreads[parent].append((heir, None))
-        for a in list(self.points[heir]):
-            for b in list(self.points[parent]):
+        for a in list(self.points.get(heir, ())):
+            for b in list(self.points.get(parent, ())):
                 self.inherit(a, b)
 
     def invoke(self, obj: Obj, site: Call, proven: bool = True) -> None:
@@ -280,24 +278,24 @@ class Solver:
         while self.todo and budget:
             budget -= 1
             node, obj = self.todo.pop()
-            for dest in list(self.edges[node]):
+            for dest in list(self.edges.get(node, ())):
                 self.add(dest, obj)
-            for name, dest in list(self.loads[node]):
+            for name, dest in list(self.loads.get(node, ())):
                 self.read(obj, name, dest)
-            for name, source in list(self.stores[node]):
+            for name, source in list(self.stores.get(node, ())):
                 self.flow(source, self.member(obj, name))
-            for site in list(self.calls[node]):
+            for site in list(self.calls.get(node, ())):
                 self.invoke(obj, site)
-            for dest in list(self.keys_of[node]):
+            for dest in list(self.keys_of.get(node, ())):
                 self.list_keys(obj, dest)
             if obj.text is not None:
-                for op, base, end in list(self.keyed[node]):
+                for op, base, end in list(self.keyed.get(node, ())):
                     if op == "load":
                         self.load(base, obj.text, end)
                     else:
                         self.store(base, obj.text, end)
-            for heir, parent in list(self.spreads[node]):
-                other = self.points[heir if parent is None else parent]  # type: ignore[index]
+            for heir, parent in list(self.spreads.get(node, ())):
+                other = self.points.get(heir if parent is None else parent, ())  # type: ignore[arg-type]
                 for o in list(other):
                     self.inherit(obj, o) if parent is not None else self.inherit(o, obj)
 
@@ -324,7 +322,8 @@ class JSFlow:
             f = functions[i]
             by_lines = self.units.setdefault(Path(f.file_path).resolve(), {})
             by_lines.setdefault((f.start_line, f.end_line), []).append(i)
-        self.resolver = Resolver(project_root(map(str, self.units)))
+        folders = [str(p.parent) for p in self.units]
+        self.resolver = Resolver(Path(os.path.commonpath(folders) if folders else os.curdir))
         self.types: dict[tuple[Path, str], int] = {}  # class or interface declared in a file
         # name -> units stored as that property somewhere, for receivers nothing is known of
         self.named: dict[str, dict[int, set[str]]] = {}  # -> the variables they are stored on
@@ -359,9 +358,7 @@ class JSFlow:
 
     def load(self, module: Module) -> None:
         try:
-            if module.path.stat().st_size > _MAX_BYTES:
-                return
-            data = module.path.read_bytes()
+            data = self.resolver.read(module.path, _MAX_BYTES)
         except OSError as exc:
             logger.warning("not analysed: %s (%s)", module.path, exc)
             return
@@ -381,12 +378,21 @@ class JSFlow:
         """Calls on receivers with no known value: project members stored under that name."""
         return self.loose.get(i, {})
 
+    def digest(self, i: int) -> str:
+        """What the analysis says of unit `i`; its links stand while this does."""
+        found = [
+            (name, sorted(self.functions[j].id for j in targets))
+            for names in (self.targets(i), self.by_name(i))
+            for name, targets in sorted(names.items())
+        ]
+        return hashlib.sha256(repr(found).encode()).hexdigest()[:16] if found else ""
+
     def match_names(self) -> None:
         for i, names in self.unknown.items():
             for name, receivers in names.items():
                 if name in self.targets(i) or name in self.loose.get(i, {}):
                     continue
-                if any(self.solver.points[r] or r in self.libraries for r, _, _ in receivers):
+                if any(self.solver.points.get(r) or r in self.libraries for r, _, _ in receivers):
                     continue
                 found = self.stored(i, name, {head for _, head, _ in receivers})
                 if not found:
@@ -675,7 +681,7 @@ class _Walker:
         self.s.store(base, name, source)
         if name == "__proto__":
             self.s.spread(base, source)
-        for obj in list(self.s.points[source]):
+        for obj in list(self.s.points.get(source, ())):
             if obj.this is not None and name not in ("exports", "prototype"):
                 self.s.flow(base, obj.this)
             if obj.unit is not None:
@@ -708,7 +714,7 @@ class _Walker:
 
     def is_esm(self, path: Path) -> bool:
         try:
-            data = path.read_bytes()
+            data = self.flow.resolver.read(path, _MAX_BYTES)
         except OSError:
             return False
         return data.startswith((b"export ", b"import ")) or any(

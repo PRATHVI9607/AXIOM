@@ -2,39 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
-from collections.abc import Iterable, Iterator
+import os
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from axiom.core.safe_open import ProjectDir
+
+MAX_MANIFEST = 1_000_000
 EXTENSIONS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
 # a published path with no file behind it in a checkout was built from one of these
 _BUILT = ("dist", "distribution", "build", "lib", "out")
 _SOURCE = ("src", "source", "lib", "")
-
-
-def project_root(paths: Iterable[str]) -> Path:
-    """The repository (or outermost package) holding `paths`."""
-    folders = [Path(p).parent for p in paths]
-    common = folders[0]
-    for folder in folders:
-        while not folder.is_relative_to(common):
-            common = common.parent
-    best = common
-    for d in (common, *common.parents):
-        if (d / "package.json").is_file():
-            best = d
-        if (d / ".git").exists():
-            return d
-    return best
-
-
-def _manifest(folder: Path) -> dict[str, Any]:
-    try:
-        data = json.loads((folder / "package.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
 
 
 def _leaves(entry: Any) -> Iterator[str]:
@@ -67,21 +48,59 @@ def _exported(exports: Any, sub: str) -> Iterator[str]:
             yield from (leaf.replace("*", part) for leaf in _leaves(value))
 
 
+def program_stamp(root: str) -> str:
+    """Changes whenever a file the analysis of `root` may read does: sources, also those without
+    functions (a barrel `index.js`), and manifests."""
+    out = hashlib.sha256()
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d != "node_modules" and d[0] != ".")
+        for name in sorted(files):
+            if name == "package.json" or name.endswith(EXTENSIONS):
+                path = os.path.join(folder, name)
+                try:
+                    st = os.lstat(path)
+                except OSError:
+                    continue
+                seen = (path, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+                out.update(repr(seen).encode())
+    return out.hexdigest()
+
+
 class Resolver:
     """Resolves specifiers to files under `root`; anything else is an external module."""
 
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
+        self._dir: ProjectDir | None
+        try:
+            self._dir = ProjectDir(self.root)  # every read stays beneath it, links included
+        except OSError:  # functions parsed from text: there are no files to follow
+            self._dir = None
+        self._manifests: dict[Path, dict[str, Any]] = {}
         self.cache: dict[tuple[Path, str], Path | None] = {}
         self._packages: dict[str, Path] | None = None
+
+    def read(self, path: Path, max_bytes: int) -> bytes:
+        """Bytes of a project file; OSError when it is outside the root, special or too big."""
+        if self._dir is None:
+            raise FileNotFoundError(path)
+        return self._dir.read(os.path.relpath(path, self.root), max_bytes)
+
+    def _manifest(self, folder: Path) -> dict[str, Any]:
+        if folder not in self._manifests:
+            data = None
+            try:
+                data = json.loads(self.read(folder / "package.json", MAX_MANIFEST))
+            except (OSError, ValueError, RecursionError):
+                pass  # none, or not one we can use: the package has no declared entry
+            self._manifests[folder] = data if isinstance(data, dict) else {}
+        return self._manifests[folder]
 
     def resolve(self, spec: str, importer: Path) -> Path | None:
         key = (importer.parent, spec)
         if key not in self.cache:
-            if spec.startswith((".", "/")):
-                found = self._path(importer.parent / spec)
-            else:
-                found = self._bare(spec)
+            inside = spec.startswith(".")
+            found = self._path(importer.parent / spec) if inside else self._bare(spec)
             if found is not None:
                 found = found.resolve()
                 if not found.is_relative_to(self.root) or "node_modules" in found.parts:
@@ -102,7 +121,10 @@ class Resolver:
         return None
 
     def _path(self, path: Path, depth: int = 0) -> Path | None:
-        if path.name not in ("", "..") and (found := self._file(path)):
+        path = Path(os.path.normpath(path))
+        if "\0" in str(path) or not path.is_relative_to(self.root):
+            return None
+        if found := self._file(path):
             return found
         if not path.is_dir() or depth > 3:
             return None
@@ -111,7 +133,7 @@ class Resolver:
         return self._file(path / "index")
 
     def _entry(self, folder: Path, sub: str, depth: int = 0) -> Path | None:
-        data = _manifest(folder)
+        data = self._manifest(folder)
         targets = list(_exported(data.get("exports"), sub))
         if not sub:
             targets += [
@@ -149,16 +171,13 @@ class Resolver:
         """Name -> directory of every package.json in the repository."""
         if self._packages is None:
             self._packages = {}
-            todo = [(self.root, 0)]
-            while todo:
-                folder, depth = todo.pop()
-                name = _manifest(folder).get("name")
+            for folder, dirs, files in os.walk(self.root):  # follows no link, skips unreadable
+                here = Path(folder)
+                depth = len(here.relative_to(self.root).parts)
+                dirs[:] = sorted(
+                    d for d in dirs if depth < 3 and d != "node_modules" and d[0] != "."
+                )
+                name = self._manifest(here).get("name") if "package.json" in files else None
                 if isinstance(name, str):
-                    self._packages.setdefault(name, folder)
-                if depth < 3:
-                    todo += [
-                        (d, depth + 1)
-                        for d in folder.iterdir()
-                        if d.is_dir() and d.name != "node_modules" and not d.name.startswith(".")
-                    ]
+                    self._packages.setdefault(name, here)
         return self._packages

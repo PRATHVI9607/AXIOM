@@ -1,11 +1,18 @@
-"""JS/TS call graph: module resolution and value flow (base tier), TypeScript provider."""
+"""JS/TS call graph: module resolution and value flow."""
 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
+import pytest
+
 from axiom.cli import load_project
+from axiom.services.ast_service import ParsedFunction, collect_source_files, get_parser
+from axiom.services.gnn_service import BuildMemo, get_gnn
+from axiom.services.js_flow import JSFlow
+from tests.conftest import write_files
 
 
 def graph(root: Path, files: dict[str, str], **kw: object) -> set[tuple[str, str, str]]:
@@ -132,3 +139,120 @@ def test_module_level_change_invalidates_the_resolve_cache(tmp_path: Path) -> No
     assert pairs(graph(tmp_path, files, use_cache=True)) == {("b.js:run", "a.js:one")}
     files["a.js"] = files["a.js"].replace("pick = one", "pick = two")
     assert pairs(graph(tmp_path, files, use_cache=True)) == {("b.js:run", "a.js:two")}
+
+
+def flow_of(root: Path, files: dict[str, str]) -> JSFlow:
+    write_files(root, files)
+    functions, _ = load_project(root, use_cache=False)
+    return JSFlow(functions, range(len(functions)))
+
+
+def test_modules_outside_the_scanned_folder_are_never_read(tmp_path: Path) -> None:
+    """A project inside a bigger repository must not pull in its neighbours, by `..`, by a
+    package name or through a symlink."""
+    outside = "export function secret() {}\n"
+    write_files(tmp_path, {
+        ".git/HEAD": "x", "package.json": '{"name": "top", "main": "other.js"}',
+        "other.js": outside, "near/package.json": '{"name": "near", "main": "n.js"}',
+        "near/n.js": outside, "real/l.js": outside,
+    })  # fmt: skip
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "link").symlink_to(tmp_path / "real")
+    flow = flow_of(tmp_path / "proj", {
+        "a.js": "import {secret} from '../other.js'\nimport n from 'near'\nimport t from 'top'\n"
+                "import l from './link/l.js'\nexport function run() { secret(); n(); t(); l() }\n",
+    })  # fmt: skip
+    assert [m.name for m in flow.modules] == ["a.js"]
+
+
+@pytest.mark.parametrize(
+    "manifest",
+    ["[" * 100_000, '{"exports": ' + '{"a":' * 50_000, '{"name": 1, "main": {"x": 1}}',
+     '{"name": "p", "main": "a\\u0000b.js"}', '{"name": "p", "exports": {"./*": null}}', "\\xff"],
+)  # fmt: skip
+def test_hostile_manifests_do_not_stop_the_analysis(tmp_path: Path, manifest: str) -> None:
+    flow = flow_of(tmp_path, {
+        "package.json": manifest, "sub/package.json": manifest,
+        "a.js": "import {one} from 'p'\nimport {two} from './b'\nimport x from './sub'\n"
+                "export function run() { one(); two(); x() }\n",
+        "b.js": "export function two() {}\n",
+    })  # fmt: skip
+    run = next(i for i, f in enumerate(flow.functions) if f.function_name == "run")
+    assert {flow.functions[j].function_name for j in flow.targets(run)["two"]} == {"two"}
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs permissions")
+def test_an_unreadable_folder_is_skipped(tmp_path: Path) -> None:
+    (tmp_path / "closed").mkdir()
+    write_files(tmp_path, {"a.js": "import p from 'p'\nexport function run() { p() }\n"})
+    (tmp_path / "closed").chmod(0)
+    try:
+        assert len(flow_of(tmp_path, {}).modules) == 1
+    finally:
+        (tmp_path / "closed").chmod(0o700)
+
+
+def test_cycles_and_deep_nesting_terminate(tmp_path: Path) -> None:
+    deep = "a(" * 3000 + ")" * 3000
+    flow = flow_of(tmp_path, {
+        "a.js": "import {B} from './b'\nexport class A extends B { m() { this.m() } }\n",
+        "b.js": "import {A} from './a'\nexport class B extends A { m() { super.m() } }\n",
+        "c.js": f"function f() {{ return {deep} }}\n",
+    })  # fmt: skip
+    assert {"a.js", "b.js"} <= {m.name for m in flow.modules}
+
+
+def links(functions: list[ParsedFunction], memo: BuildMemo | None) -> set[tuple[str, ...]]:
+    built = get_gnn().build_graph(functions, memo=memo)
+    return {(e.source, e.target, e.type, e.confidence) for e in built.edges}
+
+
+@pytest.mark.parametrize(
+    "file,text",
+    [
+        ("p/index.js", "export {two as go} from './two'\n"),  # a barrel: no function in it
+        ("p/package.json", '{"name": "p", "main": "two.js"}'),
+        ("p/one.js", "export function go() {}\nexport function two() { go() }\n"),
+        ("use.js", "import {two} from 'p/two'\nlet f = two\nexport function run() { f() }\n"),
+    ],
+)
+def test_incremental_build_equals_a_full_one(tmp_path: Path, file: str, text: str) -> None:
+    """Regression: an edit to a file without functions, or to a manifest, left old links."""
+    write_files(tmp_path, {
+        "p/package.json": '{"name": "p", "main": "index.js"}',
+        "p/index.js": "export {go} from './one'\n", "p/one.js": "export function go() {}\n",
+        "p/two.js": "export function two() {}\nexport function go() {}\n",
+        "use.js": "import {go} from 'p'\nexport function run() { go() }\n",
+    })  # fmt: skip
+
+    def parsed() -> list[ParsedFunction]:
+        return [f for p in collect_source_files(str(tmp_path)) for f in get_parser().parse_file(p)]
+
+    memo = BuildMemo()
+    before = links(parsed(), memo)
+    write_files(tmp_path, {file: text})
+    warm = links(parsed(), memo)
+    assert warm == links(parsed(), None) != before
+
+
+def test_an_edit_resolves_only_what_it_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: one JS edit resolved every JS function of the project again."""
+    files = {
+        f"m{n}.js": f"function a{n}() {{}}\nexport function b{n}() {{ a{n}() }}\n" for n in range(9)
+    }
+    write_files(tmp_path, files)
+    parse = get_parser().parse_file
+    functions = {p: parse(str(tmp_path / p)) for p in files}
+    memo = BuildMemo()
+    links([f for v in functions.values() for f in v], memo)
+    write_files(tmp_path, {"m3.js": files["m3.js"] + "const x = b3\n"})
+    functions["m3.js"] = parse(str(tmp_path / "m3.js"))
+    asked: list[int] = []
+    real = JSFlow.by_name
+    monkeypatch.setattr(JSFlow, "digest", lambda self, i: "")  # asks by_name of everything
+    monkeypatch.setattr(JSFlow, "by_name", lambda self, i: asked.append(i) or real(self, i))
+    memo.links["js"] = {}
+    links([f for v in functions.values() for f in v], memo)
+    assert len(asked) <= 2

@@ -125,31 +125,3 @@ jobs:
         run: |
           npm ci
           npx vsce publish --oidc --packagePath ../dist/*.vsix
-
-  openvsx:
-    needs: release
-    runs-on: ubuntu-latest
-    environment: openvsx
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist/
-      - name: Publish to Open VSX (Code-OSS, VSCodium)
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: |
-          # Open VSX has no trusted publishing; fail loudly so a missing token is never a silent skip.
-          if [ -z "$OVSX_PAT" ]; then
-            echo "::error::OVSX_PAT is not set; add it, then rerun this job"
-            exit 1
-          fi
-          if ! curl -fsS https://open-vsx.org/api/LokiPrathvi >/dev/null; then
-            npx --yes ovsx@1.5.1 create-namespace LokiPrathvi -p "$OVSX_PAT"
-          fi
-          npx --yes ovsx@1.5.1 publish dist/*.vsix -p "$OVSX_PAT"

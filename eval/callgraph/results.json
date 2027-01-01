@@ -1,123 +1,285 @@
 {
- "date": "2026-12-31",
- "axiom_commit": "45835d0",
+ "date": "2027-01-01",
+ "axiom_commit": "58042a7",
  "repos": {
   "axiom": {
    "exact": {
-    "edges": 2000,
-    "tp": 1997,
-    "precision": 0.9985,
-    "recall": 0.5586013986013986
+    "edges": 2968,
+    "tp": 2965,
+    "truth": 5148,
+    "judged": 2968,
+    "precision": 0.998989218328841,
+    "recall": 0.5759518259518259
    },
    "import": {
-    "edges": 1279,
-    "tp": 1240,
-    "precision": 0.9695074276778733,
-    "recall": 0.34685314685314683
+    "edges": 2285,
+    "tp": 2108,
+    "truth": 5148,
+    "judged": 2251,
+    "precision": 0.9364726788094181,
+    "recall": 0.4094794094794095
+   },
+   "flow": {
+    "edges": 177,
+    "tp": 0,
+    "truth": 5148,
+    "judged": 176,
+    "precision": 0.0,
+    "recall": 0.0
+   },
+   "may": {
+    "edges": 192,
+    "tp": 3,
+    "truth": 5148,
+    "judged": 192,
+    "precision": 0.015625,
+    "recall": 0.0005827505827505828
    },
    "guess": {
-    "edges": 329,
-    "tp": 193,
-    "precision": 0.5866261398176292,
-    "recall": 0.053986013986013985
+    "edges": 292,
+    "tp": 25,
+    "truth": 5148,
+    "judged": 292,
+    "precision": 0.08561643835616438,
+    "recall": 0.004856254856254856
    },
    "default": {
-    "edges": 3279,
-    "tp": 3237,
-    "precision": 0.9871912168344007,
-    "recall": 0.9054545454545454
+    "edges": 5430,
+    "tp": 5073,
+    "truth": 5148,
+    "judged": 5395,
+    "precision": 0.9403151065801668,
+    "recall": 0.9854312354312355
    },
    "all": {
-    "edges": 3608,
-    "tp": 3430,
-    "precision": 0.9506651884700665,
-    "recall": 0.9594405594405594
+    "edges": 5914,
+    "tp": 5101,
+    "truth": 5148,
+    "judged": 5879,
+    "precision": 0.8676645688042184,
+    "recall": 0.9908702408702409
+   },
+   "implicit": {
+    "edges": 35,
+    "tp": 0,
+    "truth": 5183,
+    "judged": 0,
+    "precision": 1.0,
+    "recall": 0.0
    },
    "ref": {
-    "edges": 339,
-    "tp": 338,
-    "precision": 0.9970501474926253,
-    "recall": 0.7752293577981652
+    "edges": 408,
+    "tp": 399,
+    "truth": 412,
+    "judged": 408,
+    "precision": 0.9779411764705882,
+    "recall": 0.9684466019417476
    },
-   "jedi_sites": 24527,
+   "jedi_sites": 37107,
    "jedi_errors": 0
   },
   "click": {
    "exact": {
-    "edges": 396,
-    "tp": 396,
+    "edges": 400,
+    "tp": 400,
+    "truth": 2478,
+    "judged": 400,
     "precision": 1.0,
-    "recall": 0.1664564943253468
+    "recall": 0.16142050040355124,
+    "proven": 400,
+    "seen": 3885,
+    "seen_hit": 350
    },
    "import": {
-    "edges": 1800,
-    "tp": 1789,
-    "precision": 0.9938888888888889,
-    "recall": 0.7519966372425388
+    "edges": 2756,
+    "tp": 2059,
+    "truth": 2478,
+    "judged": 2678,
+    "precision": 0.768857356235997,
+    "recall": 0.8309120258272801,
+    "proven": 2738,
+    "seen": 3885,
+    "seen_hit": 2183
+   },
+   "flow": {
+    "edges": 709,
+    "tp": 0,
+    "truth": 2478,
+    "judged": 709,
+    "precision": 0.0,
+    "recall": 0.0,
+    "proven": 699,
+    "seen": 3885,
+    "seen_hit": 698
+   },
+   "may": {
+    "edges": 256,
+    "tp": 7,
+    "truth": 2478,
+    "judged": 252,
+    "precision": 0.027777777777777776,
+    "recall": 0.002824858757062147,
+    "proven": 92,
+    "seen": 3885,
+    "seen_hit": 84
    },
    "guess": {
-    "edges": 180,
-    "tp": 74,
-    "precision": 0.4111111111111111,
-    "recall": 0.031105506515342583
+    "edges": 96,
+    "tp": 2,
+    "truth": 2478,
+    "judged": 96,
+    "precision": 0.020833333333333332,
+    "recall": 0.0008071025020177562,
+    "proven": 22,
+    "seen": 3885,
+    "seen_hit": 22
    },
    "default": {
-    "edges": 2196,
-    "tp": 2185,
-    "precision": 0.9949908925318761,
-    "recall": 0.9184531315678857
+    "edges": 3865,
+    "tp": 2459,
+    "truth": 2478,
+    "judged": 3787,
+    "precision": 0.6493266437813573,
+    "recall": 0.9923325262308313,
+    "proven": 3837,
+    "seen": 3885,
+    "seen_hit": 3231
    },
    "all": {
-    "edges": 2376,
-    "tp": 2259,
-    "precision": 0.9507575757575758,
-    "recall": 0.9495586380832283
+    "edges": 4217,
+    "tp": 2468,
+    "truth": 2478,
+    "judged": 4135,
+    "precision": 0.5968561064087061,
+    "recall": 0.9959644874899112,
+    "proven": 3951,
+    "seen": 3885,
+    "seen_hit": 3337
+   },
+   "implicit": {
+    "edges": 82,
+    "tp": 0,
+    "truth": 2560,
+    "judged": 0,
+    "precision": 1.0,
+    "recall": 0.0,
+    "proven": 69,
+    "seen": 3885,
+    "seen_hit": 29
    },
    "ref": {
-    "edges": 472,
-    "tp": 470,
-    "precision": 0.9957627118644068,
-    "recall": 0.7448494453248812
+    "edges": 510,
+    "tp": 508,
+    "truth": 532,
+    "judged": 510,
+    "precision": 0.996078431372549,
+    "recall": 0.9548872180451128,
+    "proven": 508,
+    "seen": 3885,
+    "seen_hit": 0
    },
    "jedi_sites": 9051,
    "jedi_errors": 0
   },
   "requests": {
    "exact": {
-    "edges": 148,
-    "tp": 148,
+    "edges": 151,
+    "tp": 151,
+    "truth": 912,
+    "judged": 151,
     "precision": 1.0,
-    "recall": 0.1689497716894977
+    "recall": 0.16557017543859648,
+    "proven": 151,
+    "seen": 1078,
+    "seen_hit": 128
    },
    "import": {
-    "edges": 636,
-    "tp": 634,
-    "precision": 0.9968553459119497,
-    "recall": 0.723744292237443
+    "edges": 942,
+    "tp": 747,
+    "truth": 912,
+    "judged": 782,
+    "precision": 0.9552429667519181,
+    "recall": 0.819078947368421,
+    "proven": 925,
+    "seen": 1078,
+    "seen_hit": 751
+   },
+   "flow": {
+    "edges": 1,
+    "tp": 0,
+    "truth": 912,
+    "judged": 1,
+    "precision": 0.0,
+    "recall": 0.0,
+    "proven": 1,
+    "seen": 1078,
+    "seen_hit": 1
+   },
+   "may": {
+    "edges": 53,
+    "tp": 3,
+    "truth": 912,
+    "judged": 50,
+    "precision": 0.06,
+    "recall": 0.003289473684210526,
+    "proven": 16,
+    "seen": 1078,
+    "seen_hit": 16
    },
    "guess": {
-    "edges": 34,
-    "tp": 28,
-    "precision": 0.8235294117647058,
-    "recall": 0.0319634703196347
+    "edges": 7,
+    "tp": 3,
+    "truth": 912,
+    "judged": 7,
+    "precision": 0.42857142857142855,
+    "recall": 0.003289473684210526,
+    "proven": 3,
+    "seen": 1078,
+    "seen_hit": 3
    },
    "default": {
-    "edges": 784,
-    "tp": 782,
-    "precision": 0.9974489795918368,
-    "recall": 0.8926940639269406
+    "edges": 1094,
+    "tp": 898,
+    "truth": 912,
+    "judged": 934,
+    "precision": 0.961456102783726,
+    "recall": 0.9846491228070176,
+    "proven": 1077,
+    "seen": 1078,
+    "seen_hit": 880
    },
    "all": {
-    "edges": 818,
-    "tp": 810,
-    "precision": 0.9902200488997555,
-    "recall": 0.9246575342465754
+    "edges": 1154,
+    "tp": 904,
+    "truth": 912,
+    "judged": 991,
+    "precision": 0.9122098890010091,
+    "recall": 0.9912280701754386,
+    "proven": 1096,
+    "seen": 1078,
+    "seen_hit": 899
+   },
+   "implicit": {
+    "edges": 163,
+    "tp": 0,
+    "truth": 1075,
+    "judged": 0,
+    "precision": 1.0,
+    "recall": 0.0,
+    "proven": 148,
+    "seen": 1078,
+    "seen_hit": 29
    },
    "ref": {
-    "edges": 47,
-    "tp": 47,
+    "edges": 46,
+    "tp": 46,
+    "truth": 47,
+    "judged": 46,
     "precision": 1.0,
-    "recall": 0.5662650602409639
+    "recall": 0.9787234042553191,
+    "proven": 46,
+    "seen": 1078,
+    "seen_hit": 0
    },
    "jedi_sites": 2916,
    "jedi_errors": 0

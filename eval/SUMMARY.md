@@ -8,11 +8,13 @@ Targets: core and AI 0.90 (goal 0.93), weak areas (CVE) 0.85. PASS needs n >= 30
 | core | vulnerability precision (corpus) | 0.957 | 0.858-1.000 | 47 | 0.9 | INSUFFICIENT | not met | eval/corpus_results/results.json (2026-12-31) | tuning repos (not held-out) |
 | core | vulnerability recall (corpus) | 1.000 | 0.932-1.000 | 53 | 0.9 | PASS | met | eval/corpus_results/results.json (2026-12-31) | tuning repos (not held-out); see the CVE rows |
 | core | security findings on clean repos | 0.000 | - | - | - | info | - | eval/corpus_results/results.json (2026-12-31) |  |
-| core | call graph exact CALLS precision | 0.999 | 0.997-1.000 | 2544 | 0.9 | PASS | met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
-| core | call graph default CALLS precision | 0.991 | 0.987-0.997 | 6259 | 0.9 | PASS | met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
-| core | call graph default CALLS recall | 0.908 | 0.893-0.918 | 6830 | 0.9 | INSUFFICIENT | not met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
-| core | call graph REF precision | 0.997 | 0.990-1.000 | 858 | 0.9 | PASS | met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
-| core | call graph REF recall | 0.743 | 0.566-0.775 | 1150 | 0.9 | FAIL | not met | eval/callgraph/results.json (2026-12-31) | vs jedi; tuning repos (not held-out) |
+| core | call graph exact CALLS precision | 0.999 | 0.997-1.000 | 3519 | 0.9 | PASS | met | eval/callgraph/results.json (2027-01-01) | vs jedi and recorded runs; tuning repos (not held-out) |
+| core | call graph default CALLS precision | 0.965 | 0.940-0.993 | 10354 | 0.9 | PASS | met | eval/callgraph/results.json (2027-01-01) | vs jedi and recorded runs; tuning repos (not held-out) |
+| core | call graph default CALLS recall | 0.987 | 0.985-0.992 | 8538 | 0.9 | PASS | met | eval/callgraph/results.json (2027-01-01) | vs jedi and recorded runs; tuning repos (not held-out) |
+| core | call graph REF precision | 0.989 | 0.978-1.000 | 964 | 0.9 | PASS | met | eval/callgraph/results.json (2027-01-01) | vs jedi and recorded runs; tuning repos (not held-out) |
+| core | call graph REF recall | 0.962 | 0.948-0.979 | 991 | 0.9 | PASS | met | eval/callgraph/results.json (2027-01-01) | vs jedi and recorded runs; tuning repos (not held-out) |
+| core | blast radius recall, held-out repos | 0.471 | 0.392-0.551 | 1421 | 0.85 | FAIL | not met | eval/blast/results.json (2027-01-01) | rich, networkx, beets with injected faults; name search: 0.493 |
+| core | blast radius observed precision (lower bound), held-out repos | 0.634 | 0.576-0.701 | 1421 | 0.85 | FAIL | not met | eval/blast/results.json (2027-01-01) | rich, networkx, beets with injected faults; name search: 0.100 |
 | core | test selection: commits with no missed test (static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 85% of the suite |
 | core | test selection: commits with no missed test (coverage+static, fail-safe) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 85% of the suite |
 | core | test selection: commits with no missed test (coverage+static, listed only) | 1.000 | 0.954-1.000 | 79 | 0.9 | PASS | met | eval/test_selection/results.json (2027-01-01) | mean recall 1.000; selects 83% of the suite |

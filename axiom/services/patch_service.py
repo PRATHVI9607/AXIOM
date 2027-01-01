@@ -1870,6 +1870,53 @@ def _missing_imports(patched: str, name: str, names: set[str]) -> set[str] | Non
     return names
 
 
+def _header(fn: _AnyFunction) -> list[str]:
+    """Everything of a def but its body, comparable across parses."""
+    parts = [fn.args, fn.returns, *fn.decorator_list, *getattr(fn, "type_params", [])]
+    return [type(fn).__name__, fn.name] + [ast.dump(p) if p else "" for p in parts]
+
+
+def _reply_body(reply: str, fn: _AnyFunction, module: ast.Module) -> tuple[str, str]:
+    """(body text at column zero, "") of a model reply, or ("", why not).
+
+    A whole-function reply is accepted only with the original header, and beside it only imports
+    the file already has (or a plain stdlib one, which is added back if the body needs it).
+    """
+    lead = reply[: len(reply) - len(reply.lstrip(" \t"))]
+    text = (_dedented(reply, lead) if lead else reply).rstrip("\n")
+    tree = ast.parse(text)
+    defs = [n for n in tree.body if isinstance(n, _AnyFunction) and n.name == fn.name]
+    if not defs:
+        return text, ""
+    if len(defs) != 1 or _header(defs[0]) != _header(fn):
+        return "", "reply changes the def header"
+    have = {
+        (getattr(n, "module", None), getattr(n, "level", 0), a.name, a.asname)
+        for n in ast.walk(module)
+        if isinstance(n, ast.Import | ast.ImportFrom)
+        for a in n.names
+    }
+    have |= {(None, 0, m, None) for m in _STDLIB_IMPORTS}
+    for node in tree.body:
+        if node is defs[0]:
+            continue
+        if not isinstance(node, ast.Import | ast.ImportFrom) or any(
+            (getattr(node, "module", None), getattr(node, "level", 0), a.name, a.asname) not in have
+            for a in node.names
+        ):
+            return "", "reply has code outside the function"
+    lines = text.split("\n")
+    first = defs[0].body[0]
+    if lines[first.lineno - 1][: first.col_offset].strip():
+        return "", "body shares a line with the def"
+    start = first.lineno - 1
+    while lines[start - 1].strip().startswith("#") or not lines[start - 1].strip():
+        start -= 1  # comments between the header and the first statement are part of the body
+    body = "\n".join(lines[start : defs[0].end_lineno])
+    indent = lines[first.lineno - 1][: first.col_offset]
+    return _dedented(body, indent).strip("\n"), ""
+
+
 def _still_reported(patched: str, pattern: str, function: str) -> bool:
     """True when ``pattern`` is still found inside ``function`` (dotted name) of ``patched``."""
     ctx = _Ctx(patched, ast.parse(patched))
@@ -2097,11 +2144,12 @@ class PatchGenerator:
         if reply is None:
             return None, "no reply (error or timeout)", None
         try:
-            lead = reply[: len(reply) - len(reply.lstrip(" \t"))]
-            text = (_dedented(reply, lead) if lead else reply).rstrip("\n")
+            text, why = _reply_body(reply, fn, ctx.tree)
             body = ast.parse(text).body
         except (SyntaxError, ValueError, RecursionError, MemoryError):
             return None, "reply is not Python", reply
+        if why:
+            return None, why, reply
         if not body:
             return None, "reply has no statements", reply
         if any(isinstance(n, _AnyFunction) and n.name == fn.name for n in body):

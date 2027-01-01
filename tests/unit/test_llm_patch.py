@@ -164,7 +164,7 @@ def test_llm_real_client_goes_direct_despite_proxy(env, monkeypatch):
     [
         "cur.execute(x:\n    return",  # does not compile
         'cur.execute(f"SELECT * FROM t WHERE id={x}")\n',  # pattern remains
-        "def run(cur, x):\n    pass\n",  # redefines the function
+        "def run(cur, x, y=1):\n    pass\n",  # signature changed
         "@staticmethod\ndef run(cur, x):\n    pass\n",
         "async def run(cur, x):\n    pass\n",
         "# nothing to do\n",
@@ -427,7 +427,7 @@ def test_llm_reaches_methods_and_async_functions(env, monkeypatch, code, reply, 
     [
         (None, "no reply (error or timeout)"),
         ("run(c:\n", "reply is not Python"),
-        ("def run(c):\n    return 1\n", "body redefines the function"),
+        ("def run(c, d):\n    return 1\n", "reply changes the def header"),
         ("os.system(c)\nreturn 1\n", "gate pattern_removed"),
     ],
 )
@@ -600,3 +600,45 @@ def test_sql_statement_is_not_a_credential():
     ):
         assert [c for c in gen(f'token_query = "{value}"\n') if c.pattern.startswith("hard")] == []
     assert gen('password = "Select-From-2024!"\n')
+
+
+HEADER = "@staticmethod\ndef run(cur, x: str = 'a') -> None:\n"
+STATIC = (
+    "from flask import request\nimport db\n\n\nclass R:\n"
+    + "".join(f"    {line}\n" for line in HEADER.splitlines())
+    + '        cur.execute(f"SELECT * FROM t WHERE id={x}")\n'
+)
+
+
+@pytest.mark.parametrize("lead", ["", "from flask import request\nimport json\n\n"])
+def test_llm_takes_the_body_of_a_whole_function_reply(env, monkeypatch, lead):
+    """Regression: a reply repeating the unchanged header was thrown away."""
+    env(**LLM)
+    replies(monkeypatch, lead + HEADER + "    # bound parameter\n    " + SQL_FIX)
+    cand, why = ask(STATIC)
+    assert why == "" and cand is not None
+    assert cand.patched_file == STATIC.split("        cur")[0] + (
+        '        # bound parameter\n        cur.execute("SELECT * FROM t WHERE id=%s", (x,))\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        (HEADER.replace("@staticmethod\n", "") + "    pass\n", "reply changes the def header"),
+        (HEADER.replace("cur, x", "x, cur") + "    pass\n", "reply changes the def header"),
+        (HEADER.replace("x: str", "x: int") + "    pass\n", "reply changes the def header"),
+        (HEADER.replace("'a'", "'b'") + "    pass\n", "reply changes the def header"),
+        (HEADER.replace("-> None", "-> int") + "    pass\n", "reply changes the def header"),
+        (HEADER.replace("def ", "async def ") + "    pass\n", "reply changes the def header"),
+        (HEADER + "    pass\n\n\ndef other():\n    pass\n", "reply has code outside the function"),
+        ("from evil import db\n" + HEADER + "    pass\n", "reply has code outside the function"),
+        ("def run(cur, x: str = 'a') -> None: pass\n", "reply changes the def header"),
+        (HEADER.rstrip("\n") + " pass\n", "body shares a line with the def"),
+    ],
+)
+def test_llm_rejects_a_whole_function_reply(env, monkeypatch, reply, reason):
+    env(**LLM)
+    replies(monkeypatch, reply)
+    cand, why = ask(STATIC)
+    assert cand is None and why == reason

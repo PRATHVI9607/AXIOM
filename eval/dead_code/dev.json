@@ -1,6 +1,6 @@
 {
  "date": "2027-01-01",
- "axiom_commit": "6d64118",
+ "axiom_commit": "95cc8ac",
  "held_out": [
   "marshmallow",
   "urllib3",
@@ -186,17 +186,17 @@
   "unreferenced": {
    "all": {
     "any": {
-     "value": 1.0,
-     "lo": 0.8668035060468213,
+     "value": 0.96,
+     "lo": 0.8045552759497747,
      "hi": 1.0,
-     "k": 25,
+     "k": 24,
      "n": 25
     },
     "high_medium": {
-     "value": 1.0,
-     "lo": 0.8668035060468213,
+     "value": 0.96,
+     "lo": 0.8045552759497747,
      "hi": 1.0,
-     "k": 25,
+     "k": 24,
      "n": 25
     }
    },
@@ -234,7 +234,8 @@
    },
    "bands": {
     "high": 9,
-    "medium": 16
+    "medium": 15,
+    "None": 1
    }
   },
   "declared": {
@@ -1124,7 +1125,7 @@
     "unreferenced"
    ],
    "private": false,
-   "band": "medium"
+   "band": null
   },
   {
    "repo": "jinja",

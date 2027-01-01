@@ -11,3 +11,6 @@ repos:
   # ky and zod above were inspected for miss causes, so they no longer count as held out.
   hono: {url: "https://github.com/honojs/hono", commit: 62afa2ad9d617db720ba97a1bec20aa75116f615}
   pino: {url: "https://github.com/pinojs/pino", commit: 180d2494d079d110586f097132a76dbc86764874}
+  # Next held-out pair, written down before the computed-key and compiler-edge changes:
+  # immer: {url: "https://github.com/immerjs/immer", commit: 06364d1444eb72619418154391762dc589c65890}
+  # fastify: {url: "https://github.com/fastify/fastify", commit: cacaf30e2d2b7e476baa06760ccf9aea4cd1d49a}

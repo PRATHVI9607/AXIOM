@@ -15,10 +15,10 @@ def _fact(**kw: object) -> Fact:
 
 
 def test_kinds_are_the_specified_set() -> None:
-    assert KINDS == {
+    assert {
         "defines", "calls", "refs", "imports", "decorates", "registers",
         "flows", "spec", "guards", "executes", "clone_of", "changed_in",
-    }  # fmt: skip
+    } == KINDS  # fmt: skip
 
 
 def test_fact_round_trips() -> None:

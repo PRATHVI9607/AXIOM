@@ -7,9 +7,10 @@ Items marked **BREAKING** need action or change behaviour you may depend on.
 ### Security
 - **BREAKING. Property-check sandbox escape (affects 2.1.3).** With property checks enabled
   (`AXIOM_PROPERTY_CHECKS=1`) on a system without Landlock, code from an analysed repository could
-  escape the check's sandbox and run. The check now closes the known escapes and runs only under
-  Linux Landlock ABI 6; elsewhere it is skipped. **Upgrade.** If you cannot, turn property checks
-  off.
+  escape the check's sandbox and run, reaching `posix.execv`. The known escapes are closed:
+  `asyncio.gather` / `get_loop` are removed, `_` attributes are rejected, format-string fields are
+  blocked, and the check runs only under Linux Landlock ABI 6 (elsewhere it is skipped).
+  **Upgrade.** If you cannot, turn property checks off.
 - **BREAKING. `property_check` values changed:** `passed`, `failed: <why>` or `skipped: <why>`
   instead of the bare `failed` / `skipped`. A patch must still pass each input to the sink it
   reached before, and a SQL fix must keep the same statement.
@@ -29,6 +30,12 @@ Items marked **BREAKING** need action or change behaviour you may depend on.
   once; a new one evicts the oldest unauthenticated one), so a slow client cannot hold up the API or `--stop`.
 
 ### Added
+- **Fact store** (`axiom.facts`): an indexed store of facts built from the graph by built-in
+  providers, checked equivalent to it. Groundwork only: no command or endpoint reads it yet.
+- **Real-backend e2e:** the dashboard and CLI are tested against a running backend in every gate.
+- **Dashboard:** password sign-in and a test impact view.
+- **LLM patches** are verified on benign inputs with sinks stubbed; methods and coroutines are
+  property-checked, and a skipped check says why. Few patches verify (README, "Measured accuracy").
 - **Detection:** more sink and source models, taken from real CVE misses (recall is still low:
   README, "Measured accuracy").
 - **Code search:** `GET /api/v1/search/{project_id}?q=&k=`, `axiom search "<words>" [--path .] [-k 10]` (no server
@@ -61,6 +68,9 @@ Items marked **BREAKING** need action or change behaviour you may depend on.
   patches and CVE detection, summarised with 95% intervals in `eval/SUMMARY.md` and the README.
 
 ### Changed
+- **BREAKING for WebSocket clients. The `ready` frame now carries `version`** (the analysis
+  version), and graph, insight and search replies say which version they show. Clients that compare
+  the whole frame must allow the new field.
 - **BREAKING. Call graph:** Python receiver types are inferred, so far more calls are linked. Links are cached
   per function and re-resolved only when something they looked up changes. Accepted cost on Django
   (one CPU, user-space instructions): a cold run +27% without the cache and +38% when it fills it;

@@ -597,13 +597,13 @@ class Extractor:
         self.out.append(["c", 1, callee, given, {}, [], dst])
         return True
 
-    def subclasses(self, cls: str) -> set[tuple[str, str]]:
-        """(file, class) of every certain subclass of `cls` of the current file."""
+    def subclasses(self, path: str, cls: str) -> set[tuple[str, str]]:
+        """(file, class) of every certain subclass of the class `cls` of file `path`."""
         if not self.r._subclasses:
             self.r.index_subclasses("python")
         if self.r.tracking:  # a new subclass names its base
             self.r.note(f"?N {cls}")
-        return set(self.r._subclasses.get((self.f.file_path, cls), []))
+        return set(self.r._subclasses.get((path, cls), []))
 
     def construction(self, frame: Frame, func: ast.expr) -> None:
         """`cls()`, `type(self)()` and `self.__class__()` may build a subclass."""
@@ -623,7 +623,7 @@ class Extractor:
             self.r.note("?N __init__")
         found = {
             self.r.functions[j].id
-            for path, name in self.subclasses(cls)
+            for path, name in self.subclasses(self.f.file_path, cls)
             for j in self.runnable(self.r.members("python", name, "__init__", [path]))
         }
         inherited = self.tf.member(Value("inst", self.f.file_path, cls), "__init__")
@@ -632,28 +632,42 @@ class Extractor:
             self.out.append(["e", sorted(found)])
 
     def dispatch(self, frame: Frame, func: ast.expr) -> None:
-        """`self.m()` may run the override of a subclass."""
-        if not (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)):
+        """`x.m()`, and `x()` of an object, may run the override of a subclass of x's class."""
+        if isinstance(func, ast.Attribute) and func.attr in self.tf.method_names:
+            name = func.attr
+            bases = self.receivers(frame, func.value)
+        else:
+            name = "__call__"
+            bases = parts(self.tf.expr(frame, func)) if name in self.tf.method_names else ()
+        if name.startswith("__") and name != "__call__":
             return
-        f = self.f
-        if func.value.id != "self" or not f.class_name:
-            return
-        if not self.tf.is_receiver(frame if "self" in frame.bindings else None, "self"):
-            return
-        name = func.attr
-        if name not in self.tf.method_names or name.startswith("__"):
-            return
-        own = set(self.tf.member(Value("inst", f.file_path, f.class_name), name))
-        if self.r.tracking:  # a new override defines this name
-            self.r.note(f"?N {name}")
-        found = {
-            self.r.functions[j].id
-            for path, cls in self.subclasses(f.class_name)
-            for j in self.runnable(self.r.members("python", cls, name, [path]))
-            if j not in own
-        }
+        found: set[str] = set()
+        for base in bases:
+            if base.kind != "inst" or base.built:  # `Foo()` is exactly a Foo
+                continue
+            own = set(self.tf.member(base, name))
+            if self.r.tracking:  # a new override defines this name
+                self.r.note(f"?N {name}")
+            found |= {
+                self.r.functions[j].id
+                for path, cls in self.subclasses(base.where, base.name)
+                for j in self.runnable(self.r.members("python", cls, name, [path]))
+                if j not in own
+            }
         if found and len(found) <= OVERRIDE_CAP:
             self.out.append(["e", sorted(found)])
+
+    def receivers(self, frame: Frame, node: ast.expr) -> tuple[Value, ...]:
+        """The values the object of a method call may be."""
+        f = self.f
+        if (
+            isinstance(node, ast.Name)
+            and node.id == "self"
+            and f.class_name
+            and self.tf.is_receiver(frame if "self" in frame.bindings else None, "self")
+        ):
+            return (Value("inst", f.file_path, f.class_name),)
+        return parts(self.tf.expr(frame, node))
 
     def apply_decorators(self, frame: Frame, decorators: list[ast.expr], target: _Srcs) -> None:
         """A decorator is handed the function: its wrapper may call what it was given."""

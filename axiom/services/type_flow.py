@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import builtins
 import re
 import warnings
 from collections.abc import Callable, Sequence
@@ -19,6 +20,17 @@ _OWNER_RE = re.compile(r"\b(\w+)\.")
 _SELF_SET_RE = re.compile(r"\bself\.\w+\s*[:=,)]")
 _PROPERTY = ("property", "cached_property", "abc.abstractproperty", "functools.cached_property")
 _GENERATORS = ("Iterator", "Iterable", "Generator", "AsyncIterator", "AsyncGenerator")
+_SEQUENCES = frozenset(
+    {"list", "List", "set", "Set", "frozenset", "FrozenSet", "Sequence", "MutableSequence"}
+    | {"AbstractSet", "MutableSet", "Collection", "deque", "Deque", "tuple", "Tuple"}
+    | {*_GENERATORS, "AsyncIterable"}
+)
+_MAPPINGS = frozenset(
+    {"dict", "Dict", "Mapping", "MutableMapping", "defaultdict", "DefaultDict", "OrderedDict"}
+)
+_SAME_ITEMS = frozenset({"list", "tuple", "set", "frozenset", "sorted", "reversed", "iter"})
+_HOLDER_METHODS = frozenset({"pop", "popleft", "get", "setdefault", "values", "copy"})
+_BUILTINS = frozenset(dir(builtins))
 _Def = ast.FunctionDef | ast.AsyncFunctionDef
 _CONTEXT = frozenset({"__enter__", "__exit__", "__aenter__", "__aexit__"})
 _MAX_TYPES = 4  # a receiver that may be more classes than this proves nothing
@@ -27,8 +39,9 @@ _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 class Value(NamedTuple):
     """What an expression is: an `inst`ance or the `class` itself (`where` = file, `name` =
-    class), a `super` proxy, a `func`tion (`name` = its index), a `module`, or a `union`
-    (`name` = the values it may be)."""
+    class), a `super` proxy, a `func`tion (`name` = its index), a `module`, a `union`
+    (`name` = the values it may be), or a container: `items` and `map` (`name` = the item, and
+    the value of a key)."""
 
     kind: str
     where: str
@@ -65,7 +78,17 @@ def join(values: Any) -> Value | None:
 
 def as_classes(value: Value | None) -> Value | None:
     """The classes whose instances `value` is."""
-    return join(Value("class", p.where, p.name) for p in parts(value))
+    return join(Value("class", p.where, p.name) for p in parts(value) if p.kind == "inst")
+
+
+def item(value: Value | None, kind: str = "items") -> Value | None:
+    """What a container holds: an item of a sequence, or the value of a key for `map`."""
+    return join(p.name for p in parts(value) if p.kind == kind)
+
+
+def holder(kind: str, held: Value | None) -> Value | None:
+    """The container of `held`."""
+    return Value(kind, "", held) if held else None
 
 
 def agreement(values: set[Value | None]) -> Value | None:
@@ -139,6 +162,19 @@ def _bindings(node: _Def, nodes: list[ast.AST]) -> dict[str, list[tuple[str, Any
             for child in ast.iter_child_nodes(target):
                 add(child, "unknown", None)
 
+    def loop(target: ast.AST, source: ast.expr) -> None:
+        """`for target in source`, also over `enumerate(xs)` and `d.items()`."""
+        pair = isinstance(target, ast.Tuple) and len(target.elts) == 2
+        if pair and isinstance(source, ast.Call):
+            first, second = target.elts  # type: ignore[attr-defined]
+            if _dotted(source.func) == "enumerate" and source.args:
+                add(first, "unknown", None)
+                return loop(second, source.args[0])
+            if isinstance(source.func, ast.Attribute) and source.func.attr == "items":
+                add(first, "unknown", None)
+                return add(second, "held", source.func.value)
+        add(target, "item", source)
+
     a = node.args
     for arg in (*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg):
         if arg is not None:
@@ -154,7 +190,7 @@ def _bindings(node: _Def, nodes: list[ast.AST]) -> dict[str, list[tuple[str, Any
         elif isinstance(n, ast.NamedExpr):
             add(n.target, "expr", n.value)
         elif isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)):
-            add(n.target, "unknown", None)
+            loop(n.target, n.iter)
         elif isinstance(n, ast.withitem) and n.optional_vars is not None:
             add(n.optional_vars, "enter", n.context_expr)
         elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -464,6 +500,8 @@ class TypeFlow:
             return self.expr(frame, what)
         if how == "ann":
             return self.annotation(path, what, None)
+        if how in ("item", "held"):
+            return item(self.expr(frame, what), "items" if how == "item" else "map")
         if how == "enter":
             return self.enter(self.expr(frame, what))
         if how == "def":
@@ -530,6 +568,42 @@ class TypeFlow:
         if isinstance(node, (ast.IfExp, ast.BoolOp)):
             operands = [node.body, node.orelse] if isinstance(node, ast.IfExp) else node.values
             return join({self.expr(frame, p) for p in operands})
+        if isinstance(node, ast.Subscript):
+            base = self.expr(frame, node.value)
+            if isinstance(node.slice, ast.Slice):
+                return join(p for p in parts(base) if p.kind == "items")
+            return join([item(base), item(base, "map")])
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+            return holder("items", self.expr(frame, node.elt))
+        if isinstance(node, (ast.List, ast.Set, ast.Tuple)) and node.elts:
+            held = {
+                (
+                    item(self.expr(frame, e.value))
+                    if isinstance(e, ast.Starred)
+                    else self.expr(frame, e)
+                )
+                for e in node.elts
+            }
+            return holder("items", agreement(held))
+        if isinstance(node, ast.DictComp):
+            return holder("map", self.expr(frame, node.value))
+        if isinstance(node, ast.Dict) and node.values:
+            return holder("map", agreement({self.expr(frame, v) for v in node.values}))
+        return None
+
+    def held(self, frame: Frame, node: ast.Call) -> Value | None:
+        """What a call on a container gives: `d.get(k)`, `d.values()`, `xs.pop()`, `sorted(xs)`."""
+        func = node.func
+        if isinstance(func, ast.Name):
+            if func.id in _SAME_ITEMS and node.args and func.id not in frame.bindings:
+                return holder("items", item(self.expr(frame, node.args[0])))
+        elif isinstance(func, ast.Attribute) and func.attr in _HOLDER_METHODS:
+            base = self.expr(frame, func.value)
+            if func.attr == "copy":
+                return join(p for p in parts(base) if p.kind in ("items", "map"))
+            if func.attr == "values":
+                return holder("items", item(base, "map"))
+            return join([item(base), item(base, "map")])
         return None
 
     def submodule(self, frame: Frame, node: ast.Attribute) -> Value | None:
@@ -549,6 +623,8 @@ class TypeFlow:
             return Value("super", path, cls) if cls else None
         if _dotted(func).rsplit(".", 1)[-1] == "cast" and len(node.args) == 2:
             return self.annotation(path, node.args[0], None)
+        if found := self.held(frame, node):
+            return found
         value = self.expr(frame, func)
         return join({self.called(frame, func, made) for made in parts(value)})
 
@@ -574,7 +650,7 @@ class TypeFlow:
         return [] if conf == "guess" else list(found)  # a guessed base proves nothing
 
     def attribute(self, base: Value | None, name: str) -> Value | None:
-        if base is None or base.kind == "func":
+        if base is None or base.kind in ("func", "items", "map"):
             return None
         if base.kind == "union":
             return join({self.attribute(p, name) for p in base.name})
@@ -666,6 +742,10 @@ class TypeFlow:
                 return self.union(path, args, owner)
             if head in ("type", "Type"):
                 return as_classes(self.annotation(path, args[0], owner))
+            if head in _SEQUENCES or head in _MAPPINGS:
+                own = self.lookup(path, head) if isinstance(node.value, ast.Name) else None
+                if own is None:  # not a class of the project with the name of a container
+                    return self.contained(path, head, args, owner)
             node = node.value  # a generic class of ours: `Box[int]` is a Box
         dotted = _dotted(node)
         if not dotted:
@@ -679,6 +759,15 @@ class TypeFlow:
         if found and all(p.kind == "class" for p in parts(found)):
             return join(Value("inst", p.where, p.name) for p in parts(found))
         return None
+
+    def contained(self, path: str, head: str, args: list[Any], owner: Value | None) -> Value | None:
+        """`list[T]`, `tuple[T, ...]`, `dict[K, V]`: what it holds."""
+        if head in _MAPPINGS:
+            return holder("map", self.annotation(path, args[1], owner)) if len(args) == 2 else None
+        if head in ("tuple", "Tuple"):
+            args = [a for a in args if not (isinstance(a, ast.Constant) and a.value is ...)]
+            return holder("items", self.union(path, args, owner))
+        return holder("items", self.annotation(path, args[0], owner))
 
     def union(self, path: str, members: list[Any], owner: Value | None) -> Value | None:
         return agreement(
@@ -747,6 +836,8 @@ class TypeFlow:
         """What `with manager as x` binds."""
         if manager is not None and manager.kind == "union":
             return join({self.enter(m) for m in manager.name})
+        if manager is not None and manager.kind == "items":
+            return item(manager)  # `@contextmanager def f() -> Iterator[T]`
         if manager is None or manager.kind != "inst":
             return manager  # a `@contextmanager` call already gave the yielded item
         if found := self.member(manager, "__enter__") or self.member(manager, "__aenter__"):
@@ -826,6 +917,7 @@ class TypeFlow:
             for name, _ in f.call_refs:
                 self.r.note(f"?N {name}")
             self.r.note("?N __enter__")
+            self.r.note("?N __call__")
         if _DECORATED_RE.search(source):  # a nested definition with a decorator
             return True
         done = {
@@ -837,11 +929,17 @@ class TypeFlow:
             return True
         written = set(_ATTR_RE.findall(source))
         called = set()
+        objects = "__call__" in self.method_names
         for name, recv in f.call_refs:
             called.add(name)
             if not recv and name == "cls" and f.class_name:
                 return True
-            if recv not in ("self", "cls") and name not in done and name in self.function_names:
+            if name in done:
+                continue
+            if recv not in ("self", "cls") and name in self.function_names:
+                return True
+            # `self.convert()` may hold an object with a `__call__`
+            if objects and name not in self.function_names and name not in _BUILTINS:
                 return True
         # methods and properties read but not called
         return not (written - called - done).isdisjoint(self.method_names) or (
@@ -876,8 +974,12 @@ class TypeFlow:
             typed = [b for b in parts(base) if b.kind in ("inst", "class", "super")]
             for b in typed:
                 found = self.member(b, node.attr)[:1]
-                if found and (b.kind != "class" or not self.is_property(found[0])):
-                    self.r.typed_link(i, found, "REF", virtual=not b.built)
+                runs = bool(found) and self.is_property(found[0])
+                if found and not (runs and b.kind == "class"):
+                    kind = "CALLS" if runs else "REF"  # reading a property runs it
+                    self.r.typed_link(
+                        i, found, kind, virtual=not b.built, flow=runs and base is not b
+                    )
             if typed:
                 return
         if isinstance(node.value, ast.Name) and node.value.id in self.cached:

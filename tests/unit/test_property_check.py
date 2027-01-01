@@ -1,6 +1,8 @@
 # Property check: methods, coroutines, explicit skip reasons, and no vacuous or forged passes.
 from __future__ import annotations
 
+import json
+import socket
 import sys
 import tempfile
 
@@ -11,7 +13,7 @@ from axiom.core.config import get_settings
 from axiom.services import property_check
 
 pytestmark = pytest.mark.skipif(
-    not sandbox.available(), reason="property checks run only under Landlock"
+    sandbox.abi() < 6, reason="property checks run only under Landlock ABI 6+"
 )
 
 
@@ -310,7 +312,7 @@ def test_submodule_import_gets_a_stub():
 
 def test_not_run_without_landlock(monkeypatch):
     """Regression: resource limits alone do not stop sockets."""
-    monkeypatch.setattr(sandbox, "available", lambda: False)
+    monkeypatch.setattr(sandbox, "abi", lambda: 0)
     assert check(CORO, CORO, "f") == "skipped: no Landlock"
 
 
@@ -359,3 +361,116 @@ def test_never_reaching_the_sink_is_not_a_pass():
     """Regression: a route whose branch no input took "passed" with its sink never compared."""
     code = "import os\n\n\ndef f(x: int):\n    if x * 2 == 7:\n        os.system(x)\n    return 1\n"
     assert check(code, code, "f") == "skipped: no generated input reaches the sink"
+
+
+@pytest.mark.parametrize("abi", [1, 5])
+def test_not_run_under_an_old_landlock(monkeypatch, abi):
+    """Regression: ABI 1-5 leaves TCP, UNIX sockets or signals open."""
+    monkeypatch.setattr(sandbox, "abi", lambda: abi)
+    assert check(CORO, CORO, "f") == f"skipped: Landlock ABI {abi} too old"
+
+
+@pytest.mark.parametrize(
+    "expr",
+    [
+        "'{0[0].gi_frame.f_back.f_globals[job][token]}'.format([x])",
+        "'{0.real}'.format(x)",
+        "'{a[0]}'.format_map({'a': [x]})",
+        "'{0:{1.real}}'.format(x, x)",
+        "'{'.format(x)",
+    ],
+)
+def test_format_fields_cannot_walk(expr):
+    """Regression: a constant format string read the runner's globals and its job token."""
+    code = f"def f(x: int):\n    return {expr}\n"
+    assert check(code, code, "f").startswith("skipped: function uses reflection"), expr
+
+
+def test_plain_format_fields_still_run():
+    code = "def f(x: int):\n    return '{0!r:>5} {a}'.format(x, a=1)\n"
+    assert check(code, code, "f") == "passed"
+
+
+def sql(statement: str, params: str = "(x,)") -> str:
+    return f"def f(cur, x: str):\n    return cur.execute({statement}, {params})\n"
+
+
+BY_ID = """def f(cur, x: str):\n    return cur.execute(f"DELETE FROM t WHERE id='{x}'")\n"""
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        '"SELECT * FROM t WHERE id=?"',
+        '"DELETE FROM t WHERE ? IS NOT NULL"',
+        '"DELETE FROM u WHERE id=?"',
+        '"DELETE FROM t WHERE id=? OR 1=1"',
+        "\"DELETE FROM t WHERE id='%s'\"",
+    ],
+)
+def test_changed_sql_fails(statement):
+    """Regression: any statement that still received the value was verified."""
+    assert check(BY_ID, sql(statement), "f").startswith("failed: the SQL statement changed")
+
+
+@pytest.mark.parametrize("mark", ["?", "%s", ":id"])
+def test_same_sql_with_a_bound_value_is_not_rejected(mark):
+    fixed = sql(f'"delete from t  where id = {mark};"')
+    assert check(BY_ID, fixed, "f") == "skipped: every generated input reaches a sink"
+
+
+def test_route_sql_predicate_change_fails():
+    gone = LAB_FIX.replace("WHERE n=?", "WHERE ? IS NOT NULL")
+    assert gone != LAB_FIX
+    assert check(LAB, gone, "lab").startswith("failed: the SQL statement changed")
+
+
+def test_sql_that_is_not_text_cannot_be_verified():
+    orig = 'def f(cur, x: str):\n    if x:\n        return cur.execute(text(f"SELECT {x}"))\n    return 0\n'
+    orig = "from sqlalchemy import text\n" + orig
+    out = check(orig, orig.replace('f"SELECT {x}"', 'f"SELECT 1 WHERE {x}"'), "f")
+    assert out == "skipped: the SQL text could not be compared"
+
+
+def test_event_loop_cannot_connect():
+    code = (
+        "import asyncio\n\n\nasync def f(x: int):\n    loop = asyncio.get_running_loop()\n"
+        "    await loop.create_connection(object, '127.0.0.1', 9)\n"
+    )
+    assert check(code, code, "f").startswith("skipped: function uses reflection")
+    guarded = property_check._GUARD + (
+        "import asyncio\n"
+        "async def main():\n"
+        "    await asyncio.get_running_loop().create_connection(asyncio.Protocol, '127.0.0.1', 9)\n"
+        "try:\n    asyncio.run(main())\nexcept PermissionError:\n    print('blocked')\n"
+    )
+    with tempfile.TemporaryDirectory() as d:
+        r = property_check._spawn([sys.executable, "-I", "-S", "-B", "-c", guarded], "", d)
+    assert r.stdout.split() == ["blocked"], r.stderr
+
+
+def test_the_runner_itself_installs_the_guard():
+    """Runs the real runner without Landlock: only its #GUARD line stands between it and a socket."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen()
+    server.settimeout(0.2)
+    source = (
+        "def f(x):\n    import socket\n    try:\n"
+        f"        socket.create_connection(('127.0.0.1', {server.getsockname()[1]}))\n"
+        "    except PermissionError:\n        return 'blocked'\n    return 'open'\n"
+    )
+    blocked = "def f(x):\n    return 'blocked'\n"
+    job = {
+        "orig": {"source": blocked, "stubbed": []},
+        "patched": {"source": source, "stubbed": []},
+        "name": "f", "types": ["int"], "params": ["x"], "words": [""], "instance": False,
+        "n": 1, "path": property_check._site_packages(), "token": "t",
+        "builtins": sorted(property_check.SAFE_BUILTINS), "modules": ["socket", "_socket"],
+    }  # fmt: skip
+    argv = [sys.executable, "-I", "-S", "-B", "-c", property_check._RUNNER]
+    with tempfile.TemporaryDirectory() as d, server:
+        r = property_check._spawn(argv, json.dumps(job), d)
+        assert r.stdout.strip() == "t passed", r.stdout + r.stderr
+        with pytest.raises(TimeoutError):
+            server.accept()

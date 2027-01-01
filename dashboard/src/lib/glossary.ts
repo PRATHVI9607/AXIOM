@@ -17,7 +17,7 @@ export const TIP = {
   confidence: "How sure the analysis is. High: no references found anywhere. Low: may be used dynamically.",
   instability: "Outgoing dependencies divided by all dependencies, 0 to 1. Near 0 is stable, near 1 changes often.",
   verified:
-    "The patched file was re-parsed and compiled, and the fixed pattern no longer matches. An LLM patch also behaved the same as the original on inputs that reach no dangerous call.",
+    "Checks passed: the patched file compiles and the fixed pattern no longer matches. An LLM patch also behaved like the original in sandboxed tests. This is not proof that the fix is right: read the diff.",
   analysis: "When the project was last fully analyzed. Re-run after large changes.",
 } as const;
 

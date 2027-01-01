@@ -17,7 +17,7 @@ describe("selectPatches / labels / staleness", () => {
     expect(selectPatches(all, 4)).toEqual([]);
   });
   it("labels never offer to apply an unverified patch", () => {
-    expect(fixLabel(patch({}))).toBe("AXIOM: Apply verified fix (sql_injection)");
+    expect(fixLabel(patch({}))).toBe("AXIOM: Apply fix, checks passed, not proof (sql_injection)");
     expect(fixLabel(patch({ verified: false, source: "llm" }))).toBe("AXIOM: Show fix diff (sql_injection, unverified, LLM)");
   });
   it("detects a changed document", () => {

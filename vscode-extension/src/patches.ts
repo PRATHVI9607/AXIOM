@@ -25,7 +25,7 @@ export function selectPatches(patches: readonly Patch[], line: number, fn?: Line
 
 export function fixLabel(p: Patch): string {
   const llm = p.source === "llm" ? ", LLM" : "";
-  return p.verified ? `AXIOM: Apply verified fix (${p.pattern}${llm})` : `AXIOM: Show fix diff (${p.pattern}, unverified${llm})`;
+  return p.verified ? `AXIOM: Apply fix, checks passed, not proof (${p.pattern}${llm})` : `AXIOM: Show fix diff (${p.pattern}, unverified${llm})`;
 }
 
 /** True when the document no longer holds the text the patch was generated from. */

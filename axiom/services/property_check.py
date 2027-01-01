@@ -9,6 +9,7 @@ import logging
 import math
 import os
 import secrets
+import string
 import subprocess
 import symtable
 import sys
@@ -80,6 +81,7 @@ SAFE_BUILTINS = frozenset(n for n in dir(builtins) if not n.startswith("_") and 
 # Non-dunder attributes of generators, coroutines and tracebacks that reach the runner's frames,
 # and through them the real builtins.
 _FRAME_ATTRS = ("gi_", "cr_", "ag_", "f_", "tb_", "co_")
+_MIN_ABI = 6  # the first that restricts TCP (4) and scopes UNIX sockets and signals (6)
 _Function = ast.FunctionDef | ast.AsyncFunctionDef
 _MODULE_NAMES = {"__name__", "__file__", "__doc__", "__package__", "__spec__", "__builtins__"}
 _SIMPLE = {"int": "int", "str": "str", "bool": "bool", "float": "float"}
@@ -112,16 +114,24 @@ SINK = re.compile(
     r"|send_file|render_template_string|unsafe_load)$"
     r"|(^|\.)subprocess\.\w+$|(^|\.)(pickle|cPickle|marshal|yaml)\.(load|loads|load_all)$")
 READS = re.compile(r"\.(get|getlist|get_json|read|getvalue|recv)\(")
+SQL_SINKS = ("execute", "executemany", "executescript", "raw")
+TOKEN = re.compile(r"'(?:[^']|'')*'|\"[^\"]*\"|%\(\w+\)s|%s|:\w+|\$\d+|<>|<=|>=|!=|\w+|\S")
+def shape(sql, marks):  # the statement with each input, and each bound parameter, as "?"
+    for mark in marks:
+        sql = sql.replace(f"'{mark}'", "?").replace(f'"{mark}"', "?").replace(mark, "?")
+    tokens = [t if t[0] in "'\"" else "?" if t[0] in "%:$" and len(t) > 1 else t.lower()
+              for t in TOKEN.findall(sql)]
+    return " ".join(tokens).rstrip(" ;")
 ENVELOPES = ("args", "form", "values", "cookies", "headers", "files", "json", "GET", "POST")
 class Sink(BaseException):  # not an Exception: the analysed code's handlers do not swallow it
-    pass  # args: (sink name, its arguments)
+    pass  # args: (sink name, its arguments, the statement of a SQL sink if it is text)
 errors = {}
-world = {"pool": [""], "trace": [], "reached": False, "keys": {}, "mark": (None, "")}
+world = {"pool": [""], "trace": [], "reached": False, "keys": {}, "marks": {}}
 def pick(key):
     key = re.sub(r"\.get\(('[^']*')(?:, [^()]*)?\)$", r"[\1]", key)  # .get("a") reads ["a"]
     world["keys"][key] = None
-    if key == world["mark"][0]:
-        return world["mark"][1]
+    if key in world["marks"]:
+        return world["marks"][key]
     pool = world["pool"]
     return pool[zlib.crc32(key.encode()) % len(pool)]
 def show(args, kwargs):
@@ -142,7 +152,9 @@ class Stub:
         world["trace"].append(path)
         if SINK.search(self._n):
             world["reached"] = True
-            raise Sink(self._n.rpartition(".")[2], show(args, kwargs))
+            leaf = self._n.rpartition(".")[2]
+            sql = args[0] if leaf in SQL_SINKS and args and isinstance(args[0], str) else None
+            raise Sink(leaf, show(args, kwargs), sql)
         leaf = self._n.rpartition(".")[2]
         if leaf in ("get", "getlist", "get_json", "read", "getvalue", "input", "recv"):
             kind = self._n.split(".")[-2:-1]
@@ -227,8 +239,8 @@ def state(obj, cls):  # what a method may leave behind besides its result
             if not k.startswith("__") and not callable(v)
             and not isinstance(v, (staticmethod, classmethod))}
     return repr((data, None if obj is None else vars(obj)))
-def run(v, args, pool, mark=(None, "")):
-    world.update(pool=pool, trace=[], reached=False, keys={}, mark=mark)
+def run(v, args, pool, marks={}):
+    world.update(pool=pool, trace=[], reached=False, keys={}, marks=marks)
     args = copy.deepcopy(args)  # one version's mutations must not reach the other
     args = [Stub(n) if t == "object" else a for n, t, a in zip(job["params"], job["types"], args)]
     obj = cls = sink = None
@@ -245,16 +257,17 @@ def run(v, args, pool, mark=(None, "")):
 def does_something(reached, out, trace):  # beyond reading its input
     return bool(reached) or out != ("ok", None) or any(not READS.search(t) for t in trace)
 called, fed = {"orig": set(), "patched": set()}, {"orig": set(), "patched": set()}
+sql = {"seen": False, "compared": False, "changed": None}
 def follow(args, pool):
-    # Mark one input at a time and see whether it still arrives in the sink's arguments.
-    # shortcut: presence only, so a dropped SQL filter that still binds the value goes unseen;
-    # compare the statement's clauses when that matters.
+    # Mark one input at a time and see whether it still arrives in the sink's arguments; then
+    # mark all that did at once and compare the SQL text around them.
     run("orig", args, pool)
     inputs = [i for i, t in enumerate(job["types"]) if t in ("str", "int", "list[str]")]
-    for source in inputs + list(world["keys"])[:20]:
-        a, mark, value = list(args), (None, ""), f"zq{len(str(source))}qz"
+    marked, marks, values = list(args), {}, []
+    for n, source in enumerate(inputs + list(world["keys"])[:20]):
+        a, mark, value = list(args), {}, f"zq{n}qz"
         if isinstance(source, str):  # a value read from an outside object
-            mark = (source, value)
+            mark = {source: value}
         elif job["types"][source] == "int":
             a[source], value = 7351900 + source, str(7351900 + source)
         else:
@@ -265,6 +278,19 @@ def follow(args, pool):
                 called[v].add(sink[0])
                 if value in sink[1]:
                     fed[v].add((sink[0], source))
+                    if v == "orig":
+                        values.append(value)
+                        marks.update(mark)
+                        if not mark:
+                            marked[source] = a[source]
+    a, b = (run(v, tuple(marked), pool, marks)[0] for v in ("orig", "patched"))
+    if not values or not isinstance(a, tuple) or a[0] not in SQL_SINKS:
+        return
+    sql["seen"] = True
+    if a[2] is not None and isinstance(b, tuple) and b[2] is not None:
+        sql["compared"] = True
+        if shape(a[2], values) != shape(b[2], values):
+            sql["changed"] = f"{shape(a[2], values)!r} became {shape(b[2], values)!r}"
 seen = {"returned": 0, "benign": 0, "sunk": 0, "alive": 0, "unstable": 0}
 @settings(max_examples=job["n"], deadline=None, database=None, derandomize=True)
 @given(st.tuples(*[S[t] for t in job["types"]]), st.lists(WORDS, min_size=8, max_size=8))
@@ -311,6 +337,8 @@ try:
         say("failed: patched code does nothing where the original reached a sink")
     elif lost:
         say(f"failed: an input no longer reaches {min(lost)}")
+    elif sql["changed"]:
+        say("failed: the SQL statement changed: " + sql["changed"][:300])
     elif gone:
         say(f"skipped: the patch no longer calls the sink {gone[0]}, its input is not followed")
     elif not seen["benign"]:
@@ -323,6 +351,8 @@ try:
         say("skipped: no generated input reaches the sink")
     elif seen["sunk"] and not fed["orig"]:
         say("skipped: no input is seen reaching the sink")
+    elif sql["seen"] and not sql["compared"]:
+        say("skipped: the SQL text could not be compared")
     else:
         say("passed")
 except (AssertionError, ExceptionGroup) as e:  # several distinct counterexamples -> a group
@@ -363,6 +393,19 @@ def param_types(fn: _Function, skip: int = 0) -> list[str] | None:
     return out
 
 
+def _plain_fields(template: object) -> bool:
+    """True when no replacement field of ``template`` reads an attribute or an item."""
+    if not isinstance(template, str):
+        return False
+    try:
+        return all(
+            not set(".[") & set(name or "") and _plain_fields(spec or "")
+            for _, name, spec, _ in string.Formatter().parse(template)
+        )
+    except ValueError:
+        return False
+
+
 def is_safe(fn: _Function, imports: Sequence[ast.Import | ast.ImportFrom]) -> bool:
     """Conservative: nothing in ``fn`` can reach a real object outside the allowlist. Other
     imports and module globals are stubs at run time, so they need no check here."""
@@ -395,9 +438,9 @@ def is_safe(fn: _Function, imports: Sequence[ast.Import | ast.ImportFrom]) -> bo
             if node.attr.startswith(("_", *_FRAME_ATTRS)):
                 return False
             if node.attr in ("format", "format_map") and not (
-                isinstance(node.value, ast.Constant) and "__" not in str(node.value.value)
+                isinstance(node.value, ast.Constant) and _plain_fields(node.value.value)
             ):
-                return False  # a format string can walk attributes: "{0.__init__.__globals__}"
+                return False  # a format string can walk attributes: "{0.gi_frame}"
             chain = _dotted(node)
             if (
                 chain
@@ -641,8 +684,11 @@ def check(orig_code: str, patched_code: str, name: str) -> str:
         return "skipped: the patch changes the signature"
     if new := unbound_names(patched_code, name) - unbound_names(orig_code, name):
         return f"failed: patched code uses undefined name {', '.join(sorted(new))}"
-    if not sandbox.available():  # resource limits alone do not stop sockets or file reads
+    # resource limits alone do not stop sockets, file reads or signals
+    if not (abi := sandbox.abi()):
         return "skipped: no Landlock"
+    if abi < _MIN_ABI:
+        return f"skipped: Landlock ABI {abi} too old"
     token = secrets.token_hex(16)  # a payload that escapes cannot forge this job's result line
     job = json.dumps(
         {

@@ -13,7 +13,7 @@ from axiom.services import llm_patch, patch_service, property_check
 from axiom.services.patch_service import PatchGenerator
 
 needs_landlock = pytest.mark.skipif(
-    not sandbox.available(), reason="property checks run only under Landlock"
+    sandbox.abi() < 6, reason="property checks run only under Landlock ABI 6+"
 )
 CODE = "import subprocess\n\n\ndef run(c):\n    subprocess.run(c + ' x', shell=True, check=False)\n    return 1\n\n\ndef other():\n    return 2\n"
 CODE_OS = (

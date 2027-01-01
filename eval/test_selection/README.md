@@ -34,6 +34,19 @@ lower bound at 0.90 or more.
 | **fast** | 41 | 0.914 | 1.000 | 1.000 | 0.810 |
 | fast, listed only | 31 | 0.607 | 0.961 | 0.000 | 0.494 |
 
+**Fresh repository, run once:** the last 15 qualifying commits of `more-itertools` (at `a49d0c5`),
+fixed before the run, after the soundness fixes for imported fixtures and doctested documentation.
+(`platformdirs` was tried first and dropped before any selection: its tests need a generated module.)
+
+| `more-itertools`, 15 commits | Commits fully caught | 95% lower bound | Mean recall | Worst | Selected |
+|---|---|---|---|---|---|
+| **safe** | 15 | 0.796 | 1.000 | 1.000 | 0.219 |
+| **fast** | 15 | 0.796 | 1.000 | 1.000 | 0.209 |
+| fast, listed only | 15 | 0.796 | 1.000 | 1.000 | 0.106 |
+
+Safe mode narrowed 12 of the 15. With the 41 above, safe and fast each catch 56 of 56 (lower bound
+0.936), but the 41 include the top-up described above.
+
 The lower bound is the Wilson score interval on the share of commits with every affected test
 selected.
 
@@ -42,11 +55,11 @@ selected.
 - **Most of fast mode's recall comes from `run_all`,** which it sets when changed code ran at import
   or collection. It narrowed the suite on 10 of the 41 commits (all 10 fully caught, too few for a
   tight bound). Running only its listed tests is not safe.
-- **Safe mode saves no test time on these libraries:** it selected everything on every commit, so
-  its recall of 1.00 says nothing about its narrowing. The guarantee and its limits are in the
+- **Safe mode saves no test time on click, flask or requests:** it selected everything on every
+  commit, so there its recall of 1.00 says nothing about its narrowing. The guarantee and its limits are in the
   `test_impact` docstring.
 - Fast mode blind spots: state cached across tests, session and module fixtures, subprocesses,
   test order, names looked up at run time.
 - Flask commits older than the 8 here cannot record coverage with current dependencies (skipped).
 - The fault measures "reaches a changed function", not "behaves differently".
-- Three Python libraries is a small sample. `results.json` has every commit.
+- Four Python libraries is a small sample. `results.json` has every commit.

@@ -3580,5 +3580,809 @@
         }
       }
     ]
+  },
+  "more-itertools (held-out)": {
+    "head": "a49d0c5db3087f8788b0c0c9cf11769e1240850d",
+    "summary": {
+      "commits": 15,
+      "static": {
+        "recall": 1.0,
+        "selected": 0.2191,
+        "commits_missing_tests": 0,
+        "narrowed": {
+          "commits": 12,
+          "recall": 1.0,
+          "worst": 1.0
+        }
+      },
+      "fast": {
+        "recall": 1.0,
+        "selected": 0.2091,
+        "commits_missing_tests": 0,
+        "narrowed": {
+          "commits": 12,
+          "recall": 1.0,
+          "worst": 1.0
+        }
+      },
+      "fast_listed": {
+        "recall": 1.0,
+        "selected": 0.1061,
+        "commits_missing_tests": 0,
+        "narrowed": {
+          "commits": 15,
+          "recall": 1.0,
+          "worst": 1.0
+        }
+      },
+      "coverage": {
+        "recall": 1.0,
+        "selected": 0.1056,
+        "commits_missing_tests": 0,
+        "narrowed": {
+          "commits": 15,
+          "recall": 1.0,
+          "worst": 1.0
+        }
+      },
+      "union": {
+        "recall": 1.0,
+        "selected": 0.2191,
+        "commits_missing_tests": 0,
+        "narrowed": {
+          "commits": 12,
+          "recall": 1.0,
+          "worst": 1.0
+        }
+      },
+      "static_listed": {
+        "recall": 1.0,
+        "selected": 0.0231,
+        "commits_missing_tests": 0,
+        "narrowed": {
+          "commits": 15,
+          "recall": 1.0,
+          "worst": 1.0
+        }
+      },
+      "union_listed": {
+        "recall": 1.0,
+        "selected": 0.1172,
+        "commits_missing_tests": 0,
+        "narrowed": {
+          "commits": 15,
+          "recall": 1.0,
+          "worst": 1.0
+        }
+      },
+      "run_all": {
+        "static": 3,
+        "fast": 3,
+        "union": 3
+      },
+      "gate_passed": true
+    },
+    "commits": [
+      {
+        "commit": "359210bf77",
+        "subject": "Revert \"Fix relative seek after seeking past end\"",
+        "tests": 780,
+        "affected": 8,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0218,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0103,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0218,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0103,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0103,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0218,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0218,
+          "missed": []
+        }
+      },
+      {
+        "commit": "9cb9bf1063",
+        "subject": "Fix relative seek after seeking past end",
+        "tests": 779,
+        "affected": 7,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0205,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.009,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0205,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.009,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.009,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0205,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0205,
+          "missed": []
+        }
+      },
+      {
+        "commit": "25c42bc6a0",
+        "subject": "Faster locate() for window_size=1",
+        "tests": 779,
+        "affected": 13,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0282,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0167,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0282,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0167,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0167,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0282,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0282,
+          "missed": []
+        }
+      },
+      {
+        "commit": "7df0f55010",
+        "subject": "Fix clashing variable name",
+        "tests": 779,
+        "affected": 8,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0244,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0128,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0244,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0128,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0128,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0244,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0244,
+          "missed": []
+        }
+      },
+      {
+        "commit": "1f1ae93568",
+        "subject": "Update docstring for stagger",
+        "tests": 779,
+        "affected": 3,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0154,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0039,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0154,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0039,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0039,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0154,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0154,
+          "missed": []
+        }
+      },
+      {
+        "commit": "299b82cd48",
+        "subject": "Remove unnecessary comment",
+        "tests": 779,
+        "affected": 9,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0257,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0128,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0257,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0128,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0128,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0257,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0257,
+          "missed": []
+        }
+      },
+      {
+        "commit": "1f0053e0d9",
+        "subject": "Issue #1396: Improve numeric performance for windowed running_mean",
+        "tests": 776,
+        "affected": 4,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0219,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0052,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0219,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0052,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0052,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0219,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0219,
+          "missed": []
+        }
+      },
+      {
+        "commit": "4348a0ec0b",
+        "subject": "Issue 1374: Support slicing for more types, take 2",
+        "tests": 775,
+        "affected": 8,
+        "faults": 1,
+        "run_all": {
+          "static": true,
+          "fast": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.8129,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.8129,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0245,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.8129,
+          "missed": []
+        }
+      },
+      {
+        "commit": "a59ba81be8",
+        "subject": "Revert \"Issue 1374: Support slicing for more types\"",
+        "tests": 776,
+        "affected": 11,
+        "faults": 2,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0258,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0142,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0258,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0142,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0142,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0258,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0258,
+          "missed": []
+        }
+      },
+      {
+        "commit": "c4ce05e30e",
+        "subject": "Reduce dictionary lookups in unique_in_window",
+        "tests": 776,
+        "affected": 2,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0155,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0039,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0155,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0039,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0039,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0155,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0155,
+          "missed": []
+        }
+      },
+      {
+        "commit": "9b2f584333",
+        "subject": "Issue 1374: Support slicing for more types",
+        "tests": 774,
+        "affected": 10,
+        "faults": 2,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0245,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0129,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0245,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0129,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0129,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0245,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0245,
+          "missed": []
+        }
+      },
+      {
+        "commit": "50c9b147c9",
+        "subject": "fix: limit random_product changes to negative repeat validation",
+        "tests": 777,
+        "affected": 5,
+        "faults": 1,
+        "run_all": {
+          "static": true,
+          "fast": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.3192,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.3269,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0206,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.3308,
+          "missed": []
+        }
+      },
+      {
+        "commit": "7807902599",
+        "subject": "Validate platform range before random_product consumes inputs",
+        "tests": 772,
+        "affected": 2,
+        "faults": 1,
+        "run_all": {
+          "static": true,
+          "fast": true,
+          "union": true
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.3148,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 1.0,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.3148,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0142,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.3264,
+          "missed": []
+        }
+      },
+      {
+        "commit": "d023d35324",
+        "subject": "Correct the sample() API reference and weighted example",
+        "tests": 772,
+        "affected": 12,
+        "faults": 1,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0324,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0155,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0324,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0155,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0155,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0324,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0324,
+          "missed": []
+        }
+      },
+      {
+        "commit": "5f87eb4316",
+        "subject": "Fix capitalization in combinatoric exception docstrings",
+        "tests": 771,
+        "affected": 15,
+        "faults": 3,
+        "run_all": {
+          "static": false,
+          "fast": false,
+          "union": false
+        },
+        "dropped_from_static": [],
+        "static": {
+          "recall": 1.0,
+          "selected": 0.0311,
+          "missed": []
+        },
+        "coverage": {
+          "recall": 1.0,
+          "selected": 0.0195,
+          "missed": []
+        },
+        "union": {
+          "recall": 1.0,
+          "selected": 0.0311,
+          "missed": []
+        },
+        "fast": {
+          "recall": 1.0,
+          "selected": 0.0195,
+          "missed": []
+        },
+        "fast_listed": {
+          "recall": 1.0,
+          "selected": 0.0195,
+          "missed": []
+        },
+        "static_listed": {
+          "recall": 1.0,
+          "selected": 0.0311,
+          "missed": []
+        },
+        "union_listed": {
+          "recall": 1.0,
+          "selected": 0.0311,
+          "missed": []
+        }
+      }
+    ]
   }
 }

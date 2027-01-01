@@ -211,6 +211,24 @@ cached per function:
 - which exceptions it raises;
 - its signature and return type.
 
+**Producers and consumers (artifact nodes).** The dependency kinds are unified as one
+bipartite graph. Every thing a function can produce or consume is an artifact node with a
+stable key:
+- a type or its fields, and a return shape;
+- a state key (a field, a global, a cache key);
+- a config or env key;
+- a DB table or column;
+- a file path pattern;
+- a queue or topic, an event or signal name;
+- an HTTP route plus method, and a JSON schema;
+- a CLI flag.
+
+Functions link to artifacts with `produces` and `consumes` edges, and each edge has a
+confidence. A function-to-function relation "g depends on f" exists whenever f produces
+an artifact that g consumes, with no call needed. This links code across languages (a
+backend route and the frontend fetch), across processes (a queue producer and its worker)
+and across time (a migration and the queries).
+
 **Summary-diff impact.** Blast radius no longer means every transitive caller:
 1. Compare the old and new summaries of each changed function to classify the change:
    signature, return contract, side effect, exception contract, or internal only.

@@ -700,15 +700,17 @@ def changed_hunks(
             _mark(changed, top / new, [])
             if detect_language(new):  # never load the blobs of files that are not scanned
                 edited.append((old, new))
-    # the scan reads the work tree, so edits not committed yet are changes too
+    # the scan reads the work tree, so edits not committed yet are changes too; outside `within`
+    # they belong to someone else's work in a shared checkout and never count
     local = {
         path: st
         for path, st in _uncommitted(top).items()
-        if top / path not in changed and "D" not in st  # a deleted file has no code to scan
-    }
-    local_filtered = _filtered(top, [p for p, st in local.items() if st != "??" and not outside(p)])
+        if top / path not in changed and "D" not in st and not outside(path)
+    }  # a deleted file has no code to scan
+    local_filtered = _filtered(top, [p for p, st in local.items() if st != "??"])
     for path, st in local.items():
-        if st == "??" or "A" in st or path in local_filtered or outside(path):
+        unreadable = not os.access(top / path, os.R_OK)  # git cannot diff it; the scan reports it
+        if st == "??" or "A" in st or path in local_filtered or unreadable:
             _mark(changed, top / path, None)
         else:
             _mark(changed, top / path, [])
@@ -1998,7 +2000,11 @@ def _removed_files(root: Path, base: str) -> set[Path]:
         f"{base}...HEAD",
         raw=True,
     )
-    local = {top / p for p, st in _uncommitted(top).items() if "D" in st}  # deleted, uncommitted
+    local = {  # deleted, not committed yet, inside the project (see `changed_hunks`)
+        top / p
+        for p, st in _uncommitted(top).items()
+        if "D" in st and (top / p).is_relative_to(root.resolve())
+    }
     return {top / old for _, _, old, _ in _parse_raw(out)[0]} | local
 
 

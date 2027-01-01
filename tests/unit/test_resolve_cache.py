@@ -225,3 +225,30 @@ def test_an_edited_table_or_family_reaches_the_function_that_looks_in_it(
     warm = _graph(project, use_cache=True)
     assert warm == _graph(project, use_cache=False)
     assert ("B.go", callee) in warm[1]
+
+
+def test_an_edit_keeps_what_an_enclosing_function_was_given(project: Path) -> None:
+    """`inner` calls what the callers of `outer` passed: editing `inner` must ask them again."""
+    wrap = "def outer(app):\n    def inner():\n        app({})\n\n    return inner\n"
+    (project / "wrap.py").write_text(wrap.format(""))
+    (project / "give.py").write_text(
+        "from wrap import outer\n\n\ndef end(cb=None):\n    pass\n\n\ndef go():\n    outer(end)\n"
+    )
+    assert ("outer.inner", "end") in _graph(project, use_cache=True)[1]
+    (project / "wrap.py").write_text(wrap.format("go") + "\n\ndef go():\n    pass\n")
+    cold = _graph(project, use_cache=False)
+    assert ("outer.inner", "end") in cold[1]
+    assert _graph(project, use_cache=True) == cold
+
+
+def test_a_changed_signature_reaches_the_calls_it_now_matches(project: Path) -> None:
+    (project / "app.py").write_text("class App:\n    def __call__(self, env, go):\n        pass\n")
+    (project / "run.py").write_text("def serve(app, env, start):\n    app(env, start)\n")
+    assert ("serve", "App.__call__") not in _graph(project, use_cache=True)[1]
+    for name, linked in (("start", True), ("stop", False)):
+        (project / "app.py").write_text(
+            f"class App:\n    def __call__(self, env, {name}):\n        pass\n"
+        )
+        cached = _graph(project, use_cache=True)
+        assert cached == _graph(project, use_cache=False)
+        assert (("serve", "App.__call__") in cached[1]) is linked

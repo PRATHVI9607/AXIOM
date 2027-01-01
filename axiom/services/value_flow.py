@@ -733,7 +733,9 @@ class Extractor:
         if func.attr not in self.tf.method_names:
             return False
         bases = self.receivers(frame, func.value)
-        return not bases or any(self.tf.member(b, func.attr) for b in bases if b.kind != "module")
+        return not bases or any(
+            self.tf.member(b, func.attr) for b in bases if b.kind in ("inst", "class", "super")
+        )
 
     def construction(self, frame: Frame, func: ast.expr) -> None:
         """`cls()`, `type(self)()` and `self.__class__()` may build a subclass."""
@@ -1163,6 +1165,9 @@ def _regroup(solver: Solver, solved: set[str], state: State) -> State:
             if solver.held(node):
                 held[node] = fid
                 parent[find(fid)] = find(node)
+                # a nested function reads what callers of the enclosing one passed it
+                if (owner := _owner(node)) in solver.facts:
+                    parent[find(owner)] = find(node)
             elif _owner(node) != fid:
                 reads.setdefault(node, []).append(fid)
     for caller, fid, call in solver.bindings():

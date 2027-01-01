@@ -759,3 +759,9 @@ def test_an_unknown_callable_runs_what_takes_the_same_names(tmp_path: Path) -> N
 def test_a_known_callable_is_not_matched_by_names(tmp_path: Path) -> None:
     body = "import os\n\n\ndef join(a, b):\n    pass\n\n\ndef go(a, b):\n    os.link(a, b)\n    f(a, b)\n"
     assert ("go", "join") not in one(tmp_path, body)
+
+
+def test_an_attribute_of_a_function_is_looked_up_with_the_cache_on(tmp_path: Path) -> None:
+    body = "class K:\n    def hook(self):\n        pass\n\n\ndef go(a, b):\n    f.hook(a, b)\n"
+    (tmp_path / "a.py").write_text(DEFS + body)
+    load_project(tmp_path, use_cache=True)  # raised AttributeError

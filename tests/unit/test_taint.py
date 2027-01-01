@@ -1,5 +1,6 @@
 """Intra-function taint scoring and base-class call resolution."""
 
+import sys
 import time
 
 import pytest
@@ -144,15 +145,18 @@ def test_super_call_and_cycle_and_diamond():
     assert edges(build({"d.py": dia})[0]) == {("run", "h")}
 
 
+@pytest.mark.skipif(
+    sys.gettrace() is not None, reason="would time the coverage tracer; run without --cov"
+)
 def test_build_graph_10k_fast():
     fns = [
         fn(f"f{i}", f"def f{i}(a):\n    return g{i % 50}(a)", calls=[f"g{i % 50}"])
         for i in range(10000)
     ]
     fns[0].source_text = "def f0(a):\n    os.system(a)"
-    t = time.perf_counter()
+    t = time.process_time()
     get_gnn().build_graph(fns)
-    assert time.perf_counter() - t < 3.0  # ~0.5 s locally; slack for CI + coverage tracing
+    assert time.process_time() - t < 3.0  # CPU time: about 1 s, whatever else runs
 
 
 @pytest.mark.parametrize(

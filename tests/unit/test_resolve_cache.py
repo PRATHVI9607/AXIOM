@@ -194,3 +194,34 @@ def _stored(path: Path) -> tuple[dict[str, str], list[str]] | None:
     except ValueError:
         return None
     return (stored["graph"], stored["keys"]) if "graph" in stored else None
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "callee"),
+    [
+        (
+            "    def visit_a(self):\n        pass\n",
+            "    def visit_b(self):\n        pass\n",
+            "B.visit_b",
+        ),
+        ("    T = {\n        'a': old,\n    }\n", "    T = {\n        'a': new,\n    }\n", "new"),
+        ("    other = 1\n", "    T = [new]\n", "new"),
+    ],
+)
+def test_an_edited_table_or_family_reaches_the_function_that_looks_in_it(
+    project: Path, before: str, after: str, callee: str
+) -> None:
+    (project / "base.py").write_text(
+        "class B:\n    T = None\n\n    def go(self, k):\n"
+        "        getattr(self, f'visit_{k}')()\n        self.T[k]()\n"
+    )
+    text = (
+        "import base\n\n\ndef old():\n    pass\n\n\ndef new():\n    pass\n\n\n"
+        "class B(base.B):\n{}\n    def last(self):\n        pass\n"
+    )
+    (project / "sub.py").write_text(text.format(before))
+    _graph(project, use_cache=True)
+    (project / "sub.py").write_text(text.format(after))
+    warm = _graph(project, use_cache=True)
+    assert warm == _graph(project, use_cache=False)
+    assert ("B.go", callee) in warm[1]

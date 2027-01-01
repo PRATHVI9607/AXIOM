@@ -532,7 +532,6 @@ def test_the_type_of_the_receiver_decides(tmp_path: Path, code: str, callee: str
     "code",
     [
         "def run(ts: list[int]):\n    for t in ts:\n        t.go()\n",
-        "def run(ts: tuple[T, int]):\n    for t in ts:\n        t.go()\n",  # not all are a T
         "def run(ts):\n    for t in ts:\n        t.go()\n",
         "def run(d: dict[T, int]):\n    for t in d.values():\n        t.go()\n",
         "def run(t: T):\n    return t.size\n",
@@ -579,3 +578,50 @@ def test_every_definition_of_a_redefined_name_may_run(tmp_path: Path) -> None:
     run = next(f.id for f in functions if f.function_name == "run")
     ends = {e.target for e in graph.edges if e.source == run and e.confidence == "may"}
     assert ends == {f.id for f in functions if f.function_name == "one"} and len(ends) == 2
+
+
+def test_assigning_a_property_runs_its_setter_and_deleting_its_deleter(tmp_path: Path) -> None:
+    code = (
+        "class A:\n"
+        "    @property\n    def x(self):\n        return read()\n\n"
+        "    @x.setter\n    def x(self, v):\n        write()\n\n"
+        "    @x.deleter\n    def x(self):\n        drop()\n\n"
+        "    def set(self):\n        self.x = 1\n\n"
+        "    def remove(self):\n        del self.x\n\n"
+        "    def get(self):\n        return self.x\n\n\n"
+        "def read():\n    pass\n\n\ndef write():\n    pass\n\n\ndef drop():\n    pass\n"
+    )
+    (tmp_path / "a.py").write_text(code)
+    functions, graph = load_project(tmp_path)
+    by_id = {f.id: f for f in functions}
+    ran = {
+        by_id[e.source].function_name: by_id[e.target].decorators[0]
+        for e in graph.edges
+        if by_id[e.target].function_name == "x" and e.type == "CALLS"
+    }
+    assert ran == {"set": "@x.setter", "remove": "@x.deleter", "get": "@property"}
+
+
+POSSIBLE = (
+    "class A:\n    def push(self):\n        pass\n\n\n"
+    "class B:\n    def push(self):\n        pass\n\n\n"
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def go(cache):\n    a = cache.get(1)\n    if a is None:\n        a = A()\n    a.push()\n",
+        "def go(some: tuple[A, int]):\n    for a in some:\n        a.push()\n",
+        "def go(k):\n    a = A()\n\n    def inner(v, a=a):\n        a.push()\n\n    inner(k)\n",
+    ],
+)
+def test_one_typed_binding_makes_a_call_possible_not_certain(tmp_path: Path, body: str) -> None:
+    found = {k: v for k, v in _edges(tmp_path, {"a.py": POSSIBLE + body}).items() if "push" in k[1]}
+    assert {t for _, t in found} == {"A.push"}
+    assert {conf for _, conf in found.values()} == {"may"}
+
+
+def test_bindings_that_agree_stay_certain(tmp_path: Path) -> None:
+    body = "def go(k):\n    a = A()\n    if k:\n        a = A()\n    a.push()\n"
+    assert _edges(tmp_path, {"a.py": POSSIBLE + body})[("go", "A.push")][1] != "may"

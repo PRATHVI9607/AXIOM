@@ -6,6 +6,7 @@ wheel is a hard dependency; a broken install fails the file with `ParseError`.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import importlib
 import logging
@@ -1822,13 +1823,41 @@ _CLASS_FIELD = re.compile(
 _CLASS_NAME = re.compile(r"\b_*[A-Z]")
 _VALUE_REF = re.compile(
     r"^(?:class[ \t]+(\w+)|(?:    )?([A-Za-z_]\w*)[ \t]*(?::[^=\n]+)?=[ \t]*"
-    r"([A-Za-z_][\w.]*)[ \t]*(?:#.*)?$|(?=\S))",
+    r"(?:([A-Za-z_][\w.]*)[ \t]*(?:#.*)?$|(?=[\[({]))|(?=\S))",
     re.M,
 )
 
 
+# `HANDLERS = {`, `RULES = [` at module level or in a class body, to the bracket that closes it
+_DISPLAY = re.compile(
+    r"(?P<inner>    )?[A-Za-z_]\w*[ \t]*(?::[^=\n]+)?=[ \t]*"
+    r"(?P<shown>[\[({](?:[^\n]*[\])}](?=[ \t]*(?:#.*)?$)"
+    r"|[^\n]*(?:\n(?!(?(inner)[ ]{0,4}|)\S).*)*\n(?(inner)    |)[\])}]))",
+    re.M,
+)
+
+
+def _display_refs(text: str) -> str:
+    """The dotted names a dict, list, tuple or set display holds, separated by spaces."""
+    try:
+        todo: list[ast.AST] = [ast.parse(text, mode="eval").body]
+    except (SyntaxError, ValueError, RecursionError):
+        return ""
+    found: dict[str, None] = {}
+    while todo:
+        node = todo.pop(0)
+        if isinstance(node, ast.Dict):
+            todo += node.values
+        elif isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            todo += node.elts
+        elif isinstance(node, (ast.Name, ast.Attribute)):
+            found[ast.unparse(node)] = None
+    return " ".join(name for name in found if re.fullmatch(r"[A-Za-z_][\w.]*", name))
+
+
 def _value_refs(source: str) -> dict[str, str]:
-    """`x = y` at module level and `x = y` in the body of a module-level class (`Cls.x`)."""
+    """`x = y` at module level and `x = y` in the body of a module-level class (`Cls.x`). A
+    display names everything it holds: `X = {"a": f, "b": g}` is "f g"."""
     out: dict[str, str] = {}
     cls = ""
     for m in _VALUE_REF.finditer(source):
@@ -1837,6 +1866,13 @@ def _value_refs(source: str) -> dict[str, str]:
             cls = name
         elif target is None:
             cls = ""  # any other module-level statement ends the class body
+        elif value is None:
+            shown = _DISPLAY.match(source, m.start())
+            value = _display_refs(shown["shown"]) if shown else ""
+            owner = cls + "." if source.startswith("    ", m.start()) else ""
+            if value and owner != ".":
+                out[owner + target] = value
+            cls = cls if owner else ""
         elif value not in ("None", "True", "False"):
             indented = source.startswith("    ", m.start())
             if not indented:

@@ -21,6 +21,7 @@ from axiom.services.flow_models import (
     Summary,
 )
 from axiom.services.module_paths import split_target
+from axiom.services.py_names import built_prefix
 from axiom.services.type_flow import Frame, TypeFlow, Value, _dotted, parts
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,7 @@ _DEPTH = 6  # of nested expressions
 # The last parts of the names the library tables speak of: anything else is not looked up.
 _BUILTINS = frozenset(dir(builtins))
 _SUMMARISED = frozenset(k.rsplit(".", 1)[-1] for k in (*CALLS, *PARTIAL, *IDENTITY)) | ELEMENTS
+_ANY = "\x1f"  # between the functions of one `family`
 _Srcs = list[str]  # nodes, and `!skip\tid` constants: function `id` with `skip` args bound
 Facts = list[list[Any]]
 
@@ -50,7 +52,18 @@ def const(fid: str, skip: int = 0, mark: str = "!") -> str:
 
 
 def is_const(source: str) -> bool:
-    return source[0] in "!@"
+    return source[0] in "!@*"
+
+
+def family(ids: Iterable[str], skip: int = 0) -> str:
+    """One value that is any function of a closed set, however large: the methods that
+    `getattr(self, f"visit_{kind}")` can find, the entries of a table."""
+    return const(_ANY.join(ids), skip, "*")
+
+
+def functions_of(value: str) -> list[str]:
+    """The functions a constant stands for."""
+    return value.partition("\t")[2].split(_ANY)
 
 
 def _local(fid: str, name: str) -> str:
@@ -461,12 +474,20 @@ class Extractor:
                 self.copy(node, self.written(path, written))
 
     def written(self, path: str, dotted: str) -> _Srcs:
-        """The function or class a dotted name written at the top of `path` is."""
-        head, *rest = dotted.split(".")
-        value = self.tf.lookup(path, head)
-        for part in rest:
-            value = self.tf.attribute(value, part)
-        return [s for v in parts(value) for s in self.constant(v)]
+        """The functions and classes the dotted names written at the top of `path` are."""
+        found: dict[str, None] = {}
+        for name in dotted.split():
+            head, *rest = name.split(".")
+            value = self.tf.lookup(path, head)
+            for part in rest:
+                value = self.tf.attribute(value, part)
+            found.update((s, None) for v in parts(value) for s in self.constant(v))
+        if len(found) <= CAP:
+            return list(found)
+        skips: dict[str, list[str]] = {}
+        for s in found:
+            skips.setdefault(s[1:].partition("\t")[0], []).extend(functions_of(s))
+        return [family(ids, int(skip)) for skip, ids in skips.items() if len(ids) <= OVERRIDE_CAP]
 
     # ── calls ───────────────────────────────────────────
     def dotted(self, frame: Frame, func: ast.expr) -> str:
@@ -532,6 +553,9 @@ class Extractor:
         if spelled in IDENTITY and args:
             self.copy(dst, args[-1] if spelled == "typing.cast" else args[0])
             return
+        if tail == "getattr" and isinstance(func, ast.Name) and len(node.args) > 1:
+            self.copy(dst, _merged([self.looked_up(frame, node), *args[2:]]))
+            return
         if spelled in ELEMENTS:
             self.copy(dst, _merged([*args, stars]))
         if method and (method in STORES or method in LOADS):
@@ -545,6 +569,31 @@ class Extractor:
         self.handed(frame, node)
         self.dispatch(frame, func)
         self.construction(frame, func)
+
+    def looked_up(self, frame: Frame, node: ast.Call) -> _Srcs:
+        """`getattr(x, "name")`, or every method `getattr(x, f"visit_{kind}")` can find."""
+        obj, name = node.args[:2]
+        if isinstance(name, ast.Constant) and isinstance(name.value, str):
+            return self.attribute(frame, ast.Attribute(obj, name.value, ast.Load()))
+        prefix = built_prefix(name)
+        if len(prefix.strip("_")) < 2:  # `f"_{x}"` says nothing
+            return []
+        found: dict[str, None] = {}
+        for base in self.receivers(frame, obj):
+            if base.kind != "inst":
+                continue
+            ancestors = {(w, c) for w, c, _ in self.r.mro("python", base.where, base.name)}
+            below = self.subclasses(base.where, base.name)
+            for where, cls in sorted({(base.where, base.name)} | ancestors | below):
+                if self.r.tracking:  # a method added to the class names it
+                    self.r.note(f"?N {cls}")
+                methods = [
+                    j
+                    for j in self.tf.members_of.get((where, cls), [])
+                    if self.r.functions[j].function_name.startswith(prefix)
+                ]
+                found.update((self.r.functions[j].id, None) for j in self.runnable(methods))
+        return [family(found, 1)] if found else []
 
     def holders(self, frame: Frame, node: ast.expr) -> _Srcs:
         """The containers behind `node`: `d[k]` and `d.setdefault(k, [])` are parts of `d`."""
@@ -724,7 +773,7 @@ class Extractor:
             and self.tf.is_receiver(frame if "self" in frame.bindings else None, "self")
         ):
             return (Value("inst", f.file_path, f.class_name),)
-        return parts(self.tf.expr(frame, node))
+        return parts(self.tf.expr(frame, node)) or tuple(self.tf.possible(frame, node))
 
     def apply_decorators(self, frame: Frame, decorators: list[ast.expr], target: _Srcs) -> None:
         """A decorator is handed the function: its wrapper may call what it was given."""
@@ -851,8 +900,12 @@ class Solver:
 
     def bind(self, call: list[Any], value: str) -> None:
         """Function `value` reaches the callee of `call`: pass the arguments, take the result."""
+        for fid in functions_of(value):
+            self.bind_one(call, value, fid)
+
+    def bind_one(self, call: list[Any], value: str, fid: str) -> None:
         _, mode, _, args, kws, stars, dst = call
-        skip_text, _, fid = value[1:].partition("\t")
+        skip_text = value[1:].partition("\t")[0]
         params = self.params.get(fid)
         if params is None:
             return
@@ -930,7 +983,8 @@ class Solver:
         """(caller, function it was found to run, the call)."""
         for n, value in self.done:
             caller, call = self.calls[n]
-            yield caller, value.partition("\t")[2], call
+            for fid in functions_of(value):
+                yield caller, fid, call
 
     def passes(self, call: list[Any], fid: str, returned: Callable[[str], bool]) -> bool:
         """A function value goes into `fid` through this call, or may come back out."""
@@ -970,8 +1024,9 @@ class Solver:
                     elif fact[1] == 1:
                         found[src] = None
                 if len(found) <= CAP:
-                    for v in found:
-                        note(v.partition("\t")[2], len(found))
+                    ids = [fid for v in found for fid in functions_of(v)]
+                    for fid_ in ids:
+                        note(fid_, min(len(ids), CAP))
         return [[t, n, "CALLS"] for t, n in out.items()] + [
             [t, 1, "REF"] for t in kept if t not in out
         ]

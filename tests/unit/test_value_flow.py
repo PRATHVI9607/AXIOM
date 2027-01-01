@@ -576,3 +576,74 @@ def test_metrics_ignore_inferred_edges(tmp_path: Path) -> None:
     src = "def f():\n    apply(None)\n\n\ndef apply(h):\n    h()\n\n\ndef go():\n    apply(f)\n"
     _, graph, _ = inferred(tmp_path, {"a.py": src})
     assert not insights.cycles(graph, level="function")
+
+
+VISITOR = (
+    "class Visitor:\n    def visit(self, node):\n        return self.find(node)(node)\n\n"
+    "    def find(self, node):\n        return getattr(self, {name}, None)\n\n"
+    "    def other(self, node):\n        pass\n\n\n"
+    "class Writer(Visitor):\n"
+    + "".join(f"    def visit_k{n}(self, node):\n        pass\n\n" for n in range(CAP + 8))
+    + "\nclass Stranger:\n    def visit_k0(self, node):\n        pass\n"
+)
+
+
+@pytest.mark.parametrize("name", ['f"visit_{node}"', '"visit_" + node', '"visit_%s" % node'])
+def test_a_method_looked_up_by_a_built_name_is_any_with_that_start(
+    tmp_path: Path, name: str
+) -> None:
+    found = {t for s, t in calls(tmp_path, {"a.py": VISITOR.format(name=name)}) if "visit" in s}
+    # more of them than one value may otherwise hold, and no method of an unrelated class
+    assert {f"Writer.visit_k{n}" for n in range(CAP + 8)} <= found
+    assert not found & {"Stranger.visit_k0", "Visitor.other"}
+
+
+@pytest.mark.parametrize("name", ["node", 'f"{node}"', 'f"_{node}"'])
+def test_a_name_with_no_fixed_start_finds_nothing(tmp_path: Path, name: str) -> None:
+    found = calls(tmp_path, {"a.py": VISITOR.format(name=name)})
+    assert not any(t.startswith("Writer.") for _, t in found)
+
+
+def test_getattr_with_a_plain_name_is_the_attribute(tmp_path: Path) -> None:
+    body = (
+        "class A:\n    def run(self):\n        pass\n\n    def stop(self):\n        pass\n\n"
+        "    def go(self):\n        getattr(self, 'run')()\n\n\n"
+        "def other(a: A):\n    getattr(a, 'missing', f)()\n"
+    )
+    found = one(tmp_path, body)
+    assert ("A.go", "A.run") in found and ("A.go", "A.stop") not in found
+    assert ("other", "f") in found
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "TABLE = {'a': f}\n",
+        "TABLE = {\n    'a': f,  # first\n    'b': 'g',\n}\n",
+        "TABLE: dict[str, object] = {\n    'a': [f],\n}\n",
+        "TABLE = (\n    f,\n)\n",
+    ],
+)
+def test_a_module_or_class_table_holds_the_functions_it_names(tmp_path: Path, table: str) -> None:
+    (tmp_path / "m").mkdir()
+    module = one(tmp_path / "m", f"{table}\n\ndef go(k):\n    TABLE[k]()\n")
+    assert ("go", "f") in module and ("go", "g") not in module
+    inside = "".join(f"    {line}\n" for line in table.splitlines())
+    (tmp_path / "c").mkdir()
+    body = (
+        f"class C:\n{inside}\n    def go(self, k):\n        for h in self.TABLE:\n            h()\n"
+    )
+    held = one(tmp_path / "c", body)
+    assert ("C.go", "f") in held and ("C.go", "g") not in held
+
+
+def test_a_large_table_is_still_followed(tmp_path: Path) -> None:
+    names = [f"h{n}" for n in range(CAP + 5)]
+    defs = "".join(f"def {n}():\n    pass\n\n\n" for n in names)
+    body = f"{defs}TABLE = [{', '.join(names)}]\n\n\ndef go(k):\n    TABLE[k]()\n"
+    assert {("go", n) for n in names} <= one(tmp_path, body)
+
+
+def test_a_table_of_data_names_no_function(tmp_path: Path) -> None:
+    body = "TABLE = {'f': 1, 'x': len, **{}}\nBROKEN = [\n    f'{f}',\n]\n\n\ndef go(k):\n    TABLE[k]()\n"
+    assert not {t for s, t in one(tmp_path, body) if s == "go"}

@@ -297,6 +297,12 @@ class TypeFlow:
             self.cached = TrackedSet(self.cached, r, names)
             self.members_of = Tracked(self.members_of, r, names)
 
+        self.maybe = MaybeTypes(self)
+
+    def agreement(self, values: set[Value | None]) -> Value | None:
+        """What all bindings of a name, or all returns of a function, agree on."""
+        return agreement(values)
+
     def is_property(self, j: int) -> bool:
         return any(d.lstrip("@") in _PROPERTY for d in self.functions[j].decorators)
 
@@ -510,7 +516,7 @@ class TypeFlow:
             )
             (again if reads else plain).append((how, what))
         kinds = {self.binding(at, name, how, what) for how, what in plain}
-        value = agreement(kinds)
+        value = self.agreement(kinds)
         if value and again:
             self.seeds[key] = value  # what the self-referring bindings read
             more = {p for how, what in again for p in parts(self.binding(at, name, how, what))}
@@ -617,11 +623,11 @@ class TypeFlow:
                 )
                 for e in node.elts
             }
-            return holder("items", agreement(held))
+            return holder("items", self.agreement(held))
         if isinstance(node, ast.DictComp):
             return holder("map", self.expr(frame, node.value))
         if isinstance(node, ast.Dict) and node.values:
-            return holder("map", agreement({self.expr(frame, v) for v in node.values}))
+            return holder("map", self.agreement({self.expr(frame, v) for v in node.values}))
         return None
 
     def held(self, frame: Frame, node: ast.Call) -> Value | None:
@@ -757,7 +763,7 @@ class TypeFlow:
             frame = self.frame(j)
             if frame is not None:
                 found.add(self.binding(frame, "", how, what))
-        return agreement(found)
+        return self.agreement(found)
 
     # ── types of functions ──────────────────────────────
     def annotation(self, path: str, node: Any, owner: Value | None) -> Value | None:
@@ -806,7 +812,7 @@ class TypeFlow:
         return holder("items", self.annotation(path, args[0], owner))
 
     def union(self, path: str, members: list[Any], owner: Value | None) -> Value | None:
-        return agreement(
+        return self.agreement(
             {
                 self.annotation(path, p, owner)
                 for p in members
@@ -866,7 +872,7 @@ class TypeFlow:
             if value is None or (isinstance(value, ast.Constant) and value.value is None):
                 continue
             values.add(self.expr(frame, value))
-        return join([declared, agreement(values)])
+        return join([declared, self.agreement(values)])
 
     def enter(self, manager: Value | None) -> Value | None:
         """What `with manager as x` binds."""
@@ -1010,8 +1016,11 @@ class TypeFlow:
                         if value.kind == "inst":
                             self.r.typed_link(i, self.member(value, name)[:1], "CALLS")
         for node in nodes:
-            if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
-                self.link_attribute(i, frame, node, id(node) in called)
+            if isinstance(node, ast.Attribute):
+                if isinstance(node.ctx, ast.Load):
+                    self.link_attribute(i, frame, node, id(node) in called)
+                elif node.attr in self.properties:
+                    self.link_setter(i, frame, node)
 
     def implicit(self, node: ast.AST, frame: Frame) -> list[tuple[ast.expr, str]]:
         """(object, method) of every method the syntax of `node` runs without naming it."""
@@ -1040,6 +1049,24 @@ class TypeFlow:
             if name and node.func.id not in frame.bindings:
                 return [(a, name) for a in node.args]
         return []
+
+    def link_setter(self, i: int, frame: Frame, node: ast.Attribute) -> None:
+        """`x.name = v` and `del x.name` run the property's setter and deleter."""
+        ending = ".setter" if isinstance(node.ctx, ast.Store) else ".deleter"
+        base = self.expr(frame, node.value)
+        for b in parts(base):
+            if b.kind == "inst":
+                found = [
+                    j
+                    for j in self.member(b, node.attr)
+                    if any(d.endswith(ending) for d in self.functions[j].decorators)
+                ]
+                self.r.typed_link(i, found, "CALLS", virtual=not b.built, flow=b is not base)
+
+    def possible(self, frame: Frame, node: ast.expr) -> list[Value]:
+        """The classes some binding of an untyped receiver gives it: a may, never a must."""
+        value = self.maybe.expr(frame, node)
+        return [v for v in parts(value) if v.kind in ("inst", "class")]
 
     def link_attribute(self, i: int, frame: Frame, node: ast.Attribute, called: bool) -> None:
         """A property read, a method or function handed around, `func.attribute`."""
@@ -1091,6 +1118,11 @@ class TypeFlow:
                     self.r.typed_link(i, found, "CALLS", virtual=not b.built, flow=flow)
                 if typed:
                     return
+                if base is None:
+                    for b in self.possible(frame, func.value):
+                        found = self.member(b, func.attr)
+                        found = found[:1] if found and self.is_property(found[0]) else found
+                        self.r.typed_link(i, found, "CALLS", virtual=not b.built, flow=True)
                 value = self.attribute(base, func.attr)
         else:
             value = self.expr(frame, func)
@@ -1109,3 +1141,32 @@ class TypeFlow:
         value = self.expr(frame, node)
         if value and value.kind == "func":
             self.r.typed_link(i, [value.name], "REF")
+
+
+class MaybeTypes(TypeFlow):
+    """The same inference where one typed binding is enough: `x = cache.get(k)` followed by
+    `x = Thing()` may be a Thing, and so may a parameter whose default is one."""
+
+    def __init__(self, sure: TypeFlow) -> None:
+        self.__dict__.update(sure.__dict__)  # bodies and indexes are shared, answers are not
+        self.final, self.partial, self.rooted, self.seeds = {}, {}, {}, {}
+        self.active = {}
+        self.cuts = self.high = 0
+
+    def agreement(self, values: set[Value | None]) -> Value | None:
+        return join(values)
+
+    def binding(self, frame: Frame, name: str, how: str, what: Any) -> Value | None:
+        found = super().binding(frame, name, how, what)
+        if found is None and how == "param" and frame.outer is not None:
+            a = frame.node.args
+            positional = [*a.posonlyargs, *a.args]
+            defaults = {
+                **dict(
+                    zip([p.arg for p in reversed(positional)], reversed(a.defaults), strict=False)
+                ),
+                **{p.arg: d for p, d in zip(a.kwonlyargs, a.kw_defaults, strict=True) if d},
+            }
+            if name in defaults:  # evaluated where the function is defined
+                return self.expr(frame.outer, defaults[name])
+        return found

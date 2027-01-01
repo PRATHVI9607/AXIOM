@@ -68,11 +68,11 @@ def names_of(source: str) -> Names | None:
             called = node.func.id if isinstance(node.func, ast.Name) else called
             if called in _BY_NAME:
                 out.attrs.update(("", s) for a in node.args for s in _words(a))
-                out.prefixes.update(p for a in node.args[1:] if len(p := _prefix(a)) > 2)
+                out.prefixes.update(p for a in node.args[1:] if len(p := built_prefix(a)) > 2)
     return out
 
 
-def _prefix(node: ast.AST) -> str:
+def built_prefix(node: ast.AST) -> str:
     """The fixed start of a string built on the spot: f"a_{x}", "a_%s" % x, "a_" + x, format."""
     while not isinstance(node, ast.Constant):
         if isinstance(node, ast.JoinedStr) and node.values:

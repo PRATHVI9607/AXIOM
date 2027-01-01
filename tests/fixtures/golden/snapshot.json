@@ -27700,6 +27700,16 @@
 "380cf40cf757d813e3c0ebe62357a70c"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -27763,6 +27773,16 @@
 "21aff896ac30ce85c78517a779cba508"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -27901,6 +27921,16 @@
 "33453002595d55d7488d1ccb2e0402c9"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -27969,6 +27999,16 @@
 "3768710cc320724ea7998f4cae79eb3a"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28047,6 +28087,16 @@
 "31c6cf6cfc90de5c594924a68d6ea1c1"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28115,6 +28165,16 @@
 "a63d54e247d01b04db725af8aec06c73"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28179,6 +28239,16 @@
 "af70218d9e3ded12b60e7a0d1cb17882"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28242,6 +28312,16 @@
 "4538e3ae0ef37164712f15890eb3f55a"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28336,6 +28416,16 @@
 "8ef944789b190d294c38e7fc01d5c053"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28435,6 +28525,16 @@
 "9007fcde5d2bbca57a38d95e764152e5"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28524,6 +28624,16 @@
 "7a727e0e7ea1c3c8ddf58cca932793d5"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28633,6 +28743,16 @@
 "1295e13f1ddbaad4d5a6c9a99b32126d"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28711,6 +28831,16 @@
 "5b20eb0ac9ffcf8ee88eba36e1f791ca"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28789,6 +28919,16 @@
 "67e6a55f741e2222ed267035b55017eb"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28893,6 +29033,16 @@
 "100fe20e85e4b8f549f2d94096ac6184"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -28957,6 +29107,16 @@
 "d4c683807e5abd8497c575929e0dd969"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -29056,6 +29216,16 @@
 "83b927b4593ffc970fa4159bfc83e3e8"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -29120,6 +29290,16 @@
 "9ad5fbcaed57742db6156edf1ee55690"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"
@@ -29229,6 +29409,16 @@
 "b988f12f1835bf56ab4047c793f0bd02"
 ],
 "module_vars": {
+"Customer.ccn": "db.Column()",
+"Customer.email": "db.Column()",
+"Customer.first_name": "db.Column()",
+"Customer.id": "db.Column()",
+"Customer.last_name": "db.Column()",
+"Customer.password": "db.Column()",
+"Customer.username": "db.Column()",
+"User.id": "db.Column()",
+"User.password": "db.Column()",
+"User.username": "db.Column()",
 "app": "Flask()",
 "app_port": "os.environ.get()",
 "db": "SQLAlchemy()"

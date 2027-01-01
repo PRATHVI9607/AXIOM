@@ -15,14 +15,16 @@ and functions above a frame of the test suite, because only the tests connect th
 **Targets.** 60 per repository, drawn with seed 20270101 from the non-test functions that the suite
 executes. Targets that time out or are not reached again are reported as skipped.
 
-**Repositories.** Development: `click` and `requests`, and since 3.2.1 also `flask`, `jinja`,
-`marshmallow` and `werkzeug` (their misses may be read and fixed). Held out: `rich`,
-`networkx`, `beets`, at the commits in `results.json`. Only totals of the held-out runs may be read
-until work on the predictor is finished; whoever reads the rows of one turns it into a development
-repository.
+**Repositories.** Development: `click` and `requests`, since 3.2.1 also `flask`, `jinja`,
+`marshmallow` and `werkzeug`, and since 3.3.0 also `rich`, `starlette`, `lark`, `kombu` and
+`tornado` (their misses may be read and fixed). Held out: `networkx`, `beets` and `scrapy`, at the
+commits in `results.json`. Only totals of the held-out runs may be read until work on the predictor
+is finished; whoever reads the rows of one turns it into a development repository.
 
-The held-out repositories were measured for 3.2.0 and again for 3.2.1, with the same targets. Between
-the two runs only the totals were known.
+`rich` was held out for 3.2.0 and 3.2.1. A row of its results was read after 3.2.1, so it moved to
+development and `scrapy` took its place. `scrapy` was chosen and this was committed before any
+result on it was seen. The pooled numbers of 3.3.0 are therefore not comparable with those of 3.2.1;
+`results.json` gives 3.2.1 on the new set as `before`, same targets and runs.
 
 **Measures**, pooled over callers, with a 95% bootstrap interval over targets:
 - recall: broken functions that AXIOM lists / broken functions;

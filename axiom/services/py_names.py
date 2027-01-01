@@ -160,3 +160,31 @@ def standard_base_calls(module: str, name: str, method: str) -> bool | None:
             return None
         cls = origin
     return hasattr(cls, method) or method.startswith(_BUILT_NAMES)
+
+
+_TOKENS = re.compile(r"#[^\n]*|\"[^\"\n]*\"|'[^'\n]*'|\w+|[()\[\]{},*]")
+_PARAMETERS = re.compile(r"\bdef\s+\w+\s*(?:\[[^\]]*\])?\(")
+
+
+def parameters(text: str) -> list[str]:
+    """The positional parameters of the Python function `text` by name, without `self`."""
+    if not (m := _PARAMETERS.search(text)):
+        return []
+    names: list[str] = []
+    depth, name = 0, ""
+    for token in _TOKENS.finditer(text, m.end()):
+        t = token[0]
+        if t in "([{":
+            depth += 1
+        elif t in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and t == ",":
+            name = ""
+        elif depth == 0 and t == "*":
+            return names[1:] if names[:1] in (["self"], ["cls"]) else names
+        elif depth == 0 and not name and (t[0].isalpha() or t[0] == "_"):
+            name = t
+            names.append(t)
+    return names[1:] if names[:1] in (["self"], ["cls"]) else names

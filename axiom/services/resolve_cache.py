@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from axiom.services.ast_service import ParsedFunction
+from axiom.services.py_names import parameters
 from axiom.services.scan_cache import rules_hash
 
 logger = logging.getLogger(__name__)
@@ -91,7 +92,8 @@ class ResolveCache:
                 decls = (f.imports, f.bare_classes, f.module_vars, f.value_refs)
                 self.files[f.file_path] = json.dumps(decls, sort_keys=True)
             decl = (f.function_name, f.qualified_name, f.class_name, f.class_bases, f.decorators)
-            self.symbols[f.id] = list(decl)
+            takes = ",".join(parameters(f.source_text)) if f.language == "python" else ""
+            self.symbols[f.id] = [*decl, takes]
         stored = self._load(cache_dir) if memory is None else memory
         self.links: dict[str, list[Links]] = stored.get("links", {})
         self.graph: dict[str, list[str]] = stored.get("graph", {})
@@ -172,7 +174,12 @@ class ResolveCache:
             if old != new:
                 for decl in (old, new):
                     if decl:
-                        name, _, cls, bases, _ = decl
+                        name, _, cls, bases, _, takes = decl
+                        names_taken = takes.split(",")
+                        changed.update(
+                            "?S " + ",".join(names_taken[:n])
+                            for n in range(2, len(names_taken) + 1)
+                        )
                         names = (name, cls, *bases)
                         changed.update(f"?N {n.rpartition('.')[2]}" for n in names if n)
         for path in files.keys() | self.files.keys():

@@ -1814,9 +1814,10 @@ _MODULE_VAR = re.compile(
 )
 
 
-# `class C:`, a field `x: T` of its body, or any other module-level statement
+# `class C:`, a field `x: T` or `x = Thing(..)` of its body, or any other module-level statement
 _CLASS_FIELD = re.compile(
-    r"^(?:class[ \t]+(\w+)|    ([A-Za-z_]\w*)[ \t]*:[ \t]*([\w.\[\], |\"']+?)[ \t]*(?:[=#].*)?$"
+    r"^(?:class[ \t]+(\w+)|    ([A-Za-z_]\w*)[ \t]*"
+    r"(?::[ \t]*([\w.\[\], |\"']+?)[ \t]*(?:[=#].*)?$|=[ \t]*([A-Za-z_][\w.]*)(?:\[[^\n()]*\])?\()"
     r"|([^\s#)\]}]))",
     re.M,
 )
@@ -1912,9 +1913,9 @@ _TYPE_ALIAS = re.compile(
 
 
 def _module_vars(source: str) -> dict[str, str]:
-    """Top-level `x = f(..)` / `x: T` of a Python module: x -> "f()" or "T", and the fields
-    `x: T` of its classes as `Cls.x`. A name bound two different ways is left out.
-    A type alias is "=" and what it names."""
+    """Top-level `x = f(..)` / `x: T` of a Python module: x -> "f()" or "T", and the
+    fields `x: T` and `x = Thing(..)` of its classes as `Cls.x`. A name bound two
+    different ways is left out. A type alias is "=" and what it names."""
     found: dict[str, set[str]] = {}
     for m in _MODULE_VAR.finditer(source):
         name, annotation, callee = m.groups()
@@ -1922,11 +1923,11 @@ def _module_vars(source: str) -> dict[str, str]:
             found.setdefault(name, set()).add(annotation or f"{callee}()")
     cls = ""
     for m in _CLASS_FIELD.finditer(source):
-        owner, name, annotation, _ = m.groups()
+        owner, name, annotation, callee, _ = m.groups()
         if owner or not name:
             cls = owner or ""  # any other module-level statement ends the class body
-        elif cls and _CLASS_NAME.search(annotation):  # `n: int` types no receiver
-            found.setdefault(f"{cls}.{name}", set()).add(annotation)
+        elif cls and _CLASS_NAME.search(annotation or callee):  # `n: int` types no receiver
+            found.setdefault(f"{cls}.{name}", set()).add(annotation or f"{callee}()")
     for name, named in _TYPE_ALIAS.findall(source):
         found[name] = {"=" + named.strip().strip("\"'")}
     return {name: kinds.pop() for name, kinds in found.items() if len(kinds) == 1}

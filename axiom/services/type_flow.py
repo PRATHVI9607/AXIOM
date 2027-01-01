@@ -51,20 +51,42 @@ _OPERATORS: dict[type, str] = {
     ast.Add: "__add__", ast.Sub: "__sub__", ast.Mult: "__mul__", ast.Div: "__truediv__",
     ast.FloorDiv: "__floordiv__", ast.Mod: "__mod__", ast.Pow: "__pow__", ast.BitOr: "__or__",
     ast.BitAnd: "__and__", ast.BitXor: "__xor__", ast.LShift: "__lshift__",
-    ast.RShift: "__rshift__", ast.MatMult: "__matmul__", ast.Eq: "__eq__", ast.NotEq: "__eq__",
+    ast.RShift: "__rshift__", ast.MatMult: "__matmul__", ast.Eq: "__eq__", ast.NotEq: "__ne__",
     ast.Lt: "__lt__", ast.LtE: "__le__", ast.Gt: "__gt__", ast.GtE: "__ge__",
 }  # fmt: skip
+# What runs when the class has no such method.
+_FALLBACK = {
+    "__bool__": "__len__", "__str__": "__repr__", "__ne__": "__eq__", "__contains__": "__iter__",
+    "__deepcopy__": "__reduce_ex__", "__copy__": "__reduce_ex__",
+    **{f"__i{n[2:]}": n for n in _OPERATORS.values()},
+}  # fmt: skip
+# Calls that hash every item of what they are given, or compare the items.
+_HASHING = {"set": "__hash__", "frozenset": "__hash__", "sorted": "__lt__"}
+_COPIES = {"copy.copy": "__copy__", "copy.deepcopy": "__deepcopy__"}
+# Methods of builtin containers that hash or compare their first argument.
+_KEYED = {
+    **dict.fromkeys(("add", "discard", "get", "setdefault"), "__hash__"),
+    **dict.fromkeys(("index", "remove", "count"), "__eq__"),
+}
+_TRUTH = re.compile(r"\b(?:if|while|and|or|not|assert)\b|\bbool\(")
 # dunder -> what a body that runs it must contain
 _IMPLICIT = {
-    "__iter__": re.compile(r"\bfor\b|\b(?:iter|list|tuple|set|frozenset|dict|sorted|sum|any|all"
-                           r"|min|max|enumerate|zip|map|filter)\("),
+    "__iter__": re.compile(r"\bfor\b|\byield\s+from\b|\b(?:iter|list|tuple|set|frozenset|dict"
+                           r"|sorted|sum|any|all|min|max|enumerate|zip|map|filter)\("),
     "__aiter__": re.compile(r"\basync\s+for\b"),
     "__contains__": re.compile(r"\bin\b"),
-    "__str__": re.compile(r"\b(?:str|print)\(|\{"),
-    **{n: re.compile(rf"\b{b}\(") for b, n in _BUILTIN_CALLS.items()
-       if n not in ("__iter__", "__str__")},
+    **{n: re.compile(rf"\b{b}\(") for b, n in _BUILTIN_CALLS.items() if n != "__iter__"},
+    "__str__": re.compile(r"\b(?:str|print|format)\(|\{|%"),
+    "__repr__": re.compile(r"\b(?:repr|str|print|format)\(|\{|%"),
+    "__bool__": _TRUTH,
+    "__len__": re.compile(rf"{_TRUTH.pattern}|\blen\("),
+    "__hash__": re.compile(r"\w\[|\bin\b|\b(?:set|frozenset|add|discard|get|setdefault)\("),
+    **{n: re.compile(r"copy\(") for n in _COPIES.values()},
     **dict.fromkeys(_SUBSCRIPTS.values(), re.compile(r"[\w)\]]\[")),
-    **dict.fromkeys(_OPERATORS.values(), re.compile(r"[-+*/%|&^@<>]|==|!=")),
+    **dict.fromkeys(
+        (n for op in _OPERATORS.values() for n in (op, f"__r{op[2:]}", f"__i{op[2:]}")),
+        re.compile(r"[-+*/%|&^@<>]|==|!=|\b(?:sorted|index|remove|count)\("),
+    ),
 }  # fmt: skip
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
@@ -148,7 +170,8 @@ _KEPT = frozenset(
         *_SCOPES, ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.For, ast.AsyncFor,
         ast.comprehension, ast.withitem, ast.Import, ast.ImportFrom, ast.Yield, ast.Return,
         ast.Call, ast.With, ast.AsyncWith, ast.Attribute, ast.Subscript, ast.Compare, ast.BinOp,
-        ast.FormattedValue,
+        ast.FormattedValue, ast.If, ast.IfExp, ast.While, ast.BoolOp, ast.UnaryOp, ast.Assert,
+        ast.AugAssign, ast.YieldFrom, ast.Await,
     }
 )  # fmt: skip
 _SKIPPED = frozenset(
@@ -288,9 +311,26 @@ class TypeFlow:
                 self.members_of.setdefault((f.file_path, f.class_name), []).append(i)
                 if self.is_property(i):
                     self.properties.add(f.function_name)
+        # class attributes that hold an object whose class is a descriptor
+        kinds = {
+            f.class_name
+            for f in self.functions
+            if f.function_name in ("__get__", "__set__", "__delete__") and f.class_name
+        }
+        kinds |= {
+            cls
+            for (_, lang, cls), bases in dict.items(resolver.bases_file)
+            if lang == "python" and not kinds.isdisjoint(b.split("[")[0] for b in bases)
+        }
+        self.described = {
+            key.rpartition(".")[2]
+            for held in dict.values(resolver.module_vars)
+            for key, made in held.items()
+            if "." in key and made.endswith("()") and made[:-2].rpartition(".")[2] in kinds
+        }
         if resolver.tracking:
-
             r, names = resolver, Keys("?N ")
+            self.described = TrackedSet(self.described, r, names)
             self.method_names = TrackedSet(self.method_names, r, names)
             self.function_names = TrackedSet(self.function_names, r, names)
             self.properties = TrackedSet(self.properties, r, names)
@@ -712,6 +752,12 @@ class TypeFlow:
         for where, cls in [(base.where, base.name), *((w, c) for w, c, _ in ancestors)]:
             declared = self.r.module_vars.get(where, {}).get(f"{cls}.{name}")
             if declared and (found := self.variable(where, name, declared)):
+                if not declared.endswith("()"):
+                    return found
+                if getter := self.descriptor(base, name, "__get__"):
+                    return self.result(getter[1][0], getter[0])
+                if own := self.attributes(where, cls).get(name):  # the class only gives a default
+                    return self.agreement({found, self.agreed(own, f"s{where}\0{cls}\0{name}")})
                 return found
             if sites := self.attributes(where, cls).get(name):
                 return self.agreed(sites, f"s{where}\0{cls}\0{name}")
@@ -959,6 +1005,7 @@ class TypeFlow:
             for name, _ in f.call_refs:
                 self.r.note(f"?N {name}")
             self.r.note("?N __enter__")
+            self.r.note("?N __get__")
             self.r.note("?N __call__")
         if _DECORATED_RE.search(source):  # a nested definition with a decorator
             return True
@@ -985,6 +1032,8 @@ class TypeFlow:
             # `self.convert()` may hold an object with a `__call__`
             if objects and name not in self.function_names and name not in _BUILTINS:
                 return True
+        if not self.described.isdisjoint(written):
+            return True
         if any(n in self.method_names and seen.search(source) for n, seen in _IMPLICIT.items()):
             return True
         # methods and properties read but not called
@@ -1010,45 +1059,137 @@ class TypeFlow:
                     if not isinstance(deco, ast.Call):
                         self.link_reference(i, frame, deco)
         for node in nodes if implicit else ():
-            for operand, name in self.implicit(node, frame):
-                if name in implicit:
-                    for value in parts(self.expr(frame, operand)):
-                        if value.kind == "inst":
-                            self.r.typed_link(i, self.member(value, name)[:1], "CALLS")
+            for operand, name, of_items, sure in self.implicit(node, frame):
+                if name not in implicit and _FALLBACK.get(name) not in implicit:
+                    continue
+                value = self.expr(frame, operand)
+                for v in parts(item(value) if of_items else value):
+                    if v.kind == "inst":
+                        self.r.typed_link(i, self.special(v, name), "CALLS", flow=not sure)
         for node in nodes:
             if isinstance(node, ast.Attribute):
                 if isinstance(node.ctx, ast.Load):
                     self.link_attribute(i, frame, node, id(node) in called)
                 elif node.attr in self.properties:
                     self.link_setter(i, frame, node)
+                elif node.attr in self.described:
+                    way = "__set__" if isinstance(node.ctx, ast.Store) else "__delete__"
+                    self.link_descriptor(i, frame, node, way)
 
-    def implicit(self, node: ast.AST, frame: Frame) -> list[tuple[ast.expr, str]]:
-        """(object, method) of every method the syntax of `node` runs without naming it."""
+    def special(self, value: Value, name: str) -> list[int]:
+        """The method of `value`'s class that an implicit call of `name` runs."""
+        found = self.member(value, name)
+        if not found and name in _FALLBACK:
+            found = self.member(value, _FALLBACK[name])
+        return found[:1]
+
+    def implicit(self, node: ast.AST, frame: Frame) -> list[tuple[ast.expr, str, bool, bool]]:
+        """(object, method, of its items, sure) of every method the syntax of `node` runs
+        without naming it."""
+        out: list[tuple[ast.expr, str, bool, bool]] = []
+
+        def runs(operand: ast.expr, name: str, of_items: bool = False, sure: bool = True) -> None:
+            if not isinstance(operand, ast.Constant):
+                out.append((operand, name, of_items, sure))
+
+        def truth(test: ast.expr) -> None:
+            while isinstance(test, ast.BoolOp):  # its other values are seen at the `and` itself
+                test = test.values[-1]
+            if not isinstance(test, ast.Compare):
+                runs(test, "__bool__")
+
         if isinstance(node, (ast.For, ast.comprehension)):
-            return [(node.iter, "__aiter__" if getattr(node, "is_async", 0) else "__iter__")]
-        if isinstance(node, ast.AsyncFor):
-            return [(node.iter, "__aiter__")]
-        if isinstance(node, ast.Subscript):
-            return [(node.value, _SUBSCRIPTS[type(node.ctx)])]
-        if isinstance(node, ast.FormattedValue):
-            return [(node.value, "__repr__" if node.conversion == ord("r") else "__str__")]
-        if isinstance(node, ast.BinOp):
-            return [(node.left, _OPERATORS[type(node.op)])]
-        if isinstance(node, ast.Compare):
-            out = []
+            runs(node.iter, "__aiter__" if getattr(node, "is_async", 0) else "__iter__")
+            for test in getattr(node, "ifs", ()):
+                truth(test)
+        elif isinstance(node, ast.AsyncFor):
+            runs(node.iter, "__aiter__")
+        elif isinstance(node, ast.YieldFrom):
+            runs(node.value, "__iter__")
+        elif isinstance(node, (ast.If, ast.IfExp, ast.While, ast.Assert)):
+            truth(node.test)
+        elif isinstance(node, ast.BoolOp):
+            for value in node.values[:-1]:
+                truth(value)
+        elif isinstance(node, ast.UnaryOp):
+            if isinstance(node.op, ast.Not):
+                truth(node.operand)
+        elif isinstance(node, ast.Subscript):
+            runs(node.value, _SUBSCRIPTS[type(node.ctx)])
+            if not isinstance(node.slice, ast.Slice):
+                runs(node.slice, "__hash__", sure=False)
+        elif isinstance(node, ast.FormattedValue):
+            runs(node.value, "__repr__" if node.conversion == ord("r") else "__str__")
+        elif isinstance(node, ast.BinOp):
+            name = _OPERATORS[type(node.op)]
+            runs(node.left, name)
+            runs(node.right, f"__r{name[2:]}", sure=False)
+            if isinstance(node.op, ast.Mod) and isinstance(
+                node.left, (ast.Constant, ast.JoinedStr)
+            ):
+                shown = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
+                for value in shown:
+                    runs(value, "__str__", sure=False)
+        elif isinstance(node, ast.AugAssign):
+            runs(node.target, f"__i{_OPERATORS[type(node.op)][2:]}")
+        elif isinstance(node, ast.Compare):
             for left, op, right in zip(
                 [node.left, *node.comparators], node.ops, node.comparators, strict=False
             ):
                 if isinstance(op, (ast.In, ast.NotIn)):
-                    out.append((right, "__contains__"))
-                elif name := _OPERATORS.get(type(op)):
-                    out.append((left, name))
-            return out
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            name = _BUILTIN_CALLS.get(node.func.id, "")
-            if name and node.func.id not in frame.bindings:
-                return [(a, name) for a in node.args]
-        return []
+                    runs(right, "__contains__")
+                    runs(left, "__hash__", sure=False)
+                elif name := _OPERATORS.get(type(op), ""):
+                    runs(left, name)
+        elif isinstance(node, ast.Call):
+            self.implicit_call(node, frame, runs)
+        return out
+
+    def implicit_call(self, node: ast.Call, frame: Frame, runs: Callable[..., None]) -> None:
+        """What a builtin, `copy` or a container's method runs on what it is given."""
+        func = node.func
+        if isinstance(func, ast.Name) and func.id in frame.bindings:
+            return
+        if isinstance(func, ast.Name):
+            if name := _BUILTIN_CALLS.get(func.id, ""):
+                for a in node.args:
+                    runs(a, name)
+            if func.id in _HASHING and node.args:
+                runs(node.args[0], _HASHING[func.id], of_items=True, sure=False)
+        elif isinstance(func, ast.Attribute):
+            if func.attr in _KEYED and node.args:
+                runs(node.args[0], _KEYED[func.attr], sure=False)
+            elif func.attr == "format" and isinstance(func.value, ast.Constant):
+                for a in (*node.args, *(k.value for k in node.keywords)):
+                    runs(a, "__str__", sure=False)
+        written = _dotted(func)
+        if "copy" in written and node.args:
+            head, dot, rest = written.partition(".")
+            path = self.functions[frame.fn].file_path
+            target = self.r.imports.get(path, {}).get(head, head)
+            if name := _COPIES.get(f"{target}{dot}{rest}", ""):
+                runs(node.args[0], name)
+
+    def descriptor(self, base: Value, name: str, method: str) -> tuple[Value, list[int]] | None:
+        """The object a class attribute `name` of `base` is, when its class has `method`."""
+        if name not in self.described or base.kind != "inst":
+            return None
+        ancestors = self.r.mro("python", base.where, base.name)
+        for where, cls in [(base.where, base.name), *((w, c) for w, c, _ in ancestors)]:
+            made = self.r.module_vars.get(where, {}).get(f"{cls}.{name}", "")
+            if made.endswith("()") and (found := self.variable(where, name, made)):
+                methods = self.member(found, method) if found.kind == "inst" else []
+                return (found, methods[:1]) if methods else None
+        return None
+
+    def link_descriptor(self, i: int, frame: Frame, node: ast.Attribute, method: str) -> bool:
+        """`x.name` of a class with `name = Thing()` in its body runs `Thing.__get__`."""
+        linked = False
+        for base in parts(self.expr(frame, node.value)):
+            if found := self.descriptor(base, node.attr, method):
+                self.r.typed_link(i, found[1], "CALLS")
+                linked = True
+        return linked
 
     def link_setter(self, i: int, frame: Frame, node: ast.Attribute) -> None:
         """`x.name = v` and `del x.name` run the property's setter and deleter."""
@@ -1070,6 +1211,8 @@ class TypeFlow:
 
     def link_attribute(self, i: int, frame: Frame, node: ast.Attribute, called: bool) -> None:
         """A property read, a method or function handed around, `func.attribute`."""
+        if node.attr in self.described and self.link_descriptor(i, frame, node, "__get__"):
+            return
         base: Value | None = None
         if node.attr in self.method_names and not called:
             base = self.expr(frame, node.value)

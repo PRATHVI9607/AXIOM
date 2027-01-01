@@ -647,3 +647,115 @@ def test_a_large_table_is_still_followed(tmp_path: Path) -> None:
 def test_a_table_of_data_names_no_function(tmp_path: Path) -> None:
     body = "TABLE = {'f': 1, 'x': len, **{}}\nBROKEN = [\n    f'{f}',\n]\n\n\ndef go(k):\n    TABLE[k]()\n"
     assert not {t for s, t in one(tmp_path, body) if s == "go"}
+
+
+OBJ = "class T:\n    def {method}:\n        return 1\n\n\n"
+
+
+@pytest.mark.parametrize(
+    ("method", "use"),
+    [
+        ("__bool__(self)", "if x:\n        pass"),
+        ("__bool__(self)", "while x:\n        break"),
+        ("__bool__(self)", "return x or 1"),
+        ("__bool__(self)", "return 1 if x else 2"),
+        ("__bool__(self)", "return not x"),
+        ("__bool__(self)", "assert x"),
+        ("__bool__(self)", "return [y for y in z if x]"),
+        ("__len__(self)", "if x and z:\n        pass"),  # no __bool__: the length decides
+        ("__ne__(self, o)", "return x != z"),
+        ("__eq__(self, o)", "return x != z"),
+        ("__repr__(self)", "return f'{x}'"),
+        ("__str__(self)", "return '%s' % x"),
+        ("__str__(self)", "return '{}'.format(x)"),
+        ("__radd__(self, o)", "return z + x"),
+        ("__iadd__(self, o)", "x += z"),
+        ("__add__(self, o)", "x += z"),
+        ("__hash__(self)", "return z[x]"),
+        ("__hash__(self)", "z.add(x)"),
+        ("__iter__(self)", "yield from x"),
+        ("__copy__(self)", "return copy.copy(x)"),
+        ("__deepcopy__(self, memo)", "return deepcopy(x)"),
+    ],
+)
+def test_syntax_runs_the_special_method(tmp_path: Path, method: str, use: str) -> None:
+    source = "import copy\nfrom copy import deepcopy\n\n\n" + OBJ.format(method=method)
+    links = calls(tmp_path, {"a.py": source + f"def go(x: T, z):\n    {use}\n"})
+    assert ("go", f"T.{method.partition('(')[0]}") in links
+
+
+def test_a_truth_test_of_something_else_runs_nothing(tmp_path: Path) -> None:
+    source = (
+        OBJ.format(method="__bool__(self)")
+        + "def go(x: T, z):\n    if z or x.n > 1:\n        pass\n"
+    )
+    assert calls(tmp_path, {"a.py": source}) == set()
+
+
+def test_items_of_a_set_are_hashed(tmp_path: Path) -> None:
+    source = (
+        OBJ.format(method="__hash__(self)") + "def go(xs: list[T]):\n    return frozenset(xs)\n"
+    )
+    assert ("go", "T.__hash__") in calls(tmp_path, {"a.py": source})
+
+
+DESCRIPTOR = (
+    "class Box:\n    def open(self):\n        pass\n\n\n"
+    "class Pad:\n    def __get__(self, obj, kind) -> Box:\n        return Box()\n\n"
+    "    def __set__(self, obj, value):\n        pass\n\n\n"
+    "class Page:\n    pad = Pad()\n\n    def own(self):\n        return self.pad\n\n\n"
+    "class Sub(Page):\n    def more(self):\n        pass\n\n\n"
+)
+
+
+def test_a_descriptor_runs_when_its_attribute_is_used(tmp_path: Path) -> None:
+    body = "def read(p: Sub):\n    p.pad.open()\n\n\ndef write(p: Page):\n    p.pad = 1\n"
+    links = calls(tmp_path, {"a.py": DESCRIPTOR + body})
+    assert {("Page.own", "Pad.__get__"), ("read", "Pad.__get__"), ("write", "Pad.__set__")} <= links
+    assert ("read", "Box.open") in links  # the attribute is what `__get__` returns
+    assert ("write", "Pad.__get__") not in links
+
+
+def test_an_object_made_in_a_class_body_has_its_type(tmp_path: Path) -> None:
+    source = "class E:\n    def go(self):\n        pass\n\n\nclass C:\n    e = E()\n\n    def run(self):\n        self.e.go()\n"
+    assert ("C.run", "E.go") in calls(tmp_path, {"a.py": source})
+
+
+PROTOCOL = (
+    "class A:\n    def __show__(self):\n        pass\n\n\n"
+    "class B:\n    def __show__(self):\n        pass\n\n    def __enter__(self):\n        pass\n\n\n"
+)
+
+
+@pytest.mark.parametrize("use", ["x.__show__()", 'm = getattr(x, "__show__", None)\n    m()'])
+def test_a_protocol_of_the_project_may_run_any_class_that_has_it(tmp_path: Path, use: str) -> None:
+    links = calls(tmp_path, {"a.py": PROTOCOL + f"def go(x):\n    {use}\n"})
+    assert {("go", "A.__show__"), ("go", "B.__show__")} <= links
+
+
+def test_a_special_method_of_the_language_is_no_protocol(tmp_path: Path) -> None:
+    links = calls(tmp_path, {"a.py": PROTOCOL + "def go(x):\n    x.__enter__()\n"})
+    assert ("go", "B.__enter__") not in links
+
+
+WSGI = (
+    "class App:\n    def __call__(self, environ, start):\n        pass\n\n\n"
+    "class Other:\n    def __call__(self, environ, begin):\n        pass\n\n\n"
+    "def make():\n    def inner(environ: dict[str, int], start=(1, 2), *, more=None):\n"
+    "        pass\n\n    return inner\n\n\n"
+    "class Layer:\n    def __init__(self, app):\n        self.app = app\n\n"
+    "    def run(self, environ, start):\n        self.app(environ, start)\n\n"
+    "    def swap(self, environ, start):\n        self.app(start, environ)\n"
+)
+
+
+def test_an_unknown_callable_runs_what_takes_the_same_names(tmp_path: Path) -> None:
+    suite = "def fake(environ, start):\n    pass\n"
+    links = calls(tmp_path, {"a.py": WSGI, "tests/test_a.py": suite})
+    from_layer = {b for a, b in links if a.startswith("Layer")}
+    assert from_layer == {"App.__call__", "make.inner"}  # not Other, not the suite's, not `swap`
+
+
+def test_a_known_callable_is_not_matched_by_names(tmp_path: Path) -> None:
+    body = "import os\n\n\ndef join(a, b):\n    pass\n\n\ndef go(a, b):\n    os.link(a, b)\n    f(a, b)\n"
+    assert ("go", "join") not in one(tmp_path, body)

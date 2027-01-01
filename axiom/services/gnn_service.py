@@ -14,7 +14,7 @@ import os
 import re
 import tokenize
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from enum import Enum
 from operator import is_
@@ -965,8 +965,9 @@ _Ancestor = tuple[str, str, str]  # (file, class, confidence)
 class _Resolver:
     """Resolves call and function references to (caller, callee) edges. Never crosses languages."""
 
-    def __init__(self, functions: list[ParsedFunction]) -> None:
+    def __init__(self, functions: list[ParsedFunction], tested: Collection[str] = ()) -> None:
         self.functions = functions
+        self.tested = tested  # files of the test suite
         self.lang = [_link_lang(f.language) for f in functions]  # C and C++ link as one
         self.by_name: dict[tuple[str, str], list[int]] = {}
         self.by_file_name: dict[tuple[str, str], list[int]] = {}
@@ -1922,7 +1923,8 @@ class GNNEngine:
             )
 
         links = memo.links if memo else None
-        resolver = _Resolver(functions)
+        suite = {p for p in {f.file_path for f in functions} if is_test and is_test(p)}
+        resolver = _Resolver(functions, suite)
         resolved = resolver.resolve(cache_dir, links)
         ids = [f.id for f in functions]
         graph.edges = [

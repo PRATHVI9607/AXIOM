@@ -21,7 +21,7 @@ from axiom.services.flow_models import (
     Summary,
 )
 from axiom.services.module_paths import split_target
-from axiom.services.py_names import built_prefix
+from axiom.services.py_names import built_prefix, parameters
 from axiom.services.type_flow import Frame, TypeFlow, Value, _dotted, parts
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,21 @@ LOCAL_METHODS = (
     | {"appendleft", "popleft", "debug", "info", "warning", "error", "exception", "critical"}
 )  # fmt: skip
 _DEPTH = 6  # of nested expressions
+# Special methods of the language. Any other `__name__` is a protocol of the project's own: a
+# class defines it to have it called.
+_DATA_MODEL = {
+    n
+    for t in (object, type, int, float, complex, str, bytes, list, dict, set, type(lambda: 0))
+    for n in dir(t)
+} | {
+    f"__{n}__"
+    for n in [
+        "aenter", "aexit", "aiter", "anext", "await", "bytes", "copy", "deepcopy", "del",
+        "delete", "enter", "exit", "fspath", "get", "getattr", "imatmul", "instancecheck",
+        "length_hint", "matmul", "missing", "next", "post_init", "rmatmul", "set", "set_name",
+        "setstate", "subclasscheck",
+    ]
+}  # fmt: skip
 # The last parts of the names the library tables speak of: anything else is not looked up.
 _BUILTINS = frozenset(dir(builtins))
 _SUMMARISED = frozenset(k.rsplit(".", 1)[-1] for k in (*CALLS, *PARTIAL, *IDENTITY)) | ELEMENTS
@@ -184,6 +199,22 @@ class Extractor:
         self.invocable = {
             f.class_name for f in self.r.functions if f.function_name == "__call__" and f.class_name
         }
+        # parameter names -> the functions, callable objects and classes that take them
+        self.taking: dict[str, list[int]] = {}
+        for j, f in enumerate(self.r.functions):
+            if f.language == "python" and (
+                not f.class_name
+                or f.function_name in ("__call__", "__init__")
+                or j in self.r.parent
+            ):
+                names = parameters(f.source_text)
+                for n in range(2, len(names) + 1):
+                    self.taking.setdefault(",".join(names[:n]), []).append(j)
+        # protocols of the project: `__rich_console__` -> the methods of that name
+        self.protocols: dict[str, list[int]] = {}
+        for j, f in enumerate(self.r.functions):
+            if f.class_name and f.language == "python" and self.is_protocol(f.function_name):
+                self.protocols.setdefault(f.function_name, []).append(j)
         # attribute names some class body binds to a name
         self.named = {
             key.rpartition(".")[2]
@@ -263,6 +294,19 @@ class Extractor:
         srcs = [s for s in srcs if s != dst]
         if srcs:
             self.out.append(["=", dst, srcs])
+
+    @staticmethod
+    def is_protocol(name: str) -> bool:
+        return name.startswith("__") and name.endswith("__") and name not in _DATA_MODEL
+
+    def protocol(self, name: str) -> list[int]:
+        """Every method a protocol call on an object of unknown class may run."""
+        if not self.is_protocol(name):
+            return []
+        if self.r.tracking:
+            self.r.note(f"?N {name}")
+        found = self.runnable(self.protocols.get(name, []))
+        return found if len(found) <= OVERRIDE_CAP else []
 
     def store(self, frame: Frame, target: ast.AST, srcs: _Srcs) -> None:
         if not srcs:
@@ -441,6 +485,8 @@ class Extractor:
             return []
         base = self.tf.expr(frame, node.value)
         name = node.attr
+        if base is None and (methods := self.protocol(name)):
+            return [family((self.r.functions[j].id for j in methods), 1)]
         out: _Srcs = []
         for b in parts(base):
             if b.kind == "module":
@@ -568,6 +614,7 @@ class Extractor:
             self.out.append(["c", 0, callee, args, kws, stars, dst])
         self.handed(frame, node)
         self.dispatch(frame, func)
+        self.by_signature(frame, node, callee)
         self.construction(frame, func)
 
     def looked_up(self, frame: Frame, node: ast.Call) -> _Srcs:
@@ -656,6 +703,38 @@ class Extractor:
             self.r.note(f"?N {cls}")
         return set(self.r.subclasses(path, cls))
 
+    def by_signature(self, frame: Frame, node: ast.Call, callee: _Srcs) -> None:
+        """`self.app(environ, start_response)` of an unknown callable: it runs something that
+        takes exactly what it is given, by name."""
+        func = node.func
+        names = [a.id for a in node.args if isinstance(a, ast.Name)]
+        if len(names) < 2 or len(names) != len(node.args) or any(map(is_const, callee)):
+            return
+        if isinstance(func, ast.Name):
+            known = frame.bindings.get(func.id, [])
+            if not known or any(how in ("def", "class", "import") for how, _ in known):
+                return
+        elif not isinstance(func, ast.Attribute) or self.is_method(frame, func):
+            return
+        elif self.dotted(frame, func) and not _dotted(func).startswith("self."):
+            return  # a library's
+        key = ",".join(names)
+        if self.r.tracking:
+            self.r.note(f"?S {key}")
+        taking = self.r.visible(self.i, self.taking.get(key, []))
+        if self.f.file_path not in self.r.tested:  # the suite's own apps and handlers
+            taking = [j for j in taking if self.r.functions[j].file_path not in self.r.tested]
+        found = sorted({self.r.functions[j].id for j in taking} - {self.f.id})
+        if found and len(found) <= OVERRIDE_CAP:
+            self.out.append(["e", found])
+
+    def is_method(self, frame: Frame, func: ast.Attribute) -> bool:
+        """`x.f` may name a method: it does on x's class, or x is unknown and some class has one."""
+        if func.attr not in self.tf.method_names:
+            return False
+        bases = self.receivers(frame, func.value)
+        return not bases or any(self.tf.member(b, func.attr) for b in bases if b.kind != "module")
+
     def construction(self, frame: Frame, func: ast.expr) -> None:
         """`cls()`, `type(self)()` and `self.__class__()` may build a subclass."""
         cls = self.f.class_name
@@ -690,9 +769,9 @@ class Extractor:
         else:
             name = "__call__"
             bases = parts(self.tf.expr(frame, func)) if name in self.tf.method_names else ()
-        if name.startswith("__") and name != "__call__":
+        if name.startswith("__") and name != "__call__" and not self.is_protocol(name):
             return
-        found: set[str] = set()
+        found = {self.r.functions[j].id for j in self.protocol(name)} if not bases else set()
         for base in bases:
             if base.kind != "inst" or base.built:  # `Foo()` is exactly a Foo
                 continue

@@ -5,6 +5,7 @@ import random
 import sys
 import threading
 import time
+from functools import partial
 
 import numpy as np
 
@@ -102,7 +103,9 @@ def test_cycles_work_10k_functions_30k_edges() -> None:
     g = get_gnn().build_graph(fns)
     for level, cap in (("file", CAP_FILE), ("function", CAP_FUNCTION)):
         found: list = []  # type: ignore[type-arg]
-        lines = count_lines(lambda lv=level: found.extend(ins.cycles(g, level=lv)))
+        lines = count_lines(
+            partial(lambda out, lv: out.extend(ins.cycles(g, level=lv)), found, level)
+        )
         print(f"insights cycles({level}): {lines} lines (limit {cap})")
         assert found and 0 < lines < cap
 

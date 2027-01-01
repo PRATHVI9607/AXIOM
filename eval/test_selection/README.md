@@ -31,8 +31,8 @@ lower bound at 0.90 or more.
 | Held-out, 41 commits | Commits fully caught | 95% lower bound | Mean recall | Worst | Selected |
 |---|---|---|---|---|---|
 | **safe** (default) | 41 | 0.914 | 1.000 | 1.000 | 1.000 |
-| **fast** | 41 | 0.914 | 1.000 | 1.000 | 0.811 |
-| fast, listed only | 31 | 0.607 | 0.961 | 0.000 | 0.495 |
+| **fast** | 41 | 0.914 | 1.000 | 1.000 | 0.810 |
+| fast, listed only | 31 | 0.607 | 0.961 | 0.000 | 0.494 |
 
 The lower bound is the Wilson score interval on the share of commits with every affected test
 selected.

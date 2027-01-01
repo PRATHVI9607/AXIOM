@@ -9,6 +9,7 @@
   now count: edited tracked files by their changed lines, new, filtered or unreadable files as a
   whole, and a deleted source file makes impact run every test. Uncommitted edits outside the
   project (a sibling project in a shared checkout) still never count.
+- With auth on, password login was unusable: no command created a user with a password. Added `axiom user add` / `user list`.
 
 ## 3.0.0 — 2027-01-01
 

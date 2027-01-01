@@ -171,10 +171,10 @@ def test_a_cached_run_solves_like_a_cold_one_through_edits(
     """Seeded edits of where values are made, passed and called."""
     import random
 
-    from axiom.core.config import get_settings
+    from axiom.core.config import environment_settings
 
     monkeypatch.setenv("AXIOM_CACHE_DIR", str(tmp_path / "cache"))
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     root = tmp_path / "p"
     root.mkdir()
 
@@ -202,7 +202,7 @@ def test_a_cached_run_solves_like_a_cold_one_through_edits(
                 (root / name).write_text(text)
         assert edges(True) == edges(False)
         assert edges(True) == edges(False)  # and replayed unchanged
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 def test_decorating_is_a_call_of_the_enclosing_function_not_of_the_decorated(
@@ -414,11 +414,11 @@ def test_solving_only_what_changed_equals_solving_everything(
     """100 seeded edits: rewritten, removed and restored modules."""
     import random
 
-    from axiom.core.config import get_settings
+    from axiom.core.config import environment_settings
     from axiom.services import gnn_service
 
     monkeypatch.setenv("AXIOM_CACHE_DIR", str(tmp_path / "cache"))
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     root = tmp_path / "p"
     root.mkdir()
     partial = []
@@ -458,7 +458,7 @@ def test_solving_only_what_changed_equals_solving_everything(
         assert got == edges(False), step
         flowed += any(c in ("flow", "may") for _, _, _, c, _ in got)
     assert flowed > 80 and sum(partial) > 10
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 def test_a_class_passed_as_a_type_alias_is_any_of_the_classes_it_names(tmp_path: Path) -> None:

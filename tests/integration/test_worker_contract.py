@@ -124,3 +124,41 @@ def test_search_patches_and_runtime_answer_on_real_data(real):
     assert patches.status_code == 200 and patches.json(), patches.text
     assert c.delete(f"/api/v1/projects/{pid}").status_code in {200, 204}
     assert c.get(f"/api/v1/graph/{pid}").status_code == 404
+
+
+def test_a_restarted_server_answers_from_what_the_last_one_stored(real):
+    """Graph persistence with the real worker: a new one knows nothing but the database."""
+    from axiom.workers import analysis_worker
+
+    c, pid, root = real
+    before = c.get(f"/api/v1/graph/{pid}").json()
+    c.portal.call(analysis_worker.get_worker().aclose)
+    analysis_worker._worker = None
+    after = c.get(f"/api/v1/graph/{pid}").json()
+
+    def shape(graph):
+        return (
+            sorted((n["id"], n["risk_score"]) for n in graph["nodes"]),
+            sorted((e["source"], e["target"]) for e in graph["edges"]),
+        )
+
+    assert shape(after) == shape(before)
+    # and it edits on from there
+    (root / "other.py").write_text(
+        "from core import helper\n\n\ndef entry(v):\n    return helper(v)\n"
+    )
+    r = c.post("/api/v1/analyze/file", json={"project_id": pid, "file_path": "other.py"})
+    assert r.status_code == 200, r.text
+    graph = c.get(f"/api/v1/graph/{pid}").json()
+    nodes = _by_label(graph)
+    edges = {(e["source"], e["target"]) for e in graph["edges"]}
+    assert (nodes["entry"]["id"], nodes["helper"]["id"]) in edges
+    assert (nodes["entry"]["id"], nodes["handle"]["id"]) not in edges
+
+
+def test_a_syntax_error_in_one_file_leaves_the_others_analysed(real):
+    c, pid, root = real
+    (root / "core.py").write_text("def handle(:\n")
+    c.post("/api/v1/analyze/file", json={"project_id": pid, "file_path": "core.py"})
+    labels = set(_by_label(c.get(f"/api/v1/graph/{pid}").json()))
+    assert {"entry", "find"} <= labels

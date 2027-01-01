@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from axiom.cli import load_project
-from axiom.core.config import get_settings
+from axiom.core.config import environment_settings
 from axiom.services.gnn_service import _Resolver
 
 FILES = {
@@ -33,15 +33,15 @@ def _graph(root: Path, use_cache: bool) -> tuple[list[Any], list[tuple[str, str]
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("AXIOM_CACHE_DIR", str(tmp_path / "cache"))
-    from axiom.core.config import get_settings
+    from axiom.core.config import environment_settings
 
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     root = tmp_path / "project"
     root.mkdir()
     for name, code in FILES.items():
         (root / name).write_text(code, encoding="utf-8")
     yield root
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 def test_cached_runs_equal_cold_runs_through_edits(
@@ -148,7 +148,7 @@ def test_an_import_cycle_never_makes_the_answer_depend_on_the_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AXIOM_CACHE_DIR", str(tmp_path / "cache"))
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     root = tmp_path / "p"
     root.mkdir()
     for name, text in STAR_CYCLE.items():
@@ -170,7 +170,7 @@ def test_removed_and_renamed_functions_leave_nothing_in_the_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("AXIOM_CACHE_DIR", str(tmp_path / "cache"))
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     root = tmp_path / "p"
     root.mkdir()
     (root / "b.py").write_text("def helper():\n    pass\n\n\ndef keep():\n    helper()\n")

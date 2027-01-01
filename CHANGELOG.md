@@ -1,5 +1,34 @@
 # Changelog
 
+## 3.2.1 — 2027-01-01
+
+Fixes from a second outside review, and more callers in the blast radius.
+
+### Security
+- **The login limit holds under parallel guesses on PostgreSQL.** Two attempts could each be counted
+  before the other was written, so more than the allowed number got through. Attempts on the same
+  address or email now wait for each other.
+- **`create_app(settings)` applies all of its settings.** Only CORS and Host checks followed them:
+  an app created with `AXIOM_AUTH_REQUIRED=true` served without auth when the environment had it
+  off. Auth, token keys, allowed roots, WebSocket checks, the bind guard, startup checks, the database
+  and the analysis services now follow the app. A second app with other settings cannot run in the
+  same process. `axiom serve` was not affected.
+- A `.env` in the working directory can no longer raise the log level above `WARNING`, which hid the
+  warning that the file was ignored, nor stop the server with an invalid port or level.
+
+### Fixed
+- A user invited with `axiom user add` can sign in with GitHub when a sign-up allowlist is set, as the
+  documentation says. The verified primary address is still required.
+- A tracer counter too large for a float no longer makes the runtime, overview and function pages
+  answer 500.
+
+### Changed
+- **The blast radius follows more Python calls**: methods looked up by a built name
+  (`getattr(self, f"visit_{kind}")`), functions held in a table of a module or class, property
+  setters and deleters, and receivers that only some bindings give a type. On the three held-out
+  projects it finds 51% of the callers that break (47% before), and 62% of what it lists broke (63%
+  before). The goal of 85% is not reached. The graph step takes about 5% longer on Django.
+
 ## 3.2.0 — 2027-01-01
 
 Better graphs: Python values and types, JavaScript and TypeScript, blast radius, dead code, and faster

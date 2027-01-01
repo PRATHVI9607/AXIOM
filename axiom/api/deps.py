@@ -12,9 +12,9 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.cli import GitRepo, find_repository
-from axiom.core.config import get_settings
+from axiom.core.config import Settings
 from axiom.core.database import get_db, is_postgres
-from axiom.core.security import CurrentUser, get_current_user
+from axiom.core.security import CurrentUser, app_settings, get_current_user
 from axiom.models.db_models import Project
 from axiom.services import graph_store
 from axiom.services.ast_service import EXT_TO_LANG
@@ -47,9 +47,9 @@ def _within(root: Path, allowed_roots: list[Path] | None) -> bool:
     return allowed_roots is None or any(root.is_relative_to(a) for a in allowed_roots)
 
 
-def _root_still_allowed(project: Project) -> bool:
+def _root_still_allowed(project: Project, settings: Settings) -> bool:
     """The owner's current roots, not the ones in force when the project was registered."""
-    allowed = get_settings().allowed_roots_for(project.owner_id)
+    allowed = settings.allowed_roots_for(project.owner_id)
     return _within(Path(project.root_path).resolve(), allowed)
 
 
@@ -74,11 +74,12 @@ async def get_owned_project(
     project_id: str,
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
+    settings: Settings = Depends(app_settings),
 ) -> Project:
     """The project if `user` owns it and its root is still allowed; else 404 or 403."""
     project = await get_owned_project_row(project_id, user, db)
     loop = asyncio.get_running_loop()
-    if not await loop.run_in_executor(None, _root_still_allowed, project):
+    if not await loop.run_in_executor(None, _root_still_allowed, project, settings):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Project root is outside your allowed roots")
     return project
 

@@ -19,7 +19,7 @@ import pytest
 
 from axiom import cli
 from axiom.core import tracer_protocol
-from axiom.core.config import Settings, get_settings
+from axiom.core.config import Settings, environment_settings
 from axiom.workers import ebpf_worker
 from axiom.workers.ebpf_worker import RingBuffer, read_token_file, start_server
 
@@ -114,7 +114,7 @@ def test_hostile_dotenv_cannot_pick_token_or_port(data_home, tmp_path, set_env, 
         "AXIOM_EBPF_TRACER_HOST=203.0.113.5\nXDG_DATA_HOME=/tmp/evil\n"
     )
     monkeypatch.chdir(repo)
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     s = Settings()
     assert (s.ebpf_token, s.ebpf_tracer_port, s.ebpf_tracer_host) == ("", 8770, "127.0.0.1")
     monkeypatch.setattr(cli, "_ask_tracer", lambda *_a: "down")

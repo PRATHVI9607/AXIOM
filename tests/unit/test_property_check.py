@@ -9,7 +9,7 @@ import tempfile
 import pytest
 
 from axiom.core import sandbox
-from axiom.core.config import get_settings
+from axiom.core.config import environment_settings
 from axiom.services import property_check
 
 pytestmark = pytest.mark.skipif(
@@ -20,10 +20,10 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture(autouse=True)
 def _single_user(monkeypatch):
     monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "false")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     yield
     monkeypatch.undo()
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 def check(orig: str, patched: str, name: str = "C.m") -> str:

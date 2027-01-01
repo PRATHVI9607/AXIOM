@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import logging
 import secrets
+import zlib
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
@@ -13,14 +14,15 @@ import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project
-from axiom.core.config import Settings, get_settings
-from axiom.core.database import get_db
+from axiom.core.config import Settings
+from axiom.core.database import get_db, is_postgres
 from axiom.core.security import (
     CurrentUser,
+    app_settings,
     consume_refresh_jti,
     create_access_token,
     create_refresh_token,
@@ -57,6 +59,7 @@ _LOGIN_WINDOW = timedelta(seconds=60)
 # Failed password logins allowed per window. The last two are higher: a shared address must not
 # lock out its other users quickly, nor a stranger the owner of an email.
 _PAIR_LIMIT, _EMAIL_LIMIT, _IP_LIMIT = 10, 30, 60
+_LOGIN_LOCK_NS = 0x41584C  # advisory-lock namespace of the limiter
 
 
 def client_key(request: Request) -> str:
@@ -81,14 +84,19 @@ async def _reserve_login(request: Request, email: str, db: AsyncSession) -> int:
     """Count one login attempt as failed and return its id (delete it on success); 429 over a limit.
 
     Written before the password is checked, so parallel guesses cannot all slip under the limit.
-    Attempts live in the database, so every replica enforces the same limits.
+    Attempts live in the database, so every replica enforces the same limits. Attempts that share
+    an address or an email are counted one after the other: a lock on both is held until the
+    commit (SQLite: the DELETE takes the one write lock).
     """
     ip, email = client_key(request), email[:320]
     now = datetime.now(UTC)
+    if is_postgres():
+        # sorted, so that two attempts never wait for each other
+        for key in sorted({zlib.crc32(k.encode()) - 2**31 for k in (f"ip {ip}", f"to {email}")}):
+            await db.execute(
+                text("SELECT pg_advisory_xact_lock(:ns, :key)"), {"ns": _LOGIN_LOCK_NS, "key": key}
+            )
     await db.execute(delete(LoginAttempt).where(LoginAttempt.at < now - _LOGIN_WINDOW))
-    attempt = LoginAttempt(ip=ip, email=email, at=now)
-    db.add(attempt)
-    await db.commit()
     by_ip, by_email = LoginAttempt.ip == ip, LoginAttempt.email == email
     pair, same_email, same_ip = (
         await db.execute(
@@ -96,31 +104,34 @@ async def _reserve_login(request: Request, email: str, db: AsyncSession) -> int:
                 func.count().filter(by_ip, by_email),
                 func.count().filter(by_email),
                 func.count().filter(by_ip),
-            ).where(LoginAttempt.id <= attempt.id)
+            )
         )
     ).one()
-    if pair > _PAIR_LIMIT or same_email > _EMAIL_LIMIT or same_ip > _IP_LIMIT:
-        await db.delete(attempt)  # a refused attempt must not prolong the block
-        await db.commit()
+    if pair >= _PAIR_LIMIT or same_email >= _EMAIL_LIMIT or same_ip >= _IP_LIMIT:
+        # not written: a refused attempt must not prolong the block
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many login attempts",
             headers={"Retry-After": str(int(_LOGIN_WINDOW.total_seconds()))},
         )
+    attempt = LoginAttempt(ip=ip, email=email, at=now)
+    db.add(attempt)
+    await db.commit()
     return attempt.id
 
 
-def _issue_tokens(user: User) -> TokenResponse:
+def _issue_tokens(user: User, settings: Settings) -> TokenResponse:
     access, expires_in = create_access_token(
         subject=f"user:{user.id}",
         claims={"username": user.username, "email": user.email, "roles": [user.role]},
+        settings=settings,
     )
-    refresh = create_refresh_token(subject=f"user:{user.id}")
+    refresh = create_refresh_token(f"user:{user.id}", settings)
     return TokenResponse(access_token=access, refresh_token=refresh, expires_in=expires_in)
 
 
 @router.get("/login")
-async def login(settings: Settings = Depends(get_settings)) -> RedirectResponse:
+async def login(settings: Settings = Depends(app_settings)) -> RedirectResponse:
     """Redirect the browser to GitHub's OAuth consent screen."""
     if settings.auth_provider != "github" or not settings.github_client_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "GitHub OAuth not configured")
@@ -150,7 +161,7 @@ async def callback(
     request: Request,
     code: str,
     state: str,
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(app_settings),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> RedirectResponse:
     """Verify `state`, exchange the GitHub code, upsert the user, issue AXIOM JWTs."""
@@ -200,14 +211,16 @@ async def callback(
     if user is None:
         users, allowed_orgs = settings.github_users, settings.github_orgs
         listed = login_name.lower() in users or bool(set(orgs) & set(allowed_orgs))
-        if (users or allowed_orgs) and not listed:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "GitHub account is not allowed")
-        if email:  # an invited account: only its verified owner may claim it
+        # `axiom user add` is an invitation of its own, whatever the sign-up allowlist says;
+        # only the verified owner of the address may claim it
+        if email:
             user = await db.scalar(select(User).where(User.email == email))
         if user is not None:
             if user.github_id is not None:
                 raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email exists")
             user.github_id = github_id
+        elif (users or allowed_orgs) and not listed:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "GitHub account is not allowed")
         elif listed or settings.open_signup:
             # GitHub's own no-reply form; the id keeps it unique when a login changes hands
             email = email or f"{github_id}+{login_name}@users.noreply.github.com"
@@ -217,7 +230,7 @@ async def callback(
             raise HTTPException(status.HTTP_403_FORBIDDEN, "New sign-ups are disabled")
     user.last_login = datetime.now(UTC)
     await db.flush()
-    tokens = _issue_tokens(user)
+    tokens = _issue_tokens(user, settings)
     frag = urlencode({"token": tokens.access_token})
     resp = RedirectResponse(f"{settings.frontend_url.rstrip('/')}/#{frag}")
     resp.delete_cookie(_STATE_COOKIE)
@@ -243,6 +256,7 @@ def _verified_email(resp: httpx.Response) -> str | None:
 async def local_login(
     body: LocalLoginRequest,
     request: Request,
+    settings: Settings = Depends(app_settings),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TokenResponse:
     """Local password login (air-gapped mode / no OAuth)."""
@@ -258,13 +272,13 @@ async def local_login(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
     await db.execute(delete(LoginAttempt).where(LoginAttempt.id == attempt_id))
     user.last_login = datetime.now(UTC)
-    return _issue_tokens(user)
+    return _issue_tokens(user, settings)
 
 
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh(
     body: RefreshRequest,
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(app_settings),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> TokenResponse:
     """Exchange a refresh token (JSON body) for a new access token and a rotated refresh token."""
@@ -277,7 +291,7 @@ async def refresh(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "User no longer exists")
     if not await consume_refresh_jti(db, payload):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token already used")
-    return _issue_tokens(user)
+    return _issue_tokens(user, settings)
 
 
 @router.get("/me", response_model=UserOut)
@@ -297,12 +311,13 @@ async def create_api_key(
     body: ApiKeyCreateRequest,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
+    settings: Settings = Depends(app_settings),
 ) -> ApiKeyCreateResponse:
     """Create a CI/CD API key. The plaintext key is returned exactly once."""
     if current.via_api_key:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "API keys cannot mint API keys")
     if body.project_id:
-        await get_owned_project(body.project_id, current, db)
+        await get_owned_project(body.project_id, current, db, settings)
     raw, key_hash = generate_api_key()
     api_key = ApiKey(
         user_id=current.user_id,

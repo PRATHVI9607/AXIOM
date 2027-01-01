@@ -16,9 +16,9 @@ from axiom.core import config
 def fresh_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("AXIOM_GNN_WEIGHTS", raising=False)
-    config.get_settings.cache_clear()
+    config.environment_settings.cache_clear()
     yield
-    config.get_settings.cache_clear()
+    config.environment_settings.cache_clear()
 
 
 def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:

@@ -88,7 +88,9 @@ def test_runtime_auth(client, analyzed, make_user, set_env):
     assert client.get(f"/api/v1/graph/{pid}/runtime").status_code == 401
 
 
-@pytest.mark.parametrize("bad", ["12", None, float("nan"), float("inf"), [], {}, True])
+@pytest.mark.parametrize(
+    "bad", ["12", None, float("nan"), float("inf"), [], {}, True, 10**400, -(10**400)]
+)
 def test_malformed_tracer_counters_count_as_zero(client, analyzed, worker, bad):
     """Features come from a separate process and a stored snapshot; none may cause a 500."""
     pid, headers = analyzed()
@@ -100,7 +102,9 @@ def test_malformed_tracer_counters_count_as_zero(client, analyzed, worker, bad):
     row = r.json()["functions"][0]
     assert [row[c] for c in counters] == [0] * len(counters)
     assert row["categories"] == {"net": 2}
-    assert client.get(f"/api/v1/graph/{pid}", headers=headers).status_code == 200
+    for path in ("", "/overview", "/function/app.py::run"):
+        r = client.get(f"/api/v1/graph/{pid}{path}", headers=headers)
+        assert r.status_code == 200, (path, r.text)
 
 
 @pytest.mark.parametrize("limit", [0, 1, 2, 3, 5, 9])

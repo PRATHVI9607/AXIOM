@@ -8,7 +8,7 @@ import os
 import pytest
 
 from axiom.core import database
-from axiom.core.config import get_settings
+from axiom.core.config import environment_settings
 from axiom.services import graph_store
 from axiom.services.embed_service import Embedder
 from axiom.workers.analysis_worker import AnalysisWorker
@@ -80,7 +80,7 @@ async def pg(monkeypatch):
         "AsyncSessionLocal",
         async_sessionmaker(eng, expire_on_commit=False, autoflush=False),
     )
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     yield eng
     await eng.dispose()
 

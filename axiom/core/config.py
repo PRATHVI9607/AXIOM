@@ -6,6 +6,8 @@ import logging
 import os
 import secrets
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -22,6 +24,19 @@ from pydantic_settings import (
 # A `.env` in the working directory may belong to a cloned repository, so it is untrusted: it sets
 # only the fields named here. Everything else comes from the real process environment.
 _DOTENV_FIELDS = frozenset({"port", "log_level"})
+
+
+def _dotenv_may_set(field: str, value: str | None) -> bool:
+    """Whether `./.env` may give `field` this value: no level that hides the warning about the
+    file itself, and nothing that stops the server from starting."""
+    if field == "log_level":
+        return str(value).upper() in {"DEBUG", "INFO", "WARNING"}
+    return (
+        field == "port"
+        and str(value).isascii()
+        and str(value).isdigit()
+        and (0 < int(str(value)[:6]) < 65536)
+    )
 
 
 class Settings(BaseSettings):
@@ -46,8 +61,12 @@ class Settings(BaseSettings):
         """Default source order, but dotenv supplies only `_DOTENV_FIELDS`."""
 
         def dotenv_safe() -> dict[str, Any]:
-            allowed = {str(settings_cls.model_fields[f].alias).lower() for f in _DOTENV_FIELDS}
-            return {k: v for k, v in dotenv_settings().items() if k.lower() in allowed}
+            allowed = {str(settings_cls.model_fields[f].alias).lower(): f for f in _DOTENV_FIELDS}
+            return {
+                k: v
+                for k, v in dotenv_settings().items()
+                if k.lower() in allowed and _dotenv_may_set(allowed[k.lower()], v)
+            }
 
         return (init_settings, env_settings, dotenv_safe, file_secret_settings)
 
@@ -274,22 +293,50 @@ def warn_ignored_dotenv() -> None:
     """Name the settings that `./.env` tries to set but may not; their values are never logged."""
     known = {(f.alias or name).upper(): name for name, f in Settings.model_fields.items()}
     exported = {name.upper() for name in os.environ}
+    written = {k.upper(): v for k, v in dotenv_values(".env").items()}
     ignored = sorted(
         key
-        for key in {k.upper() for k in dotenv_values(".env")}
-        if key in known and known[key] not in _DOTENV_FIELDS and key not in exported
+        for key, value in written.items()
+        if key in known and key not in exported and not _dotenv_may_set(known[key], value)
     )
     if ignored:
         logging.getLogger(__name__).warning(
-            "./.env may not set %s: ignored. If the file is yours, export it first: "
+            "./.env may not set %s (to that value): ignored. If the file is yours, export it "
+            "first: "
             "set -a; . ./.env; set +a",
             ", ".join(ignored),
         )
 
 
-@lru_cache
+_running: list[Settings | None] = []  # of the apps being served; None: the environment's
+
+
+@contextmanager
+def process_settings(own: Settings | None) -> Iterator[None]:
+    """Make `get_settings()` answer `own` while an app built with it runs. The analysis worker,
+    the embedder and the database belong to the process, so a second running app with other
+    settings is an error."""
+    if any(other is not own for other in _running):
+        raise RuntimeError(
+            "An AXIOM app with other settings is already running in this process. "
+            "Run each configuration in its own process."
+        )
+    _running.append(own)
+    try:
+        yield
+    finally:
+        _running.remove(own)
+
+
 def get_settings() -> Settings:
-    """Return a cached Settings singleton."""
+    """The settings of the running app, else those of the environment. In a route, depend on
+    `security.app_settings` instead."""
+    return (_running[-1] if _running else None) or environment_settings()
+
+
+@lru_cache
+def environment_settings() -> Settings:
+    """Settings read once from the environment."""
     configured = {name.upper() for name in [*os.environ, *dotenv_values(".env")]}
     for name, why in _REMOVED.items():
         if name in configured:

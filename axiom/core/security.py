@@ -22,6 +22,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import HTTPConnection
 
 from axiom.core.config import Settings, get_settings
 from axiom.core.database import get_db
@@ -80,7 +81,8 @@ def validate_startup(settings: Settings, host: str) -> None:
     when several workers would sign with different keys, when auth is on without allowed roots,
     or when others can reach the server without auth + RS256. Others can reach it when it binds
     beyond loopback or answers to a public name, which means a proxy fronts the loopback port.
-    AXIOM_ALLOW_INSECURE=true lifts the last two.
+    AXIOM_ALLOW_INSECURE=true lifts the last two only: broken keys, a short secret or unshared
+    signing keys still stop the start.
     """
     if settings.web_concurrency > 1 and settings.database_url.startswith("sqlite"):
         raise RuntimeError(
@@ -290,10 +292,16 @@ async def authenticate_token(token: str, settings: Settings, db: AsyncSession) -
     return CurrentUser(user)
 
 
+def app_settings(conn: HTTPConnection) -> Settings:
+    """Dependency: the settings the serving app was created with."""
+    own: Settings | None = conn.app.state.settings
+    return own or get_settings()
+
+
 async def get_current_user(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(app_settings),
     db: AsyncSession = Depends(get_db, scope="function"),
 ) -> CurrentUser:
     """Authenticate via Bearer JWT, Bearer `axk_` key, or `X-API-Key`; else 401.
@@ -338,13 +346,14 @@ class BindGuardMiddleware:
     auth is off, no allowed roots are set or RS256 is missing (`validate_startup` cannot see
     `uvicorn --host ...`)."""
 
-    def __init__(self, app: Any) -> None:
+    def __init__(self, app: Any, settings: Settings | None = None) -> None:
         self.app = app
+        self.settings = settings
         self._logged = False
 
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope["type"] in {"http", "websocket"}:
-            settings = get_settings()
+            settings = self.settings or get_settings()
             addr = (scope.get("server") or ("",))[0]
             problems: list[str] = []
             if not settings.allow_insecure and is_public_bind(scope):

@@ -176,11 +176,11 @@ def test_migrations_upgrade_to_head_with_cascades(tmp_path, monkeypatch):
     from alembic import command
     from alembic.config import Config
 
-    from axiom.core.config import get_settings
+    from axiom.core.config import environment_settings
 
     db = tmp_path / "mig.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite+aiosqlite:///{db}")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     cfg = Config("alembic.ini")
     cfg.set_main_option("path_separator", "os")
     command.upgrade(cfg, "head")
@@ -189,7 +189,7 @@ def test_migrations_upgrade_to_head_with_cascades(tmp_path, monkeypatch):
     assert rules[("projects", "project_id")] == "CASCADE"
     assert rules[("functions", "function_id")] == "SET NULL"
     command.downgrade(cfg, "0002_graph_snapshots")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 def test_test_files_hidden_from_graph_and_health_by_default(

@@ -7,8 +7,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from axiom.core.config import Settings, get_settings
-from axiom.core.security import CurrentUser, get_current_user
+from axiom.core.config import Settings
+from axiom.core.security import CurrentUser, app_settings, get_current_user
 from axiom.models.api_models import FsDir, FsDirs
 
 router = APIRouter(prefix="/fs", tags=["fs"])
@@ -63,7 +63,7 @@ def _browse(path: str | None, roots: list[Path]) -> FsDirs:
 async def list_dirs(
     path: str | None = Query(None, max_length=4096),
     user: CurrentUser = Depends(get_current_user),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(app_settings),
 ) -> FsDirs:
     """List directories (never files) under `path`, confined to the allowed roots."""
 

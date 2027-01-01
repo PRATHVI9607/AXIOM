@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, Response, status
 
 from axiom import __version__
 from axiom.core import database
-from axiom.core.config import Settings, get_settings
+from axiom.core.config import Settings
+from axiom.core.security import app_settings
 from axiom.models.api_models import HealthResponse, ReadyResponse
 from axiom.services.ebpf_service import get_tracer
 
@@ -34,7 +35,7 @@ async def _ebpf_available(settings: Settings) -> bool:
 
 
 @router.get("/health", response_model=HealthResponse)
-async def health(settings: Settings = Depends(get_settings)) -> HealthResponse:
+async def health(settings: Settings = Depends(app_settings)) -> HealthResponse:
     """Liveness plus subsystem status; `ebpf_available` reflects a real tracer probe."""
     db_ok = await database.ping()
     return HealthResponse(

@@ -26,6 +26,9 @@ AXIOM_JWT_PUBLIC_KEY_PATH=/run/keys/jwt_public.pem
 
 `axiom serve --host 0.0.0.0` (the container default) refuses to start without
 `AXIOM_AUTH_REQUIRED=true` and parseable RS256 keys (`AXIOM_ALLOW_INSECURE=true` overrides; never in production).
+`AXIOM_ALLOW_INSECURE` lifts only the demands for auth, RS256 and allowed roots. The server still
+refuses to start with a broken key, an `AXIOM_JWT_DEV_SECRET` under 32 characters, several workers
+without a shared key, or several workers on SQLite.
 With auth on, the dashboard uses the GitHub OAuth flow and CI uses API keys
 (`POST /api/v1/auth/apikeys`). The VS Code extension points at the server via
 `axiom.serverUrl` + `AXIOM: Set API Token`.
@@ -50,7 +53,8 @@ With auth on, the dashboard uses the GitHub OAuth flow and CI uses API keys
 - `AXIOM_ALLOWED_HOSTS`: accepted Host headers.
 - `AXIOM_GITHUB_ALLOWED_USERS` / `AXIOM_GITHUB_ALLOWED_ORGS`: who may sign up via GitHub. With both
   empty nobody new can, unless `AXIOM_OPEN_SIGNUP=true`. Users made with `axiom user add` can sign in
-  with GitHub when their email is the primary, verified address of that GitHub account.
+  with GitHub when their email is the primary, verified address of that GitHub account, whether or not
+  they are on those lists: the lists are for sign-ups, an invitation needs no second one.
 - **Behind a reverse proxy** AXIOM listens on loopback but is public. Set `AXIOM_BASE_URL` to the
   public URL: with a public name there or in `AXIOM_ALLOWED_HOSTS`, startup demands auth, RS256 keys
   and allowed roots, as for a public bind. A proxy that rewrites `Host` to `localhost` cannot be

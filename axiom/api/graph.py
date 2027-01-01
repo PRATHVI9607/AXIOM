@@ -350,8 +350,14 @@ async def overview(
 
 
 def _is_number(value: Any) -> bool:
-    """True for a finite int or float. Features also come from the tracer and stored snapshots."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    """True for a finite number that fits a float. Features also come from the tracer and stored
+    snapshots, and JSON integers have no upper bound."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _count(value: Any) -> int | None:
@@ -479,11 +485,7 @@ async def function_detail(
     scalars = {k: v for k, v in node.features.items() if isinstance(v, (int, float, str, bool))}
     raw = node.features.get("signals")
     names = [str(x) for x in raw] if isinstance(raw, (list, tuple)) else []
-    metrics = {
-        k: float(v)
-        for k, v in scalars.items()
-        if isinstance(v, (int, float)) and not isinstance(v, bool)
-    }
+    metrics = {k: float(v) for k, v in scalars.items() if _is_number(v)}
     signals: dict[str, Any] = scalars
     return FunctionDetail(
         id=node.id,

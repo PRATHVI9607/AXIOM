@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from axiom.core.config import get_settings
+from axiom.core.config import environment_settings
 from axiom.services import insights as ins
 from axiom.services.ast_service import ParsedFunction
 from axiom.services.ebpf_service import runtime_edges
@@ -94,7 +94,7 @@ CALLER = "def view():\n    return fetch(request.args['u'])\n"
 
 def _build(monkeypatch, helper: str, on: bool):
     monkeypatch.setenv("AXIOM_CROSS_FILE_TAINT", "1" if on else "0")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     try:
         fns = [
             _fn("pkg/util.py", "fetch", helper),
@@ -103,7 +103,7 @@ def _build(monkeypatch, helper: str, on: bool):
         return GNNEngine().build_graph(fns)
     finally:
         monkeypatch.delenv("AXIOM_CROSS_FILE_TAINT")
-        get_settings.cache_clear()
+        environment_settings.cache_clear()
 
 
 @pytest.mark.parametrize("on", [True, False])

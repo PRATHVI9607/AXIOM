@@ -35,11 +35,11 @@ def _check(path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -> str:
 def cache_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     d = tmp_path / "cache"
     monkeypatch.setenv("AXIOM_CACHE_DIR", str(d))
-    from axiom.core.config import get_settings
+    from axiom.core.config import environment_settings
 
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     yield d
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 def test_jobs_parity_generated(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -149,7 +149,7 @@ def test_ai_options_are_part_of_cache_key(
     tmp_path: Path, cache_env: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Regression: toggling LLM patches / property checks / model must not serve stale entries."""
-    from axiom.core.config import get_settings
+    from axiom.core.config import environment_settings
 
     f = tmp_path / "a.py"
     f.write_text("def f():\n    return 1\n")
@@ -164,7 +164,7 @@ def test_ai_options_are_part_of_cache_key(
             monkeypatch.delenv(k, raising=False)
         for k, v in env.items():
             monkeypatch.setenv(k, v)
-        get_settings.cache_clear()
+        environment_settings.cache_clear()
         keys.add(sc._key(str(f), False))
     assert len(keys) == 4
 

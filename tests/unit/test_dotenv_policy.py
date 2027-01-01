@@ -6,7 +6,7 @@ import logging
 
 import pytest
 
-from axiom.core.config import Settings, get_settings
+from axiom.core.config import Settings, environment_settings, get_settings
 
 # The whole allowlist, spelled out here on purpose: adding a key must be a reviewed decision.
 ALLOWED = {"port", "log_level"}
@@ -81,7 +81,7 @@ def test_forged_token_with_a_repo_chosen_secret_is_rejected(tmp_path, monkeypatc
     secret = "attacker-knows-this-secret-0123456789"
     (tmp_path / ".env").write_text(f"AXIOM_JWT_DEV_SECRET={secret}\n")
     monkeypatch.chdir(tmp_path)
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     attacker = Settings(_env_file=None, AXIOM_JWT_DEV_SECRET=secret)
     forged, _ = create_access_token("user:admin", {"roles": ["admin"]}, settings=attacker)
     with pytest.raises(jwt.InvalidTokenError):
@@ -104,3 +104,25 @@ def test_ignored_dotenv_keys_are_named_without_their_values(
     assert "DATABASE_URL" in caplog.text and "hunter2" not in caplog.text
     for quiet in ("UNRELATED", "AXIOM_LOG_LEVEL", "GITHUB_CLIENT_ID"):
         assert quiet not in caplog.text
+
+
+@pytest.mark.parametrize("level", ["CRITICAL", "error", "NOTSET", "nonsense", "", "50"])
+def test_a_dotenv_cannot_silence_the_warning_about_itself(
+    tmp_path, monkeypatch, clean_env, caplog, level
+):
+    """It is read from a directory that may be a cloned repository."""
+    from axiom.core.config import warn_ignored_dotenv
+
+    (tmp_path / ".env").write_text(f"AXIOM_LOG_LEVEL={level}\nAXIOM_AUTH_REQUIRED=false\n")
+    monkeypatch.chdir(tmp_path)
+    assert Settings().log_level == Settings(_env_file=None).log_level
+    with caplog.at_level(logging.WARNING):
+        warn_ignored_dotenv()
+    assert "AXIOM_LOG_LEVEL" in caplog.text and "AXIOM_AUTH_REQUIRED" in caplog.text
+
+
+@pytest.mark.parametrize("port", ["0", "-1", "65536", "abc", "", "\u0661", "9" * 5000])
+def test_a_bad_port_in_a_dotenv_does_not_stop_the_start(tmp_path, monkeypatch, clean_env, port):
+    (tmp_path / ".env").write_text(f"AXIOM_PORT={port}\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert Settings().port == Settings(_env_file=None).port

@@ -30,8 +30,9 @@ from axiom.cli import (
     untrusted_repo,
 )
 from axiom.core import sandbox
-from axiom.core.config import Settings, get_settings
+from axiom.core.config import Settings
 from axiom.core.safe_open import ProjectDir
+from axiom.core.security import app_settings
 from axiom.models.api_models import ImpactRequest
 from axiom.models.db_models import Project
 from axiom.services import coverage_select, insight_cache, insights
@@ -310,7 +311,7 @@ def _recorded_coverage(root: str) -> coverage_select.Recorded | str:
 async def post_impact(
     body: ImpactRequest,
     project: Project = Depends(get_owned_project),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(app_settings),
 ) -> dict[str, Any]:
     """Tests that exercise a change (not cached: the input varies).
 

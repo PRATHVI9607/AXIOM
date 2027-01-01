@@ -14,9 +14,9 @@ from axiom.api.deps import (
     get_owned_project_row,
     validate_root_path,
 )
-from axiom.core.config import Settings, get_settings
+from axiom.core.config import Settings
 from axiom.core.database import get_db
-from axiom.core.security import CurrentUser, get_current_user
+from axiom.core.security import CurrentUser, app_settings, get_current_user
 from axiom.models.api_models import ProjectCreateRequest, ProjectOut
 from axiom.models.db_models import Project
 from axiom.workers.analysis_worker import get_worker
@@ -29,7 +29,7 @@ async def create_project(
     body: ProjectCreateRequest,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
-    settings: Settings = Depends(get_settings),
+    settings: Settings = Depends(app_settings),
 ) -> ProjectOut:
     """Create a project owned by the caller. Root must be an existing absolute directory.
 

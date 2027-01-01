@@ -11,8 +11,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from axiom.api.deps import get_owned_project, resolve_in_project
+from axiom.core.config import Settings
 from axiom.core.database import AsyncSessionLocal, get_db
-from axiom.core.security import CurrentUser, get_current_user
+from axiom.core.security import CurrentUser, app_settings, get_current_user
 from axiom.models.api_models import (
     AnalyzeFileRequest,
     AnalyzeFunctionRequest,
@@ -93,9 +94,10 @@ async def analyze_file(
     background: BackgroundTasks,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
+    settings: Settings = Depends(app_settings),
 ) -> JobResponse:
     """Incrementally (re)analyze one file inside the project root."""
-    project = await get_owned_project(body.project_id, current, db)
+    project = await get_owned_project(body.project_id, current, db, settings)
     path = str(resolve_in_project(project, body.file_path, must_exist=False))
     job_id = await _enqueue(
         db, background, project.id, project.root_path, [path], False, "file", path
@@ -108,9 +110,10 @@ async def analyze_save(
     body: AnalyzeSaveRequest,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
+    settings: Settings = Depends(app_settings),
 ) -> AnalyzeSaveResponse:
     """Re-analyze a saved file and answer with its diagnostics (503 if the state is unreadable)."""
-    project = await get_owned_project(body.project_id, current, db)
+    project = await get_owned_project(body.project_id, current, db, settings)
     path = str(resolve_in_project(project, body.file_path, must_exist=False))
     await db.close()  # the analysis does not need the request's connection
     try:
@@ -126,9 +129,10 @@ async def analyze_workspace(
     background: BackgroundTasks,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
+    settings: Settings = Depends(app_settings),
 ) -> JobResponse:
     """Full workspace scan for a project (honors the project's languages)."""
-    project = await get_owned_project(project_id, current, db)
+    project = await get_owned_project(project_id, current, db, settings)
     worker = get_worker()
     loop = asyncio.get_running_loop()
     files = await loop.run_in_executor(
@@ -147,12 +151,13 @@ async def get_job(
     job_id: str,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
+    settings: Settings = Depends(app_settings),
 ) -> JobStatus:
     """Poll an analysis job (404 if unknown or not yours)."""
     job = await db.get(AnalysisJob, job_id)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
-    await get_owned_project(job.project_id, current, db)
+    await get_owned_project(job.project_id, current, db, settings)
     return JobStatus(
         job_id=job.id,
         project_id=job.project_id,
@@ -171,9 +176,10 @@ async def analyze_function(
     body: AnalyzeFunctionRequest,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db, scope="function"),
+    settings: Settings = Depends(app_settings),
 ) -> FunctionAnalysis:
     """Blast radius for a function: 404 unknown function/project, 409 no graph yet."""
-    project = await get_owned_project(body.project_id, current, db)
+    project = await get_owned_project(body.project_id, current, db, settings)
     worker = get_worker()
     if await worker.ensure_graph(project.id) is None:
         raise HTTPException(

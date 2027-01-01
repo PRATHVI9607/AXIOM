@@ -128,17 +128,17 @@ def test_remote_host_refused_without_flag(monkeypatch):
 
 def test_tracer_refuses_to_start_without_token(monkeypatch):
 
-    from axiom.core.config import get_settings
+    from axiom.core.config import environment_settings
     from axiom.workers import ebpf_worker
 
     monkeypatch.delenv("AXIOM_EBPF_TOKEN", raising=False)
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     monkeypatch.setattr("sys.argv", ["x", "--uid", "1"])
     monkeypatch.setattr(ebpf_worker, "run_tracer", lambda *a: pytest.fail("must not start"))
     with pytest.raises(SystemExit) as exc:
         ebpf_worker.main()
     assert exc.value.code != 0
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 async def test_summarize_reports_paths_and_histograms():

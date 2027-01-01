@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from axiom import cli
-from axiom.core.config import get_settings
+from axiom.core.config import environment_settings
 from axiom.services.ast_service import ASTParser
 from axiom.services.embed_service import Embedder
 from axiom.services.gnn_service import get_gnn
@@ -93,7 +93,7 @@ def test_search_bad_input(client, make_user, make_project, worker, qs):
 def cli_repo(tmp_path):
     (tmp_path / "app.py").write_text(SOURCE)
     yield tmp_path
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 def test_cli_search_lexical(cli_repo, capsys):

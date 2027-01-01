@@ -146,10 +146,10 @@ def test_multi_hop_helpers_reach_the_caller(tmp_path, capsys) -> None:
 
 
 def test_multi_hop_cross_file_needs_the_switch(tmp_path, capsys, monkeypatch) -> None:
-    from axiom.core.config import get_settings
+    from axiom.core.config import environment_settings
 
     monkeypatch.delenv("AXIOM_CROSS_FILE_TAINT", raising=False)
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     files = {
         "pkg/__init__.py": "",
         "pkg/net.py": "import requests\ndef get(u):\n    return requests.get(u)\n"
@@ -160,9 +160,9 @@ def test_multi_hop_cross_file_needs_the_switch(tmp_path, capsys, monkeypatch) ->
     off = _risk(tmp_path, files, capsys)
     assert "view" not in off or "ssrf" not in off["view"][1]
     monkeypatch.setenv("AXIOM_CROSS_FILE_TAINT", "true")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     try:
         assert "ssrf" in _risk(tmp_path, files, capsys)["view"][1]
     finally:
         monkeypatch.delenv("AXIOM_CROSS_FILE_TAINT")
-        get_settings.cache_clear()
+        environment_settings.cache_clear()

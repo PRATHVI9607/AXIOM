@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from axiom.core import sandbox
-from axiom.core.config import get_settings
+from axiom.core.config import environment_settings
 from axiom.services import llm_patch, patch_service, property_check
 from axiom.services.patch_service import PatchGenerator
 
@@ -26,11 +26,11 @@ def env(monkeypatch):
     def setup(**kw):
         for k, v in kw.items():
             monkeypatch.setenv(k, v)
-        get_settings.cache_clear()
+        environment_settings.cache_clear()
 
     yield setup
     monkeypatch.undo()
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 class _FakeClient:
@@ -249,15 +249,15 @@ def test_property_check_skips_intended_behaviour_changes(env):
 def _single_user(monkeypatch):
     """Property checks are a single-user feature: tests run as one (the suite sets auth on)."""
     monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "false")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     yield
     monkeypatch.undo()
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 def test_property_skipped_on_auth_required_server(monkeypatch):
     monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "true")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     assert property_check.check(
         SAFE_A, "def f(x: int) -> int:\n    return x + 2\n", "f"
     ).startswith("skipped: ")

@@ -102,11 +102,21 @@ def test_verified_primary_email_links_the_invited_account(client, set_env, githu
     assert _sign_in(client).status_code == 409 and _gh_id(uid) == "9"
 
 
-def test_allowlist_also_gates_linking(client, set_env, github, make_user):
-    set_env(GITHUB_CLIENT_ID="cid", AXIOM_GITHUB_ALLOWED_USERS="alice")
+@pytest.mark.parametrize(
+    "allowlist", [{"AXIOM_GITHUB_ALLOWED_USERS": "alice"}, {"AXIOM_GITHUB_ALLOWED_ORGS": "acme"}]
+)
+def test_an_invited_user_need_not_be_on_the_signup_allowlist(
+    client, set_env, github, make_user, allowlist
+):
+    """`axiom user add` is the other way in (PRODUCTION.md); the allowlist is for sign-ups."""
+    set_env(GITHUB_CLIENT_ID="cid", **allowlist)
     uid, _ = make_user(name="linkme")
+    for emails in ([_mail("linkme@axiom.test", verified=False)], [_mail("bob@axiom.test")], []):
+        github({"id": 9, "login": "bob"}, emails)
+        assert _sign_in(client).status_code == 403 and _gh_id(uid) is None
+    assert sql("SELECT COUNT(*) FROM users")[0][0] == 1
     github({"id": 9, "login": "bob"}, [_mail("linkme@axiom.test")])
-    assert _sign_in(client).status_code == 403 and _gh_id(uid) is None
+    assert _sign_in(client).status_code == 307 and _gh_id(uid) == "9"
 
 
 def test_signup_is_closed_behind_a_loopback_proxy(client, set_env, github):
@@ -297,3 +307,52 @@ async def test_parallel_guesses_cannot_slip_under_the_limit(worker):
         got = await asyncio.gather(*(c.post("/api/v1/auth/local", json=body) for _ in range(20)))
     await database.engine.dispose()
     assert sorted(r.status_code for r in got) == [401] * 10 + [429] * 10
+
+
+@pytest.mark.parametrize("same", ["email", "ip"])
+async def test_an_attempt_waits_for_the_one_that_is_still_uncommitted(monkeypatch, same):
+    """Two attempts at one place left: the second must not count before the first is written."""
+    import asyncio
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from sqlalchemy import select
+
+    from axiom.api import auth
+    from axiom.core import database
+    from axiom.models.db_models import LoginAttempt
+
+    monkeypatch.setattr(auth, "_PAIR_LIMIT", 100)
+    monkeypatch.setattr(auth, "_EMAIL_LIMIT" if same == "email" else "_IP_LIMIT", 10)
+
+    def attempt(db, n):
+        ip, email = ("10.0.0.1", f"u{n}@x.io") if same == "ip" else (f"10.0.0.{n}", "u@x.io")
+        request = SimpleNamespace(client=SimpleNamespace(host=ip))
+        return auth._reserve_login(request, email, db)
+
+    async with database.AsyncSessionLocal() as first, database.AsyncSessionLocal() as second:
+        now = datetime.now(UTC)
+        first.add_all(LoginAttempt(ip="10.0.0.1", email="u@x.io", at=now) for _ in range(9))
+        await first.commit()
+        commit, reached, go = first.commit, asyncio.Event(), asyncio.Event()
+
+        async def held():
+            reached.set()
+            await go.wait()
+            await commit()
+
+        monkeypatch.setattr(first, "commit", held)
+        one = asyncio.create_task(attempt(first, 1))
+        await reached.wait()
+        two = asyncio.create_task(attempt(second, 2))
+        done, _ = await asyncio.wait({two}, timeout=0.5)
+        assert not done, "counted while another attempt was not yet visible"
+        go.set()
+        await one
+        with pytest.raises(HTTPException) as refused:
+            await two
+        assert refused.value.status_code == 429
+        await second.rollback()
+        assert len((await second.scalars(select(LoginAttempt.id))).all()) == 10
+    await database.engine.dispose()

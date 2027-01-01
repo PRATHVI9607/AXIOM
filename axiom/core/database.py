@@ -11,8 +11,14 @@ from pathlib import Path
 
 from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.orm import DeclarativeBase
+from starlette.requests import HTTPConnection
 
 from axiom.core.config import get_settings
 
@@ -31,29 +37,29 @@ def _ensure_sqlite_dir(url: str) -> None:
             Path(db_path).parent.mkdir(parents=True, exist_ok=True)
 
 
-settings = get_settings()
-_ensure_sqlite_dir(settings.database_url)
+def _make_engine(url: str) -> AsyncEngine:
+    _ensure_sqlite_dir(url)
+    made = create_async_engine(url, echo=False, pool_pre_ping=True, future=True)
+    if not url.startswith("sqlite"):
+        return made
 
-engine = create_async_engine(
-    settings.database_url,
-    echo=False,
-    pool_pre_ping=True,
-    future=True,
-)
-
-if settings.database_url.startswith("sqlite"):
-
-    @event.listens_for(engine.sync_engine, "connect")
+    @event.listens_for(made.sync_engine, "connect")
     def _sqlite_pragmas(dbapi_conn, _record) -> None:  # type: ignore[no-untyped-def]
         """Enforce FK cascades and allow concurrent readers/writers on SQLite."""
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA foreign_keys=ON")
         cur.execute("PRAGMA busy_timeout=5000")
-        if ":memory:" not in settings.database_url:
+        if ":memory:" not in url:
             cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA synchronous=NORMAL")
         cur.close()
 
+    return made
+
+
+# The process talks to one database at a time: read `database.engine`, do not copy it.
+bound_url = get_settings().database_url
+engine = _make_engine(bound_url)
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
@@ -63,12 +69,23 @@ AsyncSessionLocal = async_sessionmaker(
 )
 
 
-async def get_db() -> AsyncGenerator[AsyncSession, None]:
+def bind(url: str) -> None:
+    """Use the database at `url` from now on. Dispose `engine` first if it was used."""
+    global engine, bound_url
+    if url != bound_url:
+        engine, bound_url = _make_engine(url), url
+        AsyncSessionLocal.configure(bind=engine)
+
+
+async def get_db(conn: HTTPConnection) -> AsyncGenerator[AsyncSession, None]:
     """FastAPI dependency yielding an async DB session with commit/rollback handling.
 
     Use it as `Depends(get_db, scope="function")`: by default FastAPI ends a dependency after
     the response is sent, so a client could be told "created" before the commit, or without it.
     """
+    own = conn.app.state.settings
+    if own is not None and own.database_url != bound_url:
+        raise RuntimeError("This app's lifespan is not running, so its database is not connected")
     async with AsyncSessionLocal() as session:
         try:
             yield session

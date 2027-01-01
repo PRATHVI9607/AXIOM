@@ -79,14 +79,9 @@ def _create_schema() -> Iterator[None]:
         run_migrations()
         yield
         return
-    from sqlalchemy import create_engine
+    from axiom.cli import run_migrations
 
-    from axiom.core.database import Base
-    from axiom.models import db_models  # noqa: F401 - register tables
-
-    eng = create_engine(f"sqlite:///{DB_PATH}")
-    Base.metadata.create_all(eng)
-    eng.dispose()
+    run_migrations()  # the schema operators get, not the one the models describe
     yield
 
 
@@ -147,12 +142,14 @@ def _isolate(
 ) -> Iterator[None]:
     """Fresh settings cache + empty tables + reset module-level state for every test."""
     from axiom.api import health
-    from axiom.core.config import get_settings
+    from axiom.core import database
+    from axiom.core.config import environment_settings
     from axiom.services import insight_cache
 
+    connected = database.engine, database.bound_url
     # one embedding cache per test, never the developer's own
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("xdg")))
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     if PG_URL:
         sql(
             "DO $$ BEGIN EXECUTE (SELECT 'TRUNCATE ' || string_agg(quote_ident(tablename), ',')"
@@ -168,13 +165,18 @@ def _isolate(
         monkeypatch.setattr(f"{module}.{name}", None)
     yield
     insight_cache._POOL.submit(int).result()  # its one thread may still serve this test
-    get_settings.cache_clear()
+    if database.engine is not connected[0]:
+        database.engine, database.bound_url = connected
+        database.AsyncSessionLocal.configure(bind=database.engine)
+    environment_settings.cache_clear()
 
 
 @pytest.fixture
 def set_env(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
-    """Set env vars (None unsets) and rebuild settings; undone automatically."""
-    from axiom.core.config import get_settings
+    """Set env vars (None unsets), rebuild settings and connect to the database they name;
+    undone automatically."""
+    from axiom.core import database
+    from axiom.core.config import environment_settings
 
     def _set(**env: str | None) -> None:
         for k, v in env.items():
@@ -182,7 +184,9 @@ def set_env(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
                 monkeypatch.delenv(k, raising=False)
             else:
                 monkeypatch.setenv(k, v)
-        get_settings.cache_clear()
+        environment_settings.cache_clear()
+        if "DATABASE_URL" in env:
+            database.bind(environment_settings().database_url)
 
     return _set
 

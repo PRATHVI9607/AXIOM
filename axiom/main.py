@@ -6,8 +6,8 @@ import asyncio
 import gc
 import json
 import logging
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,15 +17,23 @@ from axiom import __version__
 from axiom.api import analysis, auth, fs, graph, health, insights, patches, projects, search
 from axiom.api.deps import get_owned_project
 from axiom.core import database
-from axiom.core.config import Settings, configure_logging, get_settings, warn_ignored_dotenv
+from axiom.core.config import (
+    Settings,
+    configure_logging,
+    get_settings,
+    process_settings,
+    warn_ignored_dotenv,
+)
 from axiom.core.security import (
     BindGuardMiddleware,
+    app_settings,
     authenticate_token,
     ensure_local_user,
     validate_startup,
 )
 from axiom.core.websocket import manager
-from axiom.services import graph_store
+from axiom.services import ebpf_service, embed_service, graph_store, vector_store
+from axiom.workers import analysis_worker
 
 logger = logging.getLogger("axiom")
 
@@ -48,7 +56,44 @@ class _ProbeAwareTrustedHost(TrustedHostMiddleware):
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Startup/shutdown hooks (PRD §7.7 startup sequence)."""
-    settings = get_settings()
+    own: Settings | None = app.state.settings
+    with process_settings(own), _own_services(own):
+        previous = database.bound_url
+        if own is not None:
+            await database.engine.dispose()
+            database.bind(own.database_url)
+        try:
+            async with _serving(get_settings()):
+                yield
+        finally:
+            await database.engine.dispose()
+            database.bind(previous)
+
+
+@contextmanager
+def _own_services(own: Settings | None) -> Iterator[None]:
+    """Services keep the settings they were created with: an app with its own gets new ones."""
+    services = [
+        (analysis_worker, "_worker"),
+        (embed_service, "_embedder"),
+        (ebpf_service, "_client"),
+        (vector_store, "_store"),
+    ]
+    before = [getattr(module, name) for module, name in services]
+    if own is not None:
+        for module, name in services:
+            setattr(module, name, None)
+    try:
+        yield
+    finally:
+        if own is not None:
+            for (module, name), service in zip(services, before, strict=True):
+                setattr(module, name, service)
+
+
+@asynccontextmanager
+async def _serving(settings: Settings) -> AsyncIterator[None]:
+    """Check the configuration, then run the worker until shutdown."""
     warn_ignored_dotenv()
     validate_startup(settings, settings.host)  # raises RuntimeError on unsafe config
     logger.info(
@@ -67,10 +112,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             async with database.AsyncSessionLocal() as db:
                 await ensure_local_user(db)
                 await db.commit()
-        # Warm the analysis worker (loads the parser).
-        from axiom.workers.analysis_worker import get_worker
-
-        worker = get_worker()
+        worker = analysis_worker.get_worker()  # warm it: loads the parser
         # A build makes a million objects beside a graph that stays: at the default
         # (700, 10, 10) each editor save walked that whole graph once or twice. Collection stays
         # on, in larger steps.
@@ -80,17 +122,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         gc.set_threshold(*thresholds)
         logger.info("AXIOM shutting down.")
         await worker.aclose()
-        await database.engine.dispose()
 
 
-def create_app(settings: Settings) -> FastAPI:
-    """The application with the CORS origins and accepted hosts of `settings`."""
+def create_app(own: Settings | None = None) -> FastAPI:
+    """The application on `own` settings, or on those of the environment.
+
+    Everything follows them: what a request may do from the moment the app exists, the database
+    and the analysis services while its lifespan runs. One process runs one configuration at a
+    time (`process_settings`).
+    """
+    settings = own or get_settings()
     app = FastAPI(
         title="AXIOM",
         description="Semantic Runtime Code Intelligence Platform",
         version=__version__,
         lifespan=lifespan,
     )
+    app.state.settings = own
 
     # Auth uses bearer headers, not cookies, so credentials mode is not needed.
     app.add_middleware(
@@ -104,7 +152,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     # Added last = outermost: bind check runs first, then Host validation (DNS rebinding).
     app.add_middleware(_ProbeAwareTrustedHost, allowed_hosts=settings.host_list)
-    app.add_middleware(BindGuardMiddleware)
+    app.add_middleware(BindGuardMiddleware, settings=own)
 
     app.include_router(health.router)  # /health, /ready, /metrics
     for module in (auth, projects, analysis, graph, patches, insights, search, fs):
@@ -134,7 +182,7 @@ async def _ws_first_token(websocket: WebSocket) -> str:
 
 async def _ws_authorize(websocket: WebSocket, project_id: str) -> bool:
     """Authenticate and check project ownership; closes with 4401/4404/4430 on failure."""
-    settings = get_settings()
+    settings = app_settings(websocket)
     async with database.AsyncSessionLocal() as db:
         try:
             if settings.auth_required:
@@ -147,7 +195,7 @@ async def _ws_authorize(websocket: WebSocket, project_id: str) -> bool:
                 from axiom.core.security import CurrentUser
 
                 user = CurrentUser(await ensure_local_user(db))
-            await get_owned_project(project_id, user, db)
+            await get_owned_project(project_id, user, db, settings)
             await db.commit()
         except HTTPException as exc:
             codes = {403: WS_ROOT_DISALLOWED, 404: WS_NOT_FOUND}
@@ -161,7 +209,7 @@ async def websocket_endpoint(websocket: WebSocket, project_id: str) -> None:
     """Real-time channel: first-frame auth (no URL token: it leaks into logs), ownership, ping."""
     await websocket.accept()
     origin = websocket.headers.get("origin")
-    if origin and origin not in get_settings().cors_origins:
+    if origin and origin not in app_settings(websocket).cors_origins:
         await websocket.close(code=WS_FORBIDDEN)
         return
     try:
@@ -186,6 +234,5 @@ async def websocket_endpoint(websocket: WebSocket, project_id: str) -> None:
         await manager.disconnect(project_id, websocket)
 
 
-_boot = get_settings()
-configure_logging(_boot.log_level)
-app = create_app(_boot)
+configure_logging(get_settings().log_level)
+app = create_app()

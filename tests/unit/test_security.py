@@ -180,12 +180,12 @@ def test_validate_startup_requires_allowed_roots_when_public():
 
 @pytest.mark.asyncio
 async def test_bind_guard_blocks_public_listen_without_auth(monkeypatch):
-    from axiom.core.config import get_settings
+    from axiom.core.config import environment_settings
     from axiom.core.security import BindGuardMiddleware
 
     monkeypatch.delenv("AXIOM_ALLOW_INSECURE")
     monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "false")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     sent: list[dict] = []
 
     async def inner(scope, receive, send):
@@ -202,7 +202,7 @@ async def test_bind_guard_blocks_public_listen_without_auth(monkeypatch):
     assert sent[0]["status"] == 200
     # Auth on but no allowed roots / RS256: still refused, and the reason is explained.
     monkeypatch.setenv("AXIOM_AUTH_REQUIRED", "true")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     sent.clear()
     await guard({"type": "http", "server": ("0.0.0.0", 8000)}, None, send)
     assert sent[0]["status"] == 503
@@ -210,17 +210,17 @@ async def test_bind_guard_blocks_public_listen_without_auth(monkeypatch):
     monkeypatch.setenv("AXIOM_ALLOWED_ROOTS", "/srv")
     monkeypatch.setenv("AXIOM_JWT_PRIVATE_KEY", "x")
     monkeypatch.setenv("AXIOM_JWT_PUBLIC_KEY", "y")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     sent.clear()
     await guard({"type": "http", "server": ("0.0.0.0", 8000)}, None, send)
     assert sent[0]["status"] == 200
     monkeypatch.delenv("AXIOM_ALLOWED_ROOTS")
     monkeypatch.setenv("AXIOM_ALLOW_INSECURE", "true")
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
     sent.clear()
     await guard({"type": "http", "server": ("0.0.0.0", 8000)}, None, send)
     assert sent[0]["status"] == 200
-    get_settings.cache_clear()
+    environment_settings.cache_clear()
 
 
 def test_dotenv_cannot_set_security_keys(tmp_path, monkeypatch):

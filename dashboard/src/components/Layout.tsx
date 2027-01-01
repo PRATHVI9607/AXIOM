@@ -47,7 +47,8 @@ export default function Layout({ children, search }: { children: ReactNode; sear
   const [needToken, setNeedToken] = useState(false);
   const [epoch, setEpoch] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
-  const socket = useProjectSocket(projectId);
+  const [session, setSession] = useState(0);
+  const socket = useProjectSocket(projectId, session);
   const { pathname } = useLocation();
   const [params, patch] = useUrlParams();
   const [help, setHelp] = useState(false);
@@ -72,6 +73,15 @@ export default function Layout({ children, search }: { children: ReactNode; sear
     setPid(null);
   }, []);
   const refresh = useCallback(() => setEpoch((n) => n + 1), []);
+  const signIn = useCallback(
+    (token: string) => {
+      setToken(token);
+      setNeedToken(false);
+      setSession((n) => n + 1);
+      refresh();
+    },
+    [refresh],
+  );
 
   useEffect(() => {
     const on = () => setNeedToken(true);
@@ -144,9 +154,7 @@ export default function Layout({ children, search }: { children: ReactNode; sear
     e.preventDefault();
     const value = String(new FormData(e.currentTarget).get("token") ?? "").trim();
     if (!value) return;
-    setToken(value);
-    setNeedToken(false);
-    refresh();
+    signIn(value);
   };
 
   const pct = socket.progress && socket.progress.total > 0 ? Math.round((socket.progress.done / socket.progress.total) * 100) : 0;
@@ -158,7 +166,7 @@ export default function Layout({ children, search }: { children: ReactNode; sear
   const item = fid ? (panel.detail?.label ?? "function") : TABS.find((t) => t.id === params.get("tab"))?.label;
 
   return (
-    <AppContext.Provider value={{ projectId, setProjectId, socket, epoch, refresh, panel, openFunction, closeFunction }}>
+    <AppContext.Provider value={{ projectId, setProjectId, socket, epoch, refresh, signIn, panel, openFunction, closeFunction }}>
       <a href="#main" className="sr-only z-50 rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-fg focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
         Skip to content
       </a>
@@ -308,7 +316,7 @@ export default function Layout({ children, search }: { children: ReactNode; sear
                     {page?.label ?? "Not found"}
                   </Link>
                 ) : (
-                  (page?.label ?? "Not found")
+                  (page?.label ?? (pathname === "/login" ? "Sign in" : "Not found"))
                 )}
               </li>
               {item && (
@@ -360,7 +368,7 @@ export default function Layout({ children, search }: { children: ReactNode; sear
         </div>
       )}
 
-      {needToken && (
+      {needToken && pathname !== "/login" && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
           <form onSubmit={submitToken} role="dialog" aria-modal="true" aria-labelledby="tok-title" className="w-96 max-w-full space-y-3 rounded-xl border border-line bg-ink-900 p-5">
             <h2 id="tok-title" className="text-sm font-semibold text-slate-100">
@@ -378,7 +386,10 @@ export default function Layout({ children, search }: { children: ReactNode; sear
               className="w-full rounded-md border border-line bg-ink-850 px-3 py-2 font-mono text-xs text-slate-200 placeholder:text-slate-500"
               placeholder="eyJ... or axk_..."
             />
-            <div className="flex justify-end gap-2">
+            <div className="flex items-center justify-end gap-2">
+              <Link to="/login" className="mr-auto text-xs text-accent hover:underline">
+                Sign in with a password
+              </Link>
               <button type="button" onClick={() => setNeedToken(false)} className="rounded-md px-3 py-2 text-xs text-slate-300 transition-colors hover:text-slate-100">
                 Cancel
               </button>

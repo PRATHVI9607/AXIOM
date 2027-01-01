@@ -1,7 +1,8 @@
-// FunctionPanel.tsx — side panel for a selected function: location, callers/callees, signals, blast radius, patches.
+// FunctionPanel.tsx — side panel for a selected function: location, callers/callees, signals, blast radius, test impact, patches.
 import { useEffect, useState } from "react";
 import { api, describeError, type FnRef, type FunctionAnalysis, type FunctionDetail, type PatchOut, type SimilarResult, ApiError } from "../api";
 import PatchCard from "./PatchCard";
+import TestImpact from "./TestImpact";
 import { RuntimeSection } from "./Runtime";
 import { breakdownRows } from "../lib/explain";
 import { TAINT_TEXT, TIP } from "../lib/glossary";
@@ -18,7 +19,7 @@ interface Props {
 
 const STEP = 30;
 
-function MoreButton({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
+export function MoreButton({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
   if (shown >= total) return null;
   return (
     <button type="button" onClick={onMore} className="mt-2 text-xs text-accent hover:underline">
@@ -248,6 +249,8 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
         </ul>
         {analysis && <MoreButton shown={Math.min(blastShown, analysis.blast_radius.length)} total={analysis.blast_radius.length} onMore={() => setBlastShown((n) => n + 50)} />}
       </section>
+
+      {detail && <TestImpact projectId={projectId} fid={detail.id} />}
 
       {detail && (
         <section aria-label="Patches" className="space-y-2">

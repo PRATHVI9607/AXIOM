@@ -17,6 +17,7 @@ from axiom.api.deps import (
     confine_repository,
     get_owned_project,
     list_query,
+    stamp_graph_version,
 )
 from axiom.cli import (
     GitRepo,
@@ -41,7 +42,9 @@ from axiom.services.paging import ListQuery, paginate
 from axiom.workers.analysis_worker import get_worker
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/insights", tags=["insights"])
+router = APIRouter(
+    prefix="/insights", tags=["insights"], dependencies=[Depends(stamp_graph_version)]
+)
 
 _RANK = {"low": 0, "medium": 1, "high": 2}
 NO_SANDBOX_REASON = (

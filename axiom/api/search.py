@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from axiom.api.deps import get_owned_project
+from axiom.api.deps import get_owned_project, stamp_graph_version
 from axiom.models.api_models import SearchHit, SearchResponse
 from axiom.models.db_models import Project
 from axiom.services.search import search_functions
 from axiom.workers.analysis_worker import get_worker
 
-router = APIRouter(prefix="/search", tags=["search"])
+router = APIRouter(prefix="/search", tags=["search"], dependencies=[Depends(stamp_graph_version)])
 
 
 @router.get("/{project_id}", response_model=SearchResponse)

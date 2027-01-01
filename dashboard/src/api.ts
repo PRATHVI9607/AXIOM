@@ -1,4 +1,5 @@
 // api.ts — typed client for the AXIOM REST API: timeouts, typed errors, 401 notification, paged lists.
+import { noteLoaded } from "./lib/freshness";
 import { getToken } from "./lib/session";
 
 export interface HealthResponse {
@@ -158,6 +159,16 @@ export interface PatchOut {
   patched: string;
 }
 
+export interface ImpactResult {
+  tests: { function_id: string; name: string; file_path: string; node_id: string }[];
+  /** true: the list cannot be trusted to be complete, run the whole suite (`reason` says why). */
+  run_all: boolean;
+  reason: string | null;
+  /** The mode actually used; `mode_note` says why it differs or what fast mode can miss. */
+  mode: "safe" | "fast";
+  mode_note: string | null;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -221,6 +232,10 @@ async function send<T>(path: string, init: RequestInit, timeout: number): Promis
         ...init.headers,
       },
     });
+    // which analysis this reply shows, for the live socket to compare with; 409 = none yet
+    const pid = /^\/(?:graph|insights|search)\/([^/?]+)/.exec(path)?.[1];
+    const version = res.status === 409 ? "0" : res.headers.get("X-Graph-Version");
+    if (pid && version !== null) noteLoaded(decodeURIComponent(pid), Number(version));
     if (!res.ok) {
       const err = await errorFromResponse(res);
       if (err.isUnauthorized) authEvents.dispatchEvent(new Event("unauthorized"));
@@ -591,6 +606,15 @@ const listQuery = ({ limit, offset, q, sort, order }: ListParams) => ({ limit, o
 
 export const api = {
   health: () => request<HealthResponse>("/health"),
+  login: (email: string, password: string) =>
+    request<{ access_token: string }>("/auth/local", { method: "POST", body: JSON.stringify({ email, password }) }),
+  /** Tests reaching one function, plus whatever changed since `base` when given (fast mode needs it). */
+  impact: (pid: string, fid: string, mode: ImpactResult["mode"], base: string) =>
+    request<ImpactResult>(
+      `/insights/${enc(pid)}/impact`,
+      { method: "POST", body: JSON.stringify({ changed_function_ids: [fid], mode, ...(base ? { base, coverage: true } : {}) }) },
+      SLOW_MS,
+    ),
   projects: () => request<ProjectOut[]>("/projects"),
   createProject: (name: string, rootPath: string) =>
     request<ProjectOut>("/projects", { method: "POST", body: JSON.stringify({ name, root_path: rootPath, languages: [] }) }),

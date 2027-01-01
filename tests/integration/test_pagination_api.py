@@ -12,7 +12,7 @@ import pytest
 
 from axiom.api import graph as graph_api
 from axiom.api import insights as api
-from axiom.services import insight_cache
+from axiom.services import graph_store, insight_cache
 from axiom.services import insights as engine
 from axiom.services.ast_service import collect_source_files, get_parser
 from axiom.services.gnn_service import get_gnn
@@ -194,3 +194,15 @@ def test_overview_is_one_request(client, project, worker, make_user) -> None:
     assert get(path).json()["insights"]["cycles"] == 3
     assert client.get(path.format(pid)).status_code == 401
     assert client.get(path.format(pid), headers=make_user()[1]).status_code == 404
+
+
+def test_ready_frame_and_replies_carry_the_analysis_version(client, project) -> None:
+    pid, get = project
+    asyncio.run(graph_store.save(pid, graph_store.encode({}), 7, 0, 0, 1.0))
+    token = get("/api/v1/graph/{}/functions")
+    assert token.headers["X-Graph-Version"] == "7"
+    assert get("/api/v1/insights/{}/cycles").headers["X-Graph-Version"] == "7"
+    bearer = token.request.headers["authorization"].split()[1]
+    with client.websocket_connect(f"/ws/{pid}") as ws:
+        ws.send_json({"type": "auth", "token": bearer})
+        assert ws.receive_json() == {"type": "ready", "version": 7}

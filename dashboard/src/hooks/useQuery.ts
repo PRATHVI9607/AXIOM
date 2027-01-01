@@ -41,7 +41,14 @@ export function useQuery<T>(key: string | null, fetcher: (projectId: string) => 
       .fetcher(projectId)
       .then((data) => {
         writeCache(cacheKey, data);
-        if (!stale) setState({ project: projectId, data, error: null, loading: false });
+        // An unchanged refetch keeps the old object, so the graph does not lay itself out again.
+        if (!stale)
+          setState((s) => ({
+            project: projectId,
+            data: s.project === projectId && JSON.stringify(s.data) === JSON.stringify(data) ? s.data : data,
+            error: null,
+            loading: false,
+          }));
       })
       .catch((error: unknown) => {
         if (!stale) setState({ project: projectId, data: null, error, loading: false });

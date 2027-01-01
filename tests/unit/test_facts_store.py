@@ -81,3 +81,10 @@ def test_unusual_paths_round_trip() -> None:
     assert t.files() == set(paths)
     t.replace_file(paths[1], [])
     assert t.files() == {paths[0], paths[2]}
+
+
+def test_replace_file_keeps_other_files_imports() -> None:
+    s = FactStore()
+    s.add([_f("imports", "a.py", "os", "a.py"), _f("imports", "b.py", "os", "b.py")])
+    s.replace_file("a.py", [])
+    assert [f.subject for f in s.by_kind("imports")] == ["b.py"]

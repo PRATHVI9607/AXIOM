@@ -1,7 +1,11 @@
 # Providers turn parser, resolver and taint outputs into facts.
 from __future__ import annotations
 
+import hashlib
+import inspect
 from collections.abc import Iterator, Sequence
+from functools import cache
+from pathlib import Path
 from typing import Protocol
 
 from axiom.facts.model import Attr, Fact
@@ -28,6 +32,20 @@ class Provider(Protocol):
         ...
 
 
+def _package_sources() -> list[Path]:
+    """The modules of this package: the code that extracts and shapes facts."""
+    return sorted(Path(__file__).parent.glob("*.py"))
+
+
+@cache
+def _source_hash(module: str) -> str:
+    """Hash of the scan rules, this package and `module` (a provider's source file)."""
+    h = hashlib.sha256(rules_hash().encode())
+    for path in [*_package_sources(), Path(module)]:
+        h.update(path.read_bytes())
+    return h.hexdigest()[:16]
+
+
 class _Builtin:
     """Shared identity of the built-in providers."""
 
@@ -35,8 +53,8 @@ class _Builtin:
     tier = "bare"
 
     def version(self) -> str:
-        """Hash of the rule modules."""
-        return rules_hash()
+        """Hash of every source that decides what this provider states."""
+        return _source_hash(inspect.getfile(type(self)))
 
 
 def _edges(graph: IntentGraph, *types: str) -> Iterator[tuple[GraphEdge, str]]:
@@ -53,10 +71,10 @@ class SyntaxProvider(_Builtin):
     name = "syntax"
 
     def facts(self, functions: Sequence[ParsedFunction], graph: IntentGraph) -> Iterator[Fact]:
-        """One `defines` per function, plus its imports and decorators."""
+        """One `defines` per function and its decorators; imports once per file."""
         version = self.version()
-        # imports repeat for every function of a file: one attrs tuple per bound name
-        names: dict[str, tuple[tuple[str, Attr], ...]] = {}
+        # every function of a file carries the file's imports: state each binding once
+        bound: set[tuple[str, str, str]] = set()
         for fn in functions:
             file = fn.file_path
             span: tuple[tuple[str, Attr], ...] = (
@@ -67,8 +85,11 @@ class SyntaxProvider(_Builtin):
             )
             yield Fact("defines", file, fn.id, self.name, version, file=file, attrs=span)
             for local, target in fn.imports.items():
-                attrs = names.get(local) or names.setdefault(local, (("name", local),))
-                yield Fact("imports", fn.id, target, self.name, version, file=file, attrs=attrs)
+                if (file, local, target) in bound:
+                    continue
+                bound.add((file, local, target))
+                attrs = (("name", local),)
+                yield Fact("imports", file, target, self.name, version, file=file, attrs=attrs)
             for text in fn.decorators:
                 yield Fact("decorates", text, fn.id, self.name, version, file=file)
 

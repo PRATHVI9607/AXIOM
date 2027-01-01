@@ -48,7 +48,7 @@ class FactStore:
         """Swap the facts of `file` for `facts`, dropping other files' edges into its functions."""
         own = self._file.get(file, [])
         defined = {f.object for f in own if f.kind == "defines"}
-        defined.update(f.subject for f in own if f.kind not in ("defines", "decorates"))
+        defined.update(f.subject for f in own if f.kind not in ("defines", "decorates", "imports"))
         dead = set(own)
         for name in defined:
             dead.update(self._object.get(name, ()))

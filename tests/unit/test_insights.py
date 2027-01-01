@@ -631,3 +631,18 @@ def test_produces_never_keeps_code_alive_but_a_live_reader_demotes(tmp_path):
     (hit,) = ins.dead_code(g, fns, root=str(tmp_path), store=store)
     assert hit["confidence"] == "medium"
     assert hit["reason"] == "field:total is read by main; another writer may exist"
+
+
+def test_tests_left_unparsed_do_not_count_as_module_level_code(tmp_path):
+    """`check` judges without the tests first; their bodies must not be scanned as import code."""
+    write_files(
+        tmp_path,
+        {
+            "m.py": "def _probe():\n    return 1\n",
+            "tests/test_m.py": "def test_it():\n    assert _probe()\n",
+        },
+    )
+    g, fns = build(tmp_path)
+    product = [f for f in fns if f.function_name == "_probe"]
+    assert [d["name"] for d in ins.dead_code(g, product, root=str(tmp_path))] == ["_probe"]
+    assert ins.dead_code(g, fns, root=str(tmp_path)) == []

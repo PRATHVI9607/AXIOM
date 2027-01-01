@@ -222,6 +222,8 @@ def _module_roots(
     used: dict[str, set[str]] = {}
     shared: set[str] = set()  # exported, or used by a module that imports or qualifies it
     for path, text in texts.items():
+        if path not in spans and "def " in text and _is_test_file(files.rel(path)):
+            continue  # the caller left the tests out: their bodies are not module-level code
         lines, done = text.split("\n"), 0
         outside: list[str] = []
         for first, last in sorted(spans.get(path, ())):

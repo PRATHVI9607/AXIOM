@@ -349,3 +349,7 @@ def test_flow_edges_are_facts_of_their_own_provider(tmp_path: Path) -> None:
     }
     assert ("value_flow", "flow") in got
     assert ("resolver", "flow") not in got
+
+
+def test_a_module_variable_named_like_a_builtin_still_carries_its_value(tmp_path: Path) -> None:
+    assert ("go", "f") in one(tmp_path, "format = f\n\n\ndef go():\n    format()\n")

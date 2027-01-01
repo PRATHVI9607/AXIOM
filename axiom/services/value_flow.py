@@ -4,6 +4,7 @@ callable values (Andersen), split into per-function facts and a worklist solve o
 from __future__ import annotations
 
 import ast
+import builtins
 import logging
 from collections.abc import Iterable, Sequence
 from typing import Any
@@ -31,6 +32,7 @@ CAP = 12
 OVERRIDE_CAP = 48
 _DEPTH = 6  # of nested expressions
 # The last parts of the names the library tables speak of: anything else is not looked up.
+_BUILTINS = frozenset(dir(builtins))
 _SUMMARISED = frozenset(k.rsplit(".", 1)[-1] for k in (*CALLS, *PARTIAL, *IDENTITY)) | ELEMENTS
 _Srcs = list[str]  # nodes, and `!skip\tid` constants: function `id` with `skip` args bound
 Facts = list[list[Any]]
@@ -360,8 +362,11 @@ class Extractor:
         if out or (value is not None and value.kind == "module"):
             return out
         path = self.f.file_path
-        if target is None:
-            return [f"g{path}\t{name}"] if name else []
+        if target is None:  # a builtin is no variable of this module
+            own = name in self.r.value_refs.get(path, {}) or name in self.r.module_vars.get(
+                path, {}
+            )
+            return [f"g{path}\t{name}"] if name and (own or name not in _BUILTINS) else []
         module, real = split_target(target)
         return [f"g{p}\t{real}" for p in self.tf.module(path, module)] if module else []
 

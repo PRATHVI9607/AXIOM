@@ -113,3 +113,33 @@ def test_recording_lists_what_each_test_ran(tmp_path):
     ran = _run(tmp_path)["tests/test_app.py::test_it[above]"]
     app = _names(k for k in ran if k.startswith("app.py"))
     assert app == {"above", "survives", "direct", "target"}
+
+
+def test_a_failure_is_traced_through_each_caller_it_leaves(tmp_path):
+    start = {n.split()[1].partition("(")[0]: i for i, n in enumerate(APP.splitlines(), 1)
+             if n.startswith("def ")}  # fmt: skip
+    got = _run(tmp_path, f"app.py:{start['target']}")
+    links = {(caller, came_from) for caller, _, _, came_from in got["via"]}
+    at = {name: f"app.py:{line}" for name, line in start.items()}
+    assert {(at["direct"], at["target"]), (at["rewraps"], at["direct"])} <= links
+    assert not any(caller == at["survives"] for caller, _ in links)
+
+
+def test_scoring_recorded_runs_again_gives_the_same_result(tmp_path):
+    repo = tmp_path / "repo"
+    write_files(repo, {"app.py": APP, "tests/test_app.py": TESTS, "tests/pytest.ini": "[pytest]\n"})
+    (repo / "conftest.py").write_text("")
+    truth = tmp_path / "truth.json"
+
+    def score(python):
+        out = tmp_path / "out.json"
+        cmd = [sys.executable, str(ROOT / "scripts" / "eval_blast.py"), str(repo)]
+        cmd += ["--python", python, "--tests", "tests", "--truth", str(truth), "--out", str(out)]
+        env = {**os.environ, "PYTHONPATH": str(ROOT)}
+        done = subprocess.run(cmd, env=env, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        return json.loads(out.read_text())
+
+    first = score(sys.executable)
+    assert first["broken_callers"] > 0
+    assert score("/no/python/needed") == first

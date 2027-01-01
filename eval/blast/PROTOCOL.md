@@ -15,11 +15,14 @@ and functions above a frame of the test suite, because only the tests connect th
 **Targets.** 60 per repository, drawn with seed 20270101 from the non-test functions that the suite
 executes. Targets that time out or are not reached again are reported as skipped.
 
-**Repositories.** Development: `click` and `requests` (their misses may be read
-and fixed). Held out: `rich`,
+**Repositories.** Development: `click` and `requests`, and since 3.3.0 also `flask`, `jinja`,
+`marshmallow` and `werkzeug` (their misses may be read and fixed). Held out: `rich`,
 `networkx`, `beets`, at the commits in `results.json`. Only totals of the held-out runs may be read
 until work on the predictor is finished; whoever reads the rows of one turns it into a development
 repository.
+
+The held-out repositories were measured for 3.2.0 and again for 3.3.0, with the same targets. Between
+the two runs only the totals were known.
 
 **Measures**, pooled over callers, with a 95% bootstrap interval over targets:
 - recall: broken functions that AXIOM lists / broken functions;

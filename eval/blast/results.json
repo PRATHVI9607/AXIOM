@@ -1,6 +1,6 @@
 {
  "date": "2027-01-01",
- "axiom_commit": "80c1703",
+ "axiom_commit": "db7d003",
  "repos": {
   "rich": {
    "commit": "7d1483398facc2a90e7dd247cf5a355980fb2d97",
@@ -11,26 +11,26 @@
    "broken_callers": 657,
    "axiom": {
     "recall": [
-     0.531,
-     0.389,
-     0.657
+     0.594,
+     0.454,
+     0.717
     ],
     "precision": [
-     0.594,
-     0.527,
-     0.667
+     0.564,
+     0.507,
+     0.627
     ]
    },
    "axiom_top10": {
     "recall": [
-     0.205,
-     0.155,
-     0.266
+     0.225,
+     0.174,
+     0.288
     ],
     "precision": [
-     0.767,
+     0.763,
      0.703,
-     0.833
+     0.826
     ]
    },
    "name_match": {
@@ -47,6 +47,7 @@
    },
    "rows": [
     {
+     "target": "rich/traceback.py:72 install",
      "broke": 0,
      "axiom": [
       0,
@@ -59,9 +60,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/progress_bar.py:60 ProgressBar.percentage_completed",
      "broke": 0,
      "axiom": [
       0,
@@ -74,9 +78,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/control.py:107 Control.move_to_column",
      "broke": 0,
      "axiom": [
       0,
@@ -89,9 +96,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/syntax.py:222 PaddingProperty.__get__",
      "broke": 18,
      "axiom": [
       0,
@@ -104,9 +114,31 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "rich/columns.py:Columns.__rich_console__",
+      "rich/console.py:Console.measure",
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.print_exception",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/constrain.py:Constrain.__rich_console__",
+      "rich/measure.py:Measurement.get",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/panel.py:Panel.__rich_console__",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/segment.py:Segments.__init__",
+      "rich/syntax.py:Syntax.__rich_console__",
+      "rich/syntax.py:Syntax.__rich_measure__",
+      "rich/syntax.py:Syntax._get_syntax",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render",
+      "rich/traceback.py:install.excepthook"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/progress.py:211 _Reader.closed",
      "broke": 1,
      "axiom": [
       0,
@@ -119,9 +151,14 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "rich/progress.py:_ReadContext.__enter__"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/syntax.py:589 Syntax._get_number_styles",
      "broke": 14,
      "axiom": [
       2,
@@ -134,13 +171,29 @@
      "name_match": [
       12,
       37
-     ]
+     ],
+     "missed": [
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.print_exception",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/constrain.py:Constrain.__rich_console__",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/panel.py:Panel.__rich_console__",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/segment.py:Segments.__init__",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render",
+      "rich/traceback.py:install.excepthook"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/text.py:778 Text.join.iter_text",
      "broke": 29,
      "axiom": [
       25,
-      35
+      36
      ],
      "axiom_top10": [
       6,
@@ -149,9 +202,29 @@
      "name_match": [
       25,
       69
+     ],
+     "missed": [
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/segment.py:Segment.apply_style",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/segment.py:Segments.__init__"
+     ],
+     "extra": [
+      "rich/containers.py:Lines.justify",
+      "rich/file_proxy.py:FileProxy.flush",
+      "rich/live.py:Live.__exit__",
+      "rich/live.py:Live.stop",
+      "rich/panel.py:Panel.__rich_measure__",
+      "rich/panel.py:Panel._subtitle",
+      "rich/panel.py:Panel._title",
+      "rich/pretty.py:Pretty.__rich_console__",
+      "rich/text.py:Text.expand_tabs",
+      "rich/text.py:Text.with_indent_guides",
+      "rich/text.py:Text.wrap"
      ]
     },
     {
+     "target": "rich/__main__.py:39 make_test_card",
      "broke": 0,
      "axiom": [
       0,
@@ -164,9 +237,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/containers.py:29 Renderables.__rich_console__",
      "broke": 12,
      "axiom": [
       0,
@@ -179,9 +255,25 @@
      "name_match": [
       10,
       67
-     ]
+     ],
+     "missed": [
+      "rich/console.py:Console.log",
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/markdown.py:ListElement.__rich_console__",
+      "rich/markdown.py:ListItem.render_bullet",
+      "rich/markdown.py:Markdown.__rich_console__",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/markdown.py:247 TableElement.__rich_console__",
      "broke": 3,
      "axiom": [
       0,
@@ -194,9 +286,16 @@
      "name_match": [
       3,
       15
-     ]
+     ],
+     "missed": [
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.render",
+      "rich/markdown.py:Markdown.__rich_console__"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/style.py:387 Style.normalize",
      "broke": 42,
      "axiom": [
       39,
@@ -209,13 +308,41 @@
      "name_match": [
       38,
       177
+     ],
+     "missed": [
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/protocol.py:rich_cast",
+      "rich/segment.py:Segment.split_and_crop_lines"
+     ],
+     "extra": [
+      "rich/console.py:Console.input",
+      "rich/console.py:Console.line",
+      "rich/console.py:Console.measure",
+      "rich/console.py:Group.__rich_measure__",
+      "rich/constrain.py:Constrain.__rich_console__",
+      "rich/containers.py:Renderables.__rich_measure__",
+      "rich/file_proxy.py:FileProxy.flush",
+      "rich/live.py:Live.__init__",
+      "rich/live_render.py:LiveRender.__rich_console__",
+      "rich/logging.py:RichHandler.emit",
+      "rich/logging.py:RichHandler.render_message",
+      "rich/measure.py:measure_renderables",
+      "rich/panel.py:Panel._subtitle",
+      "rich/progress.py:Progress.__enter__",
+      "rich/progress.py:Progress.__exit__",
+      "rich/progress.py:Progress.__init__",
+      "rich/progress.py:Progress.add_task",
+      "rich/progress.py:Progress.refresh",
+      "rich/progress.py:Progress.stop",
+      "rich/progress.py:Progress.update"
      ]
     },
     {
+     "target": "rich/color_triplet.py:14 ColorTriplet.hex",
      "broke": 33,
      "axiom": [
-      16,
-      21
+      22,
+      40
      ],
      "axiom_top10": [
       8,
@@ -224,9 +351,43 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [
+      "rich/console.py:Console.export_svg.get_svg_style",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/live_render.py:LiveRender.__rich_console__",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/panel.py:Panel.__rich_console__",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/segment.py:Segments.__init__",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render"
+     ],
+     "extra": [
+      "rich/color.py:Color.downgrade",
+      "rich/console.py:Console.__exit__",
+      "rich/console.py:Console._check_buffer",
+      "rich/console.py:Console._exit_buffer",
+      "rich/console.py:Console._write_buffer",
+      "rich/console.py:Console.control",
+      "rich/console.py:Console.end_capture",
+      "rich/console.py:Console.line",
+      "rich/console.py:Console.show_cursor",
+      "rich/file_proxy.py:FileProxy.flush",
+      "rich/pretty.py:Pretty.__rich_console__",
+      "rich/progress.py:Progress.__exit__",
+      "rich/progress.py:Progress.add_task",
+      "rich/progress.py:Progress.refresh",
+      "rich/progress.py:Progress.stop",
+      "rich/style.py:Style._make_ansi_codes",
+      "rich/style.py:Style.render",
+      "rich/text.py:Text.from_ansi"
      ]
     },
     {
+     "target": "rich/control.py:73 Control.home",
      "broke": 7,
      "axiom": [
       6,
@@ -239,9 +400,18 @@
      "name_match": [
       6,
       23
+     ],
+     "missed": [
+      "rich/file_proxy.py:FileProxy.__getattr__"
+     ],
+     "extra": [
+      "rich/file_proxy.py:FileProxy.flush",
+      "rich/live.py:Live.__exit__",
+      "rich/live.py:Live.stop"
      ]
     },
     {
+     "target": "rich/progress.py:232 _Reader.seekable",
      "broke": 2,
      "axiom": [
       0,
@@ -254,9 +424,15 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "rich/progress.py:Progress.open",
+      "rich/progress.py:open"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/progress.py:1555 Progress.make_tasks_table",
      "broke": 7,
      "axiom": [
       7,
@@ -269,9 +445,31 @@
      "name_match": [
       5,
       55
+     ],
+     "missed": [],
+     "extra": [
+      "rich/live.py:Live.refresh",
+      "rich/live.py:Live.renderable",
+      "rich/live.py:Live.start",
+      "rich/live.py:Live.stop",
+      "rich/live.py:_RefreshThread.run",
+      "rich/progress.py:Progress.__enter__",
+      "rich/progress.py:Progress.__exit__",
+      "rich/progress.py:Progress.add_task",
+      "rich/progress.py:Progress.open",
+      "rich/progress.py:Progress.refresh",
+      "rich/progress.py:Progress.start",
+      "rich/progress.py:Progress.stop",
+      "rich/progress.py:Progress.track",
+      "rich/progress.py:Progress.update",
+      "rich/progress.py:_ReadContext.__enter__",
+      "rich/progress.py:_ReadContext.__exit__",
+      "rich/progress.py:_TrackThread.__enter__",
+      "rich/progress.py:_TrackThread.run"
      ]
     },
     {
+     "target": "rich/containers.py:35 Renderables.__rich_measure__",
      "broke": 9,
      "axiom": [
       0,
@@ -284,9 +482,22 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "rich/console.py:Console.log",
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.render",
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/measure.py:Measurement.get",
+      "rich/padding.py:Padding.__rich_measure__",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._calculate_column_widths",
+      "rich/table.py:Table._measure_column"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/pretty.py:99 _ipy_display_hook",
      "broke": 0,
      "axiom": [
       0,
@@ -299,13 +510,16 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/text.py:766 Text.join",
      "broke": 21,
      "axiom": [
       18,
-      29
+      31
      ],
      "axiom_top10": [
       5,
@@ -314,9 +528,30 @@
      "name_match": [
       18,
       67
+     ],
+     "missed": [
+      "rich/segment.py:Segment.apply_style",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/segment.py:Segment.split_lines"
+     ],
+     "extra": [
+      "rich/console.py:Console.update_screen_lines",
+      "rich/containers.py:Lines.justify",
+      "rich/logging.py:RichHandler.emit",
+      "rich/panel.py:Panel.__rich_measure__",
+      "rich/panel.py:Panel._subtitle",
+      "rich/panel.py:Panel._title",
+      "rich/rule.py:Rule.__rich_console__",
+      "rich/styled.py:Styled.__rich_console__",
+      "rich/syntax.py:Syntax.__rich_console__",
+      "rich/syntax.py:Syntax._get_syntax",
+      "rich/text.py:Text.expand_tabs",
+      "rich/text.py:Text.with_indent_guides",
+      "rich/text.py:Text.wrap"
      ]
     },
     {
+     "target": "rich/status.py:47 Status.console",
      "broke": 0,
      "axiom": [
       0,
@@ -329,9 +564,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/progress.py:1147 Progress.task_ids",
      "broke": 0,
      "axiom": [
       0,
@@ -344,9 +582,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/control.py:144 Control.clear",
      "broke": 1,
      "axiom": [
       1,
@@ -359,9 +600,12 @@
      "name_match": [
       1,
       13
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/console.py:2447 Console.export_svg.make_tag.stringify",
      "broke": 3,
      "axiom": [
       3,
@@ -374,9 +618,12 @@
      "name_match": [
       3,
       3
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/console.py:1902 Console._caller_frame_info",
      "broke": 2,
      "axiom": [
       1,
@@ -389,9 +636,14 @@
      "name_match": [
       1,
       1
-     ]
+     ],
+     "missed": [
+      "rich/file_proxy.py:FileProxy.__getattr__"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/console.py:1077 Console.height",
      "broke": 0,
      "axiom": [
       0,
@@ -404,9 +656,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/layout.py:385 Layout.__rich_console__",
      "broke": 2,
      "axiom": [
       0,
@@ -419,9 +674,15 @@
      "name_match": [
       2,
       24
-     ]
+     ],
+     "missed": [
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.render"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/progress_bar.py:200 ProgressBar.__rich_measure__",
      "broke": 23,
      "axiom": [
       0,
@@ -434,9 +695,36 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/live.py:Live.refresh",
+      "rich/live.py:Live.start",
+      "rich/live.py:Live.stop",
+      "rich/live_render.py:LiveRender.__rich_console__",
+      "rich/measure.py:Measurement.get",
+      "rich/padding.py:Padding.__rich_measure__",
+      "rich/progress.py:Progress.__enter__",
+      "rich/progress.py:Progress.__exit__",
+      "rich/progress.py:Progress.add_task",
+      "rich/progress.py:Progress.refresh",
+      "rich/progress.py:Progress.start",
+      "rich/progress.py:Progress.stop",
+      "rich/progress.py:Progress.track",
+      "rich/progress.py:_ReadContext.__exit__",
+      "rich/progress.py:track",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._calculate_column_widths",
+      "rich/table.py:Table._measure_column"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/_wrap.py:26 divide_line",
      "broke": 14,
      "axiom": [
       12,
@@ -449,9 +737,19 @@
      "name_match": [
       12,
       40
+     ],
+     "missed": [
+      "rich/segment.py:Segment.apply_style",
+      "rich/segment.py:Segment.split_and_crop_lines"
+     ],
+     "extra": [
+      "rich/logging.py:RichHandler.emit",
+      "rich/syntax.py:Syntax.__rich_console__",
+      "rich/syntax.py:Syntax._get_syntax"
      ]
     },
     {
+     "target": "rich/progress.py:1033 Task.time_remaining",
      "broke": 20,
      "axiom": [
       19,
@@ -464,13 +762,28 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [
+      "rich/file_proxy.py:FileProxy.__getattr__"
+     ],
+     "extra": [
+      "rich/live.py:Live.__init__",
+      "rich/live.py:_RefreshThread.run",
+      "rich/progress.py:Progress.__init__",
+      "rich/progress.py:Progress.open",
+      "rich/progress.py:Progress.update",
+      "rich/progress.py:Progress.wrap_file",
+      "rich/progress.py:_ReadContext.__exit__",
+      "rich/progress.py:open",
+      "rich/progress.py:wrap_file"
      ]
     },
     {
+     "target": "rich/text.py:431 Text.copy",
      "broke": 34,
      "axiom": [
-      26,
-      45
+      31,
+      57
      ],
      "axiom_top10": [
       3,
@@ -479,9 +792,37 @@
      "name_match": [
       30,
       152
+     ],
+     "missed": [
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/segment.py:Segment.apply_style",
+      "rich/segment.py:Segment.split_and_crop_lines"
+     ],
+     "extra": [
+      "rich/console.py:Console._collect_renderables",
+      "rich/console.py:Console.input",
+      "rich/console.py:Console.line",
+      "rich/console.py:Console.render_str",
+      "rich/constrain.py:Constrain.__rich_console__",
+      "rich/containers.py:Lines.justify",
+      "rich/file_proxy.py:FileProxy.flush",
+      "rich/live.py:Live.__enter__",
+      "rich/live.py:Live.start",
+      "rich/measure.py:Measurement.get",
+      "rich/padding.py:Padding.__rich_measure__",
+      "rich/panel.py:Panel.__rich_console__.align_text",
+      "rich/panel.py:Panel._subtitle",
+      "rich/panel.py:Panel._title",
+      "rich/progress.py:Progress.__enter__",
+      "rich/progress.py:Progress.start",
+      "rich/prompt.py:PromptBase.get_input",
+      "rich/prompt.py:PromptBase.on_validate_error",
+      "rich/styled.py:Styled.__rich_console__",
+      "rich/syntax.py:Syntax.__rich_console__"
      ]
     },
     {
+     "target": "rich/console.py:750 Console.file",
      "broke": 19,
      "axiom": [
       18,
@@ -494,9 +835,35 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [
+      "rich/file_proxy.py:FileProxy.__getattr__"
+     ],
+     "extra": [
+      "rich/console.py:Console._render_buffer",
+      "rich/console.py:Console.end_capture",
+      "rich/console.py:Console.is_dumb_terminal",
+      "rich/console.py:Console.line",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/console.py:Console.size",
+      "rich/console.py:Console.width",
+      "rich/file_proxy.py:FileProxy.flush",
+      "rich/live.py:Live.__enter__",
+      "rich/live.py:Live.__init__",
+      "rich/live.py:Live._enable_redirect_io",
+      "rich/live.py:Live.update",
+      "rich/live_render.py:LiveRender.__rich_console__",
+      "rich/markdown.py:BlockQuote.__rich_console__",
+      "rich/markdown.py:ListElement.__rich_console__",
+      "rich/markdown.py:ListItem.render_bullet",
+      "rich/markdown.py:ListItem.render_number",
+      "rich/markdown.py:Markdown.__rich_console__",
+      "rich/padding.py:Padding.__rich_console__"
      ]
     },
     {
+     "target": "rich/markdown.py:501 MarkdownContext.enter_style",
      "broke": 10,
      "axiom": [
       3,
@@ -509,9 +876,22 @@
      "name_match": [
       9,
       35
+     ],
+     "missed": [
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render"
+     ],
+     "extra": [
+      "rich/markdown.py:ImageItem.on_enter"
      ]
     },
     {
+     "target": "rich/progress.py:585 SpinnerColumn.set_spinner",
      "broke": 0,
      "axiom": [
       0,
@@ -524,9 +904,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/syntax.py:810 Syntax._process_code",
      "broke": 14,
      "axiom": [
       2,
@@ -539,9 +922,25 @@
      "name_match": [
       12,
       41
-     ]
+     ],
+     "missed": [
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.print_exception",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/constrain.py:Constrain.__rich_console__",
+      "rich/markdown.py:Markdown.__rich_console__",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/panel.py:Panel.__rich_console__",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/segment.py:Segments.__init__",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/console.py:188 ConsoleOptions.update_width",
      "broke": 16,
      "axiom": [
       5,
@@ -554,13 +953,31 @@
      "name_match": [
       11,
       42
+     ],
+     "missed": [
+      "rich/__init__.py:inspect",
+      "rich/align.py:Align.__rich_console__",
+      "rich/columns.py:Columns.__rich_console__",
+      "rich/console.py:Console.measure",
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.print_exception",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/measure.py:Measurement.get",
+      "rich/segment.py:Segment.apply_style",
+      "rich/segment.py:Segment.split_and_crop_lines"
+     ],
+     "extra": [
+      "rich/table.py:Table.__rich_measure__",
+      "rich/table.py:Table._calculate_column_widths"
      ]
     },
     {
+     "target": "rich/_unicode_data/__init__.py:52 load",
      "broke": 13,
      "axiom": [
       8,
-      34
+      36
      ],
      "axiom_top10": [
       4,
@@ -569,9 +986,39 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [
+      "rich/measure.py:Measurement.get",
+      "rich/padding.py:Padding.__rich_measure__",
+      "rich/table.py:Table.__rich_measure__",
+      "rich/table.py:Table._calculate_column_widths",
+      "rich/table.py:Table._measure_column"
+     ],
+     "extra": [
+      "rich/_wrap.py:divide_line",
+      "rich/cells.py:_split_text",
+      "rich/cells.py:set_cell_size",
+      "rich/cells.py:split_graphemes",
+      "rich/console.py:Console.render_lines",
+      "rich/containers.py:Lines.justify",
+      "rich/markdown.py:ListElement.__rich_console__",
+      "rich/markdown.py:ListItem.render_bullet",
+      "rich/markdown.py:Markdown.__rich_console__",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/pretty.py:Node.check_length",
+      "rich/pretty.py:Node.render",
+      "rich/pretty.py:Pretty.__rich_console__",
+      "rich/pretty.py:Pretty.__rich_measure__",
+      "rich/pretty.py:_Line.check_length",
+      "rich/pretty.py:pretty_repr",
+      "rich/segment.py:Segment.adjust_line_length",
+      "rich/segment.py:Segment.cell_length",
+      "rich/segment.py:Segment.set_shape",
+      "rich/segment.py:Segment.split_and_crop_lines"
      ]
     },
     {
+     "target": "rich/__init__.py:77 print_json",
      "broke": 0,
      "axiom": [
       0,
@@ -584,9 +1031,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/spinner.py:50 Spinner.__rich_console__",
      "broke": 2,
      "axiom": [
       0,
@@ -599,9 +1049,15 @@
      "name_match": [
       2,
       17
-     ]
+     ],
+     "missed": [
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.render"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/prompt.py:265 PromptBase.pre_prompt",
      "broke": 2,
      "axiom": [
       2,
@@ -614,9 +1070,12 @@
      "name_match": [
       1,
       1
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/live.py:278 Live.process_renderables",
      "broke": 15,
      "axiom": [
       14,
@@ -629,9 +1088,23 @@
      "name_match": [
       14,
       48
+     ],
+     "missed": [
+      "rich/file_proxy.py:FileProxy.__getattr__"
+     ],
+     "extra": [
+      "rich/console.py:Console.line",
+      "rich/file_proxy.py:FileProxy.flush",
+      "rich/progress.py:Progress.add_task",
+      "rich/progress.py:Progress.open",
+      "rich/progress.py:Progress.refresh",
+      "rich/progress.py:Progress.track",
+      "rich/progress.py:_ReadContext.__enter__",
+      "rich/progress.py:open"
      ]
     },
     {
+     "target": "rich/text.py:155 Text.__len__",
      "broke": 36,
      "axiom": [
       26,
@@ -644,24 +1117,77 @@
      "name_match": [
       0,
       1
+     ],
+     "missed": [
+      "rich/_loop.py:loop_last",
+      "rich/console.py:Console._collect_renderables.check_text",
+      "rich/protocol.py:rich_cast",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/segment.py:Segment.split_lines",
+      "rich/segment.py:Segments.__init__",
+      "rich/text.py:Text.__rich_console__",
+      "rich/text.py:Text.join",
+      "rich/text.py:Text.join.iter_text",
+      "rich/text.py:Text.wrap"
+     ],
+     "extra": [
+      "rich/console.py:Console.measure",
+      "rich/console.py:Console.render_str",
+      "rich/console.py:Group.__rich_measure__",
+      "rich/markdown.py:TableElement.__rich_console__",
+      "rich/measure.py:Measurement.get",
+      "rich/measure.py:measure_renderables",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/padding.py:Padding.__rich_measure__",
+      "rich/panel.py:Panel.__rich_console__",
+      "rich/panel.py:Panel.__rich_console__.align_text",
+      "rich/panel.py:Panel._subtitle",
+      "rich/panel.py:Panel._title",
+      "rich/styled.py:Styled.__rich_console__",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._calculate_column_widths",
+      "rich/table.py:Table._measure_column",
+      "rich/table.py:Table._render",
+      "rich/text.py:Text.from_markup",
+      "rich/text.py:Text.stylize",
+      "rich/text.py:Text.stylize_before"
      ]
     },
     {
+     "target": "rich/console.py:774 Console._buffer_index",
      "broke": 9,
      "axiom": [
-      0,
-      0
+      9,
+      23
      ],
      "axiom_top10": [
-      0,
-      0
+      4,
+      8
      ],
      "name_match": [
       0,
       0
+     ],
+     "missed": [],
+     "extra": [
+      "rich/__init__.py:print_json",
+      "rich/console.py:Capture.__exit__",
+      "rich/console.py:Console.__exit__",
+      "rich/console.py:Console._exit_buffer",
+      "rich/console.py:Console.end_capture",
+      "rich/console.py:Console.print_json",
+      "rich/console.py:Console.show_cursor",
+      "rich/console.py:ScreenContext.__exit__",
+      "rich/file_proxy.py:FileProxy.flush",
+      "rich/live.py:Live.__enter__",
+      "rich/live.py:Live.__exit__",
+      "rich/live.py:Live.refresh",
+      "rich/live.py:Live.start",
+      "rich/live.py:Live.stop"
      ]
     },
     {
+     "target": "rich/cells.py:326 chop_cells",
      "broke": 12,
      "axiom": [
       11,
@@ -674,9 +1200,19 @@
      "name_match": [
       11,
       37
+     ],
+     "missed": [
+      "rich/segment.py:Segment.split_and_crop_lines"
+     ],
+     "extra": [
+      "rich/syntax.py:Syntax.__rich_console__",
+      "rich/syntax.py:Syntax._get_syntax",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render"
      ]
     },
     {
+     "target": "rich/text.py:560 Text.extend_style",
      "broke": 2,
      "axiom": [
       0,
@@ -689,9 +1225,15 @@
      "name_match": [
       2,
       3
-     ]
+     ],
+     "missed": [
+      "rich/text.py:Text.expand_tabs",
+      "rich/text.py:Text.wrap"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/progress.py:281 _ReadContext.__init__",
      "broke": 2,
      "axiom": [
       2,
@@ -704,9 +1246,12 @@
      "name_match": [
       0,
       6
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/table.py:465 Table.__rich_console__",
      "broke": 16,
      "axiom": [
       0,
@@ -719,9 +1264,29 @@
      "name_match": [
       14,
       63
-     ]
+     ],
+     "missed": [
+      "rich/__init__.py:inspect",
+      "rich/console.py:Console.log",
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/live.py:Live.refresh",
+      "rich/live.py:Live.start",
+      "rich/live.py:Live.stop",
+      "rich/live_render.py:LiveRender.__rich_console__",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/panel.py:Panel.__rich_console__",
+      "rich/progress.py:Progress.__enter__",
+      "rich/progress.py:Progress.start",
+      "rich/progress.py:track",
+      "rich/segment.py:Segment.split_and_crop_lines"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/syntax.py:542 Syntax.stylize_range",
      "broke": 13,
      "axiom": [
       4,
@@ -734,9 +1299,22 @@
      "name_match": [
       11,
       38
-     ]
+     ],
+     "missed": [
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.print_exception",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render",
+      "rich/traceback.py:install.excepthook"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/syntax.py:144 PygmentsSyntaxTheme.get_style_for_token",
      "broke": 16,
      "axiom": [
       6,
@@ -749,9 +1327,27 @@
      "name_match": [
       12,
       40
+     ],
+     "missed": [
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/panel.py:Panel.__rich_console__",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/segment.py:Segments.__init__",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render",
+      "rich/text.py:Text.append_tokens"
+     ],
+     "extra": [
+      "rich/syntax.py:Syntax._get_line_numbers_color",
+      "rich/syntax.py:Syntax._get_number_styles",
+      "rich/syntax.py:Syntax._get_token_color"
      ]
     },
     {
+     "target": "rich/progress.py:1047 Task._reset",
      "broke": 2,
      "axiom": [
       2,
@@ -764,9 +1360,12 @@
      "name_match": [
       2,
       34
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/console.py:2595 Console.save_svg",
      "broke": 0,
      "axiom": [
       0,
@@ -779,9 +1378,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/console.py:1520 Console._collect_renderables.is_expandable",
      "broke": 3,
      "axiom": [
       3,
@@ -794,9 +1396,12 @@
      "name_match": [
       3,
       24
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/text.py:932 Text.align",
      "broke": 0,
      "axiom": [
       0,
@@ -809,28 +1414,34 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/pretty.py:359 _get_braces_for_array",
      "broke": 3,
      "axiom": [
-      0,
-      0
+      3,
+      3
      ],
      "axiom_top10": [
-      0,
-      0
+      3,
+      3
      ],
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "rich/color.py:332 Color.system",
      "broke": 16,
      "axiom": [
-      6,
-      8
+      7,
+      13
      ],
      "axiom_top10": [
       3,
@@ -839,9 +1450,29 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/markdown.py:Markdown.__rich_console__",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/panel.py:Panel.__rich_console__",
+      "rich/segment.py:Segment.split_and_crop_lines",
+      "rich/segment.py:Segments.__init__",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render"
+     ],
+     "extra": [
+      "rich/console.py:Console.__exit__",
+      "rich/console.py:Console._check_buffer",
+      "rich/console.py:Console._exit_buffer",
+      "rich/console.py:Console._write_buffer",
+      "rich/style.py:Style._make_ansi_codes",
+      "rich/style.py:Style.render"
      ]
     },
     {
+     "target": "rich/style.py:340 Style.__bool__",
      "broke": 44,
      "axiom": [
       0,
@@ -854,24 +1485,95 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "rich/_loop.py:loop_last",
+      "rich/align.py:Align.__rich_console__",
+      "rich/ansi.py:AnsiDecoder.decode",
+      "rich/ansi.py:AnsiDecoder.decode_line",
+      "rich/console.py:Console.__exit__",
+      "rich/console.py:Console._check_buffer",
+      "rich/console.py:Console._exit_buffer",
+      "rich/console.py:Console._render_buffer",
+      "rich/console.py:Console._write_buffer",
+      "rich/console.py:Console.end_capture",
+      "rich/console.py:Console.input",
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.print_exception",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/console.py:ScreenContext.update",
+      "rich/constrain.py:Constrain.__rich_console__",
+      "rich/containers.py:Lines.justify",
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/live.py:Live.__exit__",
+      "rich/live.py:Live.refresh",
+      "rich/live.py:Live.start",
+      "rich/live.py:Live.stop",
+      "rich/live.py:Live.update",
+      "rich/live_render.py:LiveRender.__rich_console__",
+      "rich/panel.py:Panel.__rich_console__",
+      "rich/pretty.py:Pretty.__rich_console__",
+      "rich/progress.py:Progress.__enter__",
+      "rich/progress.py:Progress.start",
+      "rich/progress.py:Progress.stop",
+      "rich/progress.py:_ReadContext.__exit__",
+      "rich/prompt.py:PromptBase.__call__",
+      "rich/prompt.py:PromptBase.ask",
+      "rich/prompt.py:PromptBase.get_input",
+      "rich/screen.py:Screen.__rich_console__",
+      "rich/segment.py:Segment.apply_style",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table._render",
+      "rich/text.py:Text.__rich_console__",
+      "rich/text.py:Text.from_ansi",
+      "rich/text.py:Text.join",
+      "rich/text.py:Text.join.iter_text",
+      "rich/text.py:Text.stylize_before",
+      "rich/text.py:Text.wrap"
+     ],
+     "extra": []
     },
     {
+     "target": "rich/text.py:413 Text.spans",
      "broke": 17,
      "axiom": [
-      0,
-      0
+      17,
+      36
      ],
      "axiom_top10": [
-      0,
-      0
+      6,
+      7
      ],
      "name_match": [
       0,
       0
+     ],
+     "missed": [],
+     "extra": [
+      "rich/columns.py:Columns.__rich_console__",
+      "rich/console.py:Console.input",
+      "rich/console.py:Console.measure",
+      "rich/console.py:Console.render_lines",
+      "rich/measure.py:Measurement.get",
+      "rich/measure.py:measure_renderables",
+      "rich/padding.py:Padding.__rich_console__",
+      "rich/padding.py:Padding.__rich_measure__",
+      "rich/panel.py:Panel.__rich_measure__",
+      "rich/panel.py:Panel._subtitle",
+      "rich/prompt.py:PromptBase.__init__",
+      "rich/prompt.py:PromptBase.get_input",
+      "rich/syntax.py:Syntax.__rich_console__",
+      "rich/syntax.py:Syntax._get_syntax",
+      "rich/table.py:Table.__rich_console__",
+      "rich/table.py:Table.__rich_measure__",
+      "rich/table.py:Table._calculate_column_widths",
+      "rich/table.py:Table._measure_column",
+      "rich/table.py:Table._render"
      ]
     },
     {
+     "target": "rich/status.py:43 Status.renderable",
      "broke": 2,
      "axiom": [
       2,
@@ -884,9 +1586,15 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [],
+     "extra": [
+      "rich/status.py:Status.__rich__",
+      "rich/status.py:Status.update"
      ]
     },
     {
+     "target": "rich/live.py:98 Live.is_started",
      "broke": 9,
      "axiom": [
       6,
@@ -899,9 +1607,22 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [
+      "rich/color.py:Color.parse",
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/style.py:Style.parse"
+     ],
+     "extra": [
+      "rich/progress.py:Progress.reset",
+      "rich/progress.py:Progress.update",
+      "rich/progress.py:Progress.wrap_file",
+      "rich/progress.py:_TrackThread.__enter__",
+      "rich/progress.py:_TrackThread.run"
      ]
     },
     {
+     "target": "rich/text.py:247 Text.from_markup",
      "broke": 35,
      "axiom": [
       25,
@@ -914,9 +1635,40 @@
      "name_match": [
       23,
       66
+     ],
+     "missed": [
+      "rich/__init__.py:inspect",
+      "rich/console.py:Console._collect_renderables",
+      "rich/console.py:Console.print",
+      "rich/console.py:Console.print_exception",
+      "rich/console.py:Console.render",
+      "rich/console.py:Console.render_lines",
+      "rich/constrain.py:Constrain.__rich_console__",
+      "rich/file_proxy.py:FileProxy.__getattr__",
+      "rich/protocol.py:rich_cast",
+      "rich/segment.py:Segment.split_and_crop_lines"
+     ],
+     "extra": [
+      "rich/live.py:Live.__init__",
+      "rich/live.py:Live.start",
+      "rich/live.py:Live.update",
+      "rich/live.py:_RefreshThread.run",
+      "rich/panel.py:Panel.__rich_measure__",
+      "rich/panel.py:Panel._subtitle",
+      "rich/progress.py:Progress.__enter__",
+      "rich/progress.py:Progress.__init__",
+      "rich/progress.py:Progress.start",
+      "rich/progress.py:Progress.update",
+      "rich/spinner.py:Spinner.update",
+      "rich/status.py:Status.__enter__",
+      "rich/status.py:Status.__exit__",
+      "rich/status.py:Status.start",
+      "rich/status.py:Status.stop",
+      "rich/status.py:Status.update"
      ]
     },
     {
+     "target": "rich/progress.py:684 TimeElapsedColumn.render",
      "broke": 12,
      "axiom": [
       11,
@@ -929,9 +1681,21 @@
      "name_match": [
       6,
       35
+     ],
+     "missed": [
+      "rich/file_proxy.py:FileProxy.__getattr__"
+     ],
+     "extra": [
+      "rich/live.py:Live.__init__",
+      "rich/progress.py:Progress.__exit__",
+      "rich/progress.py:Progress.__init__",
+      "rich/progress.py:Progress.add_task",
+      "rich/progress.py:Progress.refresh",
+      "rich/progress.py:Progress.stop"
      ]
     },
     {
+     "target": "rich/text.py:1090 Text.divide",
      "broke": 20,
      "axiom": [
       18,
@@ -944,6 +1708,22 @@
      "name_match": [
       19,
       115
+     ],
+     "missed": [
+      "rich/segment.py:Segment.apply_style",
+      "rich/segment.py:Segment.split_and_crop_lines"
+     ],
+     "extra": [
+      "rich/containers.py:Lines.justify",
+      "rich/live.py:Live.__enter__",
+      "rich/live.py:Live.start",
+      "rich/live.py:Live.update",
+      "rich/panel.py:Panel._subtitle",
+      "rich/panel.py:Panel._title",
+      "rich/styled.py:Styled.__rich_console__",
+      "rich/syntax.py:Syntax.__rich_console__",
+      "rich/syntax.py:Syntax._get_syntax",
+      "rich/text.py:Text.expand_tabs"
      ]
     }
    ]
@@ -957,26 +1737,26 @@
    "broken_callers": 318,
    "axiom": {
     "recall": [
-     0.358,
-     0.251,
-     0.483
+     0.362,
+     0.254,
+     0.485
     ],
     "precision": [
-     0.803,
-     0.721,
-     0.883
+     0.804,
+     0.724,
+     0.885
     ]
    },
    "axiom_top10": {
     "recall": [
-     0.352,
-     0.246,
-     0.472
+     0.355,
+     0.249,
+     0.476
     ],
     "precision": [
-     0.83,
-     0.742,
-     0.91
+     0.831,
+     0.744,
+     0.911
     ]
    },
    "name_match": {
@@ -993,6 +1773,7 @@
    },
    "rows": [
     {
+     "target": "networkx/utils/misc.py:382 PythonRandomInterface.uniform",
      "broke": 0,
      "axiom": [
       0,
@@ -1005,9 +1786,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/shortest_paths/weighted.py:176 dijkstra_path_length",
      "broke": 7,
      "axiom": [
       1,
@@ -1020,9 +1804,19 @@
      "name_match": [
       2,
       2
-     ]
+     ],
+     "missed": [
+      "networkx/algorithms/bridges.py:local_bridges",
+      "networkx/algorithms/cycles.py:_min_cycle",
+      "networkx/algorithms/cycles.py:_min_cycle_basis",
+      "networkx/algorithms/cycles.py:minimum_cycle_basis",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/readwrite/gexf.py:741 GEXFWriter.add_parents",
      "broke": 5,
      "axiom": [
       4,
@@ -1035,9 +1829,16 @@
      "name_match": [
       5,
       27
+     ],
+     "missed": [
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/readwrite/gexf.py:GEXFWriter.__init__"
      ]
     },
     {
+     "target": "networkx/algorithms/approximation/kcomponents.py:212 _AntiGraph.single_edge_dict",
      "broke": 8,
      "axiom": [
       0,
@@ -1050,9 +1851,21 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/algorithms/approximation/kcomponents.py:k_components",
+      "networkx/classes/graph.py:Graph.__init__",
+      "networkx/classes/graph.py:Graph.add_edge",
+      "networkx/classes/graph.py:Graph.add_edges_from",
+      "networkx/convert.py:from_dict_of_dicts",
+      "networkx/convert.py:to_networkx_graph",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/planarity.py:611 LRPlanarity.add_constraints",
      "broke": 9,
      "axiom": [
       7,
@@ -1065,9 +1878,20 @@
      "name_match": [
       7,
       11
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/algorithms/planarity.py:LRPlanarity.dfs_testing_recursive",
+      "networkx/algorithms/planarity.py:LRPlanarity.lr_planarity_recursive",
+      "networkx/algorithms/planarity.py:check_planarity_recursive",
+      "networkx/algorithms/planarity.py:get_counterexample_recursive"
      ]
     },
     {
+     "target": "networkx/classes/multidigraph.py:871 MultiDiGraph.is_multigraph",
      "broke": 11,
      "axiom": [
       0,
@@ -1080,9 +1904,24 @@
      "name_match": [
       10,
       55
-     ]
+     ],
+     "missed": [
+      "networkx/classes/digraph.py:DiGraph.__init__",
+      "networkx/classes/function.py:edge_subgraph",
+      "networkx/classes/function.py:set_edge_attributes",
+      "networkx/classes/graph.py:Graph.__init__",
+      "networkx/classes/graph.py:Graph.edge_subgraph",
+      "networkx/classes/graphviews.py:subgraph_view",
+      "networkx/classes/multidigraph.py:MultiDiGraph.__init__",
+      "networkx/classes/multigraph.py:MultiGraph.__init__",
+      "networkx/convert.py:to_networkx_graph",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/connectivity/edge_augmentation.py:439 bridge_augmentation",
      "broke": 3,
      "axiom": [
       1,
@@ -1095,9 +1934,17 @@
      "name_match": [
       1,
       2
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/algorithms/connectivity/edge_augmentation.py:partial_k_edge_augmentation"
      ]
     },
     {
+     "target": "networkx/algorithms/similarity.py:938 optimize_edit_paths.get_edit_paths",
      "broke": 5,
      "axiom": [
       3,
@@ -1110,9 +1957,15 @@
      "name_match": [
       3,
       3
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/readwrite/gml.py:263 parse_gml.filter_lines",
      "broke": 6,
      "axiom": [
       1,
@@ -1125,9 +1978,18 @@
      "name_match": [
       1,
       2
-     ]
+     ],
+     "missed": [
+      "networkx/readwrite/gml.py:parse_gml_lines",
+      "networkx/readwrite/gml.py:parse_gml_lines.parse_graph",
+      "networkx/readwrite/gml.py:parse_gml_lines.tokenize",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/readwrite/gexf.py:1024 GEXFReader.add_parents",
      "broke": 6,
      "axiom": [
       4,
@@ -1140,9 +2002,15 @@
      "name_match": [
       5,
       35
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/planarity.py:761 LRPlanarity.sign_recursive",
      "broke": 5,
      "axiom": [
       3,
@@ -1155,9 +2023,15 @@
      "name_match": [
       3,
       3
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/generators/small.py:181 chvatal_graph",
      "broke": 3,
      "axiom": [
       0,
@@ -1170,9 +2044,16 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/generators/small.py:_raise_on_directed.wrapper",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/generators/trees.py:49 prefix_tree",
      "broke": 3,
      "axiom": [
       1,
@@ -1185,9 +2066,15 @@
      "name_match": [
       1,
       1
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/shortest_paths/weighted.py:2134 goldberg_radzik.relax",
      "broke": 3,
      "axiom": [
       1,
@@ -1200,9 +2087,15 @@
      "name_match": [
       1,
       1
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/isomorphism/ismags.py:247 color_degree_by_node_no_multi",
      "broke": 6,
      "axiom": [
       6,
@@ -1215,9 +2108,15 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [],
+     "extra": [
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS.monomorphisms_iter",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS.subgraph_isomorphisms_iter"
      ]
     },
     {
+     "target": "networkx/algorithms/flow/networksimplex.py:257 _DataEssentialsAndFunctions.reduced_cost",
      "broke": 8,
      "axiom": [
       6,
@@ -1230,9 +2129,17 @@
      "name_match": [
       5,
       6
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/algorithms/flow/mincost.py:min_cost_flow_cost"
      ]
     },
     {
+     "target": "networkx/algorithms/cuts.py:128 normalized_cut_size",
      "broke": 2,
      "axiom": [
       0,
@@ -1245,9 +2152,15 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/classes/coreviews.py:103 MultiAdjacencyView.__getitem__",
      "broke": 13,
      "axiom": [
       0,
@@ -1260,9 +2173,26 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/classes/digraph.py:DiGraph.__init__",
+      "networkx/classes/function.py:add_cycle",
+      "networkx/classes/graph.py:Graph.__getitem__",
+      "networkx/classes/graph.py:Graph.__init__",
+      "networkx/classes/multidigraph.py:MultiDiGraph.__init__",
+      "networkx/classes/multigraph.py:MultiGraph.__init__",
+      "networkx/classes/multigraph.py:MultiGraph.add_edges_from",
+      "networkx/convert.py:from_dict_of_dicts",
+      "networkx/convert.py:from_edgelist",
+      "networkx/convert.py:to_networkx_graph",
+      "networkx/generators/classic.py:cycle_graph",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/utils/misc.py:107 _dict_to_numpy_array2",
      "broke": 8,
      "axiom": [
       6,
@@ -1275,9 +2205,15 @@
      "name_match": [
       6,
       6
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/centrality/percolation.py:14 percolation_centrality",
      "broke": 2,
      "axiom": [
       0,
@@ -1290,9 +2226,15 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/generators/small.py:744 petersen_graph",
      "broke": 3,
      "axiom": [
       0,
@@ -1305,9 +2247,16 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/generators/small.py:_raise_on_directed.wrapper",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/link_prediction.py:404 preferential_attachment.predict",
      "broke": 1,
      "axiom": [
       1,
@@ -1320,9 +2269,14 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [],
+     "extra": [
+      "networkx/algorithms/link_prediction.py:preferential_attachment"
      ]
     },
     {
+     "target": "networkx/classes/reportviews.py:870 InMultiDegreeView.__getitem__",
      "broke": 7,
      "axiom": [
       0,
@@ -1335,9 +2289,20 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/algorithms/approximation/traveling_salesman.py:asadpour_atsp",
+      "networkx/algorithms/approximation/traveling_salesman.py:traveling_salesman_problem",
+      "networkx/algorithms/euler.py:is_eulerian",
+      "networkx/algorithms/regular.py:is_regular",
+      "networkx/classes/reportviews.py:DiDegreeView.__call__",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/readwrite/json_graph/cytoscape.py:6 cytoscape_data",
      "broke": 0,
      "axiom": [
       0,
@@ -1350,9 +2315,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/flow/networksimplex.py:221 _DataEssentialsAndFunctions.add_edge",
      "broke": 8,
      "axiom": [
       6,
@@ -1365,9 +2333,15 @@
      "name_match": [
       7,
       89
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/centrality/load.py:10 newman_betweenness_centrality",
      "broke": 2,
      "axiom": [
       0,
@@ -1380,24 +2354,36 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/approximation/density.py:130 _fista",
      "broke": 3,
      "axiom": [
-      0,
-      0
+      1,
+      1
      ],
      "axiom_top10": [
-      0,
-      0
+      1,
+      1
      ],
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/classes/digraph.py:393 DiGraph.adj",
      "broke": 20,
      "axiom": [
       0,
@@ -1410,9 +2396,33 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/algorithms/flow/maxflow.py:maximum_flow_value",
+      "networkx/algorithms/flow/mincost.py:max_flow_min_cost",
+      "networkx/algorithms/flow/preflowpush.py:preflow_push",
+      "networkx/algorithms/flow/preflowpush.py:preflow_push_impl",
+      "networkx/algorithms/flow/utils.py:detect_unboundedness",
+      "networkx/algorithms/isomorphism/isomorph.py:is_isomorphic",
+      "networkx/algorithms/isomorphism/vf2userfunc.py:DiGraphMatcher.__init__",
+      "networkx/classes/digraph.py:DiGraph.__init__",
+      "networkx/classes/graph.py:Graph.__getitem__",
+      "networkx/convert.py:from_dict_of_dicts",
+      "networkx/convert.py:from_edgelist",
+      "networkx/convert.py:to_networkx_graph",
+      "networkx/generators/classic.py:cycle_graph",
+      "networkx/generators/classic.py:empty_graph",
+      "networkx/generators/classic.py:path_graph",
+      "networkx/readwrite/graphml.py:GraphMLReader.__call__",
+      "networkx/readwrite/graphml.py:GraphMLReader.make_graph",
+      "networkx/readwrite/graphml.py:read_graphml",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/matching.py:415 max_weight_matching.Blossom.leaves",
      "broke": 9,
      "axiom": [
       7,
@@ -1425,9 +2435,20 @@
      "name_match": [
       5,
       10
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/algorithms/shortest_paths/weighted.py:_dijkstra_multisource",
+      "networkx/algorithms/shortest_paths/weighted.py:all_pairs_dijkstra",
+      "networkx/algorithms/shortest_paths/weighted.py:multi_source_dijkstra",
+      "networkx/algorithms/shortest_paths/weighted.py:single_source_dijkstra"
      ]
     },
     {
+     "target": "networkx/algorithms/community/louvain.py:139 louvain_partitions",
      "broke": 3,
      "axiom": [
       1,
@@ -1440,9 +2461,15 @@
      "name_match": [
       1,
       1
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/readwrite/gml.py:719 generate_gml.stringize",
      "broke": 3,
      "axiom": [
       2,
@@ -1455,9 +2482,14 @@
      "name_match": [
       2,
       4
-     ]
+     ],
+     "missed": [
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/generators/small.py:875 shrikhande_graph",
      "broke": 3,
      "axiom": [
       0,
@@ -1470,9 +2502,16 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/generators/small.py:_raise_on_directed.wrapper",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/isomorphism/ismags.py:366 EdgeLookup.__init__",
      "broke": 1,
      "axiom": [
       1,
@@ -1485,9 +2524,12 @@
      "name_match": [
       0,
       6
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/efficiency_measures.py:122 local_efficiency",
      "broke": 2,
      "axiom": [
       0,
@@ -1500,9 +2542,15 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/generators/geometric.py:483 geographical_threshold_graph.p_dist",
      "broke": 5,
      "axiom": [
       2,
@@ -1515,9 +2563,16 @@
      "name_match": [
       1,
       1
-     ]
+     ],
+     "missed": [
+      "networkx/classes/graph.py:Graph.add_edges_from",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/community/quality.py:934 constant_potts_model.community_contribution",
      "broke": 4,
      "axiom": [
       3,
@@ -1530,9 +2585,14 @@
      "name_match": [
       1,
       3
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/classes/digraph.py:968 DiGraph.edges",
      "broke": 15,
      "axiom": [
       0,
@@ -1545,9 +2605,30 @@
      "name_match": [
       14,
       87
+     ],
+     "missed": [
+      "networkx/algorithms/connectivity/connectivity.py:edge_connectivity",
+      "networkx/algorithms/connectivity/disjoint_paths.py:edge_disjoint_paths",
+      "networkx/algorithms/flow/boykovkolmogorov.py:boykov_kolmogorov",
+      "networkx/algorithms/flow/boykovkolmogorov.py:boykov_kolmogorov_impl",
+      "networkx/algorithms/flow/utils.py:build_residual_network",
+      "networkx/algorithms/operators/all.py:union_all",
+      "networkx/algorithms/operators/binary.py:union",
+      "networkx/algorithms/traversal/edgedfs.py:edge_dfs",
+      "networkx/algorithms/traversal/edgedfs.py:edge_dfs.edges_from",
+      "networkx/convert_matrix.py:to_numpy_array",
+      "networkx/drawing/layout.py:spring_layout",
+      "networkx/relabel.py:_relabel_copy",
+      "networkx/relabel.py:relabel_nodes",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/classes/digraph.py:DiGraph.reverse"
      ]
     },
     {
+     "target": "networkx/algorithms/flow/networksimplex.py:308 _DataEssentialsAndFunctions.residual_capacity",
      "broke": 7,
      "axiom": [
       5,
@@ -1560,9 +2641,17 @@
      "name_match": [
       5,
       6
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/algorithms/flow/mincost.py:min_cost_flow_cost"
      ]
     },
     {
+     "target": "networkx/readwrite/sparse6.py:22 _generate_sparse6_bytes",
      "broke": 2,
      "axiom": [
       1,
@@ -1575,9 +2664,14 @@
      "name_match": [
       1,
       1
-     ]
+     ],
+     "missed": [
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/traversal/edgebfs.py:20 edge_bfs",
      "broke": 6,
      "axiom": [
       3,
@@ -1590,9 +2684,16 @@
      "name_match": [
       3,
       3
-     ]
+     ],
+     "missed": [
+      "networkx/classes/digraph.py:DiGraph.add_edges_from",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/readwrite/sparse6.py:254 read_sparse6",
      "broke": 2,
      "axiom": [
       0,
@@ -1605,9 +2706,15 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/graph_hashing.py:16 _hash_label",
      "broke": 6,
      "axiom": [
       4,
@@ -1620,9 +2727,15 @@
      "name_match": [
       4,
       4
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/readwrite/gexf.py:752 GEXFWriter.add_slices",
      "broke": 4,
      "axiom": [
       3,
@@ -1635,9 +2748,17 @@
      "name_match": [
       4,
       19
+     ],
+     "missed": [
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/readwrite/gexf.py:GEXFWriter.__init__",
+      "networkx/readwrite/gexf.py:GEXFWriter.add_edges"
      ]
     },
     {
+     "target": "networkx/algorithms/connectivity/connectivity.py:696 edge_connectivity",
      "broke": 2,
      "axiom": [
       0,
@@ -1650,9 +2771,20 @@
      "name_match": [
       0,
       4
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/algorithms/connectivity/edge_augmentation.py:greedy_k_edge_augmentation",
+      "networkx/algorithms/connectivity/edge_augmentation.py:is_k_edge_connected",
+      "networkx/algorithms/connectivity/edge_augmentation.py:k_edge_augmentation",
+      "networkx/algorithms/connectivity/edge_augmentation.py:partial_k_edge_augmentation"
      ]
     },
     {
+     "target": "networkx/algorithms/simple_paths.py:579 PathBuffer.__len__",
      "broke": 1,
      "axiom": [
       0,
@@ -1665,9 +2797,14 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/algorithms/simple_paths.py:shortest_simple_paths"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/generators/geometric.py:851 geometric_soft_configuration_graph",
      "broke": 2,
      "axiom": [
       0,
@@ -1680,9 +2817,15 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/classes/graph.py:454 Graph.__iter__",
      "broke": 22,
      "axiom": [
       1,
@@ -1695,9 +2838,34 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/algorithms/components/weakly_connected.py:weakly_connected_components",
+      "networkx/algorithms/connectivity/cuts.py:minimum_edge_cut",
+      "networkx/algorithms/flow/shortestaugmentingpath.py:shortest_augmenting_path",
+      "networkx/algorithms/flow/shortestaugmentingpath.py:shortest_augmenting_path_impl",
+      "networkx/algorithms/flow/utils.py:build_residual_network",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS._all_morphisms",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS._get_node_color_candidate_sets",
+      "networkx/algorithms/isomorphism/ismags.py:ISMAGS.subgraph_is_isomorphic",
+      "networkx/algorithms/isomorphism/vf2pp.py:_all_morphisms",
+      "networkx/algorithms/isomorphism/vf2pp.py:_matching_order",
+      "networkx/algorithms/isomorphism/vf2pp.py:vf2pp_all_monomorphisms",
+      "networkx/algorithms/shortest_paths/dense.py:floyd_warshall_predecessor_and_distance",
+      "networkx/algorithms/tree/branchings.py:maximum_branching",
+      "networkx/algorithms/tree/branchings.py:minimum_branching",
+      "networkx/algorithms/tree/recognition.py:is_branching",
+      "networkx/algorithms/tree/recognition.py:is_forest",
+      "networkx/classes/digraph.py:DiGraph.add_nodes_from",
+      "networkx/relabel.py:_relabel_inplace",
+      "networkx/relabel.py:relabel_nodes",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/readwrite/multiline_adjlist.py:39 generate_multiline_adjlist",
      "broke": 2,
      "axiom": [
       1,
@@ -1710,9 +2878,14 @@
      "name_match": [
       1,
       1
-     ]
+     ],
+     "missed": [
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/shortest_paths/weighted.py:1053 all_pairs_dijkstra_path_length",
      "broke": 8,
      "axiom": [
       0,
@@ -1725,9 +2898,23 @@
      "name_match": [
       6,
       7
+     ],
+     "missed": [
+      "networkx/algorithms/distance_measures.py:centroid",
+      "networkx/algorithms/vitality.py:closeness_vitality",
+      "networkx/algorithms/wiener.py:hyper_wiener_index",
+      "networkx/algorithms/wiener.py:wiener_index",
+      "networkx/drawing/layout.py:kamada_kawai_layout",
+      "networkx/drawing/nx_pylab.py:draw_kamada_kawai",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/algorithms/shortest_paths/generic.py:shortest_path_length"
      ]
     },
     {
+     "target": "networkx/utils/mapped_queue.py:68 _HeapElement.__eq__",
      "broke": 4,
      "axiom": [
       0,
@@ -1740,9 +2927,17 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/algorithms/community/modularity_max.py:_greedy_modularity_communities_generator",
+      "networkx/algorithms/community/modularity_max.py:greedy_modularity_communities",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/mapped_queue.py:MappedQueue.remove"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/coloring/equitable_coloring.py:68 make_H_from_C_N",
      "broke": 3,
      "axiom": [
       1,
@@ -1755,9 +2950,15 @@
      "name_match": [
       1,
       1
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/simple_paths.py:681 _bidirectional_pred_succ.filter_iter",
      "broke": 3,
      "axiom": [
       3,
@@ -1770,9 +2971,12 @@
      "name_match": [
       2,
       3
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/operators/product.py:28 _node_product",
      "broke": 8,
      "axiom": [
       5,
@@ -1785,9 +2989,16 @@
      "name_match": [
       5,
       5
-     ]
+     ],
+     "missed": [
+      "networkx/classes/graph.py:Graph.add_nodes_from",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/classes/graph.py:62 _CachedPropertyResetterNode.__set__",
      "broke": 8,
      "axiom": [
       0,
@@ -1800,9 +3011,21 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "networkx/classes/digraph.py:DiGraph.__init__",
+      "networkx/classes/graph.py:Graph.__init__",
+      "networkx/classes/multidigraph.py:MultiDiGraph.__init__",
+      "networkx/generators/classic.py:empty_graph",
+      "networkx/generators/classic.py:path_graph",
+      "networkx/generators/lattice.py:grid_2d_graph",
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/link_prediction.py:679 _community",
      "broke": 4,
      "axiom": [
       4,
@@ -1815,9 +3038,16 @@
      "name_match": [
       3,
       3
+     ],
+     "missed": [],
+     "extra": [
+      "networkx/algorithms/link_prediction.py:cn_soundarajan_hopcroft",
+      "networkx/algorithms/link_prediction.py:ra_index_soundarajan_hopcroft",
+      "networkx/algorithms/link_prediction.py:within_inter_cluster"
      ]
     },
     {
+     "target": "networkx/utils/random_sequence.py:65 zipf_rv",
      "broke": 5,
      "axiom": [
       3,
@@ -1830,9 +3060,15 @@
      "name_match": [
       3,
       3
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/similarity.py:736 optimize_edit_paths.match_edges",
      "broke": 8,
      "axiom": [
       6,
@@ -1845,9 +3081,15 @@
      "name_match": [
       6,
       6
-     ]
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": []
     },
     {
+     "target": "networkx/algorithms/matching.py:60 matching_dict_to_set",
      "broke": 8,
      "axiom": [
       6,
@@ -1860,9 +3102,18 @@
      "name_match": [
       5,
       6
+     ],
+     "missed": [
+      "networkx/utils/backends.py:_dispatchable._call_if_no_backends_installed",
+      "networkx/utils/decorators.py:argmap.__call__.func"
+     ],
+     "extra": [
+      "networkx/algorithms/matching.py:min_weight_matching",
+      "networkx/algorithms/shortest_paths/generic.py:shortest_path"
      ]
     },
     {
+     "target": "networkx/classes/reportviews.py:1216 InMultiEdgeDataView.__contains__",
      "broke": 0,
      "axiom": [
       0,
@@ -1875,9 +3126,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "networkx/readwrite/json_graph/tree.py:68 tree_data.add_children",
      "broke": 1,
      "axiom": [
       1,
@@ -1890,7 +3144,9 @@
      "name_match": [
       1,
       3
-     ]
+     ],
+     "missed": [],
+     "extra": []
     }
    ]
   },
@@ -1903,26 +3159,26 @@
    "broken_callers": 446,
    "axiom": {
     "recall": [
-     0.464,
-     0.345,
-     0.583
+     0.498,
+     0.379,
+     0.611
     ],
     "precision": [
-     0.635,
-     0.519,
-     0.819
+     0.649,
+     0.525,
+     0.828
     ]
    },
    "axiom_top10": {
     "recall": [
-     0.296,
-     0.208,
-     0.391
+     0.307,
+     0.219,
+     0.402
     ],
     "precision": [
-     0.841,
-     0.752,
-     0.917
+     0.846,
+     0.76,
+     0.921
     ]
    },
    "name_match": {
@@ -1939,6 +3195,7 @@
    },
    "rows": [
     {
+     "target": "beetsplug/tidal/__init__.py:380 TidalPlugin._get_album_info",
      "broke": 7,
      "axiom": [
       6,
@@ -1951,9 +3208,14 @@
      "name_match": [
       7,
       151
-     ]
+     ],
+     "missed": [
+      "beetsplug/tidal/__init__.py:TidalPlugin._sync_popularity"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/tidal/__init__.py:509 TidalPlugin._parse_data_url",
      "broke": 11,
      "axiom": [
       10,
@@ -1966,9 +3228,14 @@
      "name_match": [
       11,
       128
-     ]
+     ],
+     "missed": [
+      "beetsplug/tidal/__init__.py:TidalPlugin._sync_popularity"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/replaygain.py:288 FfmpegBackend.__init__",
      "broke": 1,
      "axiom": [
       0,
@@ -1981,9 +3248,14 @@
      "name_match": [
       1,
       19
-     ]
+     ],
+     "missed": [
+      "beetsplug/replaygain.py:ReplayGainPlugin.__init__"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/smartplaylist.py:288 SmartPlaylistPlugin.matches",
      "broke": 0,
      "axiom": [
       0,
@@ -1996,9 +3268,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beetsplug/duplicates.py:143 DuplicatesPlugin.commands._dup",
      "broke": 1,
      "axiom": [
       0,
@@ -2011,9 +3286,14 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beets/ui/__init__.py:_raw_main"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/library/models.py:216 FormattedItemMapping.all_keys",
      "broke": 4,
      "axiom": [
       1,
@@ -2026,9 +3306,16 @@
      "name_match": [
       2,
       142
-     ]
+     ],
+     "missed": [
+      "beets/ui/__init__.py:_raw_main",
+      "beetsplug/info.py:InfoPlugin.run",
+      "beetsplug/info.py:library_data_emitter.emitter"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/listenbrainz.py:68 ListenBrainzPlugin.__init__",
      "broke": 0,
      "axiom": [
       0,
@@ -2041,9 +3328,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beetsplug/aura.py:717 all_tracks",
      "broke": 0,
      "axiom": [
       0,
@@ -2056,9 +3346,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beetsplug/lyrics.py:311 LRCLyrics.make",
      "broke": 1,
      "axiom": [
       1,
@@ -2071,9 +3364,12 @@
      "name_match": [
       0,
       2
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beetsplug/plexupdate.py:126 PlexSession.save_token",
      "broke": 10,
      "axiom": [
       4,
@@ -2086,9 +3382,19 @@
      "name_match": [
       2,
       2
-     ]
+     ],
+     "missed": [
+      "beetsplug/_utils/requests.py:RequestHandler.get",
+      "beetsplug/_utils/requests.py:RequestHandler.get_json",
+      "beetsplug/_utils/requests.py:RequestHandler.request",
+      "beetsplug/_utils/requests.py:SingletonMeta.__call__",
+      "beetsplug/plexupdate.py:PlexAPI.get_music_section",
+      "beetsplug/plexupdate.py:PlexAPI.update_library"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/autotag/distance.py:237 Distance.__str__",
      "broke": 10,
      "axiom": [
       0,
@@ -2101,9 +3407,23 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beets/autotag/match.py:_add_candidate",
+      "beets/autotag/match.py:tag_album",
+      "beets/importer/session.py:ImportSession.run",
+      "beets/importer/stages.py:lookup_candidates",
+      "beets/importer/tasks.py:ImportTask.lookup_candidates",
+      "beets/logging.py:StrFormatLogger._LogMessage.__str__",
+      "beets/logging.py:StrFormatLogger._log",
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_sequential",
+      "beets/util/pipeline.py:mutator_stage.coro"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/spotify.py:796 SpotifyPlugin.track_audio_features_batch",
      "broke": 1,
      "axiom": [
       1,
@@ -2116,9 +3436,12 @@
      "name_match": [
       1,
       114
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beets/library/models.py:1107 Item.try_filesize",
      "broke": 23,
      "axiom": [
       0,
@@ -2131,9 +3454,36 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beets/dbcore/db.py:FormattedMapping._get_formatted",
+      "beets/dbcore/db.py:Model.__getattr__",
+      "beets/dbcore/db.py:Model.__getitem__",
+      "beets/dbcore/db.py:Model._get",
+      "beets/library/models.py:FormattedItemMapping.__getitem__",
+      "beets/library/models.py:FormattedItemMapping._get",
+      "beets/library/models.py:Item.__getitem__",
+      "beets/library/models.py:Item.get",
+      "beets/ui/__init__.py:_raw_main",
+      "beets/ui/commands/import_/session.py:TerminalImportSession._get_duplicate_action_from_user",
+      "beets/ui/commands/import_/session.py:TerminalImportSession._report_item_summary",
+      "beets/ui/commands/import_/session.py:summarize_items",
+      "beetsplug/aura.py:AURADocument.all_resources",
+      "beetsplug/aura.py:AURADocument.get_included",
+      "beetsplug/aura.py:TrackDocument.get_resource_object",
+      "beetsplug/aura.py:all_albums",
+      "beetsplug/aura.py:all_artists",
+      "beetsplug/duplicates.py:DuplicatesPlugin._duplicates",
+      "beetsplug/duplicates.py:DuplicatesPlugin._order",
+      "beetsplug/duplicates.py:DuplicatesPlugin._run_command",
+      "beetsplug/duplicates.py:DuplicatesPlugin.commands._dup",
+      "beetsplug/info.py:InfoPlugin.run",
+      "beetsplug/info.py:library_data_emitter.emitter"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/ui/commands/update.py:175 update_func",
      "broke": 1,
      "axiom": [
       0,
@@ -2146,9 +3496,14 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beets/ui/__init__.py:_raw_main"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/tidal/__init__.py:499 TidalPlugin._parse_title",
      "broke": 13,
      "axiom": [
       12,
@@ -2161,9 +3516,16 @@
      "name_match": [
       13,
       154
+     ],
+     "missed": [
+      "beetsplug/tidal/__init__.py:TidalPlugin._sync_popularity"
+     ],
+     "extra": [
+      "beetsplug/tidal/__init__.py:TidalPlugin.sync_album_popularity"
      ]
     },
     {
+     "target": "beetsplug/info.py:110 update_summary",
      "broke": 2,
      "axiom": [
       1,
@@ -2176,9 +3538,14 @@
      "name_match": [
       2,
       136
-     ]
+     ],
+     "missed": [
+      "beets/ui/__init__.py:_raw_main"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/dbcore/query.py:614 NotQuery.field_names",
      "broke": 4,
      "axiom": [
       0,
@@ -2191,9 +3558,17 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beets/dbcore/db.py:Database._get_results",
+      "beets/dbcore/query.py:CollectionQuery.field_names",
+      "beets/library/library.py:Library._fetch",
+      "beets/library/library.py:Library.items"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/library/models.py:71 LibModel._queries",
      "broke": 25,
      "axiom": [
       18,
@@ -2206,9 +3581,41 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [
+      "beets/library/models.py:Item._queries",
+      "beets/ui/__init__.py:_raw_main",
+      "beets/util/__init__.py:cached_classproperty.__get__",
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_parallel",
+      "beets/util/pipeline.py:Pipeline.run_sequential",
+      "beets/util/pipeline.py:PipelineThread._run_in_context"
+     ],
+     "extra": [
+      "beets/importer/stages.py:_apply_choice",
+      "beets/importer/stages.py:_resolve_duplicates",
+      "beets/importer/stages.py:import_asis",
+      "beets/importer/stages.py:user_query",
+      "beets/importer/tasks.py:ImportTask.add",
+      "beets/importer/tasks.py:ImportTask.find_duplicates",
+      "beets/importer/tasks.py:ImportTask.record_replaced",
+      "beets/importer/tasks.py:SingletonImportTask.add",
+      "beets/importer/tasks.py:SingletonImportTask.find_duplicates",
+      "beets/importer/tasks.py:SingletonImportTask.remove_duplicates",
+      "beets/library/library.py:Library.albums",
+      "beets/library/models.py:DefaultTemplateFunctions._tmpl_unique",
+      "beets/library/models.py:DefaultTemplateFunctions.tmpl_aunique",
+      "beets/library/models.py:Item.duplicates_query",
+      "beets/library/models.py:Item.try_sync",
+      "beets/library/models.py:LibModel.duplicates_query",
+      "beets/library/models.py:LibModel.field_query",
+      "beets/ui/commands/list.py:list_func",
+      "beets/ui/commands/list.py:list_items",
+      "beets/ui/commands/modify.py:modify_func"
      ]
     },
     {
+     "target": "beetsplug/badfiles.py:179 BadFiles.on_import_task_start",
      "broke": 7,
      "axiom": [
       0,
@@ -2221,9 +3628,20 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beets/importer/session.py:ImportSession.run",
+      "beets/importer/stages.py:lookup_candidates",
+      "beets/plugins.py:BeetsPlugin._set_log_level_and_params.wrapper",
+      "beets/plugins.py:send",
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_sequential",
+      "beets/util/pipeline.py:mutator_stage.coro"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/aura.py:146 AURADocument.translate_filters",
      "broke": 4,
      "axiom": [
       4,
@@ -2236,39 +3654,63 @@
      "name_match": [
       4,
       4
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beets/library/models.py:1131 Item.remove",
      "broke": 19,
      "axiom": [
+      7,
+      7
+     ],
+     "axiom_top10": [
       5,
       5
+     ],
+     "name_match": [
+      18,
+      283
+     ],
+     "missed": [
+      "beets/importer/stages.py:_apply_choice",
+      "beets/importer/stages.py:user_query",
+      "beets/importer/tasks.py:ImportTask.add",
+      "beets/importer/tasks.py:ImportTask.remove_replaced",
+      "beets/library/models.py:Album.remove",
+      "beets/ui/__init__.py:_raw_main",
+      "beets/ui/commands/remove.py:remove_albums",
+      "beets/ui/commands/remove.py:remove_func",
+      "beets/ui/commands/remove.py:remove_items",
+      "beets/ui/commands/remove.py:remove_objects",
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_sequential"
+     ],
+     "extra": []
+    },
+    {
+     "target": "beetsplug/_utils/musicbrainz.py:565 UnauthorizedMBError.__init__",
+     "broke": 14,
+     "axiom": [
+      13,
+      13
      ],
      "axiom_top10": [
       4,
       4
      ],
      "name_match": [
-      18,
-      283
-     ]
-    },
-    {
-     "broke": 14,
-     "axiom": [
-      0,
-      0
-     ],
-     "axiom_top10": [
-      0,
-      0
-     ],
-     "name_match": [
       0,
       5
-     ]
+     ],
+     "missed": [
+      "beets/ui/__init__.py:_raw_main"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/playlist.py:34 PlaylistQuery.__init__",
      "broke": 8,
      "axiom": [
       0,
@@ -2281,9 +3723,21 @@
      "name_match": [
       0,
       3
-     ]
+     ],
+     "missed": [
+      "beets/dbcore/queryparse.py:construct_query_part",
+      "beets/dbcore/queryparse.py:parse_sorted_query",
+      "beets/dbcore/queryparse.py:query_from_strings",
+      "beets/library/library.py:Library._fetch",
+      "beets/library/library.py:Library.items",
+      "beets/library/models.py:LibModel.field_query",
+      "beets/library/queries.py:parse_query_parts",
+      "beets/library/queries.py:parse_query_string"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/ftintitle.py:69 split_on_feat",
      "broke": 5,
      "axiom": [
       4,
@@ -2296,9 +3750,16 @@
      "name_match": [
       5,
       111
+     ],
+     "missed": [
+      "beets/ui/__init__.py:_raw_main"
+     ],
+     "extra": [
+      "beetsplug/ftintitle.py:FtInTitlePlugin.update_metadata"
      ]
     },
     {
+     "target": "beetsplug/_utils/playcount.py:24 get_items",
      "broke": 2,
      "axiom": [
       2,
@@ -2311,9 +3772,12 @@
      "name_match": [
       2,
       77
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beets/library/models.py:237 FormattedItemMapping._get",
      "broke": 29,
      "axiom": [
       1,
@@ -2326,9 +3790,41 @@
      "name_match": [
       22,
       300
-     ]
+     ],
+     "missed": [
+      "beets/dbcore/db.py:Model.evaluate_template",
+      "beets/importer/session.py:ImportSession.run",
+      "beets/importer/stages.py:manipulate_files",
+      "beets/importer/tasks.py:ImportTask.manipulate_files",
+      "beets/library/models.py:Item.destination",
+      "beets/library/models.py:Item.move",
+      "beets/library/models.py:LibModel.__format__",
+      "beets/logging.py:StrFormatLogger._LogMessage.__str__",
+      "beets/logging.py:StrFormatLogger._log",
+      "beets/ui/__init__.py:_raw_main",
+      "beets/ui/commands/import_/session.py:TerminalImportSession.choose_match",
+      "beets/ui/commands/move.py:isitemmoved",
+      "beets/ui/commands/move.py:move_func",
+      "beets/ui/commands/move.py:move_items",
+      "beets/ui/commands/move.py:move_objects",
+      "beets/util/functemplate.py:Expression.evaluate",
+      "beets/util/functemplate.py:Symbol.evaluate",
+      "beets/util/functemplate.py:Template.interpret",
+      "beets/util/functemplate.py:Template.substitute",
+      "beets/util/functemplate.py:Template.translate.wrapper_func",
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_sequential",
+      "beets/util/pipeline.py:stage.coro",
+      "beetsplug/edit.py:EditPlugin._importer_edit_album_header",
+      "beetsplug/edit.py:EditPlugin.importer_edit",
+      "beetsplug/edit.py:flatten",
+      "beetsplug/lyrics.py:LyricsPlugin.add_item_lyrics",
+      "beetsplug/lyrics.py:LyricsRequestHandler.info"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/importer/stages.py:482 _extend_pipeline._ctx_iter",
      "broke": 4,
      "axiom": [
       1,
@@ -2341,9 +3837,21 @@
      "name_match": [
       4,
       287
+     ],
+     "missed": [
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_parallel",
+      "beets/util/pipeline.py:Pipeline.run_sequential"
+     ],
+     "extra": [
+      "beets/importer/stages.py:_extend_pipeline",
+      "beets/importer/stages.py:import_asis",
+      "beets/importer/stages.py:user_query",
+      "beets/util/pipeline.py:stage.coro"
      ]
     },
     {
+     "target": "beets/dbcore/types.py:457 DurationType.parse",
      "broke": 0,
      "axiom": [
       0,
@@ -2356,13 +3864,16 @@
      "name_match": [
       0,
       2
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beets/dbcore/queryparse.py:101 construct_query_part",
      "broke": 16,
      "axiom": [
       12,
-      30
+      31
      ],
      "axiom_top10": [
       6,
@@ -2371,9 +3882,37 @@
      "name_match": [
       16,
       318
+     ],
+     "missed": [
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_parallel",
+      "beets/util/pipeline.py:Pipeline.run_sequential",
+      "beets/util/pipeline.py:PipelineThread._run_in_context"
+     ],
+     "extra": [
+      "beets/importer/stages.py:_apply_choice",
+      "beets/importer/stages.py:_resolve_duplicates",
+      "beets/importer/stages.py:import_asis",
+      "beets/importer/stages.py:user_query",
+      "beets/importer/tasks.py:ImportTask.add",
+      "beets/importer/tasks.py:ImportTask.find_duplicates",
+      "beets/importer/tasks.py:ImportTask.record_replaced",
+      "beets/importer/tasks.py:ImportTask.remove_duplicates",
+      "beets/library/library.py:Library.albums",
+      "beets/library/models.py:DefaultTemplateFunctions._tmpl_unique",
+      "beets/library/models.py:DefaultTemplateFunctions.tmpl_aunique",
+      "beets/library/models.py:Item.try_sync",
+      "beets/ui/commands/update.py:update_func",
+      "beets/ui/commands/update.py:update_items",
+      "beets/util/pipeline.py:mutator_stage.coro",
+      "beetsplug/edit.py:EditPlugin._edit_command",
+      "beetsplug/edit.py:EditPlugin.edit",
+      "beetsplug/edit.py:EditPlugin.save_changes",
+      "beetsplug/fetchart.py:FetchArtPlugin.commands.func"
      ]
     },
     {
+     "target": "beetsplug/tidal/__init__.py:198 TidalPlugin.search_tracks_by_query",
      "broke": 1,
      "axiom": [
       1,
@@ -2386,9 +3925,12 @@
      "name_match": [
       1,
       63
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beets/ui/__init__.py:440 term_width",
      "broke": 7,
      "axiom": [
       5,
@@ -2401,9 +3943,18 @@
      "name_match": [
       5,
       7
+     ],
+     "missed": [
+      "beets/ui/commands/import_/session.py:TerminalImportSession.choose_match",
+      "beets/ui/commands/import_/session.py:choose_candidate"
+     ],
+     "extra": [
+      "beets/ui/commands/import_/display.py:AlbumChange.print_tracklist",
+      "beets/ui/commands/import_/display.py:AlbumChange.show_match_tracks"
      ]
     },
     {
+     "target": "beetsplug/discogs/states.py:55 ArtistState.ValidArtist.__eq__",
      "broke": 9,
      "axiom": [
       0,
@@ -2416,9 +3967,22 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beets/util/__init__.py:unique_list",
+      "beetsplug/discogs/__init__.py:DiscogsPlugin.get_album_info",
+      "beetsplug/discogs/__init__.py:DiscogsPlugin.get_track_info",
+      "beetsplug/discogs/__init__.py:DiscogsPlugin.get_tracks",
+      "beetsplug/discogs/states.py:ArtistState.artist",
+      "beetsplug/discogs/states.py:ArtistState.info",
+      "beetsplug/discogs/states.py:ArtistState.join_artists",
+      "beetsplug/discogs/states.py:ArtistState.main_artists",
+      "beetsplug/discogs/states.py:TracklistState.build"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/dbcore/db.py:1414 Database._get_results",
      "broke": 25,
      "axiom": [
       17,
@@ -2431,9 +3995,32 @@
      "name_match": [
       24,
       283
+     ],
+     "missed": [
+      "beets/dbcore/db.py:Model.add",
+      "beets/library/library.py:Library.add_album",
+      "beets/library/models.py:Album.items",
+      "beets/library/models.py:Album.store",
+      "beets/library/models.py:LibModel.add",
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_sequential",
+      "beetsplug/export.py:JsonFormat.export"
+     ],
+     "extra": [
+      "beets/importer/stages.py:_apply_choice",
+      "beets/importer/stages.py:manipulate_files",
+      "beets/importer/tasks.py:ImportTask.add",
+      "beets/importer/tasks.py:ImportTask.record_replaced",
+      "beets/library/library.py:Library.get_album",
+      "beets/library/models.py:DefaultTemplateFunctions._tmpl_unique",
+      "beets/library/models.py:DefaultTemplateFunctions.tmpl_aunique",
+      "beets/ui/__init__.py:_setup",
+      "beetsplug/embedart.py:EmbedCoverArtPlugin.commands.embed_func",
+      "beetsplug/lastgenre/__init__.py:LastGenrePlugin.commands.lastgenre_func"
      ]
     },
     {
+     "target": "beetsplug/web/__init__.py:391 album_art",
      "broke": 0,
      "axiom": [
       0,
@@ -2446,9 +4033,12 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beetsplug/tidal/__init__.py:531 TidalPlugin._parse_release_date",
      "broke": 7,
      "axiom": [
       6,
@@ -2461,9 +4051,14 @@
      "name_match": [
       7,
       150
-     ]
+     ],
+     "missed": [
+      "beetsplug/tidal/__init__.py:TidalPlugin._sync_popularity"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/_utils/musicbrainz.py:659 MusicBrainzAPI.format_search_term",
      "broke": 3,
      "axiom": [
       0,
@@ -2476,9 +4071,16 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beetsplug/_utils/musicbrainz.py:MusicBrainzAPI.search",
+      "beetsplug/listenbrainz.py:ListenBrainzPlugin.get_mb_recording_id",
+      "beetsplug/musicbrainz.py:MusicBrainzPlugin.get_search_response"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/musicbrainz.py:506 MusicBrainzPlugin._parse_genres",
      "broke": 4,
      "axiom": [
       4,
@@ -2491,9 +4093,14 @@
      "name_match": [
       4,
       47
+     ],
+     "missed": [],
+     "extra": [
+      "beets/metadata_plugins.py:SearchApiMetadataSourcePlugin.candidates"
      ]
     },
     {
+     "target": "beets/importer/tasks.py:595 ImportTask.align_album_level_fields",
      "broke": 8,
      "axiom": [
       6,
@@ -2506,9 +4113,15 @@
      "name_match": [
       8,
       287
-     ]
+     ],
+     "missed": [
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_sequential"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/util/__init__.py:96 HumanReadableError._gerund",
      "broke": 11,
      "axiom": [
       10,
@@ -2521,9 +4134,20 @@
      "name_match": [
       3,
       10
+     ],
+     "missed": [
+      "beets/ui/__init__.py:_raw_main"
+     ],
+     "extra": [
+      "beets/library/models.py:Album.move",
+      "beets/library/models.py:Album.move_art",
+      "beets/library/models.py:Album.set_art",
+      "beets/library/models.py:Item.move_file",
+      "beets/util/__init__.py:remove"
      ]
     },
     {
+     "target": "beetsplug/convert.py:242 ConvertPlugin.fmt",
      "broke": 19,
      "axiom": [
       9,
@@ -2536,9 +4160,26 @@
      "name_match": [
       0,
       0
+     ],
+     "missed": [
+      "beets/importer/session.py:ImportSession.run",
+      "beets/importer/stages.py:plugin_stage",
+      "beets/plugins.py:BeetsPlugin._set_log_level_and_params.wrapper",
+      "beets/ui/__init__.py:_raw_main",
+      "beets/util/__init__.py:par_map",
+      "beets/util/__init__.py:par_map._worker",
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_parallel",
+      "beets/util/pipeline.py:Pipeline.run_sequential",
+      "beets/util/pipeline.py:PipelineThread._run_in_context"
+     ],
+     "extra": [
+      "beetsplug/convert.py:ConvertPlugin.auto_convert_keep",
+      "beetsplug/convert.py:ConvertPlugin.copy_album_art"
      ]
     },
     {
+     "target": "beetsplug/lyrics.py:425 LRCLib.fetch_candidates",
      "broke": 2,
      "axiom": [
       2,
@@ -2551,9 +4192,12 @@
      "name_match": [
       2,
       19
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beetsplug/tidal/__init__.py:121 TidalPlugin.albums_for_ids",
      "broke": 0,
      "axiom": [
       0,
@@ -2566,9 +4210,12 @@
      "name_match": [
       0,
       54
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beets/dbcore/types.py:452 DurationType.format",
      "broke": 27,
      "axiom": [
       13,
@@ -2581,9 +4228,33 @@
      "name_match": [
       22,
       316
+     ],
+     "missed": [
+      "beets/dbcore/db.py:Model.evaluate_template",
+      "beets/library/models.py:LibModel.__format__",
+      "beets/ui/__init__.py:_raw_main",
+      "beets/ui/commands/import_/session.py:TerminalImportSession.choose_item",
+      "beets/ui/commands/import_/session.py:TerminalImportSession.choose_match",
+      "beets/util/functemplate.py:Expression.evaluate",
+      "beets/util/functemplate.py:Symbol.evaluate",
+      "beets/util/functemplate.py:Template.interpret",
+      "beets/util/functemplate.py:Template.substitute",
+      "beets/util/functemplate.py:Template.translate.wrapper_func",
+      "beetsplug/info.py:InfoPlugin.run",
+      "beetsplug/info.py:library_data_emitter.emitter",
+      "beetsplug/mbsubmit.py:MBSubmitPlugin._mbsubmit",
+      "beetsplug/mbsubmit.py:MBSubmitPlugin.print_tracks"
+     ],
+     "extra": [
+      "beets/dbcore/db.py:FormattedMapping.__getitem__",
+      "beets/library/models.py:DefaultTemplateFunctions._tmpl_unique",
+      "beets/library/models.py:DefaultTemplateFunctions._tmpl_unique.normalized_field",
+      "beets/library/models.py:DefaultTemplateFunctions.tmpl_aunique",
+      "beets/library/models.py:DefaultTemplateFunctions.tmpl_sunique"
      ]
     },
     {
+     "target": "beets/dbcore/db.py:1391 Database.create_backup",
      "broke": 3,
      "axiom": [
       2,
@@ -2596,9 +4267,14 @@
      "name_match": [
       3,
       8
-     ]
+     ],
+     "missed": [
+      "beets/dbcore/db.py:Database._migrate"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/autotag/distance.py:191 Distance.items",
      "broke": 13,
      "axiom": [
       11,
@@ -2611,9 +4287,18 @@
      "name_match": [
       13,
       297
+     ],
+     "missed": [
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_sequential"
+     ],
+     "extra": [
+      "beets/importer/stages.py:user_query",
+      "beets/util/pipeline.py:stage.coro"
      ]
     },
     {
+     "target": "beetsplug/ftintitle.py:189 FtInTitlePlugin._bracket_position_pattern",
      "broke": 5,
      "axiom": [
       4,
@@ -2626,9 +4311,14 @@
      "name_match": [
       5,
       113
-     ]
+     ],
+     "missed": [
+      "beets/ui/__init__.py:_raw_main"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/edit.py:441 EditPlugin.importer_edit",
      "broke": 3,
      "axiom": [
       1,
@@ -2641,9 +4331,15 @@
      "name_match": [
       1,
       1
-     ]
+     ],
+     "missed": [
+      "beets/ui/commands/import_/session.py:TerminalImportSession.choose_item",
+      "beets/ui/commands/import_/session.py:TerminalImportSession.choose_match"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/ui/commands/config.py:62 config_edit",
      "broke": 1,
      "axiom": [
       1,
@@ -2656,9 +4352,12 @@
      "name_match": [
       1,
       32
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beetsplug/missing.py:158 MissingPlugin.commands",
      "broke": 3,
      "axiom": [
       0,
@@ -2671,9 +4370,16 @@
      "name_match": [
       3,
       152
-     ]
+     ],
+     "missed": [
+      "beets/plugins.py:commands",
+      "beets/ui/__init__.py:_raw_main",
+      "beets/ui/__init__.py:_setup"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/importer/tasks.py:826 ImportTask.choose_match",
      "broke": 5,
      "axiom": [
       3,
@@ -2686,9 +4392,15 @@
      "name_match": [
       5,
       281
-     ]
+     ],
+     "missed": [
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_sequential"
+     ],
+     "extra": []
     },
     {
+     "target": "beets/dbcore/query.py:158 FieldQuery.match",
      "broke": 21,
      "axiom": [
       15,
@@ -2701,9 +4413,40 @@
      "name_match": [
       20,
       339
+     ],
+     "missed": [
+      "beets/library/models.py:Item.destination",
+      "beets/ui/commands/move.py:isitemmoved",
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_parallel",
+      "beets/util/pipeline.py:Pipeline.run_sequential",
+      "beets/util/pipeline.py:PipelineThread._run_in_context"
+     ],
+     "extra": [
+      "beets/dbcore/db.py:Database._get",
+      "beets/dbcore/db.py:Model.add",
+      "beets/dbcore/db.py:Results.__bool__",
+      "beets/dbcore/db.py:Results.__iter__",
+      "beets/dbcore/db.py:Results.__len__",
+      "beets/dbcore/db.py:Results._make_model",
+      "beets/dbcore/db.py:Results.get",
+      "beets/importer/stages.py:_apply_choice",
+      "beets/importer/stages.py:_merge_duplicates",
+      "beets/importer/stages.py:_resolve_duplicates",
+      "beets/importer/stages.py:import_asis",
+      "beets/importer/stages.py:user_query",
+      "beets/importer/tasks.py:ImportTask._remove_upgrade_duplicates",
+      "beets/importer/tasks.py:ImportTask.add",
+      "beets/importer/tasks.py:ImportTask.duplicate_items",
+      "beets/importer/tasks.py:ImportTask.find_duplicates",
+      "beets/importer/tasks.py:ImportTask.record_replaced",
+      "beets/importer/tasks.py:ImportTask.reimport_metadata",
+      "beets/importer/tasks.py:ImportTask.remove_duplicates",
+      "beets/importer/tasks.py:_dup_items"
      ]
     },
     {
+     "target": "beetsplug/permissions.py:42 assert_permissions",
      "broke": 11,
      "axiom": [
       2,
@@ -2716,9 +4459,24 @@
      "name_match": [
       2,
       3
+     ],
+     "missed": [
+      "beets/importer/session.py:ImportSession.run",
+      "beets/importer/stages.py:manipulate_files",
+      "beets/importer/tasks.py:ImportTask._emit_imported",
+      "beets/importer/tasks.py:ImportTask.finalize",
+      "beets/plugins.py:BeetsPlugin._set_log_level_and_params.wrapper",
+      "beets/plugins.py:send",
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_sequential",
+      "beets/util/pipeline.py:stage.coro"
+     ],
+     "extra": [
+      "beetsplug/permissions.py:Permissions.fix_art"
      ]
     },
     {
+     "target": "beetsplug/bareasc.py:81 BareascPlugin.unidecode_list",
      "broke": 1,
      "axiom": [
       0,
@@ -2731,9 +4489,14 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beets/ui/__init__.py:_raw_main"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/types.py:16 TypesPlugin._types",
      "broke": 16,
      "axiom": [
       1,
@@ -2746,9 +4509,30 @@
      "name_match": [
       1,
       2
+     ],
+     "missed": [
+      "beets/dbcore/db.py:Model.__init__",
+      "beets/dbcore/db.py:Model._setitem",
+      "beets/dbcore/db.py:Model._type",
+      "beets/dbcore/db.py:Model.update",
+      "beets/dbcore/queryparse.py:construct_query_part",
+      "beets/dbcore/queryparse.py:parse_sorted_query",
+      "beets/dbcore/queryparse.py:query_from_strings",
+      "beets/library/models.py:Item.__setitem__",
+      "beets/library/models.py:Item.destination",
+      "beets/library/models.py:Item.update",
+      "beets/library/models.py:LibModel._types",
+      "beets/library/queries.py:parse_query_parts",
+      "beets/library/queries.py:parse_query_string",
+      "beets/plugins.py:types",
+      "beets/util/__init__.py:cached_classproperty.__get__"
+     ],
+     "extra": [
+      "beetsplug/types.py:TypesPlugin.album_types"
      ]
     },
     {
+     "target": "beetsplug/mbcollection.py:99 MBCollection.releases",
      "broke": 3,
      "axiom": [
       2,
@@ -2761,9 +4545,14 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beets/ui/__init__.py:_raw_main"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/lyrics.py:245 LyricsRequestHandler.handle_request",
      "broke": 2,
      "axiom": [
       2,
@@ -2776,9 +4565,12 @@
      "name_match": [
       2,
       22
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beetsplug/limit.py:87 LimitPlugin.queries",
      "broke": 5,
      "axiom": [
       5,
@@ -2791,9 +4583,16 @@
      "name_match": [
       5,
       138
+     ],
+     "missed": [],
+     "extra": [
+      "beets/library/library.py:Library._fetch",
+      "beets/library/library.py:Library.items",
+      "beetsplug/limit.py:lslimit"
      ]
     },
     {
+     "target": "beetsplug/smartplaylist.py:297 SmartPlaylistPlugin.db_change",
      "broke": 5,
      "axiom": [
       0,
@@ -2806,9 +4605,18 @@
      "name_match": [
       0,
       0
-     ]
+     ],
+     "missed": [
+      "beets/dbcore/db.py:Model.add",
+      "beets/library/models.py:LibModel.add",
+      "beets/library/models.py:LibModel.store",
+      "beets/plugins.py:BeetsPlugin._set_log_level_and_params.wrapper",
+      "beets/plugins.py:send"
+     ],
+     "extra": []
     },
     {
+     "target": "beetsplug/_utils/musicbrainz.py:696 MusicBrainzAPI.get_release",
      "broke": 1,
      "axiom": [
       1,
@@ -2821,9 +4629,12 @@
      "name_match": [
       1,
       17
-     ]
+     ],
+     "missed": [],
+     "extra": []
     },
     {
+     "target": "beets/importer/stages.py:65 query_tasks",
      "broke": 3,
      "axiom": [
       1,
@@ -2836,7 +4647,12 @@
      "name_match": [
       3,
       272
-     ]
+     ],
+     "missed": [
+      "beets/util/pipeline.py:Pipeline.pull",
+      "beets/util/pipeline.py:Pipeline.run_sequential"
+     ],
+     "extra": []
     }
    ]
   }
@@ -2847,26 +4663,26 @@
   "broken_callers": 1421,
   "axiom": {
    "recall": [
-    0.471,
-    0.392,
-    0.551
+    0.512,
+    0.428,
+    0.589
    ],
    "precision": [
-    0.634,
-    0.576,
-    0.701
+    0.618,
+    0.564,
+    0.681
    ]
   },
   "axiom_top10": {
    "recall": [
-    0.267,
-    0.222,
-    0.319
+    0.28,
+    0.237,
+    0.334
    ],
    "precision": [
-    0.81,
-    0.764,
-    0.855
+    0.809,
+    0.762,
+    0.854
    ]
   },
   "name_match": {
@@ -2883,20 +4699,20 @@
   }
  },
  "before": {
-  "axiom_commit": "d658bd3",
+  "axiom_commit": "80c1703",
   "repos": {
    "rich": {
     "broken_callers": 657,
     "axiom": {
      "recall": [
-      0.387,
-      0.255,
-      0.514
+      0.531,
+      0.389,
+      0.657
      ],
      "precision": [
-      0.624,
-      0.541,
-      0.736
+      0.594,
+      0.527,
+      0.667
      ]
     }
    },
@@ -2904,14 +4720,14 @@
     "broken_callers": 318,
     "axiom": {
      "recall": [
-      0.327,
-      0.22,
-      0.446
+      0.358,
+      0.251,
+      0.483
      ],
      "precision": [
-      0.819,
-      0.727,
-      0.903
+      0.803,
+      0.721,
+      0.883
      ]
     }
    },
@@ -2919,28 +4735,28 @@
     "broken_callers": 446,
     "axiom": {
      "recall": [
-      0.365,
-      0.25,
-      0.488
+      0.464,
+      0.345,
+      0.583
      ],
      "precision": [
-      0.542,
-      0.419,
-      0.707
+      0.635,
+      0.519,
+      0.819
      ]
     }
    }
   },
   "pooled": {
    "recall": [
-    0.367,
-    0.293,
-    0.443
+    0.471,
+    0.392,
+    0.551
    ],
    "precision": [
-    0.624,
-    0.55,
-    0.708
+    0.634,
+    0.576,
+    0.701
    ]
   }
  }

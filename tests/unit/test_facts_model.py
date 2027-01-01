@@ -18,6 +18,8 @@ def test_kinds_are_the_specified_set() -> None:
     assert {
         "defines", "calls", "refs", "imports", "decorates", "registers",
         "flows", "spec", "guards", "executes", "clone_of", "changed_in",
+        "reads", "writes", "inherits", "uses_type", "raises", "catches",
+        "emits", "listens", "serves", "requests", "produces", "consumes",
     } == KINDS  # fmt: skip
 
 

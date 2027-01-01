@@ -1,10 +1,15 @@
 # In-memory fact store indexed by kind, subject, object and file.
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from axiom.facts.model import Fact
+
+# A short bucket is a list (removal scans at most this many); a longer one becomes an
+# insertion-ordered dict. Dicts for every key would double the store's memory.
+_SHORT = 32
+Index = dict[str, "list[Fact] | dict[Fact, None]"]
 
 
 class FactStore:
@@ -13,52 +18,66 @@ class FactStore:
     def __init__(self) -> None:
         self.version = 0
         self.skipped = 0
-        self._facts: dict[Fact, None] = {}  # insertion-ordered set
-        self._kind: dict[str, list[Fact]] = {}
-        self._subject: dict[str, list[Fact]] = {}
-        self._object: dict[str, list[Fact]] = {}
-        self._file: dict[str, list[Fact]] = {}
+        self._count = 0
+        # the file index holds every fact once and is what deduplicates them
+        self._file: dict[str, dict[Fact, None]] = {}
+        self._kind: Index = {}
+        self._subject: Index = {}
+        self._object: Index = {}
 
     def __len__(self) -> int:
-        return len(self._facts)
+        return self._count
 
-    def _indexes(self) -> tuple[tuple[dict[str, list[Fact]], str], ...]:
-        return (
-            (self._kind, "kind"),
-            (self._subject, "subject"),
-            (self._object, "object"),
-            (self._file, "file"),
-        )
+    def _indexes(self) -> tuple[tuple[Index, str], ...]:
+        return ((self._kind, "kind"), (self._subject, "subject"), (self._object, "object"))
 
     def add(self, facts: Iterable[Fact]) -> None:
         """Add facts; ones already present are ignored."""
-        known, kinds, subjects = self._facts, self._kind, self._subject
-        objects, files = self._object, self._file
+        files, indexes = self._file, self._indexes()
         for f in facts:
-            if f in known:
+            own = files.get(f.file)
+            if own is None:
+                own = files[f.file] = {}
+            elif f in own:
                 continue
-            known[f] = None
-            kinds.setdefault(f.kind, []).append(f)
-            subjects.setdefault(f.subject, []).append(f)
-            objects.setdefault(f.object, []).append(f)
-            files.setdefault(f.file, []).append(f)
+            own[f] = None
+            self._count += 1
+            for index, attr in indexes:
+                key = getattr(f, attr)
+                bucket = index.get(key)
+                if bucket is None:
+                    index[key] = [f]
+                elif isinstance(bucket, dict):
+                    bucket[f] = None
+                else:
+                    bucket.append(f)
+                    if len(bucket) > _SHORT:
+                        index[key] = dict.fromkeys(bucket)
         self.version += 1
 
     def replace_file(self, file: str, facts: Iterable[Fact]) -> None:
         """Swap the facts of `file` for `facts`, dropping other files' edges into its functions."""
-        own = self._file.get(file, [])
+        own = self._file.get(file, {})
         defined = {f.object for f in own if f.kind == "defines"}
         defined.update(f.subject for f in own if f.kind not in ("defines", "decorates", "imports"))
-        dead = set(own)
+        dead = dict.fromkeys(own)
         for name in defined:
-            dead.update(self._object.get(name, ()))
+            dead.update(dict.fromkeys(self._object.get(name, ())))
+        indexes = self._indexes()
         for f in dead:
-            del self._facts[f]
-        for index, attr in self._indexes():
-            for key in {getattr(f, attr) for f in dead}:
-                if kept := [f for f in index[key] if f not in dead]:
-                    index[key] = kept
+            self._count -= 1
+            stated = self._file[f.file]
+            del stated[f]
+            if not stated:
+                del self._file[f.file]
+            for index, attr in indexes:
+                key = getattr(f, attr)
+                bucket = index[key]
+                if isinstance(bucket, dict):
+                    del bucket[f]
                 else:
+                    bucket.remove(f)
+                if not bucket:
                     del index[key]
         self.add(facts)
 
@@ -83,14 +102,22 @@ class FactStore:
         return {
             "version": self.version,
             "skipped": self.skipped,
-            "facts": [f.to_dict() for f in self._facts],
+            "facts": [f.to_dict() for own in self._file.values() for f in own],
         }
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> FactStore:
-        """Rebuild a store written by `to_dict`."""
+    def from_dict(cls, d: dict[str, Any], versions: Mapping[str, str]) -> FactStore:
+        """Rebuild a store written by `to_dict`.
+
+        `versions` maps each provider name to its current version. A fact stated by any
+        other version raises `ValueError`: the caller has to rebuild the store.
+        """
         store = cls()
-        store.add(Fact.from_dict(f) for f in d.get("facts", ()))
+        facts = [Fact.from_dict(f) for f in d.get("facts", ())]
+        for f in facts:
+            if versions.get(f.provider) != f.provider_version:
+                raise ValueError(f"stale {f.provider!r} facts: version {f.provider_version}")
+        store.add(facts)
         store.version = int(d.get("version", 0))
         store.skipped = int(d.get("skipped", 0))
         return store

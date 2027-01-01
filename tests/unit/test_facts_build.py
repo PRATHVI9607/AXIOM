@@ -6,17 +6,10 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import pytest
-
-import axiom.facts.build
 from axiom.facts.build import EDGE_KINDS, build_store, graph_edges
 from axiom.services.ast_service import ASTParser
-from axiom.services.embed_service import Embedder
 from axiom.services.gnn_service import DATA_FLOWS_TO, GraphEdge, IntentGraph, get_gnn
-from axiom.workers.analysis_worker import AnalysisWorker
-from tests.conftest import insert_project
 from tests.unit.test_bench_equivalence import _sources
-from tests.unit.test_worker import write
 
 
 def _multiset(edges: list[GraphEdge]) -> Counter[tuple[str, str, str, str, float]]:
@@ -67,18 +60,13 @@ def test_large_graph_stays_small() -> None:
     assert peak < 150 * 1024 * 1024, f"{peak / 2**20:.0f} MB"
 
 
-async def test_default_analysis_does_not_build_facts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def boom(*_: object) -> None:
-        raise AssertionError("step 1 has no consumer of the store")
-
-    monkeypatch.setattr(axiom.facts.build, "build_store", boom)
-    worker = AnalysisWorker()
-    worker.embedder = Embedder(worker.embedder.settings)
-    worker.embedder.provider = "local"
-    await insert_project("facts")
-    graph, _ = await worker.analyze_paths(
-        "facts", [write(tmp_path / "a.py", "def one():\n    return 1\n")]
+def test_default_path_never_imports_facts() -> None:
+    code = (
+        "import sys, axiom.cli, axiom.main;"
+        "print(sorted(m for m in sys.modules if m.startswith('axiom.facts')))"
     )
-    assert len(graph.nodes) == 1
+    root = Path(__file__).parents[2]
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=True
+    ).stdout
+    assert out.splitlines()[-1] == "[]"

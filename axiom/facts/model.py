@@ -18,6 +18,18 @@ KINDS: frozenset[str] = frozenset(
         "executes",
         "clone_of",
         "changed_in",
+        "reads",
+        "writes",
+        "inherits",
+        "uses_type",
+        "raises",
+        "catches",
+        "emits",
+        "listens",
+        "serves",
+        "requests",
+        "produces",
+        "consumes",
     }
 )
 TIERS = ("bare", "boosted")

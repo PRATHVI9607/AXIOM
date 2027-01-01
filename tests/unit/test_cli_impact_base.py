@@ -208,6 +208,8 @@ def test_retargeted_symlink_runs_all(tmp_path, capsys):
         ("", "docs/test_use.txt", True),  # pytest runs test*.txt without being asked
         ('[tool.pytest.ini_options]\naddopts = "--doctest-glob=*.rst"\n', "README.md", False),
         ("", "docs/use.rst", False),
+        # a pattern with a directory: pytest matches it against the end of the absolute path
+        ("[pytest]\naddopts = --doctest-glob=docs/*.rst\n", "docs/api.rst", True),
     ],
 )
 def test_documentation_pytest_runs_is_not_documentation(tmp_path, capsys, config, path, runs_all):

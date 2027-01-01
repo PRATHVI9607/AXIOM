@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -15,14 +17,31 @@ pytestmark = pytest.mark.slow
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_wheel_ships_runtime_data(tmp_path: Path) -> None:
+def _written_by_a_build() -> dict[Path, int]:
+    """What a build in the checkout would write, with modification times."""
+    found = [p for d in (ROOT / "build", *ROOT.glob("*.egg-info")) for p in (d, *d.rglob("*"))]
+    return {p: p.stat().st_mtime_ns for p in found if p.exists()}
+
+
+def _build(work: Path) -> Path:
+    """Build the wheel from a copy of the source: setuptools writes build/ and egg-info there."""
+    skip = shutil.ignore_patterns(".*", "node_modules", "build", "*.egg-info", "__pycache__")
+    shutil.copytree(ROOT, work / "src", ignore=skip, symlinks=True)
     subprocess.run(
-        [sys.executable, "-m", "build", "--wheel", "-o", str(tmp_path), str(ROOT)],
+        [sys.executable, "-m", "build", "--wheel", "-o", str(work), str(work / "src")],
         check=True,
         capture_output=True,
         timeout=600,
     )
-    wheel = next(tmp_path.glob("loki_axiom-*.whl"))
+    return next(work.glob("loki_axiom-*.whl"))
+
+
+def test_wheel_ships_runtime_data(tmp_path: Path) -> None:
+    before = _written_by_a_build()
+    with ThreadPoolExecutor() as pool:  # parallel test runs share the checkout
+        wheel, other = pool.map(_build, (tmp_path / "a", tmp_path / "b"))
+    assert other.is_file()
+    assert _written_by_a_build() == before, "the build wrote into the checkout"
     names = set(zipfile.ZipFile(wheel).namelist())
     required = {
         "axiom/migrations/env.py",

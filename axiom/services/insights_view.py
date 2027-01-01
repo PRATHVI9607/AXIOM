@@ -224,7 +224,7 @@ def _is_documentation(path: PurePosixPath, doctests: set[str]) -> bool:
         fnmatch(path.name, g) for g in ("requirements*", "constraints*")
     ):
         return False
-    if any(fnmatch(str(path), f"*/{g}") if "/" in g else fnmatch(path.name, g) for g in doctests):
+    if any(fnmatch(f"/{path}", f"*/{g}") if "/" in g else fnmatch(path.name, g) for g in doctests):
         return False
     if [d for d in path.parts[:-1] if d != ".."][:1] == ["docs"]:  # ".." = above the root
         return True

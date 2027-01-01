@@ -160,6 +160,17 @@ def test_boosted_tier_replaces_a_name_guess(
         get_settings.cache_clear()
 
 
+@pytest.mark.skipif(not (shutil.which("node") and typescript_dir()), reason="needs typescript")
+def test_compiler_never_names_a_getter_or_a_reassignable_binding(tmp_path: Path) -> None:
+    (tmp_path / "a.ts").write_text(
+        "export class C { get text(): () => void { return () => {} } }\n"
+        "let set: () => void = () => {}\nexport function later(f: () => void) { set = f }\n"
+        "export function run() { new C().text(); set() }\n"
+    )
+    found = ts_provider.resolve_calls([str(tmp_path / "a.ts")], typescript_dir())
+    assert [c for c in found[str(tmp_path / "a.ts")] if c[1] in ("text", "set")] == []
+
+
 def test_provider_is_off_by_default_and_when_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

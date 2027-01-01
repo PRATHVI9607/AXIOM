@@ -39,6 +39,12 @@ const project = new Set(input.files);
 function implementation(decl, seen = new Set()) {
   if (!decl || seen.has(decl)) return undefined;
   seen.add(decl);
+  // `o.f()` on a getter runs what the getter returns, not the getter
+  if (ts.isGetAccessorDeclaration(decl) || ts.isSetAccessorDeclaration(decl)) return undefined;
+  // a `let` or `var` may hold another function by the time it is called
+  if (ts.isVariableDeclaration(decl) && !(ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const)) {
+    return undefined;
+  }
   if (ts.isFunctionLike(decl)) {
     if (decl.body) return decl;
     // an overload or interface signature: the implementation shares its symbol

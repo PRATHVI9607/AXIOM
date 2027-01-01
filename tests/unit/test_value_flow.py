@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from axiom.cli import load_project
+from axiom.facts.providers import BUILTIN
 from axiom.services.flow_models import CALLS, IDENTITY, PARTIAL, REGISTRARS
 from axiom.services.value_flow import CAP, live
 
@@ -335,3 +336,16 @@ def test_a_test_refers_to_the_fixtures_it_asks_for(tmp_path: Path) -> None:
 def test_reads_of_a_name_nothing_writes_are_dropped() -> None:
     facts = [["P", ["a"], "", [], ""], ["c", 0, ["vX\tlocal"], [["vX\ta"]], {}, [], "cX\t0"]]
     assert live("X", facts) == facts[:1]
+
+
+def test_flow_edges_are_facts_of_their_own_provider(tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text(DEFS + "def apply(h):\n    h()\n\n\ndef go():\n    apply(f)\n")
+    functions, graph = load_project(tmp_path)
+    got = {
+        (x.provider, x.confidence)
+        for p in BUILTIN
+        for x in p.facts(functions, graph)
+        if x.kind == "calls"
+    }
+    assert ("value_flow", "flow") in got
+    assert ("resolver", "flow") not in got

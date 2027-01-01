@@ -6,6 +6,7 @@ import os
 import random
 import shutil
 import sqlite3
+import sys
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
@@ -350,6 +351,11 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
     Modules are shuffled, then the tests in each, so module-scoped fixtures run once.
     """
+    coverage = sys.modules.get("coverage")
+    if coverage is not None and coverage.Coverage.current() is not None:
+        for it in items:
+            if it.get_closest_marker("timed"):
+                it.add_marker(pytest.mark.skip(reason="timed: run without --cov"))
     if seed := os.environ.get("AXIOM_TEST_SEED"):
         rng = random.Random(seed)
         order = {m: rng.random() for m in sorted({it.nodeid.split("::")[0] for it in items})}

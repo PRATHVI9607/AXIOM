@@ -3,6 +3,8 @@
 import random
 import time
 
+import pytest
+
 from axiom.services.ast_service import ParsedFunction, function_id
 from axiom.services.gnn_service import get_gnn
 from axiom.services.predict_service import FailurePredictor
@@ -33,6 +35,7 @@ def synth(n: int = 10_000, calls: int = 30_000) -> list[ParsedFunction]:
     return fns
 
 
+@pytest.mark.timed
 def test_build_graph_and_blast_radius_10k():
     fns = synth()
     t0 = time.process_time()

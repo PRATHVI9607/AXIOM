@@ -40,6 +40,7 @@ def test_prefilter_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     assert on == [_run(c, lang) for c, lang in cases]
 
 
+@pytest.mark.timed
 def test_no_trigger_returns_without_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
     def boom(*_: object, **__: object) -> None:
         raise AssertionError("parsed")
@@ -116,6 +117,7 @@ def test_maybe_null_is_a_safe_prefilter(code: str, maybe: bool) -> None:
     assert patch_service._maybe_null(code) is maybe
 
 
+@pytest.mark.timed
 def test_maybe_null_comment_runs_are_linear() -> None:
     """Regression: a `#` banner after `search` must not backtrack exponentially."""
     t = time.process_time()

@@ -174,6 +174,7 @@ def test_reference_in_a_file_without_functions_keeps_code_alive(tmp_path) -> Non
     assert all(d["confidence"] == "low" for d in dead if d["name"] == "about")
 
 
+@pytest.mark.timed
 def test_secret_matcher_is_linear_on_identifier_runs() -> None:
     t = time.process_time()
     SECRET_MATCHER.search(" " * 4000 + "secret_" * 6000)
@@ -187,6 +188,7 @@ def test_secret_matcher_is_linear_on_identifier_runs() -> None:
         ("def f(:\n" + "open(" * 30000 + "\n", "python"),
     ],
 )
+@pytest.mark.timed
 def test_line_rules_are_linear_on_long_lines(code: str, lang: str) -> None:
     t = time.process_time()
     GEN.generate(code, language=lang)
@@ -258,6 +260,7 @@ def test_sql_shape_does_not_cross_string_literals(tmp_path, capsys) -> None:
         assert "sql_concat" not in signals
 
 
+@pytest.mark.timed
 def test_sql_shape_regex_is_fast_on_repeated_keywords(tmp_path, capsys) -> None:
     write_files(tmp_path, {"a.js": "const s = `select " + "from " * 50000 + "`;\n"})
     t = time.process_time()

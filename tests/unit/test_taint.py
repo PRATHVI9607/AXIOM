@@ -1,6 +1,5 @@
 """Intra-function taint scoring and base-class call resolution."""
 
-import sys
 import time
 
 import pytest
@@ -145,9 +144,7 @@ def test_super_call_and_cycle_and_diamond():
     assert edges(build({"d.py": dia})[0]) == {("run", "h")}
 
 
-@pytest.mark.skipif(
-    sys.gettrace() is not None, reason="would time the coverage tracer; run without --cov"
-)
+@pytest.mark.timed
 def test_build_graph_10k_fast():
     fns = [
         fn(f"f{i}", f"def f{i}(a):\n    return g{i % 50}(a)", calls=[f"g{i % 50}"])
@@ -445,6 +442,7 @@ def test_route_decorator_taints_params() -> None:
     assert got == {"file_inclusion": "tainted"}
 
 
+@pytest.mark.timed
 def test_assign_regex_not_quadratic() -> None:
     import time
 

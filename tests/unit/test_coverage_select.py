@@ -323,6 +323,7 @@ def _poisoned(recorded: Path, tmp_path: Path, sql: str, *values: object) -> byte
 
 
 @pytest.mark.parametrize("fill", [b"\xff", b"\x00"], ids=["every-line", "all-zero"])
+@pytest.mark.timed
 def test_a_huge_blob_costs_neither_memory_nor_time(recorded, tmp_path, monkeypatch, fill):
     """512 KiB of set bits is 4 million lines: it must be refused before being expanded."""
     monkeypatch.setattr(cov, "MAX_LINE_HITS", 100_000)

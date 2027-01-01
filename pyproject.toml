@@ -139,6 +139,7 @@ asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
 markers = [
+    "timed: has a CPU-time limit; skipped under coverage, whose tracer would be what it times",
     "slow: slow tests (wheel build, subprocess servers)",
     "e2e: end-to-end tests against a real uvicorn subprocess",
 ]

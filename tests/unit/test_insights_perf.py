@@ -57,9 +57,7 @@ def timed(label: str, fn, limit: float):  # type: ignore[no-untyped-def]
     return out
 
 
-@pytest.mark.skipif(
-    sys.gettrace() is not None, reason="would time the coverage tracer; run without --cov"
-)
+@pytest.mark.timed
 def test_insights_perf_10k_functions_30k_edges():
     fns = synth()
     g = get_gnn().build_graph(fns)

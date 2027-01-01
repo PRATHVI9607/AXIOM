@@ -377,6 +377,8 @@ class _Walker:
         self.flow, self.module = flow, module
         self.s = flow.solver
         self.used: dict[tuple[int, int], int] = {}
+        # loop variable over an object's keys or entries -> that object
+        self.keys: dict[str, int] = {}
 
     @staticmethod
     def text(node: Node | None) -> str:
@@ -483,6 +485,9 @@ class _Walker:
                     each = s.node()
                     s.load(self.expr(right, scope), "[]", each)
                     self.assign(left, each, scope)
+                if source := self.keyed(node, right, scope):
+                    for name in _IDENTIFIER.findall(self.text(left)):
+                        self.keys[name] = source
                 if body := node.child_by_field_name("body"):
                     self.statement(body, scope)
         elif kind.endswith("_statement") or kind.endswith("_clause") or kind == "switch_body":
@@ -495,6 +500,15 @@ class _Walker:
                 self.statements(body.named_children, scope)
         elif kind not in ("comment", "type_alias_declaration", "ambient_declaration"):
             self.expr(node, scope)
+
+    def keyed(self, loop: Node, right: Node, scope: Scope) -> int | None:
+        """The object whose keys `loop` visits: `for in o`, `for of Object.entries(o)`."""
+        if any(c.type == "in" for c in loop.children):
+            return self.expr(right, scope)
+        func, args = right.child_by_field_name("function"), right.child_by_field_name("arguments")
+        if args is None or self.text(func) not in ("Object.keys", "Object.entries"):
+            return None
+        return self.expr(args.named_children[0], scope) if args.named_children else None
 
     def declarator(self, node: Node, scope: Scope) -> None:
         name, value = node.child_by_field_name("name"), node.child_by_field_name("value")
@@ -591,7 +605,11 @@ class _Walker:
                 pattern.child_by_field_name("index"),
             )
             if obj is not None and index is not None:
-                s.store(self.expr(obj, scope), self.key(index), source)
+                target = self.expr(obj, scope)
+                if (copied := self.keys.get(self.text(index))) is not None:
+                    s.spread(target, copied)  # `dst[key] = src[key]` copies every member
+                else:
+                    s.store(target, self.key(index), source)
                 self.expr(index, scope)
         elif pattern.named_children:  # parenthesised, `x!`, `x as T`
             self.assign(pattern.named_children[0], source, scope)
@@ -986,6 +1004,10 @@ class _Walker:
             if child.type == "pair":
                 key, value = child.child_by_field_name("key"), child.child_by_field_name("value")
                 if key is None or value is None:
+                    continue
+                computed = key.type == "computed_property_name" and key.named_children
+                if computed and (copied := self.keys.get(self.text(key.named_children[0]))):
+                    s.spread(out, copied)  # `{...acc, [key]: value}` in a loop over `source`
                     continue
                 name = self.text(key).strip("\"'")
                 source = self.expr(value, scope)

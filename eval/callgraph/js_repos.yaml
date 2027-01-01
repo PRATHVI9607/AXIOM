@@ -7,6 +7,7 @@ repos:
   ky: {url: "https://github.com/sindresorhus/ky", commit: 1feef4d0774c3704a5bf1e36f3c9f4e10367b72a}
   zod: {url: "https://github.com/colinhacks/zod", commit: 43ef1883df72bf73116cd49c5f9e5be057a6ced1}
   # Fresh held-out set, chosen before the option-bag work and never inspected for rules.
+  # Traced with npx vitest run (hono, on vite 7 / vitest 3) and node --test test/*.test.js (pino).
   # ky and zod above were inspected for miss causes, so they no longer count as held out.
   hono: {url: "https://github.com/honojs/hono", commit: 62afa2ad9d617db720ba97a1bec20aa75116f615}
   pino: {url: "https://github.com/pinojs/pino", commit: 180d2494d079d110586f097132a76dbc86764874}

@@ -109,6 +109,15 @@ def test_a_property_stored_after_it_is_read(tmp_path: Path) -> None:
     assert found == {("a.js:run", "a.js:later")}
 
 
+def test_a_user_merge_function_copies_members(tmp_path: Path) -> None:
+    found = pairs(graph(tmp_path, {
+        "m.js": "function merge(a) {\n  let out = {}\n"
+                "  for (const [k, v] of Object.entries(a)) out = {...out, [k]: v}\n  return out\n}\n"
+                "function hit() {}\nfunction run() { merge({hit}).hit() }\n",
+    }))  # fmt: skip
+    assert ("m.js:run", "m.js:hit") in found
+
+
 def test_module_level_change_invalidates_the_resolve_cache(tmp_path: Path) -> None:
     files = {
         "a.js": "function one() {}\nfunction two() {}\nexports.pick = one\n",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -29,6 +30,7 @@ from axiom.services import graph_store
 logger = logging.getLogger("axiom")
 
 WS_AUTH_TIMEOUT = 5.0
+GC_THRESHOLDS = (50_000, 10, 20)
 WS_UNAUTHORIZED, WS_FORBIDDEN, WS_NOT_FOUND = 4401, 4403, 4404
 WS_ROOT_DISALLOWED = 4430  # signed in and owner, but the project root is no longer allowed
 
@@ -69,7 +71,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         from axiom.workers.analysis_worker import get_worker
 
         worker = get_worker()
+        # A build makes a million objects beside a graph that stays: at the default
+        # (700, 10, 10) each editor save walked that whole graph once or twice. Collection stays
+        # on, in larger steps.
+        thresholds = gc.get_threshold()
+        gc.set_threshold(*GC_THRESHOLDS)
         yield
+        gc.set_threshold(*thresholds)
         logger.info("AXIOM shutting down.")
         await worker.aclose()
         await database.engine.dispose()

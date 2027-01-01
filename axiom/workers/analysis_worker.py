@@ -24,7 +24,7 @@ import threading
 import time
 import uuid
 from collections import Counter, OrderedDict
-from collections.abc import Iterator
+from collections.abc import Coroutine, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -48,6 +48,7 @@ from axiom.services.ast_service import (
 from axiom.services.ebpf_service import get_tracer, runtime_edges
 from axiom.services.embed_service import FALLBACK_TAG, get_embedder
 from axiom.services.gnn_service import (
+    BuildMemo,
     GNNEngine,
     IntentGraph,
     get_gnn,
@@ -63,6 +64,9 @@ EMBED_CONCURRENCY = 8
 PARSE_THREADS = 8
 VEC_CACHE_MAX = 20_000
 MAX_PROJECTS = 32
+PERSIST_DELAY = 10.0  # seconds without a save before the snapshot is written
+PERSIST_MAX_DELAY = 60.0  # ... and the most a stream of saves can postpone it
+BLAST_NAMES = 3
 
 
 @dataclass
@@ -77,6 +81,13 @@ class ProjectState:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     dropped: bool = False
     runtime_sig: str = ""  # hash of the last fused runtime summary (in-memory only)
+    # in-memory only, for incremental builds
+    memo: BuildMemo = field(default_factory=BuildMemo)
+    saving: asyncio.Lock = field(default_factory=asyncio.Lock)  # a snapshot write is in flight
+    # path -> (its functions, their callers, their JSON): unchanged files are not re-serialized
+    fragments: dict[str, tuple[list[ParsedFunction], list[list[str]], str]] = field(
+        default_factory=dict
+    )
 
     def functions(self) -> list[ParsedFunction]:
         """All functions across files."""
@@ -90,6 +101,25 @@ class ProjectState:
             "files": {p: [f.to_dict() for f in fns] for p, fns in self.files.items()},
             "graph": self.graph.to_dict() if self.graph else None,
         }
+
+    def encode(self) -> bytes:
+        """`graph_store.encode(self.to_dict())`, serializing only the files that changed."""
+        parts = []
+        cached: dict[str, tuple[list[ParsedFunction], list[list[str]], str]] = {}
+        for path, fns in self.files.items():
+            callers = [f.called_by for f in fns]
+            hit = self.fragments.get(path)
+            if hit is None or hit[0] is not fns or hit[1] != callers:
+                hit = (fns, callers, graph_store.dumps([f.to_dict() for f in fns]))
+            cached[path] = hit
+            parts.append(f"{graph_store.dumps(path)}:{hit[2]}")
+        self.fragments.clear()
+        self.fragments.update(cached)
+        graph = self.graph.to_dict() if self.graph else None
+        return graph_store.compress(
+            f'{{"version":{self.version},"hashes":{graph_store.dumps(self.hashes)},'
+            f'"files":{{{",".join(parts)}}},"graph":{graph_store.dumps(graph)}}}'
+        )
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> ProjectState:
@@ -169,6 +199,10 @@ class AnalysisWorker:
         self._deleted: set[str] = set()
         self._writers: Counter[str] = Counter()  # jobs that may still write a project's vectors
         self._write_guard = threading.Lock()
+        # saves not yet written: project -> (paths, root, time of the first one)
+        self._unsaved: dict[str, tuple[set[str], str | None, float]] = {}
+        self._timers: dict[str, asyncio.TimerHandle] = {}
+        self._tasks: set[asyncio.Task[None]] = set()  # post-save embedding and persisting
 
     # ── state access ────────────────────────────────────
     def get_graph(self, project_id: str) -> IntentGraph | None:
@@ -181,7 +215,8 @@ class AnalysisWorker:
         for pid in list(self._states):
             if len(self._states) <= MAX_PROJECTS:
                 break
-            if pid != keep and not self._states[pid].lock.locked():
+            busy = self._states[pid].lock.locked() or pid in self._unsaved
+            if pid != keep and not busy:
                 del self._states[pid]
                 if task := self._backfills.pop(pid, None):
                     task.cancel()
@@ -240,6 +275,8 @@ class AnalysisWorker:
 
         Costs one ``SELECT version`` when nothing changed. Never loses another replica's work.
         """
+        if not force and st.saving.locked():  # our own write is landing: nothing newer
+            return
         stored = await graph_store.db_version(project_id)
         if not force and (stored is None or stored <= st.persisted):
             return
@@ -298,6 +335,9 @@ class AnalysisWorker:
         loop = asyncio.get_running_loop()
         if task := self._backfills.pop(project_id, None):
             task.cancel()
+        if timer := self._timers.pop(project_id, None):
+            timer.cancel()
+        self._unsaved.pop(project_id, None)
 
         def delete_vectors() -> None:
             with self._write_guard:  # a write already on a thread cannot land afterwards
@@ -458,22 +498,66 @@ class AnalysisWorker:
         except Exception:  # noqa: BLE001 - nothing awaits this task: report, never lose it
             logger.exception("Background indexing failed for %s", project_id)
 
-    async def _persist(self, project_id: str, st: ProjectState, graph: IntentGraph) -> None:
-        """Save the snapshot and its health point."""
+    async def _persist(self, project_id: str, st: ProjectState) -> None:
+        """Save the snapshot and its health point, unless that version is already stored."""
         loop = asyncio.get_running_loop()
-        payload = await loop.run_in_executor(None, lambda: graph_store.encode(st.to_dict()))
-        saved = await graph_store.save(
-            project_id,
-            payload,
-            st.version,
-            len(graph.nodes),
-            len(graph.edges),
-            self.gnn.codebase_health(graph),
-            bands=graph_store.risk_bands(n.risk_score for n in prod_nodes(graph)),
-            expected_version=st.persisted,
+        async with st.saving:
+            graph, version = st.graph, st.version
+            if graph is None or version <= st.persisted:
+                return
+            # builds replace these and never edit them, so they can be encoded off the lock
+            view = ProjectState(files=st.files, hashes=st.hashes, graph=graph, version=version)
+            view.fragments = st.fragments  # only ever used under `saving`
+            payload = await loop.run_in_executor(None, view.encode)
+            saved = await graph_store.save(
+                project_id,
+                payload,
+                version,
+                len(graph.nodes),
+                len(graph.edges),
+                self.gnn.codebase_health(graph),
+                bands=graph_store.risk_bands(n.risk_score for n in prod_nodes(graph)),
+                expected_version=st.persisted,
+            )
+            if saved:
+                st.persisted = version
+
+    def _spawn(self, work: Coroutine[Any, Any, None]) -> None:
+        """Run `work` after the response; `aclose` waits for it."""
+        task = asyncio.create_task(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _persist_later(self, project_id: str, paths: list[str], root: str | None) -> None:
+        """Write the snapshot once saves pause: encoding it costs far more than one save."""
+        loop = asyncio.get_running_loop()
+        seen, _, since = self._unsaved.get(project_id, (set(), root, loop.time()))
+        self._unsaved[project_id] = (seen | set(paths), root, since)
+        if timer := self._timers.pop(project_id, None):
+            timer.cancel()
+        delay = max(0.0, min(PERSIST_DELAY, since + PERSIST_MAX_DELAY - loop.time()))
+        self._timers[project_id] = loop.call_later(
+            delay, lambda: self._spawn(self.flush(project_id))
         )
-        if saved:
-            st.persisted = st.version
+
+    async def flush(self, project_id: str) -> None:
+        """Write the snapshot that saves have left in memory."""
+        if timer := self._timers.pop(project_id, None):
+            timer.cancel()
+        st = self._states.get(project_id)
+        pending = self._unsaved.pop(project_id, None)
+        if st is None or pending is None or st.dropped:
+            return
+        paths, root, _ = pending
+        try:
+            async with database.project_lock(project_id):
+                await self._persist(project_id, st)
+        except graph_store.VersionConflict:  # another replica won: redo our files on top of it
+            logger.warning("Concurrent save for %s, re-analyzing", project_id)
+            await self._refresh(project_id, st, force=True)
+            await self.analyze_paths(project_id, sorted(paths), root=root)
+        except Exception:  # noqa: BLE001 - nothing awaits this: report, never lose it
+            logger.exception("Could not write the analysis of %s", project_id)
 
     async def _health_update(
         self,
@@ -483,6 +567,7 @@ class AnalysisWorker:
         job_id: str,
         failed: list[str],
         start: float,
+        source: str,
     ) -> None:
         graph = st.graph
         assert graph is not None
@@ -497,16 +582,19 @@ class AnalysisWorker:
                 "edges": len(graph.edges),
                 "elapsed_ms": int((time.perf_counter() - start) * 1000),
                 "version": st.version,
+                "source": source,
             },
         )
 
     async def aclose(self) -> None:
-        """Stop background indexing (server shutdown)."""
+        """Write pending saves and stop background indexing (server shutdown)."""
+        for project_id in list(self._unsaved):
+            await self.flush(project_id)
         tasks = list(self._backfills.values())
         self._backfills.clear()
         for task in tasks:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(*tasks, *self._tasks, return_exceptions=True)
 
     async def analyze_paths(
         self,
@@ -517,12 +605,15 @@ class AnalysisWorker:
         full: bool = False,
         job_id: str | None = None,
         failed: list[str] | None = None,
+        interactive: bool = False,
     ) -> tuple[IntentGraph, list[ParsedFunction]]:
         """Parse/embed/score paths and merge them into the project's graph.
 
         ``full=True`` replaces the whole function set; otherwise only the given
         files are replaced (a missing path removes its functions). Files that could not be read
         or parsed keep their previous functions and are appended to `failed` (root-relative).
+        ``interactive`` (an editor save) returns once the graph is current and leaves
+        embedding and persisting for afterwards.
         """
         job_id = job_id or uuid.uuid4().hex
         failed = [] if failed is None else failed
@@ -551,7 +642,7 @@ class AnalysisWorker:
                 try:
                     await self._refresh(project_id, st)
                     result = await self._run(
-                        project_id, st, paths, root, full, job_id, start, failed
+                        project_id, st, paths, root, full, job_id, start, failed, interactive
                     )
                 except graph_store.VersionConflict:
                     logger.warning(
@@ -559,7 +650,7 @@ class AnalysisWorker:
                     )
                     await self._refresh(project_id, st, force=True)
                     result = await self._run(
-                        project_id, st, paths, root, full, job_id, start, failed
+                        project_id, st, paths, root, full, job_id, start, failed, interactive
                     )
             except graph_store.VersionConflict as exc:
                 logger.error("Analysis %s lost a save race twice for %s", job_id, project_id)
@@ -580,7 +671,8 @@ class AnalysisWorker:
                 project_id,
                 (time.perf_counter() - start) * 1000,
             )
-            self._schedule_backfill(project_id)  # starts once this job has let go of its locks
+            if not interactive:  # a save embeds just its own functions
+                self._schedule_backfill(project_id)  # starts once this job has let go of its locks
             return result
 
     async def _run(
@@ -593,6 +685,7 @@ class AnalysisWorker:
         job_id: str,
         start: float,
         failed: list[str],
+        interactive: bool,
     ) -> tuple[IntentGraph, list[ParsedFunction]]:
         loop = asyncio.get_running_loop()
         abs_paths = list(dict.fromkeys(os.path.abspath(p) for p in paths))  # noqa: ASYNC240
@@ -656,7 +749,10 @@ class AnalysisWorker:
         with self._writing(project_id):
             if (changed or gone_ids) and not st.dropped:  # no stale vector may outlive an edit
                 await loop.run_in_executor(None, self._supersede, project_id, changed, gone_ids)
-            if changed:
+            if changed and interactive:
+                self._writers[project_id] += 1  # until the task ends
+                self._spawn(self._embed_saved(project_id, changed, job_id, st))
+            elif changed:
                 await self._embed_functions(project_id, changed, job_id, st)
 
         # 3) Rebuild the graph from the union, fusing runtime features.
@@ -674,9 +770,10 @@ class AnalysisWorker:
                 if root
                 else None
             )
-            graph = await loop.run_in_executor(
-                None, functools.partial(self.gnn.build_graph, functions, mapped, is_test=is_test)
+            build = functools.partial(
+                self.gnn.build_graph, functions, mapped, is_test=is_test, memo=st.memo
             )
+            graph = await loop.run_in_executor(None, build)
             graph.edges += runtime_edges(mapped)
             st.files, st.hashes, st.graph = new_files, new_hashes, graph
             st.version += 1
@@ -691,8 +788,10 @@ class AnalysisWorker:
                     "total": 1,
                 },
             )
-            if not st.dropped:
-                await self._persist(project_id, st, graph)
+            if interactive:
+                self._persist_later(project_id, abs_paths, root)
+            elif not st.dropped:
+                await self._persist(project_id, st)
             await manager.broadcast(
                 project_id,
                 {
@@ -705,12 +804,74 @@ class AnalysisWorker:
             )
         graph = st.graph
         assert graph is not None
-        if root and not st.dropped:  # ready before anyone asks; runs on its own thread
+        if (
+            root and not interactive and not st.dropped
+        ):  # ready before anyone asks; runs on its own thread
             insight_cache.of(graph, functions, root).warm(
                 lambda: self._states.get(project_id) is st and st.graph is graph
             )
-        await self._health_update(project_id, st, functions, job_id, failed, start)
+        source = "save" if interactive else "analysis"
+        await self._health_update(project_id, st, functions, job_id, failed, start, source)
         return graph, functions
+
+    async def _embed_saved(
+        self, project_id: str, fns: list[ParsedFunction], job_id: str, st: ProjectState
+    ) -> None:
+        try:
+            await self._embed_functions(project_id, fns, job_id, st, progress=False)
+        finally:
+            self._release(project_id)
+
+    async def analyze_save(
+        self, project_id: str, path: str, root: str
+    ) -> tuple[dict[str, Any], int]:
+        """Re-analyze one saved file; (its diagnostics, the graph version they describe)."""
+        before = await self.ensure_graph(project_id)
+        st = self._states.get(project_id)
+        path = os.path.abspath(path)  # noqa: ASYNC240
+        bodies = {f.id: f.content_hash for f in st.files.get(path, [])} if st else {}
+        failed: list[str] = []
+        graph, functions = await self.analyze_paths(
+            project_id, [path], root=root, failed=failed, interactive=True
+        )
+        loop = asyncio.get_running_loop()
+        edited = {f.id for f in functions if f.file_path == path}
+        edited -= {f.id for f in functions if bodies.get(f.id) == f.content_hash}
+        report = functools.partial(self._diagnostics, before, graph, path, edited)
+        out = await loop.run_in_executor(None, report)
+        out["failed"] = bool(failed)
+        return out, graph.version
+
+    def _diagnostics(
+        self, before: IntentGraph | None, graph: IntentGraph, path: str, edited: set[str]
+    ) -> dict[str, Any]:
+        """Risk of each function in `path`, the callers at stake for the edited ones, and the
+        other files whose risk moved."""
+        old = before.nodes if before else {}
+        functions: list[dict[str, Any]] = []
+        moved: list[dict[str, Any]] = []
+        for i, n in graph.nodes.items():
+            was = old.get(i)
+            if n.file_path != path:
+                if was and was.risk_score != n.risk_score:
+                    moved.append({"id": i, "file_path": n.file_path, "risk_score": n.risk_score})
+                continue
+            entry = {
+                "id": i,
+                "label": n.label,
+                "start_line": n.start_line,
+                "end_line": n.end_line,
+                "risk_score": n.risk_score,
+                "signals": n.features.get("signals", []),
+                "affected": 0,
+                "callers": [],
+            }
+            if i in edited:
+                blast = self.predictor.predict_blast_radius(graph, i, top_k=BLAST_NAMES)
+                entry["affected"] = self.predictor.affected(graph, i)
+                entry["callers"] = [b["function_name"] for b in blast]
+            functions.append(entry)
+        return {"functions": functions, "risk_changes": moved}
 
     async def analyze_function(
         self, project_id: str, function_id: str, include_guessed: bool = False

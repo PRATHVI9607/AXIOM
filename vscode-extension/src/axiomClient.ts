@@ -1,7 +1,7 @@
 // axiomClient.ts — typed HTTP client for the AXIOM backend: timeouts, encoded paths, typed errors, token refresh.
 import * as vscode from "vscode";
 import type { Patch } from "./patches";
-import { AxiomError, type DeadFunction, type ImpactResult } from "./util";
+import { AxiomError, type DeadFunction, type ImpactResult, type SaveReport } from "./util";
 
 export interface HealthResponse {
   status: string;
@@ -16,6 +16,9 @@ export interface GraphNode {
   file_path: string;
   start_line: number;
   end_line: number;
+  /** Blast radius of the last save's report; absent from a plain graph fetch. */
+  affected?: number;
+  callers?: string[];
 }
 export interface GraphResponse {
   nodes: GraphNode[];
@@ -52,6 +55,7 @@ interface TokenPair {
 
 const T_ANALYZE = 10_000;
 const T_DEFAULT = 5_000;
+const T_SAVE = 60_000; // the first save after a server restart rebuilds its caches
 const T_PATCH = 30_000;
 const T_SEARCH = 120_000; // a cold embedding model takes a while to load
 const enc = encodeURIComponent;
@@ -150,6 +154,11 @@ export class AxiomClient {
 
   async analyzeFile(projectId: string, filePath: string): Promise<void> {
     await this.request("/api/v1/analyze/file", { method: "POST", body: JSON.stringify({ project_id: projectId, file_path: filePath, force_reembed: false }) }, T_ANALYZE);
+  }
+
+  /** Re-analyze a saved file; the reply echoes `version`. */
+  analyzeSave(projectId: string, filePath: string, version: number): Promise<SaveReport> {
+    return this.request("/api/v1/analyze/save", { method: "POST", body: JSON.stringify({ project_id: projectId, file_path: filePath, version }) }, T_SAVE);
   }
 
   /** Start a full scan; resolves to the job id to poll with `getJob`. */

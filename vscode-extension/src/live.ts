@@ -11,7 +11,8 @@ export class LiveSocket {
 
   constructor(
     private readonly client: AxiomClient,
-    private readonly onHealthUpdate: () => void,
+    /** `fromSave`: an editor save caused it, and its reply already carries the diagnostics. */
+    private readonly onHealthUpdate: (fromSave: boolean) => void,
     private readonly onFailure: (error: string) => void,
     private readonly onRefused: (message: string) => void,
   ) {}
@@ -41,9 +42,9 @@ export class LiveSocket {
     };
     ws.onmessage = (m: MessageEvent) => {
       try {
-        const ev = JSON.parse(String(m.data)) as { type?: string; error?: string };
+        const ev = JSON.parse(String(m.data)) as { type?: string; error?: string; source?: string };
         if (ev.type === "ready") this.attempt = 0;
-        else if (ev.type === "health_update") this.onHealthUpdate();
+        else if (ev.type === "health_update") this.onHealthUpdate(ev.source === "save");
         else if (ev.type === "analysis_failed") this.onFailure(ev.error ?? "unknown error");
       } catch {
         /* malformed frame: ignore */

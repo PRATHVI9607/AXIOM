@@ -16,6 +16,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
+from operator import is_
 from pathlib import Path
 from typing import Any
 
@@ -1018,9 +1019,11 @@ class _Resolver:
         self.seen: set[str] = set()  # what the node being worked for depends on
         self.log: list[list[Any]] | None = None  # link calls of the function being resolved
         self._subclasses: dict[tuple[str, str], list[tuple[str, str]]] = {}
+        self._extends: dict[str, list[tuple[str, str]]] | None = None  # base name -> classes
         self.module_vars = {f.file_path: f.module_vars for f in functions}
         self.value_refs = {f.file_path: f.value_refs for f in functions}
-        for f in functions:  # classes without methods still take part in every MRO
+        # classes without methods still take part in every MRO; file level, so once a file
+        for f in {f.file_path: f for f in functions}.values():
             lang = _link_lang(f.language)
             for cls, bases in f.bare_classes.items():
                 self.class_names.add((lang, cls))
@@ -1488,9 +1491,7 @@ class _Resolver:
                 if self.tracking:  # a subclass that overrides it defines this name
                     self.note(f"?N {f.function_name}")
                     self.note(f"?N {f.class_name}")
-                if not self._subclasses:
-                    self.index_subclasses(lang)
-                for path, cls in sorted(self._subclasses.get((f.file_path, f.class_name), [])):
+                for path, cls in sorted(self.subclasses(f.file_path, f.class_name)):
                     methods = self.members(lang, cls, f.function_name, [path])
                     read |= {self.functions[k].id for k in methods}
                     found += [k for k in methods if not is_stub(self.functions[k])]
@@ -1499,15 +1500,41 @@ class _Resolver:
             self.seen = previous
         return self._overrides[j]
 
-    def index_subclasses(self, lang: str) -> None:
-        """(file, class) -> the classes that have it as a certain ancestor."""
+    def subclasses(self, path: str, cls: str) -> list[tuple[str, str]]:
+        """(file, class) of every Python class that has `cls` of `path` as a certain ancestor."""
+        if (path, cls) in self._subclasses:
+            return self._subclasses[(path, cls)]
         previous, self.seen = self.seen, set()  # no one function's lookups
-        for path, cls in self.classes:
-            if (path, lang, cls) in self.bases_file:
-                for where, ancestor, conf in self.mro(lang, path, cls):
-                    if conf != GUESS:
-                        self._subclasses.setdefault((where, ancestor), []).append((path, cls))
+        if self._extends is None:
+            self._extends = {}
+            for (where, lang, name), bases in self.bases_file.items():
+                if lang != "python" or (where, name) not in self.classes:
+                    continue
+                imports = self.imports[where]
+                for written in bases:
+                    short = written.split("[")[0].split("(")[0].strip().rpartition(".")[2]
+                    # as written, and under its own name when imported `as` another
+                    for base in {short, split_target(imports.get(short, short))[1]}:
+                        self._extends.setdefault(base, []).append((where, name))
+        # whatever extends a class of this name, directly or not; its real ancestors decide
+        todo, named = [cls], {cls}
+        reached: dict[tuple[str, str], None] = {}
+        while todo:
+            for sub in self._extends.get(todo.pop(), ()):
+                reached[sub] = None
+                if sub[1] not in named:
+                    named.add(sub[1])
+                    todo.append(sub[1])
+        found = self._subclasses[(path, cls)] = [
+            sub
+            for sub in reached
+            if any(
+                (where, name) == (path, cls) and conf != GUESS
+                for where, name, conf in self.mro("python", *sub)
+            )
+        ]
         self.seen = previous
+        return found
 
     def dispatch(self, i: int, cands: list[int], kind: str = CALLS) -> None:
         """Link what calling an abstract candidate really runs: every override of it."""
@@ -1616,11 +1643,13 @@ class _Resolver:
             self.link(i, cands, conf, kind=REF)
 
     def resolve(
-        self, cache_dir: Path | None = None
+        self, cache_dir: Path | None = None, memory: dict[str, Any] | None = None
     ) -> dict[tuple[int, int], tuple[str, float, str]]:
-        """(caller index, callee index) -> (edge type, weight, confidence). With `cache_dir`,
-        files whose links cannot have changed are replayed instead of resolved."""
-        cache = ResolveCache(cache_dir, self.functions) if cache_dir else None
+        """(caller index, callee index) -> (edge type, weight, confidence). With `cache_dir` or
+        `memory`, functions whose links cannot have changed are replayed instead of resolved."""
+        cache = None
+        if cache_dir or memory is not None:
+            cache = ResolveCache(cache_dir, self.functions, memory)
         if cache and cache.stale:
             self.track()
         ids = {f.id: i for i, f in enumerate(self.functions)} if cache else {}
@@ -1708,6 +1737,34 @@ class _Resolver:
             self.log = None
 
 
+@dataclass
+class _FileMemo:
+    """One file's per-function analysis, reusable while its function objects are the same."""
+
+    functions: list[ParsedFunction]
+    names: list[list[str]]
+    sevs: list[list[float]]
+    taints: list[dict[str, str]]
+    dropped: list[list[str]]
+    loc: list[int]
+    branches: list[int]
+    flows: list[GraphEdge]  # cross-function flows inside the file
+
+
+@dataclass
+class BuildMemo:
+    """What one build of a project's graph leaves for the next, so that the next one redoes only
+    the files whose functions changed and the call sites whose lookups did."""
+
+    files: dict[str, _FileMemo] = field(default_factory=dict)
+    links: dict[str, Any] = field(default_factory=dict)  # `ResolveCache` memory
+
+    def clear(self) -> None:
+        """Forget everything: the next build is a full one."""
+        self.files.clear()
+        self.links.clear()
+
+
 class GNNEngine:
     """Constructs intent graphs and produces node risk scores."""
 
@@ -1721,38 +1778,101 @@ class GNNEngine:
         runtime: dict[str, dict[str, Any]] | None = None,
         is_test: Callable[[str], bool] | None = None,
         cache_dir: Path | None = None,
+        memo: BuildMemo | None = None,
     ) -> IntentGraph:
         """Build nodes + resolved CALLS edges, fill `called_by`, and score risk.
 
         ``is_test(file_path)`` marks test/fixture files: their credential literals are fixtures,
-        not secrets, so `hardcoded_secret` is dropped there.
+        not secrets, so `hardcoded_secret` is dropped there. `memo` carries the last build of the
+        same project over: the result is that of a build without it.
         """
-        runtime = runtime or {}
-        n = len(functions)
-        graph = IntentGraph()
-        sev_lists: list[list[float]] = []
-        loc = np.zeros(n, np.float32)
-        branches = np.zeros(n, np.float32)
-        rt = np.zeros((n, 4), np.float32)
-        rt_keys = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
-        signal_names: list[list[str]] = []
-        dropped: list[list[str]] = []
-        taints: list[dict[str, str]] = []
-        for i, fn in enumerate(functions):
+        try:
+            return self._build(functions, runtime, is_test, cache_dir, memo)
+        except BaseException:
+            if memo:  # half updated
+                memo.clear()
+            raise
+
+    def _file_memo(
+        self,
+        functions: list[ParsedFunction],
+        is_test: Callable[[str], bool] | None,
+    ) -> _FileMemo:
+        """Signals and sizes of one file's functions (all of them when wrappers cross files)."""
+        m = _FileMemo(functions, [], [], [], [], [], [], [])
+        for fn in functions:
             names, sevs, taint, gone = self._signals(fn)
-            dropped.append(gone)
-            taints.append(taint)
-            in_test = bool(is_test and is_test(fn.file_path))
-            if in_test and "hardcoded_secret" in names:
+            if "hardcoded_secret" in names and is_test and is_test(fn.file_path):
                 k = names.index("hardcoded_secret")
                 del names[k], sevs[k]
-            signal_names.append(names)
-            sev_lists.append(sevs)
-            loc[i] = fn.end_line - fn.start_line + 1
-            branches[i] = len(_BRANCH_RE.findall(fn.source_text)) if fn.source_text else 0
+            m.names.append(names)
+            m.sevs.append(sevs)
+            m.taints.append(taint)
+            m.dropped.append(gone)
+            m.loc.append(fn.end_line - fn.start_line + 1)
+            m.branches.append(len(_BRANCH_RE.findall(fn.source_text)) if fn.source_text else 0)
+        return m
+
+    def _scan(
+        self,
+        functions: list[ParsedFunction],
+        is_test: Callable[[str], bool] | None,
+        memo: BuildMemo | None,
+    ) -> list[_FileMemo]:
+        """Per-file signals, in the order of `functions`' files; unchanged files are reused."""
+        by_file: dict[str, list[ParsedFunction]] = {}
+        for fn in functions:
+            by_file.setdefault(fn.file_path, []).append(fn)
+        cross_file = get_settings().cross_file_taint
+        old = memo.files if memo and not cross_file else {}
+        out: list[_FileMemo] = []
+        for path, fns in by_file.items():
+            m = old.get(path)
+            if m is None or len(m.functions) != len(fns) or not all(map(is_, m.functions, fns)):
+                m = self._file_memo(fns, is_test)
+                if not cross_file:
+                    m.flows = self._wrapper_sinks(fns, m.names, m.sevs, m.taints, m.dropped)
+            out.append(m)
+        if memo:
+            memo.files = dict(zip(by_file, out, strict=True))
+        return out
+
+    def _build(
+        self,
+        functions: list[ParsedFunction],
+        runtime: dict[str, dict[str, Any]] | None,
+        is_test: Callable[[str], bool] | None,
+        cache_dir: Path | None,
+        memo: BuildMemo | None,
+    ) -> IntentGraph:
+        """`build_graph` without the memo's failure handling."""
+        runtime = runtime or {}
+        parts = self._scan(functions, is_test, memo)
+        # `functions` is grouped by file, so the parts concatenate back into its order
+        functions = [fn for m in parts for fn in m.functions]
+        n = len(functions)
+        graph = IntentGraph()
+        loc = np.array([v for m in parts for v in m.loc], np.float32)
+        branches = np.array([v for m in parts for v in m.branches], np.float32)
+        rt = np.zeros((n, 4), np.float32)
+        rt_keys = ("file_access_count", "net_connect_count", "spawn_count", "priv_esc_count")
+        # copies: the cross-file passes below add to them
+        signal_names = [list(v) for m in parts for v in m.names]
+        sev_lists = [list(v) for m in parts for v in m.sevs]
+        taints = [dict(v) for m in parts for v in m.taints]
+        dropped = [v for m in parts for v in m.dropped]
+        if get_settings().cross_file_taint:
+            flows = self._wrapper_sinks(functions, signal_names, sev_lists, taints, dropped, True)
+        else:
+            flows = [e for m in parts for e in m.flows]
+        tested: dict[str, bool] = {}
+        for i, fn in enumerate(functions):
+            in_test = tested.get(fn.file_path)
+            if in_test is None:
+                in_test = tested[fn.file_path] = bool(is_test and is_test(fn.file_path))
             extra = runtime.get(fn.id) or {}
-            for c, key in enumerate(rt_keys):
-                rt[i, c] = float(extra.get(key, 0) or 0)
+            if extra:
+                rt[i] = [float(extra.get(key, 0) or 0) for key in rt_keys]
             graph.nodes[fn.id] = GraphNode(
                 id=fn.id,
                 label=fn.function_name,
@@ -1763,24 +1883,16 @@ class GNNEngine:
                 features={
                     "loc": int(loc[i]),
                     "branches": int(branches[i]),
-                    "signals": names,
-                    **({"taint": taint} if taint else {}),
+                    "signals": signal_names[i],
+                    **({"taint": taints[i]} if taints[i] else {}),
                     **({"test": True} if in_test else {}),
                     **extra,
                 },
             )
 
-        flows = self._wrapper_sinks(
-            functions,
-            graph,
-            signal_names,
-            sev_lists,
-            taints,
-            dropped,
-            get_settings().cross_file_taint,
-        )
+        links = memo.links if memo else None
         resolver = _Resolver(functions)
-        resolved = resolver.resolve(cache_dir)
+        resolved = resolver.resolve(cache_dir, links)
         ids = [f.id for f in functions]
         graph.edges = [
             GraphEdge(ids[s], ids[t], kind, w, conf) for (s, t), (kind, w, conf) in resolved.items()
@@ -1907,7 +2019,6 @@ class GNNEngine:
     @staticmethod
     def _wrapper_sinks(
         functions: list[ParsedFunction],
-        graph: IntentGraph,
         signal_names: list[list[str]],
         sev_lists: list[list[float]],
         taints: list[dict[str, str]],
@@ -1965,7 +2076,6 @@ class GNNEngine:
                     signal_names[i].append(kind)
                     sev_lists[i].append(sev[kind])
                 taints[i][kind] = "tainted"
-            graph.nodes[functions[i].id].features["taint"] = taints[i]
 
         segs: dict[str, list[str]] = {}
         index = ModuleIndex(by_file if cross_file else ())  # only cross-file lookups use it

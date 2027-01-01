@@ -452,9 +452,7 @@ class Extractor:
         """`name = f` in the body of the class, an ancestor or a subclass of `base`."""
         where, cls = base.where, base.name
         classes = {(where, cls), *((w, c) for w, c, _ in self.r.mro("python", where, cls))}
-        if not self.r._subclasses:
-            self.r.index_subclasses("python")
-        classes |= set(self.r._subclasses.get((where, cls), []))
+        classes |= set(self.r.subclasses(where, cls))
         if self.r.tracking:
             self.r.note(f"?N {cls}")
         node = self.attribute_node(base, name)
@@ -605,11 +603,9 @@ class Extractor:
 
     def subclasses(self, path: str, cls: str) -> set[tuple[str, str]]:
         """(file, class) of every certain subclass of the class `cls` of file `path`."""
-        if not self.r._subclasses:
-            self.r.index_subclasses("python")
         if self.r.tracking:  # a new subclass names its base
             self.r.note(f"?N {cls}")
-        return set(self.r._subclasses.get((path, cls), []))
+        return set(self.r.subclasses(path, cls))
 
     def construction(self, frame: Frame, func: ast.expr) -> None:
         """`cls()`, `type(self)()` and `self.__class__()` may build a subclass."""
@@ -1081,20 +1077,22 @@ def update(
         solver = Solver({i: facts[i] for i in order if i in solved})
         solver.solve()
         pull: set[str] = set()
+        groups: set[int] = set()  # to solve with this one
         if len(solved & known) < len(known):
             # a value where another function looks: its group must be solved with this one
             for node in solver.heldall():
                 pull.add(_owner(node))
-                pull.update(members.get(old["nodes"].get(node, 0), ()))
+                groups.add(old["nodes"].get(node, 0))
                 pull.update(old["reads"].get(node, ()))
             # a value another function put where this one looks
             for fid in solver.facts.keys() - looked:
                 looked.add(fid)
-                for node in _mentioned(facts[fid]):
-                    pull.update(members.get(old["nodes"].get(node, 0), ()))
+                groups.update(old["nodes"].get(node, 0) for node in _mentioned(facts[fid]))
             for _, fid, call in solver.bindings():
                 if fid not in solved and solver.passes(call, fid, old["nodes"].__contains__):
                     pull.add(fid)
+        for n in groups:
+            pull.update(members.get(n, ()))
         if not (pull := (pull & known) - solved):
             break
         grow(pull)

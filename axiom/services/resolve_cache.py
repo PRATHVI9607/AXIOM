@@ -74,7 +74,15 @@ class ResolveCache:
     module variables), `?M segment` (which files exist).
     """
 
-    def __init__(self, cache_dir: Path, functions: Sequence[ParsedFunction]) -> None:
+    def __init__(
+        self,
+        cache_dir: Path | None,
+        functions: Sequence[ParsedFunction],
+        memory: dict[str, Any] | None = None,
+    ) -> None:
+        """Entries live in `cache_dir`, or in the caller's `memory` dict, which `save` updates
+        in place: a long-lived process then never re-reads or re-numbers the dependency graph."""
+        self.memory = memory
         self.hashes = {f.id: f.content_hash for f in functions}
         self.symbols: dict[str, list[Any]] = {}
         self.files: dict[str, str] = {}
@@ -84,21 +92,12 @@ class ResolveCache:
                 self.files[f.file_path] = json.dumps(decls, sort_keys=True)
             decl = (f.function_name, f.qualified_name, f.class_name, f.class_bases, f.decorators)
             self.symbols[f.id] = list(decl)
-        root = os.path.commonpath(list(self.files)) if self.files else ""
-        key = _sha(f"{rules_hash()}\0{root}")
-        self.path = cache_dir / key[:2] / key
-        stored: dict[str, Any] = {}
-        try:
-            stored = json.loads(self.path.read_bytes())
-            os.utime(self.path)
-        except (OSError, ValueError):
-            pass  # missing or corrupt: resolve everything
+        stored = self._load(cache_dir) if memory is None else memory
         self.links: dict[str, list[Links]] = stored.get("links", {})
-        keys: list[str] = stored.get("keys", [])
-        key_of = {str(n): k for n, k in enumerate(keys)}.__getitem__
-        self.graph = {
-            key_of(n): list(map(key_of, ks.split())) for n, ks in stored.get("graph", {}).items()
-        }
+        self.graph: dict[str, list[str]] = stored.get("graph", {})
+        # `graph` reversed: kept up to date in `memory`, built on demand for a disk entry
+        self.users: dict[str, set[str]] = stored.get("users", {})
+        self.pruned: int = stored.get("pruned", 0)  # size of `graph` after the last pruning
         old_hashes = stored.get("hashes", {})
         changed = {i for i, h in self.hashes.items() if old_hashes.get(i) != h}
         self.changed = self.differences(stored["symbols"], stored["files"]) if stored else set()
@@ -107,7 +106,9 @@ class ResolveCache:
         dirty = self.dependants(self.changed | changed | (old_hashes.keys() - self.hashes.keys()))
         self.stale = (changed | {n[1:] for n in dirty if n[0] == "L"}) & self.hashes.keys()
         for node in dirty:
-            self.graph.pop(node, None)
+            for child in self.graph.pop(node, ()):
+                if parents := self.users.get(child):
+                    parents.discard(node)
         # a stale function keeps its flow links: they stand while no value moves differently
         self.flow_links = {i: links[2] for i, links in self.links.items() if links[2]}
         for i in [*self.links]:
@@ -119,20 +120,46 @@ class ResolveCache:
         self.flow_stamp: str = stored.get("flow_stamp", "")
         self.flow_lines: dict[str, bytes] = {}
 
+    def _load(self, cache_dir: Path | None) -> dict[str, Any]:
+        """The entry on disk for these files' root; empty when missing or corrupt."""
+        assert cache_dir is not None
+        root = os.path.commonpath(list(self.files)) if self.files else ""
+        key = _sha(f"{rules_hash()}\0{root}")
+        self.path = cache_dir / key[:2] / key
+        try:
+            stored: dict[str, Any] = json.loads(self.path.read_bytes())
+            os.utime(self.path)
+        except (OSError, ValueError):
+            return {}  # resolve everything
+        keys: list[str] = stored.get("keys", [])
+        key_of = {str(n): k for n, k in enumerate(keys)}.__getitem__
+        stored["graph"] = {
+            key_of(n): list(map(key_of, ks.split())) for n, ks in stored.get("graph", {}).items()
+        }
+        return stored
+
     def dependants(self, dirty: set[str]) -> set[str]:
         """`dirty` and every node of the stored graph that reaches one of them."""
         if not dirty or not self.graph:
             return dirty
-        users: dict[str, list[str]] = {}
-        for node, children in self.graph.items():
-            for child in children:
-                users.setdefault(child, []).append(node)
+        if not self.users:
+            self._reverse()
+        users = self.users
         todo = list(dirty)
         while todo:
             new = [n for n in users.get(todo.pop(), ()) if n not in dirty]
             dirty.update(new)
             todo += new
         return dirty
+
+    def _reverse(self) -> None:
+        """Fill `users` from `graph`."""
+        users = self.users
+        for node, children in self.graph.items():
+            for child in children:
+                if (parents := users.get(child)) is None:
+                    parents = users[child] = set()
+                parents.add(node)
 
     def differences(self, symbols: dict[str, list[Any]], files: dict[str, str]) -> set[str]:
         """The keys whose lookups may now answer differently than when the entry was stored."""
@@ -215,17 +242,7 @@ class ResolveCache:
         if not changed:
             self.flows = {fid: digests.get(fid) or self.flows[fid] for fid in index}
             return None
-        state, lines = None, {}
-        try:
-            head, *rows = self.facts_path.read_bytes().split(b"\n")
-            stored = json.loads(head)
-            if stored["stamp"] == self.flow_stamp:
-                state = stored["state"]
-                for row in rows:
-                    key, _, text = row.partition(b"\t")
-                    lines[key.decode()] = text
-        except (OSError, ValueError, KeyError):
-            pass  # missing, corrupt or not ours: extract and solve everything
+        state, lines = self._stored_flow()
         for fid in index:
             if fid not in fresh and fid not in lines:
                 add(fid)
@@ -238,8 +255,29 @@ class ResolveCache:
 
         return load, moved | gone, state
 
+    def _stored_flow(self) -> tuple[dict[str, Any] | None, dict[str, bytes]]:
+        """The solver state and the facts the last run left; nothing when they are missing,
+        corrupt or not of the same run: everything is then extracted and solved."""
+        if self.memory is not None:
+            return self.memory.get("flow_state"), self.memory.get("flow_lines", {})
+        try:
+            head, *rows = self.facts_path.read_bytes().split(b"\n")
+            stored = json.loads(head)
+            if stored["stamp"] != self.flow_stamp:
+                return None, {}
+            lines = {}
+            for row in rows:
+                key, _, text = row.partition(b"\t")
+                lines[key.decode()] = text
+            return stored["state"], lines
+        except (OSError, ValueError, KeyError):
+            return None, {}
+
     def save_flow(self, state: dict[str, Any]) -> None:
         """The facts and the solver state the next run starts from."""
+        if self.memory is not None:
+            self.memory.update(flow_state=state, flow_lines=self.flow_lines)
+            return
         self.flow_stamp = os.urandom(8).hex()
         head = json.dumps({"stamp": self.flow_stamp, "state": state}, separators=(",", ":"))
         rows = (fid.encode() + b"\t" + text for fid, text in self.flow_lines.items())
@@ -248,13 +286,24 @@ class ResolveCache:
     def save(self, reads: dict[str, set[str]]) -> None:
         """Store what was resolved again, with the dependency graph the resolver recorded."""
         if not self.resave:
+            if self.memory is not None:
+                self._keep()
             return
         kept = bool(self.graph)  # part of it is from the last run
+        users = self.users if self.users else None
         for node, children in reads.items():
             if node in self.graph:
                 children = children.union(self.graph[node])
             self.graph[node] = list(children)
-        if kept:  # drop what no function's links hang from any more: deleted and renamed ones
+            if users is not None:
+                for child in children:
+                    if (parents := users.get(child)) is None:
+                        parents = users[child] = set()
+                    parents.add(node)
+        # unreachable nodes cost only space: a long-lived process sweeps them when they pile up
+        if kept and (
+            self.memory is None or len(self.graph) > self.pruned * 1.2
+        ):  # drop what no function's links hang from any more: deleted and renamed ones
             todo = [n for i in self.hashes if (n := f"L{i}") in self.graph]
             live = set(todo)
             while todo:
@@ -262,6 +311,14 @@ class ResolveCache:
                 live.update(new)
                 todo += new
             self.graph = {n: ks for n, ks in self.graph.items() if n in live}
+            self.pruned = len(self.graph)
+            self.users = {}
+        if self.memory is not None:
+            self.pruned = self.pruned or len(self.graph)
+            if not self.users:
+                self._reverse()  # once, on the first build: not during a save
+            self._keep()
+            return
         table = _Numbers()
         number = table.__getitem__
         graph = {number(n): " ".join(map(number, ks)) for n, ks in self.graph.items()}
@@ -290,6 +347,20 @@ class ResolveCache:
         except OSError as exc:
             logger.warning("cache write failed: %s", exc)
             tmp.unlink(missing_ok=True)
+
+    def _keep(self) -> None:
+        """Hand the entry back to the caller's `memory`."""
+        assert self.memory is not None
+        self.memory.update(
+            hashes=self.hashes,
+            symbols=self.symbols,
+            files=self.files,
+            links=self.links,
+            graph=self.graph,
+            users=self.users,
+            pruned=self.pruned,
+            flows=self.flows,
+        )
 
 
 class _Numbers(dict[str, str]):

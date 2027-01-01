@@ -16,6 +16,10 @@
   back on an object of yours (`TextWrapper.fill` running your `_wrap_chunks`).
 
 ### Changed
+- Saving a file in the editor now answers with updated risk and blast radius from an incremental
+  rebuild (`POST /api/v1/analyze/save`); the snapshot is written once saves pause. On Django
+  (33,000 functions) half of the saves answer within 1.1 s and 95% within 3.1 s; the slow ones
+  meet the snapshot being written.
 - **Blast radius of Python code follows calls, not mere mentions.** It now includes callers reached
   through callbacks, overrides and properties, and no longer lists a function that only names the
   target without calling it.
@@ -24,6 +28,7 @@
   broke. The goal of 85% is not reached.
 - The first scan of a Python project is slower: on Django the graph step takes 21 s of CPU, where
   function-value links alone had it at 17 s.
+- The server collects garbage in larger steps, which also shortens a workspace scan.
 - The call-graph benchmark counts a property read as a call, and no longer asks jedi about methods
   that no name spells; a runtime trace judges those.
 

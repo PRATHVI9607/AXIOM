@@ -58,6 +58,7 @@ def _routes(w):
         ("POST", f"/api/v1/patches/{pid}/generate", {"file_path": "app.py"}),
         ("POST", f"/api/v1/analyze/workspace?project_id={pid}", None),
         ("POST", "/api/v1/analyze/file", {"project_id": pid, "file_path": "app.py"}),
+        ("POST", "/api/v1/analyze/save", {"project_id": pid, "file_path": "app.py", "version": 1}),
         ("POST", "/api/v1/analyze/function", {"project_id": pid, "function_id": "f1"}),
     ]
 

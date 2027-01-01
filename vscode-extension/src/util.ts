@@ -275,3 +275,53 @@ export function searchItems<T extends SearchHitLike>(r: { results: T[] }): { lab
 export function searchTitle(r: { semantic: boolean; hint?: string | null }): string {
   return r.semantic ? "AXIOM search" : `AXIOM search (word match only: ${r.hint || "no embedding model"})`;
 }
+
+/** What `POST /analyze/save` says about one function of the saved file. */
+export interface SavedFunction {
+  id: string;
+  label: string;
+  start_line: number;
+  end_line: number;
+  risk_score: number;
+  signals: string[];
+  /** Blast radius size; 0 when the server did not compute it (not edited). */
+  affected: number;
+  callers: string[];
+}
+
+export interface SaveReport {
+  version: number;
+  graph_version: number;
+  failed: boolean;
+  functions: SavedFunction[];
+  risk_changes: { id: string; file_path: string; risk_score: number }[];
+}
+
+/** Diagnostic text for a function, or undefined when there is nothing to report. */
+export function riskMessage(
+  n: { label: string; risk_score: number; affected?: number; callers?: string[] },
+  warn: number,
+): string | undefined {
+  const affected = n.affected ?? 0;
+  const names = n.callers?.join(", ") ?? "";
+  const more = affected > (n.callers?.length ?? 0) ? ", ..." : "";
+  const blast = affected ? ` (can break ${affected} caller${affected === 1 ? "" : "s"}: ${names}${more})` : "";
+  if (n.risk_score >= warn) return `AXIOM risk ${n.risk_score.toFixed(2)}: ${n.label}${blast}`;
+  return affected ? `AXIOM impact: ${n.label}${blast}` : undefined;
+}
+
+/** Remembers the newest save sent for each file, so that an older reply is dropped. */
+export class SaveOrder {
+  private readonly latest = new Map<string, number>();
+  private sequence = 0;
+
+  /** Record a save about to be sent; returns its version. */
+  send(file: string): number {
+    this.latest.set(file, ++this.sequence);
+    return this.sequence;
+  }
+
+  isLatest(file: string, version: number): boolean {
+    return this.latest.get(file) === version;
+  }
+}

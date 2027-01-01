@@ -38,6 +38,7 @@ SOURCES = {
     "blast": "eval/blast/results.json",
     "test_selection": "eval/test_selection/results.json",
     "dead_code": "eval/dead_code/results.json",
+    "orphans": "eval/orphans/results.json",
     "clones": "eval/clones/results.json",
     "embed": "eval/embed/results.json",
     "llm_patch": "eval/llm_patch/results.json",
@@ -196,6 +197,26 @@ def selection_rows(d: dict[str, Any]) -> list[Row]:
     return out
 
 
+def orphan_rows(d: dict[str, Any]) -> list[Row]:
+    """Real functions orphaned by pointing every use at a copy, in held-out repositories."""
+    out, final, frozen = [], d["rescored"]["final"], d["summary"]
+    old, others = d["rescored"]["3.1.0"], frozen["recall"]["vulture"]["value"]
+    for band, label, goal in (("low", "any band", CORE), ("high", "high band", None)):
+        note = (f"{len(d['repos'])} repos; before the last two fixes "
+                f"{frozen['recall'][band]['value']:.3f}, AXIOM 3.1.0 {old['recall'][band]['value']:.3f}, "
+                f"vulture {others:.3f}")  # fmt: skip
+        out.append(prop("core", f"dead code recall on orphaned functions, {label}",
+                        final["recall"][band], goal, note))  # fmt: skip
+    wrong, rival = final["live_called_dead"], frozen["live_called_dead"]["vulture"]
+    alarms = {b: wrong[b]["k"] for b in ("high", "medium", "low")}
+    n = wrong["high"]["n"]
+    spared = proportion(n - sum(alarms.values()), n)
+    out.append(prop("core", "dead code: functions the tests run that are not called dead", spared,
+                    CORE, f"wrong: {alarms['high']} high, {alarms['medium']} medium, "
+                          f"{alarms['low']} low; vulture {rival['k']}"))  # fmt: skip
+    return out
+
+
 def dead_rows(d: dict[str, Any]) -> list[Row]:
     out = []
     snap = d["snapshot"]
@@ -344,7 +365,7 @@ def semantic_clone_rows(d: dict[str, Any]) -> list[Row]:
 
 BUILDERS = {
     "corpus": corpus_rows, "callgraph": callgraph_rows, "callgraph_js": callgraph_js_rows, "blast": blast_rows, "test_selection": selection_rows,
-    "dead_code": dead_rows, "clones": clone_rows, "embed": embed_rows, "llm_patch": llm_rows,
+    "dead_code": dead_rows, "orphans": orphan_rows, "clones": clone_rows, "embed": embed_rows, "llm_patch": llm_rows,
     "gnn": gnn_rows, "cve_rules": cve_rows,
     "fusion": fusion_rows, "semantic_clones": semantic_clone_rows,
 }  # fmt: skip

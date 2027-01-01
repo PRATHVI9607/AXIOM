@@ -6,6 +6,7 @@ repository's own tests run with a probe in both. The original counts as dead onl
 and the original never did. AXIOM and vulture then judge the same code without the probes.
 
     python scripts/eval_orphans.py --work DIR [--repo NAME] [--dev]   # DIR: clones, venvs (reused)
+    python scripts/eval_orphans.py --work DIR --rescore LABEL         # the same orphans, this code
     python scripts/eval_orphans.py --work DIR --report                # merge into eval/orphans
 
 Needs `uv` and network. Run it in a memory-capped scope: it executes the repositories' code.
@@ -327,11 +328,16 @@ class Checkout:
             f"--data-file={data}",
         ]
         subprocess.run([*cov, "-o", str(report)], cwd=self.path, check=True, capture_output=True)
+        return self.executed(), summary
+
+    def executed(self) -> dict[str, set[int]]:
+        """Lines the tests ran, from the recorded report."""
+        report = self.work / f"{self.name}.cov.json"
         files = json.loads(report.read_text())["files"]
         return {
             Path(self.path, f).resolve().relative_to(self.path).as_posix(): set(v["executed_lines"])
             for f, v in files.items()
-        }, summary
+        }
 
     def references(self, defs: list[Def]) -> list[list[Use] | None]:
         """Every use of each function, or None where jedi fails."""
@@ -367,6 +373,41 @@ def at(d: Def, rows: set[tuple[str, int, str]]) -> bool:
     return any((d.path, n, d.name) in rows for n in range(d.first, d.line + 1))
 
 
+def alive(co: Checkout, ran: dict[str, set[int]]) -> list[Def]:
+    """Functions whose body the tests ran."""
+    return [d for d in co.defs if d.body > d.line and d.body in ran.get(d.path, ())]
+
+
+def banded(d: Def, rows: list[dict[str, Any]]) -> tuple[str | None, str | None]:
+    """(band, reason) of AXIOM's row for an orphan: copies shift lines, so by qualified name."""
+    for r in rows:
+        name = r["qualified_name"]
+        if r["file_path"] == d.path and (name == d.qualname or name.endswith("." + d.qualname)):
+            return r["confidence"], r["reason"]
+    return None, None
+
+
+def rescore(name: str, repo: Repo, work: Path) -> dict[str, Any]:
+    """What the AXIOM running this says of the orphans and live functions of a finished run."""
+    done = json.loads((work / "out" / f"{name}.json").read_text())
+    co = Checkout(name, repo, work)
+    live = alive(co, co.executed())
+    rows, _ = axiom(co.path)
+    by_place = {f"{d.path}:{d.line}": d for d in co.defs}
+    orphans = [by_place[r["at"]] for r in done["labels"]]
+    uses = co.references(orphans)
+    co.write(orphan(co.sources, {d: u for d, u in zip(orphans, uses, strict=True) if u}))
+    after, _ = axiom(co.path)
+    co.restore()
+    spots = {b: {(r["file_path"], r["line"], r["name"].split(".")[-1]) for r in rows
+                 if r["confidence"] == b} for b in BANDS}  # fmt: skip
+    return {
+        "live": len(live),
+        "false_alarms": {b: [f"{d.path}:{d.line}" for d in live if at(d, spots[b])] for b in BANDS},
+        "labels": [{"repo": name, "band": banded(d, after)[0], "vulture": False} for d in orphans],
+    }  # fmt: skip
+
+
 def run_repo(name: str, repo: Repo, work: Path) -> dict[str, Any]:
     """Orphan a sample of one repository's functions and ask both tools about them."""
     co = Checkout(name, repo, work)
@@ -375,7 +416,7 @@ def run_repo(name: str, repo: Repo, work: Path) -> dict[str, Any]:
     pool = eligible(co.defs, ran, library)
     print(name, summary, "|", len(pool), "eligible", flush=True)
     # functions the tests prove alive but a tool calls dead
-    live = [d for d in co.defs if d.body > d.line and d.body in ran.get(d.path, ())]
+    live = alive(co, ran)
     spots = {b: {(r["file_path"], r["line"], r["name"].split(".")[-1]) for r in rows
                  if r["confidence"] == b} for b in BANDS}  # fmt: skip
     theirs = co.vulture()
@@ -407,13 +448,10 @@ def run_repo(name: str, repo: Repo, work: Path) -> dict[str, Any]:
     after, _ = axiom(co.path)
     found = co.vulture()
     co.restore()
-    # the copies shift lines, but a file's function is unique by its qualified name
-    band = {(r["file_path"], r["qualified_name"]): (r["confidence"], r["reason"]) for r in after}
     names = {(p, n) for p, _, n in found}
     labels = []
     for d in proven:
-        hit = next((v for (p, q), v in band.items() if p == d.path and (
-            q == d.qualname or q.endswith("." + d.qualname))), (None, None))  # fmt: skip
+        hit = banded(d, after)
         labels.append({"repo": name, "function": d.qualname, "at": f"{d.path}:{d.line}",
                        "non_public": non_public(d), "band": hit[0], "reason": hit[1],
                        "vulture": (d.path, d.name) in names})  # fmt: skip
@@ -432,7 +470,7 @@ def summarise(repos: dict[str, dict[str, Any]]) -> dict[str, Any]:
     alarms = {
         k: clustered([{"repo": n, "hit": i < len(v["false_alarms"][k])}
                       for n, v in repos.items() for i in range(v["live"])], lambda r: r["hit"])
-        for k in (*BANDS, "vulture")
+        for k in next(iter(repos.values()))["false_alarms"]
     }  # fmt: skip
     return {
         "recall": {b: clustered(labels, lambda r, b=b: r["band"] in upto[b]) for b in BANDS}
@@ -447,21 +485,38 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work", type=Path, required=True)
     ap.add_argument("--dev", action="store_true", help="the development repositories")
     ap.add_argument("--repo", help="only this one")
+    ap.add_argument("--rescore", metavar="LABEL", help="judge the finished runs' orphans again")
     ap.add_argument("--report", action="store_true", help="write the merged result")
     a = ap.parse_args(argv)
     work, repos = a.work.resolve(), DEV if a.dev else REPOS
     (work / "out").mkdir(parents=True, exist_ok=True)
-    if not a.report:
+    if not a.report and not a.rescore:
         for name in [a.repo] if a.repo else list(repos):
             got = run_repo(name, repos[name], work)
             (work / "out" / f"{name}.json").write_text(json.dumps(got, indent=1))
             print(name, json.dumps(summarise({name: got})["recall"]), flush=True)
         return 0
-    done = {n: json.loads((work / "out" / f"{n}.json").read_text()) for n in repos}
+    ran = [n for n in repos if (work / "out" / f"{n}.json").exists()]
+    if a.rescore:
+        for name in ran:
+            path = work / "rescored" / a.rescore / f"{name}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(rescore(name, repos[name], work)))
+            print(a.rescore, name, flush=True)
+        return 0
+    done = {n: json.loads((work / "out" / f"{n}.json").read_text()) for n in ran}
+    again = {
+        label.name: summarise({n: json.loads((label / f"{n}.json").read_text()) for n in ran})
+        for label in sorted((work / "rescored").glob("*"))
+    }
+    for other in again.values():
+        del other["recall"]["vulture"]
     write_result(
         ROOT / "eval" / "orphans" / "results.json",
         {"preregistered": {n: {"url": r.url, "commit": r.commit} for n, r in REPOS.items()},
-         "tools": [COVERAGE, JEDI, VULTURE], "summary": summarise(done), "repos": done},
+         "not_run": [n for n in REPOS if n not in ran],
+         "tools": [COVERAGE, JEDI, VULTURE], "summary": summarise(done), "rescored": again,
+         "repos": done},
     )  # fmt: skip
     return 0
 

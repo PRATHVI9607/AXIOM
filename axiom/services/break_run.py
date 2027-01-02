@@ -10,20 +10,25 @@ sandbox: tests still reach the network, databases and absolute paths, as they do
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from axiom.core.config import Settings
+
 ROUNDS = 12
 MIN_TIMEOUT = 60.0  # seconds for one broken run; a slow suite gets ten times its healthy run
+MAX_SECONDS = 30 * 60  # for `in_child`: nobody is there to press Ctrl-C
 NOT_COPIED = shutil.ignore_patterns(
     ".git", ".venv", "venv", ".tox", ".nox", "node_modules", "__pycache__", ".axiom", ".*_cache"
 )
@@ -167,3 +172,53 @@ def run(
             out.tried |= got["tried"]
         out.failed = sorted(failed)
     return out
+
+
+def _child_env() -> dict[str, str]:
+    """The environment without the server's own settings: tests must not find its database."""
+    own = {str(f.alias).upper() for f in Settings.model_fields.values()}
+    return {
+        k: v for k, v in os.environ.items() if k.upper() not in own or k.upper().startswith("XDG_")
+    }
+
+
+async def in_child(
+    root: str, function_id: str, command: Sequence[str], progress: Callable[[str], Awaitable[None]]
+) -> dict[str, Any]:
+    """The JSON of `axiom break`, run as a child process. RuntimeError with its message if it fails.
+
+    Cancelling stops the child, which stops its tests and removes its copies.
+    """
+    child = await asyncio.create_subprocess_exec(
+        *(sys.executable, "-m", "axiom.cli", "break", function_id, root, "--format", "json"),
+        *("--", *command),
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_child_env(),
+    )  # fmt: skip
+    assert child.stdout is not None and child.stderr is not None
+    said: list[str] = []
+
+    async def listen(stream: asyncio.StreamReader) -> None:
+        async for raw in stream:
+            line = raw.decode("utf-8", "replace").rstrip()
+            if line.startswith("axiom break: "):
+                await progress(line.removeprefix("axiom break: "))
+            else:
+                said.append(line)
+
+    reading = asyncio.gather(child.stdout.read(), listen(child.stderr))
+    try:
+        async with asyncio.timeout(MAX_SECONDS):
+            out, _ = await reading
+            code = await child.wait()
+    except TimeoutError as exc:
+        raise RuntimeError(
+            f"stopped after {MAX_SECONDS // 60} minutes: choose fewer tests in AXIOM_TEST_COMMAND"
+        ) from exc
+    finally:
+        if child.returncode is None:
+            child.terminate()
+            await child.wait()
+    if code != 0:
+        raise RuntimeError("\n".join(said[-30:]).removeprefix("error: ") or f"exited with {code}")
+    result: dict[str, Any] = json.loads(out)
+    return result

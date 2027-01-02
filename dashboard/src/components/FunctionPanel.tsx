@@ -1,6 +1,7 @@
 // FunctionPanel.tsx — side panel for a selected function: location, callers/callees, signals, blast radius, test impact, patches.
 import { useEffect, useState } from "react";
 import { api, describeError, type FnRef, type FunctionAnalysis, type FunctionDetail, type PatchOut, type SimilarResult, ApiError } from "../api";
+import BreakIt from "./BreakIt";
 import PatchCard from "./PatchCard";
 import TestImpact from "./TestImpact";
 import { RuntimeSection } from "./Runtime";
@@ -249,6 +250,8 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
         </ul>
         {analysis && <MoreButton shown={Math.min(blastShown, analysis.blast_radius.length)} total={analysis.blast_radius.length} onMore={() => setBlastShown((n) => n + 50)} />}
       </section>
+
+      {detail?.file_path.endsWith(".py") && <BreakIt fid={detail.id} />}
 
       {detail && <TestImpact projectId={projectId} fid={detail.id} />}
 

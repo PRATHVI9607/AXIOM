@@ -121,6 +121,7 @@ async def _serving(settings: Settings) -> AsyncIterator[None]:
         yield
         gc.set_threshold(*thresholds)
         logger.info("AXIOM shutting down.")
+        await analysis.stop_break()
         await worker.aclose()
 
 

@@ -154,6 +154,11 @@ class AnalyzeFunctionRequest(BaseModel):
     include_guessed: bool = False  # also follow guess-confidence call edges
 
 
+class BreakRequest(BaseModel):
+    project_id: str
+    function_id: str
+
+
 class JobResponse(BaseModel):
     job_id: str
     status: str

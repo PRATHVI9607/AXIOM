@@ -20,7 +20,7 @@ const MAX_EXPANDED = 50;
 const LIST_SIZE = 25;
 
 export default function GraphExplorer() {
-  const { projectId, panel, openFunction } = useApp();
+  const { projectId, panel, breaker, openFunction } = useApp();
   const [params, patch] = useUrlParams();
   const minRisk = RISKS.find((r) => String(r) === params.get("risk")) ?? 0;
   const includeTests = params.get("tests") === "1";
@@ -38,13 +38,22 @@ export default function GraphExplorer() {
   }, [fid]);
 
   const focus = fid && !expanded.includes(fid) ? [...expanded, fid].slice(-MAX_EXPANDED) : expanded;
-  const include = useMemo(() => [...new Set(panel.analysis?.blast_radius.flatMap((b) => b.path_ids ?? [b.function_id]) ?? [])].slice(0, 100), [panel.analysis]);
+  const proof = breaker.fid === fid ? breaker.result : null;
+  const include = useMemo(() => {
+    const seen = proof?.breaks.map((b) => b.function_id) ?? [];
+    return [...new Set([...seen, ...(panel.analysis?.blast_radius.flatMap((b) => b.path_ids ?? [b.function_id]) ?? [])])].slice(0, 100);
+  }, [panel.analysis, proof]);
   const filters = { q: urlQ, minRisk, includeTests };
   const key = `${urlQ}|${minRisk}|${includeTests}`;
   const graph = useQuery<GraphResponse>(`graph|${key}|${focus.join()}|${include.join()}`, (p) => api.subgraph(p, { ...filters, focus, include }));
   const list = useQuery<Page<GraphNode>>(`functions|${key}|${page}`, (p) => api.functions(p, { ...filters, limit: LIST_SIZE, offset: (page - 1) * LIST_SIZE }));
 
   const { hNodes, hEdges } = useMemo(() => {
+    if (proof && fid) {
+      const broke = new Set([fid, ...proof.breaks.map((b) => b.function_id)]);
+      const between = (graph.data?.edges ?? []).filter((e) => broke.has(e.source) && broke.has(e.target));
+      return { hNodes: broke, hEdges: new Set(between.map((e) => edgeKey(e.source, e.target))) };
+    }
     if (!panel.analysis || !fid) return { hNodes: EMPTY_SET, hEdges: EMPTY_SET };
     const nodes = new Set<string>([fid]);
     const edges = new Set<string>();
@@ -59,7 +68,7 @@ export default function GraphExplorer() {
       });
     }
     return { hNodes: nodes, hEdges: edges };
-  }, [panel.analysis, fid]);
+  }, [panel.analysis, proof, graph.data, fid]);
 
   const anyRisk = list.data?.items.some((n) => n.risk_score >= 0.4) ?? false;
   const filtered = urlQ !== "" || minRisk > 0;
@@ -134,8 +143,13 @@ export default function GraphExplorer() {
                     Risk colours
                     <InfoTip label="Risk">{TIP.risk}</InfoTip>
                   </span>
+                  {proof && (
+                    <span data-testid="broken-legend" className="text-risk-crit">
+                      Red rings: {proof.breaks.length} seen to break with {panel.detail?.label ?? "it"}
+                    </span>
+                  )}
                 </div>
-                <ForceGraph nodes={g.nodes} edges={g.edges} selectedId={fid} highlightNodes={hNodes} highlightEdges={hEdges} onSelect={openFunction} />
+                <ForceGraph nodes={g.nodes} edges={g.edges} selectedId={fid} highlightNodes={hNodes} highlightEdges={hEdges} broken={proof !== null} onSelect={openFunction} />
               </div>
               {!fid && list.data && (
                 <aside aria-label="Function list" className="max-h-[680px] overflow-y-auto rounded-xl border border-line bg-ink-900 p-4">

@@ -182,7 +182,12 @@ export class AxiomClient {
     return (await this.request<{ job_id: string }>(`/api/v1/analyze/workspace?project_id=${enc(projectId)}`, { method: "POST" }, T_ANALYZE)).job_id;
   }
 
-  getJob(jobId: string): Promise<{ status: string; error?: string | null }> {
+  /** Make a function fail in a copy of the project; resolves to the job id to poll with `getJob`. */
+  async breakFunction(projectId: string, functionId: string): Promise<string> {
+    return (await this.request<{ job_id: string }>("/api/v1/analyze/break", { method: "POST", body: JSON.stringify({ project_id: projectId, function_id: functionId }) }, T_ANALYZE)).job_id;
+  }
+
+  getJob(jobId: string): Promise<{ status: string; error?: string | null; result?: unknown }> {
     return this.request(`/api/v1/analyze/jobs/${enc(jobId)}`);
   }
 

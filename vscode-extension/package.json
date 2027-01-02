@@ -2,7 +2,7 @@
   "name": "axiom-intelligence",
   "displayName": "AXIOM Code Intelligence",
   "description": "Inline failure-risk scoring and blast-radius prediction powered by AXIOM",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "publisher": "LokiPrathvi",
   "icon": "media/icon.png",
   "repository": {
@@ -68,6 +68,7 @@
         "command": "axiom.showBlastRadius",
         "title": "AXIOM: Show Blast Radius for Function"
       },
+      { "command": "axiom.breakFunction", "title": "AXIOM: Break This Function" },
       { "command": "axiom.fixFunction", "title": "AXIOM: Fix this function" },
       {
         "command": "axiom.showInsights",
@@ -123,6 +124,11 @@
           "type": "string",
           "default": "",
           "description": "Override the command used to start the backend (e.g. a PyInstaller binary path). Defaults to `axiom serve`; the package is `pip install loki-axiom`."
+        },
+        "axiom.testCommand": {
+          "type": "string",
+          "default": "",
+          "description": "How 'AXIOM: Break This Function' runs your tests, e.g. `.venv/bin/pytest`. They run on a copy of the project. Empty turns it off. Used when the extension starts the backend: reload the window after a change."
         },
         "axiom.pythonPath": {
           "type": "string",

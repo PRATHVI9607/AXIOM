@@ -103,8 +103,14 @@ Prediction lists what could break. This shows what does: AXIOM copies your proje
 on the healthy copy, then again with one function failing, and compares.
 
 ```bash
-axiom break src/shop/cart.py::Cart.total -- pytest
+axiom break src/shop/cart.py::Cart.total -- pytest   # or src/shop/cart.py:42
 ```
+
+The dashboard has the same as a **Break it** button on every Python function, with the result in red
+on the graph, and VS Code has **AXIOM: Break This Function**. Both run your tests, so they are off
+until you say how: start the server with `AXIOM_TEST_COMMAND=".venv/bin/pytest" axiom serve`, or set
+`axiom.testCommand` in VS Code. A request can never choose the command, and a server with sign-in
+refuses.
 
 - **Breaks with it (seen)**: the failure came out of these functions.
 - **Calls it and copes (seen)**: they were waiting for it and handled the failure.

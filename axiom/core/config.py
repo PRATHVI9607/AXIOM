@@ -75,6 +75,9 @@ class Settings(BaseSettings):
     llm_patches: bool = Field(default=False, alias="AXIOM_LLM_PATCHES")
     llm_patch_model: str = Field(default="qwen2.5-coder:7b", alias="AXIOM_LLM_PATCH_MODEL")
     property_checks: bool = Field(default=False, alias="AXIOM_PROPERTY_CHECKS")
+    # The tests `POST /analyze/break` runs, e.g. ".venv/bin/pytest -q". Empty: refused. Only the
+    # owner of the server may choose it: a command from a request would be remote code execution.
+    test_command: str = Field(default="", alias="AXIOM_TEST_COMMAND")
 
     # ── Database ─────────────────────────────────────────
     database_url: str = Field(

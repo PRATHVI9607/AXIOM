@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shlex
 import uuid
 from datetime import UTC, datetime
 
@@ -20,11 +21,13 @@ from axiom.models.api_models import (
     AnalyzeSaveRequest,
     AnalyzeSaveResponse,
     BlastRadiusEntry,
+    BreakRequest,
     FunctionAnalysis,
     JobResponse,
     JobStatus,
 )
 from axiom.models.db_models import AnalysisJob
+from axiom.services import break_run
 from axiom.services.graph_store import GraphLoadError
 from axiom.workers.analysis_worker import get_worker
 
@@ -144,6 +147,111 @@ async def analyze_workspace(
         db, background, project.id, project.root_path, files, True, "full", project.root_path
     )
     return JobResponse(job_id=job_id, status="queued", estimated_seconds=max(5, len(files) // 10))
+
+
+_breaking: asyncio.Task[None] | None = None  # one at a time: each runs a whole test suite
+
+
+async def _run_break(job_id: str, root: str, function_id: str, command: list[str]) -> None:
+    """Run `axiom break` for a job; its progress, then its result, end up in the job row."""
+    async with AsyncSessionLocal() as db:
+        job = await db.get(AnalysisJob, job_id)
+        if job is None:  # project deleted before the task ran
+            return
+
+        running = job
+
+        async def progress(text: str) -> None:
+            running.result = {"progress": text}
+            await db.commit()
+
+        job.status, job.started_at = "running", _now()
+        try:
+            await progress("starting")
+            job.result = await break_run.in_child(root, function_id, command, progress)
+            job.status = "done"
+        except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001 - record, never crash
+            stopped = isinstance(exc, asyncio.CancelledError)
+            if not stopped and not isinstance(exc, RuntimeError):
+                logger.exception("break job %s failed", job_id)
+            await db.rollback()
+            job = await db.get(AnalysisJob, job_id)
+            if job is None:  # project deleted while it ran
+                return
+            said = "the server stopped" if stopped else str(exc) or type(exc).__name__
+            job.status, job.error = "failed", said[:2000]
+        job.completed_at = _now()
+        await db.commit()
+
+
+async def stop_break() -> None:
+    """Stop a running break job, its tests included (server shutdown)."""
+    if _breaking is not None and not _breaking.done():
+        _breaking.cancel()
+        await asyncio.wait([_breaking])
+
+
+@router.post("/break", response_model=JobResponse)
+async def break_function(
+    body: BreakRequest,
+    current: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    settings: Settings = Depends(app_settings),
+) -> JobResponse:
+    """Make a function fail in a copy of the project and see which callers fail with it.
+
+    This runs the project's tests, so it is only for the single local user (403 with auth on) and
+    only with the command the server was started with (409 without AXIOM_TEST_COMMAND). 404 for an
+    unknown function, 422 if it is not Python, 409 while another one runs. Poll the job for the
+    result.
+    """
+    global _breaking
+    project = await get_owned_project(body.project_id, current, db, settings)
+    if settings.auth_required:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Running tests is only possible on a local server"
+        )
+    try:
+        command = shlex.split(settings.test_command)
+    except ValueError as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"AXIOM_TEST_COMMAND is not a command: {exc}"
+        ) from exc
+    if not command:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This runs your tests, so it is off until you say how: start the server with "
+            'AXIOM_TEST_COMMAND, for example AXIOM_TEST_COMMAND=".venv/bin/pytest"',
+        )
+    snapshot = await get_worker().ensure_snapshot(project.id)
+    if snapshot is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "No analysis yet — run /analyze/workspace first"
+        )
+    target = next((f for f in snapshot[1] if f.id == body.function_id), None)
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown function")
+    if target.language != "python":
+        raise HTTPException(422, "Only Python functions can be broken")
+    if _breaking is not None and not _breaking.done():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Another function is being broken: wait")
+    job_id, name = uuid.uuid4().hex, target.qualified_name
+    # taken before the next await: a second request must see it
+    saved = asyncio.Event()
+
+    async def start() -> None:
+        await saved.wait()
+        await _run_break(job_id, project.root_path, target.id, command)
+
+    _breaking = asyncio.create_task(start())
+    try:
+        db.add(AnalysisJob(id=job_id, project_id=project.id, type="break", target=name))
+        await db.commit()  # the task reads this row from its own session
+    except BaseException:
+        _breaking.cancel()
+        raise
+    saved.set()
+    return JobResponse(job_id=job_id, status="queued", estimated_seconds=60)
 
 
 @router.get("/jobs/{job_id}", response_model=JobStatus)

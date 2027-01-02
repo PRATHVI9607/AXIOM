@@ -1,9 +1,17 @@
 # AXIOM handoff
 
-**Date:** 2027-01-02. **Version:** 3.5.0. Older session logs are in git history; what each release
+**Date:** 2027-01-02. **Version:** 3.6.0. Older session logs are in git history; what each release
 changed is in `CHANGELOG.md`.
 
 ## What was done
+3.6.0: "Break it" in the dashboard and VS Code.
+- `axiom/api/analysis.py` (`POST /analyze/break`): checks, then a job that runs the `axiom break` CLI
+  as a child process. The command comes from `AXIOM_TEST_COMMAND` only, never from a request.
+- `axiom/services/break_run.py` (`in_child`): clean environment, 30 minute limit; cancelling sends
+  SIGTERM, which ends the tests and removes the copies.
+- `dashboard/src/hooks/useBreak.ts`, `components/BreakIt.tsx`, `ForceGraph.tsx` (red marks);
+  `vscode-extension/src/extension.ts` (`breakFunction`).
+
 3.5.0:
 - `axiom break` (`axiom/services/break_run.py`, `axiom/recorder/axiom_break.py`): healthy and broken
   runs on temporary copies. Long tracebacks are off, they took most of the time. A first broken run that

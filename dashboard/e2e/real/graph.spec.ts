@@ -139,3 +139,11 @@ test("runtime without a tracer says so and keeps working", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("Static only")).toBeVisible();
 });
+
+test("a server with sign-in refuses to run tests, and says so", async ({ page, request }) => {
+  const target = (await getJson<{ items: Fn[] }>(request, `/graph/${state().pid}/functions?limit=200`)).items.find((f) => f.file_path.endsWith(".py")) as Fn;
+  await page.goto(`/graph?fn=${encodeURIComponent(target.id)}`);
+  const region = panel(page).getByRole("region", { name: "Break it" });
+  await region.getByRole("button", { name: "Break it", exact: true }).click();
+  await expect(region.getByRole("alert")).toContainText("only possible on a local server");
+});

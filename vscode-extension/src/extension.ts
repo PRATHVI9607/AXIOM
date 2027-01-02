@@ -9,7 +9,7 @@ import { LiveSocket } from "./live";
 import { currentProjectId, setProjectId, withProject } from "./project";
 import { PatchFixes } from "./providers/PatchFixes";
 import { RiskDecorations } from "./providers/RiskDecorations";
-import { AxiomError, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, impactWithFallback, insightsUrl, isInside, normalizePath, pytestCommand, runAllMessage, SaveOrder, SOURCE_GLOB, workingTreeChanges, type Move, searchItems, searchTitle } from "./util";
+import { AxiomError, breakItems, breakTitle, type BreakResult, debounceByKey, deadDiagnostics, describeError, expandMoves, formatStatus, impactWithFallback, insightsUrl, isInside, normalizePath, pytestCommand, runAllMessage, SaveOrder, SOURCE_GLOB, workingTreeChanges, type Move, searchItems, searchTitle } from "./util";
 import { RiskViewProvider } from "./views/RiskViewProvider";
 
 const SUPPORTED = ["python", "javascript", "javascriptreact", "typescript", "typescriptreact", "go", "c", "cpp", "java", "rust"];
@@ -249,18 +249,43 @@ function functionAt(doc: vscode.TextDocument, line: number): GraphNode | undefin
     .sort((a, b) => a.end_line - a.start_line - (b.end_line - b.start_line))[0];
 }
 
-async function showBlastRadius(context: vscode.ExtensionContext): Promise<void> {
+/** The analyzed function at the cursor; says why when there is none. */
+function functionAtCursor(): GraphNode | undefined {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
     void vscode.window.showWarningMessage("AXIOM: open a source file and place the cursor in a function.");
-    return;
+    return undefined;
   }
-  const line = editor.selection.active.line + 1;
-  const target = functionAt(editor.document, line);
-  if (!target) {
-    void vscode.window.showInformationMessage("AXIOM: no analyzed function at the cursor. Run 'AXIOM: Analyze Current File' first.");
-    return;
+  const target = functionAt(editor.document, editor.selection.active.line + 1);
+  if (!target) void vscode.window.showInformationMessage("AXIOM: no analyzed function at the cursor. Run 'AXIOM: Analyze Current File' first.");
+  return target;
+}
+
+async function breakFunction(context: vscode.ExtensionContext): Promise<void> {
+  const target = functionAtCursor();
+  if (!target) return;
+  try {
+    if (!(await backendOrWarn())) return;
+    const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `AXIOM: breaking ${target.label} in a copy` }, async (progress) => {
+      const id = await client.breakFunction(currentProjectId(context), target.id);
+      for (;;) {
+        const job = await client.getJob(id);
+        if (job.status === "done") return job.result as BreakResult;
+        if (job.status === "failed") throw new Error(job.error ?? "the run failed");
+        progress.report({ message: (job.result as { progress?: string } | null)?.progress });
+        await new Promise((r) => setTimeout(r, 700));
+      }
+    });
+    const pick = await vscode.window.showQuickPick(breakItems(result), { title: breakTitle(target.label, result), matchOnDescription: true });
+    if (pick?.row) await openAt(pick.row.file, pick.row.line);
+  } catch (e) {
+    fail("AXIOM could not break the function", e);
   }
+}
+
+async function showBlastRadius(context: vscode.ExtensionContext): Promise<void> {
+  const target = functionAtCursor();
+  if (!target) return;
   try {
     if (!(await backendOrWarn())) return;
     const analysis = await client.analyzeFunction(currentProjectId(context), target.id);
@@ -336,6 +361,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("axiom.analyzeWorkspace", () => analyzeWorkspace(context)),
     vscode.commands.registerCommand("axiom.showBlastRadius", () => showBlastRadius(context)),
+    vscode.commands.registerCommand("axiom.breakFunction", () => breakFunction(context)),
     vscode.commands.registerCommand("axiom.setToken", async () => {
       const token = await vscode.window.showInputBox({
         prompt: "Paste an AXIOM access token, API key, or the JSON from /auth/local (stores the refresh token too)",

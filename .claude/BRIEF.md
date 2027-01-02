@@ -51,6 +51,8 @@ VS Code extension, `axiom check` CLI + GitHub Action.
   the blast radius only.
 - `axiom break path::func -- pytest`: `services/break_run.py` runs the tests on copies with
   `axiom/recorder/axiom_break.py`, which raises in memory. The project itself is never written.
+  `POST /analyze/break` runs that CLI as a child process (`break_run.in_child`): local server only,
+  with the command in `AXIOM_TEST_COMMAND`, one at a time. UI: `BreakIt.tsx`, `hooks/useBreak.ts`.
 - Benchmarks: `scripts/eval_corpus.py` (accuracy on pinned real repos, `eval/corpus.yaml`) and
   `scripts/bench.py` (1-CPU + multi-core timing). Golden output guard: `tests/fixtures/golden/`
   (re-record with `AXIOM_RECORD_GOLDEN=1` only after explaining the diff).

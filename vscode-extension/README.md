@@ -27,6 +27,7 @@ The extension starts `axiom serve` on 127.0.0.1 for you (`axiom.autoStartBackend
 | AXIOM: Analyze Current File | Re-analyze the active file |
 | AXIOM: Analyze Workspace | Re-analyze all files |
 | AXIOM: Show Blast Radius | Callers that break if the function at the cursor fails |
+| AXIOM: Break This Function | Makes the function fail in a copy of the project, runs your tests there and lists what really fails (Python 3.12+, needs `axiom.testCommand`) |
 | AXIOM: Fix this function | Preview and apply fixes for the function at the cursor (Python) |
 | AXIOM: Tests For Changes | Tests affected by your git diff |
 | AXIOM: Open Dashboard / Show Insights | Open the web dashboard (see below) |
@@ -42,7 +43,7 @@ On a line with an AXIOM risk warning (a function's first line), open the light b
 A fix is refused if the file changed after it was made; save and re-run. The backend must see the same files as the editor.
 
 ## Settings
-`axiom.serverUrl` (default `http://localhost:8000`), `axiom.autoStartBackend`, `axiom.useWorkspaceVenv` (off: a workspace `.venv` is never run unless enabled), `axiom.backendCommand`, `axiom.pythonPath`, `axiom.embedProvider`, `axiom.projectId`, `axiom.riskThreshold.warning`, `axiom.riskThreshold.error`, `axiom.autoAnalyzeOnSave`, `axiom.dashboardUrl` (default `http://localhost:5173`).
+`axiom.serverUrl` (default `http://localhost:8000`), `axiom.autoStartBackend`, `axiom.useWorkspaceVenv` (off: a workspace `.venv` is never run unless enabled), `axiom.backendCommand`, `axiom.pythonPath`, `axiom.testCommand` (empty: nothing runs your tests), `axiom.embedProvider`, `axiom.projectId`, `axiom.riskThreshold.warning`, `axiom.riskThreshold.error`, `axiom.autoAnalyzeOnSave`, `axiom.dashboardUrl` (default `http://localhost:5173`).
 
 ## Dashboard (optional)
 The dashboard is a separate web app. From the AXIOM repo run `cd dashboard && npm run dev`, then open http://localhost:5173. If it is not running, the dashboard commands tell you how to start it.

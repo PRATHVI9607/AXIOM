@@ -1,6 +1,6 @@
 // dashboard.spec.ts — mocked-backend e2e: overview, error/retry, explorer, patches, live WS, 401 prompt.
 import { expect, test } from "@playwright/test";
-import { mockBackend } from "./mock";
+import { mockBackend, PID } from "./mock";
 
 test("overview renders health and top risks", async ({ page }) => {
   await mockBackend(page);
@@ -264,4 +264,43 @@ test("code search: a late reply never overwrites a newer one", async ({ page }) 
   await page.waitForTimeout(100); // the stale reply has been handled by now
   await expect(search).toContainText("No functions found");
   await expect(search.getByTestId("search-result")).toHaveCount(0);
+});
+
+test("break it: progress, what was seen to break, red in the graph, kept while looking around", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.breaking = "slow";
+  await page.goto("/graph?fn=f1");
+  const region = page.getByTestId("function-panel").getByRole("region", { name: "Break it" });
+  await region.getByRole("button", { name: "Break it", exact: true }).click();
+  await expect(region.getByRole("status")).toContainText("broken run 1 (3 tests)");
+  expect(JSON.parse(mock.posts[0])).toEqual({ project_id: PID, function_id: "f1" });
+  // another function cannot be broken meanwhile, and does not show this run as its own
+  await page.getByTestId("function-panel").getByRole("button", { name: "charge_card", exact: true }).first().click();
+  await expect(region.getByRole("button", { name: "Breaking another function..." })).toBeDisabled();
+  await expect(region.getByRole("status")).toHaveCount(0);
+  mock.state.breaking = undefined;
+  await expect(region.getByRole("button", { name: "Break it", exact: true })).toBeEnabled();
+  await expect(page.getByTestId("broken-legend")).toHaveCount(0);
+
+  await page.goBack();
+  await expect(region.getByRole("list", { name: "Breaks with it (seen)" })).toContainText("handler");
+  await expect(region.getByRole("list", { name: "Calls it and copes (seen)" })).toContainText("charge_card");
+  await expect(region.getByRole("alert")).toContainText("stopped after 12 broken runs");
+  await expect(page.getByTestId("broken-legend")).toHaveText("Red rings: 1 seen to break with process_payment");
+  await page.screenshot({ path: test.info().outputPath("broken.png") });
+  await region.getByRole("button", { name: /handler/ }).click();
+  await expect(page).toHaveURL(/fn=f6/);
+});
+
+test("break it: says why it cannot", async ({ page }) => {
+  const mock = await mockBackend(page);
+  mock.state.breaking = "off";
+  await page.goto("/graph?fn=f1");
+  const region = page.getByTestId("function-panel").getByRole("region", { name: "Break it" });
+  const press = () => region.getByRole("button", { name: "Break it", exact: true }).click();
+  await press();
+  await expect(region.getByRole("alert")).toContainText("AXIOM_TEST_COMMAND");
+  mock.state.breaking = "fails";
+  await press();
+  await expect(region.getByRole("alert")).toContainText("no test runs this function");
 });

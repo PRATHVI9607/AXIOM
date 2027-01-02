@@ -58,7 +58,7 @@ export interface Mock {
   requests: string[];
   posts: string[];
   authHeaders: (string | undefined)[];
-  state: { many?: number; down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean; similar?: "none" | "error" | "words"; runtime?: "on" | "error" };
+  state: { breaking?: "slow" | "off" | "fails"; many?: number; down: boolean; needAuth: boolean; noHistory?: boolean; noGraph?: boolean; noProjects?: boolean; createError?: string; noRisks?: boolean; similar?: "none" | "error" | "words"; runtime?: "on" | "error" };
   ws: () => WebSocketRoute | null;
 }
 
@@ -222,6 +222,21 @@ export async function mockBackend(page: Page): Promise<Mock> {
         callees: n.id === "f1" ? [{ id: "f2", label: "charge_card" }] : [],
         signals: mock.state.noRisks ? [] : (SIGNALS[n.id] ?? []),
         metrics: { fan_in: 1, loc: n.end_line - n.start_line + 1, branches: 4 },
+      });
+    }
+    if (p === "/api/v1/analyze/break") {
+      mock.posts.push(route.request().postData() ?? "");
+      if (mock.state.breaking === "off") return json(route, { detail: "start the server with AXIOM_TEST_COMMAND" }, 409);
+      return json(route, { job_id: "b1", status: "queued", estimated_seconds: 60 });
+    }
+    if (p === "/api/v1/analyze/jobs/b1") {
+      if (mock.state.breaking === "slow") return json(route, { status: "running", error: null, result: { progress: "broken run 1 (3 tests)" } });
+      if (mock.state.breaking === "fails") return json(route, { status: "failed", error: "no test runs this function", result: null });
+      const row = (function_id: string, name: string, line: number) => ({ function_id, function: name, file: "src/api.py", line });
+      return json(route, {
+        status: "done",
+        error: null,
+        result: { target: "src/pay.py::process_payment", breaks: [row("f6", "handler", 5)], copes: [row("f2", "charge_card", 50)], possible: [], tests_run: 3, tests_failed: ["test_a"], rounds: 12, complete: false, hung: false },
       });
     }
     if (p === "/api/v1/analyze/function")

@@ -20,6 +20,29 @@ export interface JobResponse {
   status: string;
   estimated_seconds: number;
 }
+export interface BreakRow {
+  function_id: string;
+  function: string;
+  file: string;
+  line: number;
+}
+export interface BreakResult {
+  target: string;
+  breaks: BreakRow[];
+  copes: BreakRow[];
+  possible: BreakRow[];
+  tests_run: number;
+  tests_failed: string[];
+  rounds: number;
+  complete: boolean;
+  hung: boolean;
+}
+export interface BreakJob {
+  status: string;
+  error: string | null;
+  /** While it runs only the progress is known. */
+  result: BreakResult | { progress: string } | null;
+}
 export interface GraphNode {
   id: string;
   label: string;
@@ -184,13 +207,15 @@ export class ApiError extends Error {
 }
 
 /** Map any thrown value to a user-facing message (pure, unit-tested). */
+const NOT_ANALYZED = /no graph|no analysis|not been analyzed/i;
+
 export function describeError(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 0) return e.message;
     if (e.status === 401) return "Authentication required.";
-    if (e.status === 404 && /no graph/i.test(e.message)) return "No graph yet — run an analysis first.";
+    if ((e.status === 404 || e.status === 409) && NOT_ANALYZED.test(e.message)) return "No graph yet — run an analysis first.";
     if (e.status === 404) return "Not found — the project or function may no longer exist.";
-    if (e.status === 409) return "No graph yet — run an analysis first.";
+    if (e.status === 409) return e.message; // a conflict the server explains
     return `Backend error ${e.status}: ${e.message}`;
   }
   return e instanceof Error ? e.message : String(e);
@@ -645,6 +670,9 @@ export const api = {
     request<RuntimeInfo>(`/graph/${enc(pid)}/runtime${fid ? `?function_id=${enc(fid)}` : ""}`),
   analyzeFunction: (pid: string, fid: string) =>
     request<FunctionAnalysis>("/analyze/function", { method: "POST", body: JSON.stringify({ project_id: pid, function_id: fid }) }, SLOW_MS),
+  breakFunction: (pid: string, fid: string) =>
+    request<JobResponse>("/analyze/break", { method: "POST", body: JSON.stringify({ project_id: pid, function_id: fid }) }, SLOW_MS),
+  breakJob: (jobId: string) => request<BreakJob>(`/analyze/jobs/${enc(jobId)}`),
   insightsSummary: async (pid: string) => normalizeSummary(await request<Rec>(ins(pid), {}, SLOW_MS)),
   deadCode: async (pid: string, params: ListParams & { section: DeadSection; minConfidence: Confidence }): Promise<DeadPage> => {
     const raw = await request<Rec>(

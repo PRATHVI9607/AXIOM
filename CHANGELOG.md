@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.6.0 — 2027-01-02
+
+### Added
+- **A "Break it" button in the dashboard and "AXIOM: Break This Function" in VS Code.** They do what
+  `axiom break` does and show what really fails; the dashboard marks it in red on the graph. They run
+  your tests, so they are off until the server is started with `AXIOM_TEST_COMMAND` (in VS Code:
+  `axiom.testCommand`). A request cannot choose the command, a server with sign-in refuses, and one
+  run at a time is allowed. Tests do not see the server's own settings, such as its database.
+- `axiom break path/to/file.py:42` breaks the function at that line.
+
+### Fixed
+- `axiom break` could not name one of two functions with the same name, such as a property and its
+  setter. Give the line.
+- Stopping `axiom break` with SIGTERM left the tests running and the copies on disk.
+- The dashboard and the extension showed every conflict (409) as "No graph yet", for example when a new
+  project overlaps one of another user. They now show the server's reason.
+
 ## 3.5.0 — 2027-01-02
 
 ### Added

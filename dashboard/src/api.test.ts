@@ -14,7 +14,9 @@ function stubFetch(res: Response | Error) {
 describe("describeError", () => {
   it("maps statuses to messages", () => {
     expect(describeError(new ApiError("x", 401))).toMatch(/Authentication/);
-    expect(describeError(new ApiError("x", 409))).toMatch(/analysis/);
+    for (const said of ["No graph — run analysis first", "No analysis yet — run /analyze/workspace first", "Project has not been analyzed yet"])
+      expect(describeError(new ApiError(said, 409))).toMatch(/^No graph yet/);
+    expect(describeError(new ApiError("root_path overlaps a project", 409))).toBe("root_path overlaps a project");
     expect(describeError(new ApiError("boom", 500))).toBe("Backend error 500: boom");
     expect(describeError(new ApiError("offline", 0))).toBe("offline");
     expect(describeError(new Error("plain"))).toBe("plain");

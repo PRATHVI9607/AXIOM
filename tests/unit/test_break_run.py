@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -261,7 +263,7 @@ def test_a_suite_that_hangs_is_stopped_and_never_read_as_nothing_breaks(
     [
         ("target", [], "give the test command"),
         ("app.py::gone", PYTEST, "no Python function"),
-        ("total", PYTEST, "app.py::Cart.total, app.py::total"),
+        ("total", PYTEST, "(Cart.total), app.py:"),
         ("untested", PYTEST, "no test runs this function"),
         ("target", ["no-such-command-here"], "cannot run"),
         ("target", [*PYTEST, "--no-such-option"], "exited with 4"),
@@ -274,3 +276,33 @@ def test_it_says_why_it_cannot_tell(
     rest = ["--", *command] if command else []
     assert cli.main(["break", name, str(root), *rest]) == 2
     assert message in capsys.readouterr().err
+
+
+def test_a_line_names_the_innermost_function_there(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = project(tmp_path)
+    line = APP.splitlines().index("def target():") + 2
+    assert broken(root, capsys, f"app.py:{line}")["target"] == "app.py::target"
+
+
+def test_sigterm_stops_the_tests_and_removes_the_copies(tmp_path: Path) -> None:
+    checks = (
+        "import os, time\nimport app\n\n\ndef test_it():\n    app.target()\n"
+        "    open(os.environ['PID_FILE'], 'w').write(str(os.getpid()))\n    time.sleep(600)\n"
+    )
+    root = project(tmp_path, test_app=checks)
+    temporary = tmp_path / "tmp"
+    temporary.mkdir()
+    pid = tmp_path / "pid"
+    env = {**os.environ, "PID_FILE": str(pid), "TMPDIR": str(temporary)}
+    command = [sys.executable, "-m", "axiom.cli", "break", "target", str(root), "--", *PYTEST]
+    child = subprocess.Popen(command, env=env, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + 30
+    while not (pid.exists() and pid.read_text()) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    child.terminate()
+    assert child.wait(20) == 143
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)
+    assert not list(temporary.iterdir())

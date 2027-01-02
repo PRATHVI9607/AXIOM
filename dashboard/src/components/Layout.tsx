@@ -15,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import { api, authEvents, type ProjectOut } from "../api";
 import { AppContext } from "../context";
+import { useBreak } from "../hooks/useBreak";
 import { useFunctionPanel } from "../hooks/useFunctionPanel";
 import { useProjectSocket } from "../hooks/useProjectSocket";
 import { useUrlParams } from "../hooks/useUrlParams";
@@ -54,6 +55,7 @@ export default function Layout({ children, search }: { children: ReactNode; sear
   const [help, setHelp] = useState(false);
   const fid = params.get("fn");
   const panel = useFunctionPanel(projectId, fid, socket.version);
+  const breaker = useBreak(projectId);
   const openFunction = useCallback((id: string) => patch({ fn: id }, true), [patch]);
   const closeFunction = useCallback(() => patch({ fn: null }), [patch]);
   const closeOnEsc = useCallback(() => {
@@ -166,7 +168,7 @@ export default function Layout({ children, search }: { children: ReactNode; sear
   const item = fid ? (panel.detail?.label ?? "function") : TABS.find((t) => t.id === params.get("tab"))?.label;
 
   return (
-    <AppContext.Provider value={{ projectId, setProjectId, socket, epoch, refresh, signIn, panel, openFunction, closeFunction }}>
+    <AppContext.Provider value={{ projectId, setProjectId, socket, epoch, refresh, signIn, panel, breaker, openFunction, closeFunction }}>
       <a href="#main" className="sr-only z-50 rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-fg focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
         Skip to content
       </a>

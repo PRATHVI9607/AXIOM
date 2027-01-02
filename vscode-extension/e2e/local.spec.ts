@@ -17,7 +17,7 @@ test.beforeAll(async () => {
   const site = createServer((_q, r) => r.end("ok"));
   await new Promise<void>((up) => site.listen(0, "127.0.0.1", up));
   dashboard = { url: `http://127.0.0.1:${(site.address() as AddressInfo).port}`, stop: () => void site.close() };
-  w = await Window.open(Window.prepare(), { "axiom.serverUrl": url, "axiom.pythonPath": PYTHON(), "axiom.dashboardUrl": dashboard.url });
+  w = await Window.open(Window.prepare(), { "axiom.serverUrl": url, "axiom.pythonPath": PYTHON(), "axiom.dashboardUrl": dashboard.url, "axiom.testCommand": `${PYTHON()} -m pytest -q` });
 });
 test.afterEach(async ({}, info) => w.picture(info));
 test.afterAll(async () => {
@@ -59,6 +59,17 @@ test("blast radius lists the callers and opens the chosen one", async () => {
   await expect(w.page.locator(".quick-input-title")).toHaveText("Blast radius of net");
   await expect(w.rows.filter({ hasText: "gross" }).first()).toBeVisible();
   await w.rows.filter({ hasText: /^invoice/ }).first().click();
+  await w.at("pkg/prices.py", 9);
+});
+
+test("breaking a function shows what really fails and leaves the files alone", async () => {
+  const before = w.read("pkg/prices.py");
+  await w.goto("pkg/prices.py", 2);
+  await w.command("AXIOM: Break This Function");
+  await expect(w.page.locator(".quick-input-title")).toContainText("broke with net, 1 of 1 tests failed", { timeout: 60_000 });
+  await expect(w.page.getByRole("option", { name: /gross, breaks \(seen\)/ })).toBeVisible();
+  expect(w.read("pkg/prices.py")).toBe(before);
+  await w.page.getByRole("option", { name: /invoice, breaks \(seen\)/ }).click();
   await w.at("pkg/prices.py", 9);
 });
 

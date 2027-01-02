@@ -26,11 +26,12 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Coroutine, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -2304,28 +2305,55 @@ def cmd_record(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _named_function(functions: list[Any], root: Path, name: str) -> Any:
-    """The product function called `path::Qualified.name`, or `name` alone if only one has it."""
+def _named_function(functions: list[Any], root: Path, name: str, ids: dict[str, str]) -> Any:
+    """The product function called `path::Qualified.name`, or `name` alone if only one has it.
+
+    `path:line` is the innermost function there; `ids` (by function id) also name one.
+    """
     path, _, wanted = name.rpartition("::")
-    found = [
-        f
-        for f in functions
-        if f.language == "python"
-        and (f.qualified_name == wanted or not path and f.function_name == wanted)
-        and not is_test_path(rel := Path(f.file_path).relative_to(root).as_posix())
-        and path in ("", rel)
-    ]
+    place, _, number = name.rpartition(":")
+    line = int(number) if not path and number.isascii() and number.isdigit() else None
+
+    def rel(f: Any) -> str:
+        return Path(f.file_path).relative_to(root).as_posix()
+
+    def named(f: Any) -> bool:
+        if line is not None:
+            return rel(f) == place and (f.decorator_line or f.start_line) <= line <= f.end_line
+        if path:
+            return rel(f) == path and f.qualified_name == wanted
+        return name in (f.qualified_name, f.function_name, ids[f.id])
+
+    found = [f for f in functions if f.language == "python" and named(f)]
+    found = [f for f in found if not is_test_path(rel(f))]
+    if found and line is not None:
+        found = [max(found, key=lambda f: f.start_line)]
     if len(found) == 1:
         return found[0]
-    names = [f"{Path(f.file_path).relative_to(root).as_posix()}::{f.qualified_name}" for f in found]
+    names = [f"{rel(f)}:{f.start_line} ({f.qualified_name})" for f in found]
     raise RuntimeError(
         f"{name} could be any of: {', '.join(names)}" if found else f"no Python function {name}"
     )
 
 
+@contextmanager
+def _clean_exit_on_sigterm() -> Iterator[None]:
+    """Let SIGTERM unwind, so that the tests are stopped and the copies removed."""
+
+    def leave(*_: Any) -> None:
+        sys.exit(128 + signal.SIGTERM)
+
+    before = signal.signal(signal.SIGTERM, leave)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, before)
+
+
 def cmd_break(args: argparse.Namespace) -> int:
     """Break one function in a copy of the project and report what fails with it."""
     from axiom.services import break_run, recorded_calls
+    from axiom.services.ast_service import function_id
     from axiom.services.predict_service import get_predictor
 
     root = _insight_root(args.path)
@@ -2338,7 +2366,10 @@ def cmd_break(args: argparse.Namespace) -> int:
     try:
         if not args.test_command:
             raise RuntimeError("give the test command: axiom break app.py::func -- pytest")
-        with tempfile.TemporaryDirectory(prefix="axiom-break-") as tmp:
+        with (
+            _clean_exit_on_sigterm(),
+            tempfile.TemporaryDirectory(prefix="axiom-break-") as tmp,
+        ):
             say("copying the project")
             copy = break_run.copy_project(root, Path(tmp).resolve())
             functions, graph = load_project(copy)
@@ -2346,10 +2377,18 @@ def cmd_break(args: argparse.Namespace) -> int:
                 (copy / ".axiom").mkdir()
                 shutil.copyfile(recording, copy / recorded_calls.NAME)
                 recorded_calls.attach(graph, functions, str(copy))
-            target = _named_function(functions, copy, args.function)
 
             def rel(f: Any) -> str:
                 return Path(f.file_path).relative_to(copy).as_posix()
+
+            # the ids these functions have in the project itself: an id depends on the path
+            same_name: Counter[tuple[str, str]] = Counter()
+            original: dict[str, str] = {}
+            for f in functions:
+                place = (f.file_path, f.qualified_name)
+                original[f.id] = function_id(str(root / rel(f)), place[1], same_name[place])
+                same_name[place] += 1
+            target = _named_function(functions, copy, args.function, original)
 
             start = f"{rel(target)}:{target.decorator_line or target.start_line}"
             out = break_run.run(root, copy, args.test_command, start, say)
@@ -2369,7 +2408,12 @@ def cmd_break(args: argparse.Namespace) -> int:
             def listed(chosen: Iterable[str]) -> list[dict[str, Any]]:
                 rows = [product[i] for i in chosen]
                 return [
-                    {"function": f.qualified_name, "file": rel(f), "line": f.start_line}
+                    {
+                        "function": f.qualified_name,
+                        "file": rel(f),
+                        "line": f.start_line,
+                        "function_id": original[f.id],
+                    }
                     for f in rows
                 ]
 
@@ -2641,7 +2685,10 @@ def main(argv: list[str] | None = None) -> int:
     p_brk = sub.add_parser(
         "break", help="Make one function fail in a copy of the project and see what fails with it"
     )
-    p_brk.add_argument("function", help="path/to/file.py::Class.method, or a name only one has")
+    p_brk.add_argument(
+        "function",
+        help="path/to/file.py::Class.method, path/to/file.py:LINE, or a name only one has",
+    )
     p_brk.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
     p_brk.add_argument("--format", choices=["text", "json"], default="text")
     p_brk.set_defaults(func=cmd_break)

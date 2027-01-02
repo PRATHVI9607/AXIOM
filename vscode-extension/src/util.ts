@@ -82,7 +82,8 @@ export function describeError(e: unknown): string {
     if (e.status === 0) return e.message;
     if (e.status === 401) return "AXIOM needs an API token (run 'AXIOM: Set API Token').";
     if (e.status === 404) return "AXIOM: not found (stale project id or unknown function).";
-    if (e.status === 409) return "AXIOM: no graph yet. Run 'AXIOM: Analyze Workspace' first.";
+    if (e.status === 409 && /no graph|no analysis|not been analyzed/i.test(e.message)) return "AXIOM: no graph yet. Run 'AXIOM: Analyze Workspace' first.";
+    if (e.status === 409) return `AXIOM: ${e.message}`; // a conflict the server explains
     return `AXIOM backend error ${e.status}: ${e.message}`;
   }
   return e instanceof Error ? e.message : String(e);
@@ -250,6 +251,33 @@ export function runAllMessage(r: ImpactResult): string {
   const names = r.unmapped_names ?? r.unmapped;
   if (r.reason) return `Run the full suite: ${r.reason}.`;
   return `Run the full suite. ${names.length} changed function(s) have no covering test (${names.slice(0, 3).join(", ")}).`;
+}
+
+export interface BreakRow {
+  function: string;
+  file: string;
+  line: number;
+}
+/** What `axiom break` saw: callers that fail with the function, callers that cope, and mere predictions. */
+export interface BreakResult {
+  breaks: BreakRow[];
+  copes: BreakRow[];
+  possible: BreakRow[];
+  tests_run: number;
+  tests_failed: string[];
+  complete: boolean;
+}
+
+export function breakTitle(name: string, r: BreakResult): string {
+  const seen = `${r.breaks.length} caller(s) broke with ${name}, ${r.tests_failed.length} of ${r.tests_run} tests failed`;
+  return r.complete ? seen : `INCOMPLETE, more may break: ${seen}`;
+}
+
+/** Quick-pick rows, proven ones first; never empty, so that "nothing broke" is said too. */
+export function breakItems(r: BreakResult): { label: string; description: string; row?: BreakRow }[] {
+  const rows = (found: BreakRow[], icon: string, what: string) => found.map((row) => ({ label: `$(${icon}) ${row.function}`, description: `${what} | ${row.file}:${row.line}`, row }));
+  const all = [...rows(r.breaks, "error", "breaks (seen)"), ...rows(r.copes, "shield", "copes (seen)"), ...rows(r.possible, "question", "may break (predicted)")];
+  return all.length > 0 ? all : [{ label: "No caller broke", description: "" }];
 }
 
 /** How the live socket treats a close code from the server (see axiom/main.py). */

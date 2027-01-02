@@ -1,6 +1,6 @@
 // util.test.ts — unit tests for pure extension helpers: path matching, debounce, error mapping, backoff, ws url.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AxiomError, backoffDelay, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, findVenvLaunchers, formatStatus, isInside, liveClose, riskBand, workingTreeChanges, toRelative, wsUrl, SOURCE_EXTS, impactWithFallback, riskMessage, SaveOrder } from "./util";
+import { AxiomError, backoffDelay, breakItems, breakTitle, deadDiagnostics, insightsUrl, parseChangedFiles, pytestCommand, runAllMessage, expandMoves, bestMatch, debounceByKey, describeError, findVenvLaunchers, formatStatus, isInside, liveClose, riskBand, workingTreeChanges, toRelative, wsUrl, SOURCE_EXTS, impactWithFallback, riskMessage, SaveOrder } from "./util";
 
 afterEach(() => vi.useRealTimers());
 
@@ -41,6 +41,8 @@ describe("describeError / helpers", () => {
     expect(describeError(new AxiomError("path /x/404/y", 500))).toContain("500");
     expect(describeError(new AxiomError("x", 401))).toMatch(/token/);
     expect(describeError(new AxiomError("x", 404))).toMatch(/not found/);
+    expect(describeError(new AxiomError("No graph — run analysis first", 409))).toMatch(/Analyze Workspace/);
+    expect(describeError(new AxiomError("Another function is being broken: wait", 409))).toContain("being broken");
   });
   it("backoff, ws url, risk band", () => {
     expect(backoffDelay(2)).toBe(2000);
@@ -185,5 +187,18 @@ describe("SaveOrder", () => {
     expect(order.isLatest("a.py", first)).toBe(false);
     expect(order.isLatest("a.py", second)).toBe(true);
     expect(order.isLatest("b.py", other)).toBe(true);
+  });
+});
+
+describe("break results", () => {
+  const row = (name: string) => ({ function: name, file: "a.py", line: 3 });
+  const result = { breaks: [row("b")], copes: [row("c")], possible: [row("p")], tests_run: 4, tests_failed: ["t"], complete: true };
+  it("lists what was seen before what is predicted", () => {
+    expect(breakItems(result).map((i) => i.description)).toEqual(["breaks (seen) | a.py:3", "copes (seen) | a.py:3", "may break (predicted) | a.py:3"]);
+    expect(breakItems({ ...result, breaks: [], copes: [], possible: [] })).toEqual([{ label: "No caller broke", description: "" }]);
+  });
+  it("says so when the run did not finish", () => {
+    expect(breakTitle("f", result)).toBe("1 caller(s) broke with f, 1 of 4 tests failed");
+    expect(breakTitle("f", { ...result, complete: false })).toMatch(/^INCOMPLETE/);
   });
 });

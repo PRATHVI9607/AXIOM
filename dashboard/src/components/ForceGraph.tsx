@@ -12,6 +12,8 @@ interface Props {
   selectedId: string | null;
   highlightNodes: ReadonlySet<string>;
   highlightEdges: ReadonlySet<string>;
+  /** The highlight was seen to break, not predicted: draw it red. */
+  broken: boolean;
   onSelect: (id: string) => void;
 }
 
@@ -24,16 +26,17 @@ interface View {
 const NEUTRAL = "#a5a8c6";
 const NODE_COLOR = { low: NEUTRAL, med: "#fbbf24", high: "#f87171", crit: "#f87171" } as const;
 const ACCENT = "#38bdf8";
+const BROKEN = "#ef4444";
 const FOCUS_FADE = 0.85; // non-neighbours drop to 15% opacity at full focus
 
 export const edgeKey = (a: string, b: string): string => `${a}>${b}`;
 
-export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, highlightEdges, onSelect }: Props) {
+export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, highlightEdges, broken, onSelect }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const movedRef = useRef(false); // the user panned/zoomed: don't re-frame under them
-  const live = useRef({ selectedId, highlightNodes, highlightEdges, onSelect });
-  live.current = { selectedId, highlightNodes, highlightEdges, onSelect };
+  const live = useRef({ selectedId, highlightNodes, highlightEdges, broken, onSelect });
+  live.current = { selectedId, highlightNodes, highlightEdges, broken, onSelect };
   const view = useRef<View>({ k: 1, tx: 0, ty: 0 });
   const drawRef = useRef<() => void>(() => undefined);
   const fitRef = useRef<() => void>(() => undefined);
@@ -71,7 +74,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
   }, [nodes, edges]);
 
   // Redraw (cheap) when selection/highlight change; no simulation restart.
-  useEffect(() => drawRef.current(), [selectedId, highlightNodes, highlightEdges]);
+  useEffect(() => drawRef.current(), [selectedId, highlightNodes, highlightEdges, broken]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -101,7 +104,8 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     const draw = () => {
       raf = 0;
       const v = view.current;
-      const { selectedId: sel, highlightNodes: hn, highlightEdges: he } = live.current;
+      const { selectedId: sel, highlightNodes: hn, highlightEdges: he, broken: red } = live.current;
+      const mark = red ? BROKEN : ACCENT;
       const target = hover >= 0 ? 1 : 0;
       if (hover >= 0 && hover !== focusNode) {
         focusNode = hover;
@@ -143,7 +147,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
       const baseA = (blast ? 0.05 : 0.28) * (1 - FOCUS_FADE * f);
       stroke((s, t) => !isFocusEdge(s, t), `rgba(165,168,198,${baseA})`, 0.6);
       if (f > 0) stroke(isFocusEdge, `rgba(226,232,240,${0.17 + 0.6 * f})`, 1);
-      if (he.size > 0) stroke((s, t) => he.has(edgeKey(nodes[s].id, nodes[t].id)), ACCENT, 2);
+      if (he.size > 0) stroke((s, t) => he.has(edgeKey(nodes[s].id, nodes[t].id)), mark, 2);
 
       const labels: number[] = [];
       for (let i = 0; i < nodes.length; i++) {
@@ -171,8 +175,8 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
           ctx.arc(px, py, r + 3 / v.k + 1, 0, Math.PI * 2);
           ctx.stroke();
         } else if (hn.has(n.id)) {
-          ctx.strokeStyle = ACCENT;
-          ctx.lineWidth = 1.5 / v.k;
+          ctx.strokeStyle = mark;
+          ctx.lineWidth = (red ? 3 : 1.5) / v.k;
           ctx.beginPath();
           ctx.arc(px, py, r + 1.5 / v.k, 0, Math.PI * 2);
           ctx.stroke();

@@ -116,6 +116,8 @@ async function start(): Promise<boolean> {
 
   const env = { ...process.env };
   env.AXIOM_EMBED_PROVIDER = env.AXIOM_EMBED_PROVIDER || cfg().get<string>("embedProvider", "local");
+  const tests = cfg().get<string>("testCommand", "").trim();
+  if (tests) env.AXIOM_TEST_COMMAND = tests;
   let storageCwd: string | undefined;
   if (storageDir) {
     try {

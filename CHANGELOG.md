@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.5.0 — 2027-01-02
+
+### Added
+- **`axiom break path::function -- pytest`: break one function and see what really fails with it.** The
+  tests run on a healthy copy of the project and again with the function failing, and the two are
+  compared. It lists what broke, what called the function and coped, and what is only predicted. The
+  broken run is repeated until every caller has had its turn. Your files are never changed: each run
+  has its own temporary copy, and the failure is raised in memory. Python 3.12+, pytest.
+
+### Fixed
+- **`axiom record` dropped real callers when tests run the code in another thread**, as web test clients
+  do. The recorded stack ended at the thread, and a caller that was waiting behind it counted as
+  disproved. The recorder now goes on in the main thread, and a stack that leads to no test no longer
+  disproves anything. Record again: a recording of 3.4.0 is not used.
+
+### Measured
+- **The blast-radius measurement was unfair, and is corrected.** An injected failure ends its test, so
+  callers that would have come later never ran and were counted as wrong. Now each of them gets its
+  turn. This also finds more callers that break (1559, before 1162), so recall is not easier to reach.
+- Four held-out projects, with a recording: recall 0.727 (95% interval 0.659–0.782), precision 0.705
+  (0.640–0.769). 3.4.0 measured the same way: 0.703 and 0.722.
+- From the source alone: recall 0.339 (0.262–0.419), precision 0.699 (0.639–0.758). Not changed by this
+  release. **The goal of 0.85 is not reached** by either.
+- Numbers of earlier releases are not comparable with these.
+
 ## 3.4.0 — 2027-01-02
 
 ### Added

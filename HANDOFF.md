@@ -1,9 +1,17 @@
 # AXIOM handoff
 
-**Date:** 2027-01-02. **Version:** 3.4.0. Older session logs are in git history; what each release
+**Date:** 2027-01-02. **Version:** 3.5.0. Older session logs are in git history; what each release
 changed is in `CHANGELOG.md`.
 
 ## What was done
+3.5.0:
+- `axiom break` (`axiom/services/break_run.py`, `axiom/recorder/axiom_break.py`): healthy and broken
+  runs on temporary copies. Long tracebacks are off, they took most of the time. A first broken run that
+  does not end is an error, never "nothing breaks".
+- `axiom/recorder/axiom_calls.py`: follows a stack from another thread into the waiting main thread.
+- `scripts/eval_blast.py`, `eval/blast/`: every caller gets its turn (`break_target`); one result file.
+  The oracle plugin stays separate from the product's plugin on purpose.
+
 3.4.0: `axiom record -- pytest`.
 - `axiom/recorder/axiom_calls.py`: pytest plugin that runs in the project's own Python (standard
   library and pytest only). It keeps no frames and knows code objects by id: keeping a frame broke a
@@ -31,8 +39,8 @@ so a rescore takes seconds.
   GitHub Action (`axiom-action/`), `ghcr.io/prathvi9607/axiom`, Helm chart, PyPI `loki-axiom`.
 - **Accuracy:** the README table is generated from `eval/` and checked by `scripts/eval_all.py --check`.
   Of 42 metrics, 12 pass, 20 are not reached, 4 are not proven, 2 are unreviewed and 4 unmeasured.
-- **Weakest held-out results:** blast radius recall 0.40 and precision 0.57, or 0.69 and 0.48 with a
-  recording (other targets; goal 0.85); JS/TS call
+- **Weakest held-out results:** blast radius recall 0.34 and precision 0.70, or 0.73 and 0.71
+  with a recording (goal 0.85); JS/TS call
   recall 0.55 (goal 0.90), with immer alone at 0.16; CVE function detection 0.20 (goal 0.85).
 - **Dead code:** 91% of 405 orphaned functions listed (interval 84% to 97%, so the 90% goal is not
   proven); 10 of 8,631 live functions listed, none as high.
@@ -105,9 +113,11 @@ Postgres: start `postgres:16` with a database whose name contains `test`, then r
 
 - Rejected too: not following calls inside a broad `try`/`except`. On eight development projects it
   moved precision from 0.588 to 0.589 and recall from 0.875 to 0.871.
-- About 60% of the "wrong" callers on six development projects were above the target in other tests
-  of the same half: they do depend on it, but did not fail in the 12 tests used per target. Observed
-  precision is a lower bound, and a large part of the gap is the measure, not the graph.
+- Rejected: a learned probability for each caller. On seven development projects a logistic and a
+  boosted model, tested on a project they had not seen, were no better than the rule.
+- `axiom break` and prediction are both needed: scored on other tests (four development projects, targets
+  that the recorded half runs) what broke was right 90% of the time and found 72%; the prediction
+  was right 77% and found 93%.
 
 ## Known limits
 - A JavaScript edit follows the whole JavaScript program again: 3.4 s in a project of 7,000 functions.
@@ -132,8 +142,7 @@ None.
 - Timing tests are sensitive to machine load.
 
 ## Next session: first 3 steps
-1. Blast radius: recall with a recording is 0.69 on held-out projects. Callers that neither the source
-   nor the recorded tests show are what is missing. Decide whether the protocol should use more than
-   12 tests per target, in writing and before any held-out run.
+1. Blast radius: a recording finds 73% on held-out projects, jsonschema only 48%. Offer `axiom break`
+   in the dashboard and the editor; today it is a command only.
 2. JavaScript and TypeScript recall (0.55) is the next weakest: immer-style proxies and plugin tables.
 3. Ask the owner when to finish the calibration branch.

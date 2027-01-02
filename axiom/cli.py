@@ -2304,6 +2304,115 @@ def cmd_record(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _named_function(functions: list[Any], root: Path, name: str) -> Any:
+    """The product function called `path::Qualified.name`, or `name` alone if only one has it."""
+    path, _, wanted = name.rpartition("::")
+    found = [
+        f
+        for f in functions
+        if f.language == "python"
+        and (f.qualified_name == wanted or not path and f.function_name == wanted)
+        and not is_test_path(rel := Path(f.file_path).relative_to(root).as_posix())
+        and path in ("", rel)
+    ]
+    if len(found) == 1:
+        return found[0]
+    names = [f"{Path(f.file_path).relative_to(root).as_posix()}::{f.qualified_name}" for f in found]
+    raise RuntimeError(
+        f"{name} could be any of: {', '.join(names)}" if found else f"no Python function {name}"
+    )
+
+
+def cmd_break(args: argparse.Namespace) -> int:
+    """Break one function in a copy of the project and report what fails with it."""
+    from axiom.services import break_run, recorded_calls
+    from axiom.services.predict_service import get_predictor
+
+    root = _insight_root(args.path)
+    if root is None:
+        return EXIT_ERROR
+
+    def say(text: str) -> None:
+        print(f"axiom break: {text}", file=sys.stderr)
+
+    try:
+        if not args.test_command:
+            raise RuntimeError("give the test command: axiom break app.py::func -- pytest")
+        with tempfile.TemporaryDirectory(prefix="axiom-break-") as tmp:
+            say("copying the project")
+            copy = break_run.copy_project(root, Path(tmp).resolve())
+            functions, graph = load_project(copy)
+            if (recording := root / recorded_calls.NAME).is_file():
+                (copy / ".axiom").mkdir()
+                shutil.copyfile(recording, copy / recorded_calls.NAME)
+                recorded_calls.attach(graph, functions, str(copy))
+            target = _named_function(functions, copy, args.function)
+
+            def rel(f: Any) -> str:
+                return Path(f.file_path).relative_to(copy).as_posix()
+
+            start = f"{rel(target)}:{target.decorator_line or target.start_line}"
+            out = break_run.run(root, copy, args.test_command, start, say)
+            find = recorded_calls.finder(functions, str(copy))
+            product = {f.id: f for f in functions if not is_test_path(rel(f))}
+
+            def ids(names: set[str]) -> set[str]:
+                found = {functions[i].id for n in names if (i := find(n)) is not None}
+                return (found & product.keys()) - {target.id}
+
+            broke = ids(out.broke)
+            copes = ids(out.tried) - broke
+            said = get_predictor().predict_blast_radius(graph, target.id, top_k=len(functions))
+            unproven = [r["function_id"] for r in said if r["function_id"] in product]
+            unproven = [i for i in unproven if i not in broke | copes]
+
+            def listed(chosen: Iterable[str]) -> list[dict[str, Any]]:
+                rows = [product[i] for i in chosen]
+                return [
+                    {"function": f.qualified_name, "file": rel(f), "line": f.start_line}
+                    for f in rows
+                ]
+
+            def by_place(i: str) -> tuple[str, int]:
+                return rel(product[i]), product[i].start_line
+
+            result: dict[str, Any] = {
+                "target": f"{rel(target)}::{target.qualified_name}",
+                "breaks": listed(sorted(broke, key=by_place)),
+                "copes": listed(sorted(copes, key=by_place)),
+                "possible": listed(unproven),
+                "tests_run": len(out.tests),
+                "tests_failed": out.failed,
+                "rounds": out.rounds,
+                "complete": out.finished,
+                "hung": out.hung,
+            }
+    except (RuntimeError, OSError, shutil.Error) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    if args.format == "json":
+        print(json.dumps(result, indent=2))
+        return EXIT_OK
+    print(f"{result['target']} was made to fail in a copy. Your files were not changed.")
+    print(f"{len(out.tests)} tests run it, {len(out.failed)} of them fail with it.")
+    if not out.finished:
+        why = "the tests hung" if out.hung else f"stopped after {out.rounds} broken runs"
+        print(f"INCOMPLETE: {why}. More callers may break than listed here.")
+    for key, title in (
+        ("breaks", "Breaks with it (seen)"),
+        ("copes", "Calls it and copes (seen)"),
+        ("possible", "May break: predicted, but no test showed it"),
+    ):
+        rows = result[key]
+        print(f"\n{title}: {len(rows)}")
+        shown = rows if key == "breaks" else rows[:20]
+        for r in shown:
+            print(f"  {r['file']}:{r['line']} {r['function']}")
+        if len(rows) > len(shown):
+            print(f"  ... and {len(rows) - len(shown)} more (--format json lists all)")
+    return EXIT_OK
+
+
 def cmd_impact(args: argparse.Namespace) -> int:
     """Tests that exercise code changed vs --base. Exit 2 on git or scan errors, else 0."""
     from axiom.services import coverage_select
@@ -2529,12 +2638,20 @@ def main(argv: list[str] | None = None) -> int:
     p_rec.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
     p_rec.set_defaults(func=cmd_record)
 
+    p_brk = sub.add_parser(
+        "break", help="Make one function fail in a copy of the project and see what fails with it"
+    )
+    p_brk.add_argument("function", help="path/to/file.py::Class.method, or a name only one has")
+    p_brk.add_argument("path", nargs="?", default=".", help="Project root (default: .)")
+    p_brk.add_argument("--format", choices=["text", "json"], default="text")
+    p_brk.set_defaults(func=cmd_break)
+
     p_ver = sub.add_parser("version", help="Print version")
     p_ver.set_defaults(func=lambda _a: (print(f"AXIOM {__version__}"), 0)[1])
 
     argv = list(sys.argv[1:] if argv is None else argv)
     command: list[str] = []
-    if argv[:1] in (["impact"], ["record"]) and "--" in argv:  # the test command
+    if argv[:1] in (["impact"], ["record"], ["break"]) and "--" in argv:  # the test command
         at = argv.index("--")
         argv, command = argv[:at], argv[at + 1 :]
     args = parser.parse_args(argv)

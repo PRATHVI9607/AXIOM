@@ -43,12 +43,14 @@ VS Code extension, `axiom check` CLI + GitHub Action.
   incremental by content hash, persists snapshots, WS events), ebpf_worker (root daemon,
   loopback only).
 - `axiom/migrations/` Alembic (packaged). `axiom/ebpf/*.bpf.c`.
-- `axiom/cli.py` `axiom serve|migrate|check|analyze|insights|deadcode|impact|record` (`--jobs N`, `.axiom/cache`).
+- `axiom/cli.py` `axiom serve|migrate|check|analyze|insights|deadcode|impact|record|break` (`--jobs N`, `.axiom/cache`).
 - `axiom/services/insights.py` (dead code, cycles + break suggestions, hotspots, clones, test impact),
   `taint.py` (sink taint), `credentials.py`, `scan_cache.py`; API `axiom/api/insights.py`.
 - `axiom record -- pytest`: `axiom/recorder/axiom_calls.py` (stdlib-only pytest plugin, runs in the
   project's Python) → `.axiom/calls.json` → `services/recorded_calls.py` → `graph.observed`, read by
   the blast radius only.
+- `axiom break path::func -- pytest`: `services/break_run.py` runs the tests on copies with
+  `axiom/recorder/axiom_break.py`, which raises in memory. The project itself is never written.
 - Benchmarks: `scripts/eval_corpus.py` (accuracy on pinned real repos, `eval/corpus.yaml`) and
   `scripts/bench.py` (1-CPU + multi-core timing). Golden output guard: `tests/fixtures/golden/`
   (re-record with `AXIOM_RECORD_GOLDEN=1` only after explaining the diff).

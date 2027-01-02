@@ -97,6 +97,24 @@ axiom record . -- pytest        # needs pytest on Python 3.12+; takes 2 to 4 tim
   go back to the source alone.
 - It holds paths, names, hashes and test numbers, no source code.
 
+### Break it and see (Python)
+
+Prediction lists what could break. This shows what does: AXIOM copies your project, runs your tests
+on the healthy copy, then again with one function failing, and compares.
+
+```bash
+axiom break src/shop/cart.py::Cart.total -- pytest
+```
+
+- **Breaks with it (seen)**: the failure came out of these functions.
+- **Calls it and copes (seen)**: they were waiting for it and handled the failure.
+- **May break**: predicted, but no test showed it.
+
+Your files are not changed: every run gets a new temporary copy, and the failure is raised in memory.
+The copy is not a security sandbox. Your tests can still reach a database or the network, as they
+always do. Only what your tests run can be seen, and the failure is an exception, not a wrong value.
+Needs pytest on Python 3.12+.
+
 ### Test selection with coverage (Python)
 
 `axiom impact` selects tests from the call graph. With per-test coverage it also adds every test

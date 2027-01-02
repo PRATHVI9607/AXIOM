@@ -17,7 +17,7 @@ import subprocess
 import tempfile
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -67,17 +67,19 @@ def _keys(functions: Iterable[ParsedFunction], root: str) -> dict[tuple[str, str
     return out
 
 
-def merge(raws: Iterable[dict[str, Any]], functions: list[ParsedFunction], root: str) -> str:
-    """The recording as text, from the plugin's files (one per test process)."""
-    keys = list(_keys(functions, root).items())
+def finder(functions: Sequence[ParsedFunction], root: str) -> Callable[[str], int | None]:
+    """Maps a plugin's "<path>:<line>" to the index of the innermost function holding the line.
+
+    A lambda belongs to the function around it.
+    """
     at: dict[str, list[tuple[int, int, int]]] = defaultdict(list)
-    for i, ((path, _, _), f) in enumerate(keys):
+    for i, f in enumerate(functions):
+        path = os.path.relpath(f.file_path, root).replace(os.sep, "/")
         at[path].append((f.decorator_line or f.start_line, f.end_line, i))
     for rows in at.values():
         rows.sort()
 
     def find(name: str) -> int | None:
-        """The innermost function holding the line: a lambda belongs to the one around it."""
         path, _, text = name.rpartition(":")
         line, rows = int(text), at.get(path.replace(os.sep, "/"), [])
         for start, end, i in reversed(rows[: bisect_right(rows, line, key=lambda r: r[0])]):
@@ -85,6 +87,13 @@ def merge(raws: Iterable[dict[str, Any]], functions: list[ParsedFunction], root:
                 return i
         return None
 
+    return find
+
+
+def merge(raws: Iterable[dict[str, Any]], functions: list[ParsedFunction], root: str) -> str:
+    """The recording as text, from the plugin's files (one per test process)."""
+    keys = list(_keys(functions, root).items())
+    find = finder([f for _, f in keys], root)
     tests: dict[int, set[int]] = defaultdict(set)
     pairs: dict[str, dict[int, set[int]]] = {
         "callers": defaultdict(set),

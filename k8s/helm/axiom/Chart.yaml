@@ -2,7 +2,7 @@ apiVersion: v2
 name: axiom
 description: AXIOM — Semantic Runtime Code Intelligence Platform
 type: application
-version: "3.4.0"
-appVersion: "3.4.0"
+version: "3.5.0"
+appVersion: "3.5.0"
 maintainers:
   - name: Rakshak S

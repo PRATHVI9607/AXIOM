@@ -350,17 +350,13 @@ def test_a_refreshed_call_graph_result_feeds_the_table(monkeypatch: pytest.Monke
     assert table["call graph default CALLS recall"] == pytest.approx(0.8)
 
 
-def test_the_blast_row_is_the_pooled_held_out_result() -> None:
+def test_the_blast_rows_are_the_pooled_held_out_results() -> None:
     one = {"recall": [0.4, 0.3, 0.5], "precision": [0.6, 0.5, 0.7]}
-    pooled = {"broken_callers": 100, "axiom": one, "name_match": one}
+    static = {"recall": [0.3, 0.2, 0.4], "precision": [0.5, 0.4, 0.6]}
+    pooled = {"broken_callers": 100, "axiom": one, "axiom_static": static, "name_match": one}
     found = eval_all.blast_rows({"repos": {"aa": {}, "bb": {}}, "pooled": pooled})
     assert all(r["note"].startswith("aa, bb with") for r in found)
-    static = {"recall": [0.3, 0.2, 0.4], "precision": [0.5, 0.4, 0.6]}
-    with_calls = eval_all.blast_rows(
-        {"repos": {"aa": {}}, "pooled": pooled | {"axiom_static": static}}
-    )
-    assert "recorded calls" in with_calls[0]["metric"] and "0.300" in with_calls[0]["note"]
+    assert ["recorded" in r["metric"] for r in found] == [False, False, True, True]
     assert [(r["value"], r["target"], r["n"]) for r in found] == [
-        (0.4, 0.85, 100),
-        (0.6, 0.85, 100),
+        (v, 0.85, 100) for v in (0.3, 0.5, 0.4, 0.6)
     ]

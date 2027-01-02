@@ -29,7 +29,7 @@ from axiom.services.gnn_service import IntentGraph
 logger = logging.getLogger(__name__)
 
 NAME = ".axiom/calls.json"
-VERSION = 1
+VERSION = 2
 MAX_BYTES = 32 * 1024 * 1024
 MIN_SHARED = 3  # chosen on the development projects of eval/blast
 PLUGIN = "axiom_calls"
@@ -44,10 +44,11 @@ class Observed:
     above: dict[str, set[str]] = field(default_factory=dict)  # function -> who was on the stack
     tests: dict[str, frozenset[int]] = field(default_factory=dict)
     current: frozenset[str] = frozenset()  # functions whose body is the recorded one
+    cut: frozenset[str] = frozenset()  # functions that also ran on a stack that led to no test
 
     def rules_out(self, caller: str, target: str) -> bool:
         """Whether the tests ran both often enough to have shown `caller` above `target`."""
-        if caller in self.above.get(target, ()):
+        if target in self.cut or caller in self.above.get(target, ()):
             return False
         here, there = self.tests.get(caller), self.tests.get(target)
         return bool(here and there) and len(here & there) >= MIN_SHARED  # type: ignore[operator]
@@ -89,12 +90,15 @@ def merge(raws: Iterable[dict[str, Any]], functions: list[ParsedFunction], root:
         "callers": defaultdict(set),
         "above": defaultdict(set),
     }
+    cut: set[int] = set()
     total = 0
     for raw in raws:
-        ids = [find(name) for name, _ in raw["functions"]]
-        for at_i, (_, ran) in zip(ids, raw["functions"], strict=True):
+        ids = [find(name) for name, _, _ in raw["functions"]]
+        for at_i, (_, ran, whole) in zip(ids, raw["functions"], strict=True):
             if at_i is not None:
                 tests[at_i].update(total + n for n in ran)
+                if not whole:
+                    cut.add(at_i)
         for kind, found in pairs.items():
             for up, i in raw[kind]:
                 caller, callee = ids[up], ids[i]
@@ -107,6 +111,7 @@ def merge(raws: Iterable[dict[str, Any]], functions: list[ParsedFunction], root:
             f.content_hash,
             sorted(tests[i]) if i in tests else [],
             *(sorted(p[i]) if i in p else [] for p in pairs.values()),
+            i not in cut,
         ]
         for i, (key, f) in enumerate(keys)
     ]
@@ -119,14 +124,16 @@ def match(data: bytes, functions: list[ParsedFunction], root: str) -> Observed:
     try:
         raw = json.loads(data)
         if raw["version"] != VERSION:
-            raise ValueError("written by another version of AXIOM")
+            raise ValueError("made by another version of AXIOM, run `axiom record` again")
         here = _keys(functions, root)
         ids: list[str | None] = []
         out = Observed(digest)
-        current = set()
-        for path, name, nth, body, tests, _, _ in raw["functions"]:
+        current, cut = set(), set()
+        for path, name, nth, body, tests, _, _, whole in raw["functions"]:
             f = here.get((path, name, nth))
             ids.append(f.id if f else None)
+            if f and whole is not True:
+                cut.add(f.id)
             if f and f.content_hash == body:
                 current.add(f.id)
                 out.tests[f.id] = frozenset(int(t) for t in tests)
@@ -138,7 +145,7 @@ def match(data: bytes, functions: list[ParsedFunction], root: str) -> Observed:
                     into[i] = ups
     except (LookupError, TypeError, ArithmeticError, AttributeError, RecursionError) as exc:
         raise ValueError("not a recording of `axiom record`") from exc
-    return Observed(digest, out.callers, out.above, out.tests, frozenset(current))
+    return Observed(digest, out.callers, out.above, out.tests, frozenset(current), frozenset(cut))
 
 
 def _index(n: Any) -> int:

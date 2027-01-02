@@ -72,3 +72,30 @@ resembles production, so the gain for a project with few or narrow tests will be
 valid and were repeated: one stopped at a pytest option that `beets` refuses, and in the other the
 tests ran in parallel worker processes, where 58 of 60 faults were never reached. The valid run uses
 `-n0`, as the runs without a recording do. Recorder and predictor did not change in between.
+
+## Every caller gets its turn (since 3.5.0)
+
+Written and committed before the first held-out run of this version.
+
+**The flaw.** A failure ends its test. A function that would have called the target later in that
+test therefore never ran, and was counted as "listed, but did not break". On six development projects
+this was so for 1006 of the 1544 callers that counted as wrong.
+
+**The fix.** The fault runs of a target are repeated. A further run lets the target work while every
+project function above it on the stack was already there at an earlier failure. It fails at the first
+call with a new one, and from then on until the test ends. The rounds stop when no new function
+appears, or after 12 (`not_all_tried`, reported). A function broke if it did in any round. The first
+round is the old measurement. No function is left out of the count: one that ran and was never above
+the target, or was and coped, still counts as wrong when it is listed. A function that broke also
+counts as one that ran, which the old precision missed for a few.
+
+The truth grows by this, so recall is measured against more callers than before.
+
+**One run for both numbers.** The blast radius from the source alone is now read from the same run
+(`axiom_static`) instead of a separate one. `recorded.json` replaces `results.json`.
+
+**Comparison with 3.4.0.** Its recorder and predictor are scored on the same targets and truth
+(`before`), so that a better measurement is not taken for a better product.
+
+**What stays.** Repositories, seed, 60 targets, up to 12 tests, the split into halves, the goal and
+the limits. Numbers published before 3.5.0 are not comparable with the new ones.

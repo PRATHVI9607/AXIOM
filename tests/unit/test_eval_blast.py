@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -11,6 +12,9 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import write_files
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import eval_blast  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.skipif(sys.version_info < (3, 12), reason="needs sys.monitoring")
@@ -75,7 +79,7 @@ def test_callback():
 """
 
 
-def _run(tmp_path, target=""):
+def _run(tmp_path, target="", tried=()):
     write_files(
         tmp_path, {"app.py": APP, "tests/test_app.py": TESTS, "tests/pytest.ini": "[pytest]\n"}
     )
@@ -83,6 +87,7 @@ def _run(tmp_path, target=""):
     env = {
         **os.environ, "PYTHONPATH": f"{ROOT / 'eval' / 'blast'}:{tmp_path}",
         "BLAST_ROOT": str(tmp_path), "BLAST_OUT": str(out), "BLAST_TARGET": target,
+        "BLAST_TRIED": json.dumps(list(tried)),
     }  # fmt: skip
     cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "fault_plugin"]
     done = subprocess.run([*cmd, "tests"], cwd=tmp_path, env=env, capture_output=True, text=True)
@@ -107,6 +112,29 @@ def test_only_functions_that_fail_because_of_the_target_count(tmp_path):
     # not `survives`/`above` (handled), `scope` (thrown into) or `runs` (linked by a test only)
     assert _names(got["broke"]) == {"target", "direct", "outer", "rewraps", "uses_scope"}
     assert got["hits"] >= 5
+
+
+def test_a_caller_behind_the_first_failure_gets_its_turn(tmp_path, monkeypatch):
+    """A failure ends the test, so `late` never ran in it and was counted as not affected."""
+    app = APP + "\n\ndef late():\n    return target()\n"
+    tests = TESTS + "\n\ndef test_both():\n    app.direct()\n    app.late()\n    app.survives()\n"
+    write_files(
+        tmp_path, {"app.py": app, "tests/test_app.py": tests, "tests/pytest.ini": "[pytest]\n"}
+    )
+    line = app.splitlines().index("def target():") + 1
+    late = f"app.py:{app.splitlines().index('def late():') + 1}"
+    only = ["tests/test_app.py::test_both"]
+    a = argparse.Namespace(repo=tmp_path, python=sys.executable, pytest_arg=[])
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    (tmp_path / "conftest.py").write_text("")
+    out = tmp_path / "out"
+    out.mkdir()
+    first = eval_blast.run_pytest(a, out / "x.json", only, f"app.py:{line}")
+    assert late not in first["broke"]
+    got = eval_blast.break_target(a, out, only, f"app.py:{line}")
+    assert late in got["broke"] and not got["open"]
+    survives = f"app.py:{app.splitlines().index('def survives():') + 1}"
+    assert survives in got["tried"] and survives not in got["broke"]  # tried, and it copes
 
 
 def test_recording_lists_what_each_test_ran(tmp_path):

@@ -16,6 +16,7 @@ import pytest
 ROOT = os.path.realpath(os.environ["BLAST_ROOT"]) + os.sep
 OUT = os.environ["BLAST_OUT"]
 TARGET = os.environ.get("BLAST_TARGET", "")
+TRIED = frozenset(json.loads(os.environ.get("BLAST_TRIED", "[]")))  # by earlier rounds
 MON = sys.monitoring
 TOOL = 4
 EV = MON.events
@@ -25,6 +26,8 @@ broke: set[str] = set()  # functions the injected failure left
 via: set[tuple[str, int, str, str]] = set()  # caller, line, library between, function it came from
 last = ""  # the project function the current failure left last
 hits = 0
+tried: set[str] = set()  # project functions above the target when it failed
+failing = False  # the target has started to fail in this test
 now: set[str] | None = None  # what the current test ran; None = between tests
 names: dict[CodeType, str] = {}
 thrown: set[CodeType] = set()  # generators a failure was thrown into, and not left yet
@@ -59,13 +62,32 @@ def caused(exc: BaseException | None) -> bool:
     return False
 
 
+def waiting() -> set[str]:
+    """Project functions above the target now, up to the test that called them."""
+    found: set[str] = set()
+    frame = sys._getframe(2).f_back  # this function, the callback, the target
+    while frame is not None:
+        name = name_of(frame.f_code)
+        if name and is_test(name):
+            break
+        if name:
+            found.add(name)
+        frame = frame.f_back
+    return found
+
+
 def on_start(code: CodeType, _offset: int) -> object:
-    global hits, in_tests, last
+    global failing, hits, in_tests, last
     name = name_of(code)
     if now is None or not name:
         return MON.DISABLE if not name else None
     if TARGET:
         if name == TARGET:
+            above = waiting()
+            if TRIED and not failing and above <= TRIED:
+                return None  # works until a caller that no earlier round tried needs it
+            failing = True
+            tried.update(above)
             hits += 1
             in_tests = False
             last = name
@@ -118,8 +140,9 @@ def pytest_configure() -> None:
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item: pytest.Item):  # type: ignore[no-untyped-def]
     """Record or break only while a test (with its fixtures) runs, never during collection."""
-    global now
+    global failing, now
     MON.restart_events()
+    failing = False
     now = set()
     try:
         return (yield)
@@ -134,7 +157,7 @@ def pytest_runtest_protocol(item: pytest.Item):  # type: ignore[no-untyped-def]
 def pytest_sessionfinish() -> None:
     MON.set_events(TOOL, 0)
     data = (
-        {"hits": hits, "broke": sorted(broke), "via": sorted(via)}
+        {"hits": hits, "broke": sorted(broke), "via": sorted(via), "tried": sorted(tried)}
         if TARGET
         else {k: sorted(v) for k, v in runs.items()}
     )

@@ -198,10 +198,85 @@ def test_after():
     assert "outer" in callers(root)
 
 
+THREADS = """\
+import threading
+
+
+def target():
+    return 1
+
+
+def work():
+    target()
+
+
+def waits():
+    thread = threading.Thread(target=work)
+    thread.start()
+    thread.join()
+
+
+def maybe(go=False):
+    if go:
+        target()
+"""
+
+
+@needs_monitoring
+def test_a_caller_waiting_for_another_thread_is_seen(tmp_path: Path) -> None:
+    """A test client runs the app in a thread: its callers were ruled out (starlette)."""
+    checks = """\
+import pytest
+import app
+
+@pytest.mark.parametrize("n", range(4))
+def test_it(n):
+    app.waits(), app.maybe()
+"""
+    root = project(tmp_path, app=THREADS, test_app=checks)
+    assert cli.main(["record", str(root), "--", *PYTEST]) == 0
+    assert callers(root) == {"work", "waits"}  # `maybe` ran as often, and never led there
+
+
+@needs_monitoring
+def test_a_stack_that_leads_to_no_test_rules_nobody_out(tmp_path: Path) -> None:
+    """Nobody waits for this thread, so nothing tells who made it work."""
+    checks = """\
+import pytest
+import app
+
+@pytest.mark.parametrize("n", range(4))
+def test_it(n):
+    app.maybe()
+"""
+    plugin = """\
+import threading
+import app
+
+go, done = threading.Semaphore(0), threading.Semaphore(0)
+
+def loop():
+    while go.acquire():
+        app.work()
+        done.release()
+
+def pytest_sessionstart():
+    threading.Thread(target=loop, daemon=True).start()
+
+def pytest_runtest_teardown():
+    go.release()
+    done.acquire()
+"""
+    root = project(tmp_path, app=THREADS, test_app=checks, plug=plugin)
+    assert cli.main(["record", str(root), "--", *PYTEST, "-p", "plug"]) == 0
+    assert {"maybe", "work", "waits"} <= callers(root)
+
+
 def raw(
     *functions: tuple[str, list[int]], pairs: list[list[int]], tests: int = 5
 ) -> dict[str, Any]:
-    return {"tests": tests, "functions": list(functions), "callers": pairs, "above": pairs}
+    seen = [[name, ran, True] for name, ran in functions]
+    return {"tests": tests, "functions": seen, "callers": pairs, "above": pairs}
 
 
 def line(name: str) -> str:
@@ -230,12 +305,12 @@ def test_processes_are_merged_and_their_tests_kept_apart(tmp_path: Path) -> None
         "",
         "[]",
         "{}",
-        '{"version":2,"functions":[]}',
-        '{"version":1,"functions":[["app.py","target",0]]}',
-        '{"version":1,"functions":[["app.py","target",0,"x",[],[7],[]]]}',
-        '{"version":1,"functions":[["app.py","target",0,"x",[],[-1],[]]]}',
-        '{"version":1,"functions":[["app.py","target",0,"x",[],["a"],[]]]}',
-        '{"version":1,"functions":[[[],"target",0,"x",[],[],[]]]}',
+        '{"version":99,"functions":[]}',
+        '{"version":2,"functions":[["app.py","target",0]]}',
+        '{"version":2,"functions":[["app.py","target",0,"x",[],[7],[],true]]}',
+        '{"version":2,"functions":[["app.py","target",0,"x",[],[-1],[],true]]}',
+        '{"version":2,"functions":[["app.py","target",0,"x",[],["a"],[],true]]}',
+        '{"version":2,"functions":[[[],"target",0,"x",[],[],[],true]]}',
         "[" * 100_000,
         "\xff",
     ],
@@ -255,7 +330,7 @@ def test_a_test_number_that_is_no_number_is_refused(tmp_path: Path) -> None:
     functions, _ = cli.load_project(root)
     body = next(f.content_hash for f in functions if f.function_name == "target")
     for bad in ("Infinity", "NaN", '"x"', "null", "[]"):
-        text = f'{{"version":1,"functions":[["app.py","target",0,"{body}",[{bad}],[],[]]]}}'
+        text = f'{{"version":2,"functions":[["app.py","target",0,"{body}",[{bad}],[],[],true]]}}'
         with pytest.raises(ValueError):
             rec.match(text.encode(), functions, str(root))
 

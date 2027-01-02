@@ -60,7 +60,7 @@ def test_recorded_calls_reach_the_blast_radius_and_the_save(
         return [r["function_name"] for r in res.json()["blast_radius"]]
 
     assert listed() == []
-    names = [["lib.py:1", [1]], ["app.py:1", [1]]]
+    names = [["lib.py:1", [1], True], ["app.py:1", [1], True]]
     raw = {"tests": 1, "functions": names, "callers": [[1, 0]], "above": [[1, 0]]}
     (project_dir / ".axiom").mkdir()
     text = recorded_calls.merge([raw], functions, str(project_dir.resolve()))

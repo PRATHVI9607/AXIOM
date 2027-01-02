@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
 from collections.abc import Iterable, Iterator
 from types import CodeType, FrameType
 from typing import Any
@@ -26,6 +27,8 @@ kept: list[CodeType] = []
 ran: dict[int, list[int]] = {}  # function -> numbers of the tests that ran it
 suite: set[int] = set()  # code of the tests: what is above it says nothing about the product
 stacks: set[tuple[int, ...]] = set()  # a function, then the project functions above it
+cut: set[int] = set()  # functions that ran, at least once, on a stack that leads to no test
+MAIN = threading.main_thread().ident or 0
 count = 0
 recording = False
 tool: int | None = None
@@ -50,6 +53,18 @@ def is_test(name: str) -> bool:
     return bool({"test", "tests"} & set(folders)) or file.startswith(("test_", "conftest"))
 
 
+def climb(frame: FrameType | None, stack: list[int]) -> bool:
+    """Add the project functions from `frame` up to the test to `stack`; False without a test."""
+    while frame is not None:
+        up = frame.f_code
+        if name_of(up):
+            stack.append(id(up))
+            if id(up) in suite:
+                return True
+        frame = frame.f_back
+    return False
+
+
 def on_start(code: CodeType, _offset: int) -> Any:
     """A function starts, or a generator goes on: note the project functions on the stack."""
     if not name_of(code):
@@ -59,15 +74,15 @@ def on_start(code: CodeType, _offset: int) -> Any:
     tests = ran.setdefault(id(code), [])
     if not tests or tests[-1] != count:
         tests.append(count)
-    frame: FrameType | None = sys._getframe(1).f_back
     stack = [id(code)]
-    while frame is not None:
-        up = frame.f_code
-        if name_of(up):
-            stack.append(id(up))
-            if id(up) in suite:
-                break
-        frame = frame.f_back
+    whole = climb(sys._getframe(1).f_back, stack)
+    if not whole and threading.get_ident() != MAIN:
+        # another thread does the work of a caller that waits for it, as a test client's loop does
+        waiting: list[int] = []
+        whole = climb(sys._current_frames().get(MAIN), waiting)
+        stack += waiting if whole else []
+    if not whole:
+        cut.add(id(code))
     stacks.add(tuple(stack))  # frames are not kept: that would keep the program's objects alive
     return None
 
@@ -123,6 +138,6 @@ def pytest_unconfigure() -> None:
         return [[number[a], number[b]] for a, b in found]
 
     data = {"tests": count, "callers": pairs(callers), "above": pairs(above)}
-    data["functions"] = [[names[code], ran.get(code, [])] for code in number]
+    data["functions"] = [[names[code], ran.get(code, []), code not in cut] for code in number]
     with open(f"{OUT}.{os.getpid()}", "w", encoding="utf-8") as fh:
         json.dump(data, fh)

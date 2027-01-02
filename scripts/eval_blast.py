@@ -17,6 +17,7 @@ import sys
 import tempfile
 from bisect import bisect_right
 from collections import defaultdict
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -30,13 +31,20 @@ from axiom.services.predict_service import get_predictor
 HERE = Path(__file__).resolve().parents[1] / "eval" / "blast"
 TARGETS, TESTS_PER_TARGET, SEED, JOBS = 60, 12, 20270101, 6
 TEST_TIMEOUT = 120
+ROUNDS = 12  # most runs per target, each failing at a call that the earlier ones let pass
 
 
-def run_pytest(a: argparse.Namespace, out: Path, tests: list[str], target: str = "") -> Any:
+def run_pytest(
+    a: argparse.Namespace,
+    out: Path,
+    tests: list[str],
+    target: str = "",
+    tried: Iterable[str] = (),
+) -> Any:
     """One pytest process with the plugin; its JSON, or None when it wrote none."""
     env = {
         **os.environ, "PYTHONPATH": str(HERE), "BLAST_ROOT": str(a.repo), "BLAST_OUT": str(out),
-        "BLAST_TARGET": target, "PYTHONDONTWRITEBYTECODE": "1", "HOME": str(out.parent),
+        "BLAST_TARGET": target, "BLAST_TRIED": json.dumps(sorted(tried)), "PYTHONDONTWRITEBYTECODE": "1", "HOME": str(out.parent),
     }  # fmt: skip
     cmd = [
         str(a.python),
@@ -67,6 +75,29 @@ def run_pytest(a: argparse.Namespace, out: Path, tests: list[str], target: str =
         print((done.stdout + done.stderr)[-1500:], file=sys.stderr)
         return None
     return json.loads(out.read_text(encoding="utf-8"))
+
+
+def break_target(a: argparse.Namespace, tmp: Path, tests: list[str], target: str) -> Any:
+    """What fails with `target`, tried under every caller that these tests put above it.
+
+    A failure ends its test, so callers that would have come later never had their turn. Each
+    further round lets the calls pass that are already tried and fails at the first new one.
+    None if a run timed out.
+    """
+    total: dict[str, Any] = {"hits": 0, "broke": [], "tried": [], "rounds": 0, "open": True}
+    for i in range(ROUNDS):
+        got = run_pytest(a, tmp / f"{i}.json", tests, target, total["tried"])
+        if got is None:
+            return None
+        new = set(got["tried"]) - set(total["tried"])
+        for key in ("broke", "tried"):
+            total[key] = sorted({*total[key], *got[key]})
+        total["hits"] += got["hits"]
+        total["rounds"] += 1
+        if not new:  # nothing above the target is left untried
+            total["open"] = False
+            break
+    return total
 
 
 class Names:
@@ -176,7 +207,9 @@ def evaluate(a: argparse.Namespace) -> dict[str, Any]:
 
         def fault(job: tuple[int, str]) -> Any:
             i, target = job
-            return run_pytest(a, Path(tmp) / f"{i}.json", chosen[target], target)
+            folder = Path(tmp) / str(i)
+            folder.mkdir()
+            return break_target(a, folder, chosen[target], target)
 
         if saved:
             faults = [saved["faults"][t] for t in targets]
@@ -202,7 +235,7 @@ def evaluate(a: argparse.Namespace) -> dict[str, Any]:
             rows.append({"target": target, "skipped": "timeout" if not got else "not hit"})
             continue
         broke = ({names(c) for c in got["broke"]} & prod) - {fid}
-        ran_here = {names(c) for t in chosen[target] for c in ran[t]} & prod
+        ran_here = ({names(c) for t in chosen[target] for c in ran[t]} & prod) | broke
         graph.observed = None
         static = {"axiom_static": set(listed(fid))} if observed else {}
         graph.observed = observed
@@ -221,6 +254,7 @@ def evaluate(a: argparse.Namespace) -> dict[str, Any]:
             {
                 "target": f"{target} {by_id[fid].qualified_name}",
                 "broke": len(broke),
+                "open": got["open"],
                 **{k: [len(v & broke), len(v & ran_here)] for k, v in said.items()},
                 "missed": sorted(label[i] for i in broke - said["axiom"]),
                 "extra": sorted(label[i] for i in (said["axiom"] & ran_here) - broke)[:20],
@@ -242,6 +276,7 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "targets": len(ok),
         "skipped": len(rows) - len(ok),
         "broken_callers": sum(r["broke"] for r in ok),
+        "not_all_tried": sum(r.get("open", False) for r in ok),  # stopped after ROUNDS
     }
     for m in ("axiom", "axiom_static", "axiom_top10", "name_match"):
         if any(m not in r for r in ok):

@@ -49,11 +49,11 @@ test("function panel: callers, blast radius, and related functions without an em
   await expect(panel(page).getByRole("heading", { name: "Callers (1)" })).toBeVisible();
   await expect(panel(page).getByRole("button", { name: "gross", exact: true }).first()).toBeVisible();
   const blast = panel(page).getByTestId("blast-entry");
-  await expect(blast.filter({ has: page.getByRole("button", { name: "gross", exact: true }) })).toHaveCount(1);
-  await expect(blast.filter({ has: page.getByRole("button", { name: "invoice", exact: true }) })).toHaveCount(1);
+  await expect(blast.filter({ has: page.getByText("gross", { exact: true }) })).toHaveCount(1);
+  await expect(blast.filter({ has: page.getByText("invoice", { exact: true }) })).toHaveCount(1);
   await expect(panel(page)).toContainText("net › gross › invoice");
   const related = panel(page).getByRole("region", { name: "Related functions" });
-  await expect(related).toContainText("matches words only");
+  await expect(related).toContainText("matching words only");
   await expect(related.getByTestId("similar-entry").first()).toBeVisible();
 });
 
@@ -85,7 +85,7 @@ test("function panel: test impact in safe and fast mode, and when everything mus
   await find.click(); // without a ref there is no coverage to narrow with: says so
   await expect(impact.getByTestId("impact-mode")).toContainText("using safe mode");
 
-  await impact.getByLabel("Changes since git ref").fill("HEAD~1");
+  await impact.getByLabel("Compare with branch (optional)").fill("HEAD~1");
   await find.click();
   await expect(impact.getByTestId("impact-mode")).toContainText("fast mode can miss affected tests");
   await expect(tests).toHaveText(["tests/test_net.py::test_invoice"]);
@@ -95,11 +95,11 @@ test("function panel: test impact in safe and fast mode, and when everything mus
   const job = await fn(request, "job_00", "extra/mod00.py");
   await page.goto(`/graph?fn=${encodeURIComponent(job.id)}`);
   await impact.getByLabel("Mode").selectOption("fast");
-  await impact.getByLabel("Changes since git ref").fill("HEAD~1");
+  await impact.getByLabel("Compare with branch (optional)").fill("HEAD~1");
   await find.click();
   await expect(impact.getByRole("alert")).toContainText("Run the whole test suite: no recorded test ran extra/mod00.py");
 
-  await impact.getByLabel("Changes since git ref").fill("no-such-ref");
+  await impact.getByLabel("Compare with branch (optional)").fill("no-such-ref");
   await find.click();
   await expect(impact).toContainText("Backend error 422");
 });

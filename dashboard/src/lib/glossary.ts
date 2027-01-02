@@ -1,25 +1,24 @@
 // glossary.ts — plain-language definitions shown in info tooltips and "what this fixes" text (what it is, how computed, good vs bad).
 export const TIP = {
-  health: "Share of code without risky patterns. Above 0.9 is healthy; below 0.7 needs attention.",
-  risk: "How likely a function is to fail or be exploited, from 0 to 1. Critical: user input reaches a dangerous call. Critical is 0.85 and up, High 0.70 and up (the CI gate), Medium 0.40 and up. Computed from risky patterns plus capped complexity.",
-  blast: "Functions that break if this one fails. Found by following callers upstream; fewer is safer.",
-  breakIt: "Copies your project, makes this function fail in the copy and runs your tests there. What fails is proven, not predicted. Local servers only.",
-  distribution: "How many functions fall in each risk band. Most should be Low; Critical and High are the ones to fix first.",
-  trend: "Change in the health score over the last 7 and 30 days. Up is better.",
-  dead: "Dead-code candidates. Functions no entry point reaches in the call graph; high confidence means the name appears nowhere else. Unproven: check before deleting.",
-  cycles: "Groups of files whose functions call each other in a loop. Zero is best; each one makes changes ripple.",
-  clones: "Groups of near-identical code. Computed from token similarity; fewer is better.",
-  modules: "Files grouped by how they depend on each other. Unstable files depend on many others and change often.",
-  hotspot: "Functions many others depend on, scored from importance, bridging position and risk. High scores deserve tests first.",
-  pagerank: "Importance from incoming calls, weighted by who calls. Higher means more code depends on it.",
-  betweenness: "How often this function sits on the call path between others. High means a bridge; failures cross it.",
-  fanIn: "Functions that call this one. High means widely used.",
-  fanOut: "Functions this one calls. High means many things can make it fail.",
-  confidence: "How sure the analysis is. High: no references found anywhere. Low: may be used dynamically.",
-  instability: "Outgoing dependencies divided by all dependencies, 0 to 1. Near 0 is stable, near 1 changes often.",
-  verified:
-    "Checks passed: the patched file compiles and the fixed pattern no longer matches. An LLM patch also behaved like the original in sandboxed tests. This is not proof that the fix is right: read the diff.",
-  analysis: "When the project was last fully analyzed. Re-run after large changes.",
+  health: "The share of your code without risky patterns, out of 100. Above 90 is healthy; below 70 needs attention.",
+  risk: "How dangerous a function is, from 0 to 1. Critical starts at 0.85, High at 0.70, Medium at 0.40. It comes from risky patterns in the code; size adds a little.",
+  blast: "Functions that call this one, directly or through others, and would likely fail with it. This is a prediction from reading the code.",
+  breakIt: "Makes this function fail in a copy of your project and runs your tests there. What you see really happened. Works on a local server only.",
+  distribution: "How many functions are in each risk group. Most should be Low. Start with High.",
+  trend: "How the health score changed in the last 7 and 30 days. Up is better.",
+  dead: "Functions that nothing seems to call. High confidence means the name appears nowhere else. Check before you delete.",
+  cycles: "Files that call each other in a circle, so a change in one can affect all of them. Zero is best.",
+  clones: "Groups of functions that are almost the same. Fewer is better.",
+  modules: "Files, grouped by how they depend on each other.",
+  hotspot: "Functions that much of your code relies on. A mistake here spreads far, so test these first.",
+  pagerank: "How much code depends on this function, counting the importance of its callers.",
+  betweenness: "How often this function is the link between two others. If it fails, both sides feel it.",
+  fanIn: "How many functions call this one.",
+  fanOut: "How many functions this one calls.",
+  confidence: "High: the name appears nowhere else. Medium: probably unused. Low: may be used in a way AXIOM cannot see.",
+  instability: "From 0 to 1. Near 0: others rely on this file, change it with care. Near 1: it relies on many others and can break when they change.",
+  verified: "The fixed file compiles and the risky pattern is gone. That does not prove the fix is right, so read the change first.",
+  analysis: "When AXIOM last read the whole project.",
 } as const;
 
 export const FIXES: Record<string, string> = {
@@ -51,6 +50,12 @@ export const SIGNAL_TEXT: Record<string, string> = {
 /** Human sentence for a risk signal, falling back to the raw name with spaces. */
 export const signalText = (s: string): string => SIGNAL_TEXT[s] ?? s.replace(/_/g, " ");
 
+/** Short name of a risk signal: "SQL injection", never "sql_injection". */
+export const signalTitle = (s: string): string => SIGNAL_INFO[s]?.title ?? sentence(s);
+
+/** "bare_except" as a label: "Bare except". */
+export const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
+
 /** One entry per risk signal, shared by the overview, graph list and function panel: what it is, why it matters, what to do. */
 export interface SignalInfo {
   title: string;
@@ -68,13 +73,13 @@ export const SIGNAL_INFO: Record<string, SignalInfo> = {
 };
 export const COMPLEXITY_INFO: SignalInfo = {
   title: "Size and branching",
-  why: "Long, branchy functions hide bugs. Alone this can add at most 0.15.",
+  why: "Long functions with many branches hide bugs.",
   fix: "Split into smaller functions.",
 };
 export const RUNTIME_INFO: SignalInfo = {
-  title: "Runtime activity (eBPF)",
-  why: "Live tracing saw this function doing sensitive work. Adds at most 0.10.",
-  fix: "Check what it touches at runtime; static-only runs show none.",
+  title: "Activity while running",
+  why: "While running, this function opened files, connections or processes.",
+  fix: "Check that it should touch what is listed under Runtime.",
 };
 export const TAINT_TEXT = {
   tainted: "reachable from request data",

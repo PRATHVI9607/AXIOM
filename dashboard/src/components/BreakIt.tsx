@@ -4,24 +4,25 @@ import type { BreakRow } from "../api";
 import { useApp } from "../context";
 import { TIP } from "../lib/glossary";
 import { MoreButton } from "./FunctionPanel";
-import { ErrorState, InfoTip } from "./ui";
+import { BTN_PRIMARY, ErrorState, PanelSection } from "./ui";
 
 const STEP = 25;
 
 function Rows({ title, rows, tone }: { title: string; rows: BreakRow[]; tone: string }) {
   const { openFunction } = useApp();
   const [shown, setShown] = useState(STEP);
+  if (rows.length === 0) return null;
   return (
     <div>
-      <h4 className={`mb-1 text-xs ${tone}`}>
+      <h4 className={`mb-2 text-xs font-medium ${tone}`}>
         {title} ({rows.length})
       </h4>
       <ul aria-label={title} className="space-y-1">
         {rows.slice(0, shown).map((r) => (
           <li key={r.function_id}>
-            <button type="button" onClick={() => openFunction(r.function_id)} className="block w-full break-all rounded-md border border-line bg-ink-850 p-2 text-left font-mono text-xs text-slate-200 hover:border-accent">
+            <button type="button" onClick={() => openFunction(r.function_id)} className="block w-full break-all rounded-md border border-line px-3 py-2 text-left font-mono text-xs text-fg transition-colors hover:border-muted hover:bg-ink-850">
               {r.function}
-              <span className="block text-[11px] text-slate-400">
+              <span className="block text-[12px] text-muted">
                 {r.file}:{r.line}
               </span>
             </button>
@@ -38,35 +39,33 @@ export default function BreakIt({ fid }: { fid: string }) {
   const mine = breaker.fid === fid;
   const result = mine ? breaker.result : null;
   return (
-    <section aria-label="Break it" className="space-y-2">
-      <h3 className="flex items-center gap-2 text-xs text-slate-300">
-        What really breaks
-        <InfoTip label="Break it">{TIP.breakIt}</InfoTip>
-      </h3>
-      <button type="button" onClick={() => breaker.start(fid)} disabled={breaker.busy} className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg disabled:opacity-60">
+    <PanelSection label="Break it" title="See what really breaks" info={TIP.breakIt}>
+      <p className="text-xs text-fg-2">Makes it fail in a copy of your project and runs your tests there. Your files stay as they are.</p>
+      <button type="button" onClick={() => breaker.start(fid)} disabled={breaker.busy} className={BTN_PRIMARY}>
         {breaker.busy ? (mine ? "Breaking..." : "Breaking another function...") : "Break it"}
       </button>
       {mine && breaker.busy && (
-        <p role="status" className="text-xs text-slate-400">
+        <p role="status" className="text-xs text-muted">
           Testing a copy of your project: {breaker.progress}
         </p>
       )}
       {mine && breaker.error && <ErrorState message={breaker.error} />}
       {result && (
         <div className="space-y-3">
-          <p className="text-xs text-slate-300">
-            {result.tests_run} tests run it, {result.tests_failed.length} of them fail with it. Your files were not changed.
+          <p className="text-xs text-fg-2">
+            {result.tests_failed.length} of the {result.tests_run} tests that run it failed with it.
           </p>
           {!result.complete && (
             <p role="alert" className="rounded-md border border-risk-med/40 bg-ink-850 p-2 text-xs text-risk-med">
               Incomplete: {result.hung ? "the tests hung" : `stopped after ${result.rounds} broken runs`}. More callers may break than listed here.
             </p>
           )}
-          <Rows title="Breaks with it (seen)" rows={result.breaks} tone="text-risk-crit" />
-          <Rows title="Calls it and copes (seen)" rows={result.copes} tone="text-slate-300" />
-          <Rows title="May break: predicted, no test showed it" rows={result.possible} tone="text-slate-400" />
+          {result.breaks.length === 0 && <p className="text-xs text-fg-2">No caller broke.</p>}
+          <Rows title="Broke with it" rows={result.breaks} tone="text-risk-crit" />
+          <Rows title="Called it and kept working" rows={result.copes} tone="text-fg-2" />
+          <Rows title="Might break, no test showed it" rows={result.possible} tone="text-muted" />
         </div>
       )}
-    </section>
+    </PanelSection>
   );
 }

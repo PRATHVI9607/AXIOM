@@ -12,7 +12,7 @@ interface Props {
   onChange: (patch: { page?: number | null; size?: number | null }) => void;
 }
 
-const BTN = "h-8 rounded-md border border-line px-3 text-xs text-slate-200 transition-colors hover:border-slate-400 disabled:opacity-40 disabled:hover:border-line";
+const BTN = "h-8 rounded-md border border-line px-3 text-xs text-fg transition-colors hover:border-muted disabled:opacity-40 disabled:hover:border-line";
 
 export default function Pager({ total, page, size, sizes = PAGE_SIZES, label, onChange }: Props) {
   const pages = Math.max(1, Math.ceil(total / size));
@@ -23,13 +23,13 @@ export default function Pager({ total, page, size, sizes = PAGE_SIZES, label, on
   if (total <= sizes[0]) return null;
   const from = (Math.min(page, pages) - 1) * size + 1;
   return (
-    <nav aria-label={`${label} pages`} className="flex flex-wrap items-center justify-end gap-3 text-xs text-slate-400">
+    <nav aria-label={`${label} pages`} className="flex flex-wrap items-center justify-end gap-3 text-xs text-muted">
       <span data-testid="page-range" aria-live="polite" className="tabular-nums">
         {from.toLocaleString("en-US")}-{Math.min(total, from + size - 1).toLocaleString("en-US")} of {total.toLocaleString("en-US")}
       </span>
       <label className="flex items-center gap-2">
         Per page
-        <select value={size} onChange={(e) => onChange({ size: Number(e.target.value), page: null })} className="h-8 rounded-md border border-line bg-ink-850 px-2 text-slate-200">
+        <select value={size} onChange={(e) => onChange({ size: Number(e.target.value), page: null })} className="h-8 rounded-md border border-line bg-ink-850 px-2 text-fg">
           {sizes.map((s) => (
             <option key={s} value={s}>
               {s}

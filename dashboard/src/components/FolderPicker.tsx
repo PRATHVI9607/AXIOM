@@ -51,7 +51,7 @@ export default function FolderPicker({ onSelect, onClose }: Props) {
     }
   };
 
-  const btn = "rounded-md border border-line bg-ink-850 px-2.5 py-1.5 text-xs text-slate-200 hover:border-accent disabled:opacity-50";
+  const btn = "rounded-md border border-line bg-ink-850 px-2.5 py-1.5 text-xs text-fg hover:border-accent disabled:opacity-50";
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
@@ -62,14 +62,14 @@ export default function FolderPicker({ onSelect, onClose }: Props) {
         onKeyDown={onKey}
         className="flex max-h-[80vh] w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-ink-900 p-4 text-left"
       >
-        <h2 id="folder-picker-title" className="text-sm font-medium text-slate-100">
+        <h2 id="folder-picker-title" className="text-sm font-medium text-fg">
           Choose a folder
         </h2>
         <div className="flex items-center gap-2">
           <button type="button" className={btn} disabled={!data?.parent || loading} onClick={() => data?.parent && void go(data.parent)}>
             Up
           </button>
-          <div aria-label="Current folder" className="min-w-0 flex-1 truncate rounded-md bg-ink-850 px-2 py-1.5 font-mono text-xs text-slate-300" title={data?.path}>
+          <div aria-label="Current folder" className="min-w-0 flex-1 truncate rounded-md bg-ink-850 px-2 py-1.5 font-mono text-xs text-fg-2" title={data?.path}>
             {data?.path ?? "..."}
           </div>
         </div>
@@ -90,13 +90,13 @@ export default function FolderPicker({ onSelect, onClose }: Props) {
         <ul aria-label="Folders" className="min-h-40 flex-1 space-y-0.5 overflow-y-auto rounded-md border border-line p-1" aria-busy={loading}>
           {data?.dirs.map((d) => (
             <li key={d.path}>
-              <button type="button" onClick={() => void go(d.path)} className="w-full truncate rounded px-2 py-1.5 text-left font-mono text-xs text-slate-200 hover:bg-ink-850">
+              <button type="button" onClick={() => void go(d.path)} className="w-full truncate rounded px-2 py-1.5 text-left font-mono text-xs text-fg hover:bg-ink-850">
                 {d.name}/
               </button>
             </li>
           ))}
-          {data && data.dirs.length === 0 && <li className="px-2 py-1.5 text-xs text-slate-400">No subfolders here.</li>}
-          {!data && loading && <li className="px-2 py-1.5 text-xs text-slate-400">Loading folders...</li>}
+          {data && data.dirs.length === 0 && <li className="px-2 py-1.5 text-xs text-muted">No subfolders here.</li>}
+          {!data && loading && <li className="px-2 py-1.5 text-xs text-muted">Loading folders...</li>}
         </ul>
         <div className="flex justify-end gap-2">
           <button type="button" className={btn} onClick={onClose}>

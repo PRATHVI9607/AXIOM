@@ -20,8 +20,8 @@ export function breakdownRows(breakdown: Record<string, number>, lines: number, 
   const total = Object.values(breakdown).reduce((n, v) => n + v, 0);
   const info = (key: string): SignalInfo => {
     if (key === "complexity") {
-      const b = branches === undefined ? "" : `, ${branches} branches`;
-      return { ...COMPLEXITY_INFO, why: `Size/branching: ${lines} lines${b}. ${COMPLEXITY_INFO.why}` };
+      const b = branches === undefined ? "" : ` and ${branches} branches`;
+      return { ...COMPLEXITY_INFO, why: `${lines} lines${b}. ${COMPLEXITY_INFO.why}` };
     }
     if (key === "runtime") return RUNTIME_INFO;
     return SIGNAL_INFO[key] ?? { title: signalText(key), why: "A risky pattern was matched in this function.", fix: "Review the matched lines." };

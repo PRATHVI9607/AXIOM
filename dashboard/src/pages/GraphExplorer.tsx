@@ -4,9 +4,8 @@ import { ArrowsOutIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
 import ForceGraph, { edgeKey } from "../components/ForceGraph";
 import Pager from "../components/Pager";
 import QueryView from "../components/QueryView";
-import { EmptyState, InfoTip, PageHeader, RiskBadge } from "../components/ui";
+import { EmptyState, PageHeader, RiskBadge } from "../components/ui";
 import { functionReason } from "../lib/explain";
-import { TIP } from "../lib/glossary";
 import AddProject from "../components/AddProject";
 import { api, type GraphNode, type GraphResponse, type Page } from "../api";
 import { useApp } from "../context";
@@ -77,15 +76,15 @@ export default function GraphExplorer() {
     <>
       <PageHeader
         title="Graph"
-        description="The riskiest functions and what they connect to. Click one to expand it and see what breaks if it fails."
+        description="Each dot is a function, each line a call. Click a dot to see its risk and what breaks with it."
         actions={
           <>
             <label className="relative">
               <span className="sr-only">Search functions</span>
-              <MagnifyingGlassIcon size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
-              <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search functions" className="h-10 w-56 rounded-md border border-line bg-ink-850 pl-9 pr-3 text-sm text-slate-200 placeholder:text-slate-500" />
+              <MagnifyingGlassIcon size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+              <input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search functions" className="h-9 w-56 rounded-md border border-line bg-ink-850 pl-9 pr-3 text-sm text-fg placeholder:text-muted" />
             </label>
-            <label className="flex items-center gap-2 text-sm text-slate-300">
+            <label className="flex items-center gap-2 text-sm text-fg-2">
               Min risk
               <select
                 value={minRisk}
@@ -93,7 +92,7 @@ export default function GraphExplorer() {
                   setExpanded([]);
                   patch({ risk: e.target.value === "0" ? null : e.target.value, page: null });
                 }}
-                className="h-10 rounded-md border border-line bg-ink-850 px-2 text-sm text-slate-200"
+                className="h-9 rounded-md border border-line bg-ink-850 px-2 text-sm text-fg"
               >
                 <option value={0}>Any</option>
                 <option value={0.4}>Medium and up (0.4+)</option>
@@ -101,7 +100,7 @@ export default function GraphExplorer() {
                 <option value={0.85}>Critical (0.85+)</option>
               </select>
             </label>
-            <label className="flex items-center gap-2 text-sm text-slate-300">
+            <label className="flex items-center gap-2 text-sm text-fg-2">
               <input
                 type="checkbox"
                 checked={includeTests}
@@ -109,7 +108,7 @@ export default function GraphExplorer() {
                   setExpanded([]);
                   patch({ tests: e.target.checked ? "1" : null, page: null });
                 }}
-                className="h-4 w-4 accent-sky-400"
+                className="h-4 w-4 accent-accent"
               />
               Include tests
             </label>
@@ -130,7 +129,7 @@ export default function GraphExplorer() {
           {(g) => (
             <div className={`grid gap-6 ${fid ? "" : "lg:grid-cols-[1fr_360px]"}`}>
               <div className="min-w-0">
-                <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-300">
+                <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-fg-2">
                   <span data-testid="graph-summary">
                     {g.nodes.length} of {g.total_nodes.toLocaleString("en-US")} functions · {g.edges.length} edges
                   </span>
@@ -139,29 +138,25 @@ export default function GraphExplorer() {
                       Reset view
                     </button>
                   )}
-                  <span className="inline-flex items-center gap-2">
-                    Risk colours
-                    <InfoTip label="Risk">{TIP.risk}</InfoTip>
-                  </span>
                   {proof && (
                     <span data-testid="broken-legend" className="text-risk-crit">
-                      Red rings: {proof.breaks.length} seen to break with {panel.detail?.label ?? "it"}
+                      Red: {proof.breaks.length} broke with {panel.detail?.label ?? "it"}
                     </span>
                   )}
                 </div>
                 <ForceGraph nodes={g.nodes} edges={g.edges} selectedId={fid} highlightNodes={hNodes} highlightEdges={hEdges} broken={proof !== null} onSelect={openFunction} />
               </div>
               {!fid && list.data && (
-                <aside aria-label="Function list" className="max-h-[680px] overflow-y-auto rounded-xl border border-line bg-ink-900 p-4">
-                  <h2 className="mb-1 text-sm font-medium text-slate-100">{anyRisk ? "Highest risk functions" : "Most complex functions"}</h2>
-                  <p className="mb-3 text-xs text-slate-400">{anyRisk ? "" : "No security risks found here, just the biggest functions. "}Select one to trace what breaks if it fails.</p>
+                <aside aria-label="Function list" className="max-h-[calc(100dvh-17rem)] min-h-[480px] overflow-y-auto rounded-xl border border-line bg-ink-900 p-4">
+                  <h2 className="mb-1 text-base font-medium text-fg">{anyRisk ? "Highest risk functions" : "Most complex functions"}</h2>
+                  <p className="mb-3 text-xs text-muted">{anyRisk ? "" : "No risks found here, so the biggest functions are listed."}</p>
                   <ul className="space-y-1">
                     {list.data.items.map((n) => (
                       <li key={n.id}>
                         <button type="button" onClick={() => openFunction(n.id)} className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-ink-850">
                           <span className="min-w-0">
-                            <span className="block truncate font-mono text-xs text-slate-200">{n.label}</span>
-                            <span className="block truncate text-[11px] text-slate-400">{functionReason(n.signals ?? [], Math.max(1, n.end_line - n.start_line + 1))}</span>
+                            <span className="block truncate font-mono text-xs text-fg">{n.label}</span>
+                            <span className="block truncate text-[12px] text-muted">{functionReason(n.signals ?? [], Math.max(1, n.end_line - n.start_line + 1))}</span>
                           </span>
                           <RiskBadge score={n.risk_score} />
                         </button>

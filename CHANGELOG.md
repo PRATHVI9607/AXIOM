@@ -8,9 +8,19 @@
   your tests, so they are off until the server is started with `AXIOM_TEST_COMMAND` (in VS Code:
   `axiom.testCommand`). A request cannot choose the command, a server with sign-in refuses, and one
   run at a time is allowed. Tests do not see the server's own settings, such as its database.
+- **Light mode in the dashboard.** It follows your system until you choose, with the button in the
+  header or under Settings. Every text on every page is tested for contrast in both themes.
 - `axiom break path/to/file.py:42` breaks the function at that line.
 
+### Changed
+- The dashboard is easier to read: larger text, plain words instead of internal names
+  (`shell_injection`, PageRank, `fan_in`), one short explanation per page with what to do, and the
+  function panel in clear sections. Health is shown out of 100. Files without findings take one line.
+- The graph fills its space, labels no longer touch the dots, and High and Critical have own colours.
+
 ### Fixed
+- The hotspots page scrolled sideways on phones.
+- With "reduce motion" on, colour changes still rippled through the dashboard.
 - `axiom break` could not name one of two functions with the same name, such as a property and its
   setter. Give the line.
 - Stopping `axiom break` with SIGTERM left the tests running and the copies on disk.

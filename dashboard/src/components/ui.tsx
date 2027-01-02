@@ -1,10 +1,14 @@
-// ui.tsx — dark-theme primitives shared by every page: cards, page header, info tooltip, risk badge, gauge, stat tile, states.
+// ui.tsx — primitives shared by every page: cards, page header, info tooltip, risk badge, gauge, stat tile, states.
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { RISK_LABEL, riskBand, type RiskBand } from "../lib/risk";
 
 export const BAND_TEXT: Record<RiskBand, string> = { crit: "text-risk-crit", high: "text-risk-high", med: "text-risk-med", low: "text-risk-low" };
-export const BAND_BG: Record<RiskBand, string> = { crit: "bg-risk-crit", high: "bg-risk-high", med: "bg-risk-med", low: "bg-risk-low" };
-const BAND_STROKE: Record<RiskBand, string> = { crit: "stroke-risk-crit", high: "stroke-risk-high", med: "stroke-risk-med", low: "stroke-risk-low" };
+export const BAND_BG: Record<RiskBand, string> = { crit: "bg-fill-crit", high: "bg-fill-high", med: "bg-fill-med", low: "bg-fill-low" };
+const BAND_STROKE: Record<RiskBand, string> = { crit: "stroke-fill-crit", high: "stroke-fill-high", med: "stroke-fill-med", low: "stroke-fill-low" };
+
+/** Secondary and primary buttons. */
+export const BTN = "h-9 rounded-md border border-line bg-ink-850 px-3 text-sm text-fg transition-colors hover:border-muted disabled:opacity-60";
+export const BTN_PRIMARY = "h-9 rounded-md bg-accent px-3 text-sm font-medium text-accent-fg disabled:opacity-60";
 
 /** Info button + popover (not a title attribute): click, Enter, Space or hover opens; Escape or blur closes. */
 export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
@@ -31,12 +35,12 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
         aria-expanded={open}
         aria-describedby={open ? id : undefined}
         onClick={() => setOpen((v) => !v)}
-        className="grid h-5 w-5 place-items-center rounded-full border border-line text-[11px] leading-none text-slate-400 transition-colors hover:border-slate-400 hover:text-slate-200"
+        className="grid h-5 w-5 place-items-center rounded-full border border-line text-[12px] leading-none text-muted transition-colors hover:border-muted hover:text-fg"
       >
         <span aria-hidden>i</span>
       </button>
       {open && (
-        <span id={id} role="tooltip" className="absolute left-0 top-full z-30 mt-2 w-64 rounded-lg border border-ink-600 bg-ink-850 p-3 text-left text-xs font-normal normal-case leading-5 text-slate-200 shadow-lg">
+        <span id={id} role="tooltip" className="absolute left-0 top-full z-30 mt-2 w-72 rounded-lg border border-line bg-ink-900 p-3 text-left font-sans text-xs font-normal text-fg-2 shadow-lg">
           {children}
         </span>
       )}
@@ -49,8 +53,8 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold text-slate-100">{title}</h1>
-        <p className="mt-1 text-sm text-slate-400">{description}</p>
+        <h1 className="text-2xl font-semibold text-fg">{title}</h1>
+        <p className="mt-1 text-sm text-muted">{description}</p>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
     </header>
@@ -81,15 +85,15 @@ export function Card({
     <section aria-label={title} data-testid={testId} className={`flex min-w-0 flex-col rounded-xl border border-line bg-ink-900 ${className}`}>
       <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-4">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2 text-sm font-medium text-slate-100">
+          <h2 className="flex items-center gap-2 text-base font-medium text-fg">
             {title}
             {info && <InfoTip label={title}>{info}</InfoTip>}
           </h2>
-          <p className="mt-0.5 text-xs text-slate-400">{subtitle}</p>
+          <p className="mt-0.5 text-xs text-muted">{subtitle}</p>
         </div>
         {actions}
       </div>
-      <div className={flush ? "flex-1" : "flex-1 px-5 pb-5"}>{children}</div>
+      <div className={flush ? "flex-1" : "flex-1 px-5 pb-5 empty:pb-1"}>{children}</div>
     </section>
   );
 }
@@ -98,12 +102,25 @@ export function Card({
 export function RiskBadge({ score }: { score: number }) {
   const band = riskBand(score);
   return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-ink-800 px-2 py-1 text-xs">
+    <span className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-ink-850 px-2 py-1 text-xs">
       <span className={`h-2 w-2 rounded-full ${BAND_BG[band]}`} aria-hidden />
-      <span className="font-mono tabular-nums text-slate-200">{score.toFixed(2)}</span>
+      <span className="font-mono tabular-nums text-fg">{score.toFixed(2)}</span>
       <span className={`font-medium ${BAND_TEXT[band]}`}>{RISK_LABEL[band]}</span>
       <span className="sr-only"> risk</span>
     </span>
+  );
+}
+
+/** One titled block of the function panel; blocks are told apart by a line and space, not by boxes. */
+export function PanelSection({ label, title, info, children }: { label: string; title?: string; info?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={label} className="space-y-3 border-t border-line pt-5">
+      <h3 className="flex items-center gap-2 text-sm font-medium text-fg">
+        {title ?? label}
+        {info && <InfoTip label={label}>{info}</InfoTip>}
+      </h3>
+      {children}
+    </section>
   );
 }
 
@@ -133,7 +150,8 @@ export function Gauge({ value }: { value: number }) {
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="font-mono text-3xl font-medium tabular-nums text-slate-100">{pct.toFixed(2)}</span>
+        <span className="text-4xl font-medium tabular-nums text-fg">{Math.round(pct * 100)}</span>
+        <span className="text-xs text-muted">out of 100</span>
       </div>
       </div>
       <div className={`mt-3 text-center text-sm font-medium ${BAND_TEXT[h.band]}`}>{h.text}</div>
@@ -154,23 +172,23 @@ export function StatTile({
   info?: ReactNode;
   tone?: "default" | "good" | "bad";
 }) {
-  const toneCls = tone === "good" ? "text-risk-low" : tone === "bad" ? "text-risk-crit" : "text-slate-100";
+  const toneCls = tone === "good" ? "text-risk-low" : tone === "bad" ? "text-risk-crit" : "text-fg";
   return (
     <div className="rounded-xl border border-line bg-ink-900 p-4">
-      <div className="flex items-center gap-2 text-xs text-slate-400">
+      <div className="flex items-center gap-2 text-xs text-muted">
         {label}
         {info && <InfoTip label={label}>{info}</InfoTip>}
       </div>
-      <div className={`mt-2 font-mono text-xl font-medium tabular-nums ${toneCls}`}>{value}</div>
-      {hint && <div className="mt-1 text-xs text-slate-400">{hint}</div>}
+      <div className={`mt-2 text-2xl font-medium tabular-nums ${toneCls}`}>{value}</div>
+      {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
     </div>
   );
 }
 
 export function StatusDot({ ok, label, compact = false }: { ok: boolean; label: string; compact?: boolean }) {
   return (
-    <span className="inline-flex items-center gap-2 text-xs text-slate-300">
-      <span className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-risk-low" : "bg-risk-crit"}`} aria-hidden />
+    <span className="inline-flex items-center gap-2 text-xs text-fg-2">
+      <span className={`h-2 w-2 shrink-0 rounded-full ${ok ? "bg-fill-low" : "bg-fill-crit"}`} aria-hidden />
       <span className={compact ? "lg:sr-only" : ""}>{label}</span>
     </span>
   );
@@ -184,9 +202,9 @@ export function Skeleton({ className = "" }: { className?: string }) {
 export function EmptyState({ icon, title, hint, action }: { icon: ReactNode; title: string; hint?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-ink-600 px-6 py-12 text-center">
-      <div className="text-slate-500">{icon}</div>
-      <div className="mt-3 text-sm font-medium text-slate-100">{title}</div>
-      {hint && <div className="mt-1 max-w-md text-xs leading-5 text-slate-400">{hint}</div>}
+      <div className="text-muted">{icon}</div>
+      <div className="mt-3 text-sm font-medium text-fg">{title}</div>
+      {hint && <div className="mt-1 max-w-md text-xs leading-5 text-muted">{hint}</div>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -205,12 +223,17 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
-/** Two-line explainer shown at the top of each insight tab: what it finds, why it matters, what to do. */
+/** Lead text of a page or tab: what it shows and why it matters, then what to do. */
 export function Explainer({ finds, matters, todo }: { finds: string; matters: string; todo: string }) {
   return (
-    <p data-testid="explainer" className="rounded-lg border border-line bg-ink-850 px-4 py-3 text-sm leading-6 text-slate-300">
-      <span className="text-slate-100">{finds}</span> {matters} <span className="text-slate-100">{todo}</span>
-    </p>
+    <div data-testid="explainer" className="max-w-3xl space-y-1 text-sm leading-6 text-fg-2">
+      <p>
+        {finds} {matters}
+      </p>
+      <p>
+        <span className="font-medium text-fg">What to do:</span> {todo}
+      </p>
+    </div>
   );
 }
 
@@ -221,15 +244,15 @@ export function WhyDetails({ id, reason, confidence, action }: { id?: string; re
     <dl id={id} className="space-y-1 rounded-lg bg-ink-850 px-3 py-2 text-xs leading-5">
       {rows.map(([k, v]) => (
         <div key={k} className="flex gap-3">
-          <dt className="w-28 shrink-0 text-slate-400">{k}</dt>
-          <dd className="min-w-0 text-slate-200">{v}</dd>
+          <dt className="w-28 shrink-0 text-muted">{k}</dt>
+          <dd className="min-w-0 text-fg">{v}</dd>
         </div>
       ))}
     </dl>
   );
 }
 
-const WHY_BTN = "shrink-0 rounded-md border border-line px-2 py-1 text-xs text-slate-300 transition-colors hover:border-slate-400 hover:text-slate-100";
+const WHY_BTN = "shrink-0 rounded-md border border-line px-2 py-1 text-xs text-fg-2 transition-colors hover:border-muted hover:text-fg";
 
 /** "Why?" toggle button (controlled by the caller so table rows can render the details in their own row). */
 export function WhyButton({ open, onClick, controls }: { open: boolean; onClick: () => void; controls: string }) {

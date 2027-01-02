@@ -37,14 +37,14 @@ test("cycles: largest first, suggestion highlighted with cut label", async ({ pa
   await mockBackend(page);
   await page.goto("/insights");
   await page.getByRole("tab", { name: "Cycles" }).click();
-  await expect(page.getByTestId("cycle-item").first()).toContainText("3 nodes");
+  await expect(page.getByTestId("cycle-item").first()).toContainText("3 files");
   await expect(page.getByTestId("cut-suggestion")).toContainText("Move the shared helper");
   const cut = page.locator('[data-testid="cycle-edge"][data-cut="true"]');
   await expect(cut).toHaveCount(1);
   await expect(cut).toContainText("src/ui.py");
   await expect(cut).toContainText("cut here");
   await page.getByTestId("cycle-item").nth(1).click();
-  await expect(page.getByText("No single edge removal")).toBeVisible();
+  await expect(page.getByText("No single call breaks")).toBeVisible();
 });
 
 test("hotspots sort", async ({ page }) => {
@@ -100,7 +100,7 @@ test("tab deep link and explainers", async ({ page }) => {
   await mockBackend(page);
   await page.goto("/insights?tab=cycles");
   await expect(page.getByRole("tab", { name: "Cycles" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("explainer")).toContainText("call each other");
+  await expect(page.getByTestId("explainer")).toContainText("call each other in a circle");
   for (const name of ["Hotspots", "Modules", "Duplicates"]) {
     await page.getByRole("tab", { name }).click();
     await expect(page.getByTestId("explainer")).toBeVisible();

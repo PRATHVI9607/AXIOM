@@ -11,6 +11,9 @@ changed is in `CHANGELOG.md`.
   SIGTERM, which ends the tests and removes the copies.
 - `dashboard/src/hooks/useBreak.ts`, `components/BreakIt.tsx`, `ForceGraph.tsx` (red marks);
   `vscode-extension/src/extension.ts` (`breakFunction`).
+- Dashboard redesign: colours are tokens in `dashboard/src/index.css` (`fg`, `fg-2`, `muted`, `ink-*`,
+  `risk-*` for text, `fill-*` for shapes), light values under `[data-theme="light"]`, chosen in
+  `src/lib/theme.ts`. Never use raw Tailwind colours: `e2e/theme.spec.ts` checks contrast in both themes.
 
 3.5.0:
 - `axiom break` (`axiom/services/break_run.py`, `axiom/recorder/axiom_break.py`): healthy and broken

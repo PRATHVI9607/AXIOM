@@ -72,11 +72,11 @@ export default function Dashboard() {
     {
       tab: "dead",
       label: "Dead code",
-      what: summary?.dead.low ? `Functions nothing calls (+${summary.dead.low} unlikely)` : "Functions nothing calls",
+      what: summary?.dead.low ? `Functions nothing calls, and ${summary.dead.low} less likely` : "Functions nothing calls",
       n: deadTotal,
     },
-    { tab: "cycles", label: "Call cycles", what: "Files that call each other in a loop", n: summary?.cycles ?? null },
-    { tab: "duplicates", label: "Duplicates", what: "Near-identical code groups", n: summary?.cloneGroups ?? null },
+    { tab: "cycles", label: "Call cycles", what: "Files that call each other in a circle", n: summary?.cycles ?? null },
+    { tab: "duplicates", label: "Duplicates", what: "Groups of almost identical functions", n: summary?.cloneGroups ?? null },
   ];
 
   const empty = error ? null : !projectId ? (
@@ -103,10 +103,10 @@ export default function Dashboard() {
     <>
       <PageHeader
         title="Overview"
-        description="How healthy your code is, and which functions to look at first."
+        description="How healthy your code is and what to look at first"
         actions={
-          <span className="inline-flex items-center gap-2 text-sm text-slate-300">
-            Last analysis: <span className="tabular-nums text-slate-100">{fmtTime(last)}</span>
+          <span className="inline-flex items-center gap-2 text-sm text-fg-2">
+            Last analysis: <span className="tabular-nums text-fg">{fmtTime(last)}</span>
             <InfoTip label="Last analysis">{TIP.analysis}</InfoTip>
           </span>
         }
@@ -122,12 +122,12 @@ export default function Dashboard() {
         </div>
       ) : (
         <div className="grid grid-cols-12 gap-6">
-          <Card title="Health" subtitle="Share of your code without risky patterns." info={TIP.health} className="col-span-12 lg:col-span-4">
+          <Card title="Health" subtitle="Code without risky patterns" info={TIP.health} className="col-span-12 lg:col-span-4">
             {score && <Gauge value={score.current_score} />}
             {score && <TrendBlock score={score} />}
           </Card>
 
-          <Card title="Risk distribution" subtitle="How many functions sit in each risk band." info={TIP.distribution} className="col-span-12 md:col-span-6 lg:col-span-4">
+          <Card title="Risk distribution" subtitle="Functions in each risk group" info={TIP.distribution} className="col-span-12 md:col-span-6 lg:col-span-4">
             <ul className="space-y-4">
               {dist.map(([b, range, count]) => (
                 <li key={b}>
@@ -135,9 +135,9 @@ export default function Dashboard() {
                     <span className="flex items-center gap-2">
                       <span className={`h-2 w-2 rounded-full ${BAND_BG[b]}`} aria-hidden />
                       <span className={`font-medium ${BAND_TEXT[b]}`}>{RISK_LABEL[b]}</span>
-                      <span className="text-xs text-slate-400">{range}</span>
+                      <span className="text-xs text-muted">{range}</span>
                     </span>
-                    <span className="font-mono tabular-nums text-slate-100">{count}</span>
+                    <span className="tabular-nums text-fg">{count}</span>
                   </div>
                   <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-800" aria-hidden>
                     {/* width is runtime data */}
@@ -148,17 +148,17 @@ export default function Dashboard() {
             </ul>
           </Card>
 
-          <Card title="Insights" subtitle="Cleanup waiting in your code. Open one to act." className="col-span-12 md:col-span-6 lg:col-span-4" flush>
+          <Card title="Cleanup" subtitle="What you can delete or untangle" className="col-span-12 md:col-span-6 lg:col-span-4" flush>
             <ul className="divide-y divide-line border-t border-line">
               {insightRows.map((r) => (
                 <li key={r.tab}>
                   <Link to={`/insights?tab=${r.tab}`} className="flex h-16 items-center gap-3 px-5 transition-colors hover:bg-ink-850">
                     <span className="min-w-0 flex-1">
-                      <span className="block text-sm text-slate-100">{r.label}</span>
-                      <span className="block truncate text-xs text-slate-400">{r.what}</span>
+                      <span className="block text-sm text-fg">{r.label}</span>
+                      <span className="block truncate text-xs text-muted">{r.what}</span>
                     </span>
-                    <span className="font-mono text-lg tabular-nums text-slate-100">{r.n ?? "-"}</span>
-                    <CaretRightIcon size={16} aria-hidden className="text-slate-400" />
+                    <span className="text-lg font-medium tabular-nums text-fg">{r.n ?? "-"}</span>
+                    <CaretRightIcon size={16} aria-hidden className="text-muted" />
                   </Link>
                 </li>
               ))}
@@ -167,7 +167,7 @@ export default function Dashboard() {
 
           <Card
             title={risky ? "Highest risk" : "Most complex functions"}
-            subtitle={risky ? "Fix these first. Each line says why it is risky." : "Not risks, just the biggest functions. Split them if they get hard to follow."}
+            subtitle={risky ? "Fix these first" : "Not risks, only the biggest functions"}
             info={TIP.risk}
             className="col-span-12 lg:col-span-8"
             flush
@@ -180,7 +180,7 @@ export default function Dashboard() {
             {score && !risky && (
               <div role="status" className="border-t border-line px-5 py-3 text-sm text-risk-low">
                 <span className="font-medium">No security risks found.</span>{" "}
-                <span className="text-slate-300">
+                <span className="text-fg-2">
                   {score.high_risk_count} high · {score.medium_risk_count} medium · {score.low_risk_count} low
                 </span>
               </div>
@@ -190,8 +190,8 @@ export default function Dashboard() {
                 <li key={n.id} data-testid="top-risk">
                   <button type="button" onClick={() => openFunction(n.id)} className="flex w-full items-center justify-between gap-4 px-5 py-3 text-left transition-colors hover:bg-ink-850">
                     <span className="min-w-0">
-                      <span className="block truncate font-mono text-sm text-slate-100">{n.label}</span>
-                      <span className="block truncate text-xs text-slate-400">
+                      <span className="block truncate font-mono text-sm text-fg">{n.label}</span>
+                      <span className="block truncate text-xs text-muted">
                         {functionReason(n.signals ?? [], n.loc ?? lineSpan(n), n.branches ?? undefined)} · {n.file_path.replace(/\\/g, "/").split("/").pop()}:{n.start_line}
                       </span>
                     </span>
@@ -202,7 +202,7 @@ export default function Dashboard() {
             </ul>
           </Card>
 
-          <Card title="System" subtitle="What the backend is running." className="col-span-12 lg:col-span-4">
+          <Card title="System" subtitle="The AXIOM server" className="col-span-12 lg:col-span-4">
             {sys && (
               <dl className="space-y-3 text-sm">
                 {[
@@ -214,8 +214,8 @@ export default function Dashboard() {
                   ["Air-gapped", sys.air_gapped ? "Yes" : "No"],
                 ].map(([k, v]) => (
                   <div key={k} className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-400">{k}</dt>
-                    <dd className="font-mono tabular-nums text-slate-100">{v}</dd>
+                    <dt className="text-muted">{k}</dt>
+                    <dd className="tabular-nums text-fg">{v}</dd>
                   </div>
                 ))}
               </dl>

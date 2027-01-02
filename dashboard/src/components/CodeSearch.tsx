@@ -9,15 +9,15 @@ export function SearchResults({ data, onSelect }: { data: SearchResponse; onSele
   return (
     <>
       {!data.semantic && (
-        <p className="mb-2 text-xs text-amber-300">No embedding model in use: these results match words only, not meaning.{data.hint ? ` ${data.hint}` : ""}</p>
+        <p className="mb-2 text-xs text-risk-med">No embedding model in use: these results match words only, not meaning.{data.hint ? ` ${data.hint}` : ""}</p>
       )}
       {data.indexed < data.total && (
-        <p className="mb-2 text-xs text-amber-300">
+        <p className="mb-2 text-xs text-risk-med">
           {data.indexed} of {data.total} functions are searchable. Scan the project again to index the rest.
         </p>
       )}
       {data.results.length === 0 ? (
-        <p className="mb-2 text-xs text-slate-400">No functions found.</p>
+        <p className="mb-2 text-xs text-muted">No functions found.</p>
       ) : (
         <ul className="mb-2 space-y-1">
           {data.results.map((r) => (
@@ -29,8 +29,8 @@ export function SearchResults({ data, onSelect }: { data: SearchResponse; onSele
                 className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left hover:bg-ink-850"
               >
                 <span className="min-w-0">
-                  <span className="block truncate font-mono text-xs text-slate-200">{r.label}</span>
-                  <span className="block truncate text-[11px] text-slate-400">
+                  <span className="block truncate font-mono text-xs text-fg">{r.label}</span>
+                  <span className="block truncate text-[12px] text-muted">
                     {r.file_path}:{r.start_line}
                   </span>
                 </span>
@@ -94,7 +94,7 @@ function SearchBox({ projectId, onSelect }: { projectId: string; onSelect: (id: 
       <form onSubmit={(e) => void submit(e)} className="relative">
         <label>
           <span className="sr-only">Describe the code you are looking for</span>
-          <MagnifyingGlassIcon size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+          <MagnifyingGlassIcon size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
           <input
             type="search"
             value={query}
@@ -105,16 +105,16 @@ function SearchBox({ projectId, onSelect }: { projectId: string; onSelect: (id: 
             }}
             placeholder="Search code by description"
             aria-busy={busy}
-            className="h-8 w-44 rounded-md border border-line bg-ink-850 pl-8 pr-2 text-xs text-slate-200 placeholder:text-slate-500 sm:w-72"
+            className="h-9 w-44 rounded-md border border-line bg-ink-850 pl-8 pr-2 text-xs text-fg placeholder:text-muted sm:w-72"
           />
         </label>
       </form>
       {open && (busy || error || data) && (
         // keeps focus in the box, so clicking a result does not close the list first
-        <div onMouseDown={(e) => e.preventDefault()} className="absolute right-0 top-10 z-30 max-h-96 w-96 max-w-[90vw] overflow-y-auto rounded-lg border border-line bg-ink-900 p-2 shadow-lg">
-          {busy && <p className="text-xs text-slate-400">Searching…</p>}
+        <div onMouseDown={(e) => e.preventDefault()} className="absolute right-0 top-11 z-30 max-h-96 w-96 max-w-[90vw] overflow-y-auto rounded-lg border border-line bg-ink-900 p-2 shadow-lg">
+          {busy && <p className="text-xs text-muted">Searching…</p>}
           {!busy && error && (
-            <p role="alert" className="text-xs text-red-300">
+            <p role="alert" className="text-xs text-risk-crit">
               Search failed: {error}
             </p>
           )}

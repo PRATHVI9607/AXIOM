@@ -6,7 +6,8 @@ import { api, describeError, type FileFinding, type Page, type PatchOut } from "
 import PatchCard from "../components/PatchCard";
 import Pager, { PAGE_SIZES } from "../components/Pager";
 import QueryView from "../components/QueryView";
-import { Card, EmptyState, ErrorState, Explainer, PageHeader, RiskBadge } from "../components/ui";
+import { BTN, BTN_PRIMARY, Card, EmptyState, ErrorState, Explainer, PageHeader, RiskBadge } from "../components/ui";
+import { signalTitle } from "../lib/glossary";
 import { useApp } from "../context";
 import { useQuery } from "../hooks/useQuery";
 import { useSearchText, useUrlParams } from "../hooks/useUrlParams";
@@ -52,10 +53,10 @@ export default function Security() {
     <>
       <PageHeader
         title="Security"
-        description="Dangerous patterns found per file, each with a verified fix you can review."
+        description="Dangerous code in each file, riskiest first"
         actions={
           items.length > 0 && (
-            <button type="button" disabled={anyBusy} onClick={() => void scanTop()} className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-accent-fg disabled:opacity-60">
+            <button type="button" disabled={anyBusy} onClick={() => void scanTop()} className={BTN_PRIMARY}>
               {anyBusy ? "Scanning..." : `Scan ${Math.min(SCAN_TOP, items.length)} riskiest files`}
             </button>
           )
@@ -63,9 +64,9 @@ export default function Security() {
       />
       <div className="space-y-6">
         <Explainer
-          finds="Scans files for SQL injection, shell injection, unsafe loading and similar patterns."
-          matters="Each one is a way for outside input to run code or read data."
-          todo="Scan a file, read what the fix does, then apply the diff. Verified means the fix compiles and the pattern is gone."
+          finds="AXIOM looks for code where outside input can run commands, change a query or open files."
+          matters=""
+          todo="press Scan for fixes on a file, read the suggested change, then apply it to your code."
         />
         {!projectId ? (
           <EmptyState
@@ -77,9 +78,9 @@ export default function Security() {
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-4">
-              <input type="search" aria-label="Filter files" placeholder="Filter by path" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-64 rounded-md border border-line bg-ink-850 px-3 text-sm text-slate-200 placeholder:text-slate-500" />
-              <label className="flex items-center gap-2 text-sm text-slate-300">
-                <input type="checkbox" checked={flagged} onChange={(e) => patch({ flagged: e.target.checked ? "1" : null, page: null })} className="h-4 w-4 accent-sky-400" />
+              <input type="search" aria-label="Filter files" placeholder="Filter by path" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-64 rounded-md border border-line bg-ink-850 px-3 text-sm text-fg placeholder:text-muted" />
+              <label className="flex items-center gap-2 text-sm text-fg-2">
+                <input type="checkbox" checked={flagged} onChange={(e) => patch({ flagged: e.target.checked ? "1" : null, page: null })} className="h-4 w-4 accent-accent" />
                 Only files with findings
               </label>
             </div>
@@ -93,53 +94,46 @@ export default function Security() {
             >
               {(d) => (
                 <div className="space-y-6">
-                  <ul className="space-y-4">
+                  <ul className="space-y-3">
                     {d.items.map((f) => {
                       const st = state[f.file_path] ?? {};
                       return (
                         <li key={f.file_path}>
                           <Card
                             title={f.file_path}
-                            subtitle={`${f.functions} ${f.functions === 1 ? "function" : "functions"}. Risk shown is the riskiest one.`}
+                            subtitle={`${f.functions} ${f.functions === 1 ? "function" : "functions"}${f.signals.length > 0 ? "" : ", no risky patterns"}`}
                             testId="security-file"
                             actions={
                               <span className="flex shrink-0 items-center gap-3">
                                 <RiskBadge score={f.risk_score} />
-                                <button type="button" disabled={st.busy} onClick={() => void scan(f.file_path)} className="rounded-md border border-line px-3 py-1.5 text-xs text-slate-100 transition-colors hover:border-slate-400 disabled:opacity-60">
+                                <button type="button" disabled={st.busy} onClick={() => void scan(f.file_path)} className={BTN}>
                                   {st.busy ? "Scanning..." : st.patches ? "Scan again" : "Scan for fixes"}
                                 </button>
                               </span>
                             }
                           >
-                            <p data-testid="file-findings" className="mb-3 text-sm text-slate-300">
-                              {f.signals.length > 0 ? (
-                                <>
-                                  Detected: <span className="font-mono text-risk-med">{f.signals.join(", ")}</span>
-                                  {f.top_signals.length > 0 && (
-                                    <>
-                                      {" "}
-                                      (top finding:{" "}
-                                      <button type="button" onClick={() => openFunction(f.top_id)} className="font-mono text-accent hover:underline">
-                                        {f.top_name}
-                                      </button>
-                                      , risk {f.risk_score.toFixed(2)})
-                                    </>
-                                  )}
-                                </>
-                              ) : (
-                                "No risky patterns detected."
-                              )}
-                            </p>
+                            {f.signals.length > 0 && (
+                              <p data-testid="file-findings" className="text-sm text-fg-2">
+                                <span className="font-medium text-risk-crit">{f.signals.map(signalTitle).join(", ")}</span>
+                                {f.top_signals.length > 0 && (
+                                  <>
+                                    {". Worst in "}
+                                    <button type="button" onClick={() => openFunction(f.top_id)} className="font-mono text-accent hover:underline">
+                                      {f.top_name}
+                                    </button>
+                                  </>
+                                )}
+                              </p>
+                            )}
                             {st.error && <ErrorState message={st.error} />}
-                            {st.patches && st.patches.length === 0 && <p className="text-sm text-slate-400">No patchable risk patterns found in this file.</p>}
+                            {st.patches && st.patches.length === 0 && <p className="mt-3 text-sm text-muted">No pattern here that AXIOM can fix</p>}
                             {st.patches && st.patches.length > 0 && (
-                              <div className="space-y-3">
+                              <div className="mt-4 space-y-3">
                                 {st.patches.map((p) => (
                                   <PatchCard key={p.patch_id} patch={p} />
                                 ))}
                               </div>
                             )}
-                            {!st.patches && !st.error && <p className="text-sm text-slate-400">Not scanned yet. Scan to look for fixable patterns.</p>}
                           </Card>
                         </li>
                       );

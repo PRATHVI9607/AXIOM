@@ -1,23 +1,38 @@
 /* index.css — Tailwind 4 entry: design tokens (ink surfaces, one accent, risk scale) and base styles. */
 @import "tailwindcss";
 
-@theme {
+/* static: the canvases read these at run time. Dark values here, light ones below; same names, same roles. */
+@theme static {
   --font-sans: "Geist Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, monospace;
-  --color-ink-950: #0a0c10;
-  --color-ink-900: #0e1116;
-  --color-ink-850: #141821;
-  --color-ink-800: #1a1f2b;
-  --color-ink-700: #232937;
-  --color-ink-600: #323a4d;
-  --color-line: #232937;
+  /* the smallest reading size is 13px; 12px is for paths and captions only */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.25rem;
+  /* surfaces: page, card, raised, track, active, strong border */
+  --color-ink-950: #141415;
+  --color-ink-900: #19191b;
+  --color-ink-850: #202023;
+  --color-ink-800: #29292d;
+  --color-ink-700: #303035;
+  --color-ink-600: #45454c;
+  --color-line: #2c2c30;
+  /* text: primary, secondary, captions */
+  --color-fg: #ededed;
+  --color-fg-2: #bcbcc2;
+  --color-muted: #96969e;
   --color-accent: #38bdf8;
-  --color-accent-soft: #0e2a3a;
+  --color-accent-soft: #15303d;
   --color-accent-fg: #0a0c10;
-  --color-risk-low: #34d399;
-  --color-risk-med: #fbbf24;
+  --color-risk-low: #4cc38a;
+  --color-risk-med: #f0b429;
   --color-risk-high: #fb923c;
   --color-risk-crit: #f87171;
+  /* the same four risks as dots, bars and rings: shapes may be brighter than text */
+  --color-fill-low: #4cc38a;
+  --color-fill-med: #f0b429;
+  --color-fill-high: #fb923c;
+  --color-fill-crit: #f87171;
+  --color-node: #9a9aa6;
   --radius-md: 6px;
   --radius-lg: 10px;
 }
@@ -26,12 +41,38 @@
   color-scheme: dark;
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-ink-950: #fafafa;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #f4f4f5;
+  --color-ink-800: #e9e9ec;
+  --color-ink-700: #e9e9ec;
+  --color-ink-600: #c9c9cf;
+  --color-line: #e2e2e6;
+  --color-fg: #171717;
+  --color-fg-2: #45454b;
+  --color-muted: #65656d;
+  --color-accent: #0369a1;
+  --color-accent-soft: #e4f2fb;
+  --color-accent-fg: #ffffff;
+  --color-risk-low: #146c34;
+  --color-risk-med: #946200;
+  --color-risk-high: #c2410c;
+  --color-risk-crit: #c81e1e;
+  --color-fill-low: #22a05a;
+  --color-fill-med: #e3a008;
+  --color-fill-high: #ea580c;
+  --color-fill-crit: #dc2626;
+  --color-node: #8b8b96;
+}
+
 html {
   scroll-padding-top: 64px;
 }
 
 body {
-  @apply bg-ink-950 font-sans text-slate-200 antialiased;
+  @apply bg-ink-950 font-sans text-fg antialiased;
 }
 
 :focus-visible {
@@ -57,6 +98,6 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   * {
-    transition-duration: 0.01ms !important;
+    transition: none !important; /* a tiny duration would animate every inherited colour, level by level */
   }
 }

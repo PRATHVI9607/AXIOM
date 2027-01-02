@@ -2,9 +2,9 @@
 import { useState, type FormEvent } from "react";
 import { api, describeError, type ImpactResult } from "../api";
 import { MoreButton } from "./FunctionPanel";
-import { ErrorState } from "./ui";
+import { BTN, ErrorState, PanelSection } from "./ui";
 
-const FIELD = "h-8 rounded-md border border-line bg-ink-850 px-2 text-xs text-slate-200";
+const FIELD = "h-9 rounded-md border border-line bg-ink-850 px-2 text-xs text-fg";
 
 export default function TestImpact({ projectId, fid }: { projectId: string; fid: string }) {
   const [mode, setMode] = useState<ImpactResult["mode"]>("safe");
@@ -29,28 +29,27 @@ export default function TestImpact({ projectId, fid }: { projectId: string; fid:
   };
 
   return (
-    <section aria-label="Test impact" className="space-y-2">
-      <h3 className="text-xs text-slate-300">Test impact</h3>
+    <PanelSection label="Test impact" title="Tests to run after a change">
       <form onSubmit={(e) => void find(e)} className="flex flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1 text-[11px] text-slate-400">
+        <label className="flex flex-col gap-1 text-[12px] text-muted">
           Mode
           <select value={mode} onChange={(e) => setMode(e.target.value === "fast" ? "fast" : "safe")} className={FIELD}>
-            <option value="safe">Safe</option>
-            <option value="fast">Fast</option>
+            <option value="safe">Safe: all</option>
+            <option value="fast">Fast: direct only</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-[11px] text-slate-400">
-          Changes since git ref (optional)
+        <label className="flex flex-col gap-1 text-[12px] text-muted">
+          Compare with branch (optional)
           <input value={base} onChange={(e) => setBase(e.target.value)} placeholder="main" className={`w-44 font-mono ${FIELD}`} />
         </label>
-        <button type="submit" disabled={busy} className="h-8 rounded-md bg-accent px-3 text-xs font-medium text-accent-fg disabled:opacity-60">
+        <button type="submit" disabled={busy} className={BTN}>
           {busy ? "Selecting..." : "Find tests"}
         </button>
       </form>
       {error && <ErrorState message={error} />}
       {result && (
         <div className="space-y-2">
-          <p data-testid="impact-mode" className="text-[11px] text-slate-400">
+          <p data-testid="impact-mode" className="text-[12px] text-muted">
             {result.mode === "fast" ? "Fast" : "Safe"} mode.{result.mode_note ? ` ${result.mode_note}` : ""}
           </p>
           {result.run_all && (
@@ -59,11 +58,11 @@ export default function TestImpact({ projectId, fid }: { projectId: string; fid:
             </p>
           )}
           {result.tests.length === 0 ? (
-            <p className="text-xs text-slate-400">No tests were selected.</p>
+            <p className="text-xs text-muted">No tests were selected.</p>
           ) : (
             <ul aria-label="Selected tests" className="space-y-1">
               {result.tests.slice(0, shown).map((t) => (
-                <li key={t.node_id} data-testid="impact-test" className="break-all font-mono text-[11px] text-slate-200">
+                <li key={t.node_id} data-testid="impact-test" className="break-all font-mono text-[12px] text-fg">
                   {t.node_id}
                 </li>
               ))}
@@ -72,6 +71,6 @@ export default function TestImpact({ projectId, fid }: { projectId: string; fid:
           <MoreButton shown={Math.min(shown, result.tests.length)} total={result.tests.length} onMore={() => setShown((n) => n + 50)} />
         </div>
       )}
-    </section>
+    </PanelSection>
   );
 }

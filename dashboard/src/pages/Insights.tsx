@@ -35,10 +35,10 @@ function usePaging(fallback = PAGE_SIZES[0] as number) {
 function Filter({ label }: { label: string }) {
   const [, patch] = useUrlParams();
   const [text, setText] = useSearchText((q) => patch({ q, page: null }));
-  return <input type="search" aria-label={label} placeholder={label} value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-64 rounded-md border border-line bg-ink-850 px-3 text-sm text-slate-200 placeholder:text-slate-500" />;
+  return <input type="search" aria-label={label} placeholder={label} value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-64 rounded-md border border-line bg-ink-850 px-3 text-sm text-fg placeholder:text-muted" />;
 }
 
-const CONF_CLS: Record<Confidence, string> = { high: "text-risk-crit", medium: "text-risk-med", low: "text-slate-300" };
+const CONF_CLS: Record<Confidence, string> = { high: "text-fg", medium: "text-fg-2", low: "text-muted" };
 
 function Overview() {
   const q = useQuery("summary", api.insightsSummary);
@@ -47,7 +47,7 @@ function Overview() {
     <QueryView q={q} icon={ICON} notAnalyzed={NOT_ANALYZED}>
       {(s) => (
         <div className="space-y-6">
-          <Explainer finds="A snapshot of structural problems in your code." matters="Counts show how much cleanup is waiting and where coupling is worst." todo="Open a tab above to see each item and how to fix it." />
+          <Explainer finds="How much cleanup is waiting in your code." matters="None of this is broken today, but it makes changes slower and riskier." todo="open a number to see each item and how to fix it." />
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" data-testid="overview-tiles">
             <StatTile label="Dead functions" info={TIP.dead} value={<Link to={open("dead")} className="hover:underline">{s.dead.high + s.dead.medium + s.dead.low}</Link>} hint={`${s.dead.high} high, ${s.dead.medium} medium, ${s.dead.low} low`} tone={s.dead.high ? "bad" : "default"} />
             <StatTile label="Unused imports" info="Imports a file never uses. Safe to delete; fewer is cleaner." value={s.unusedImports} />
@@ -56,7 +56,7 @@ function Overview() {
             <StatTile label="Duplicate groups" info={TIP.clones} value={<Link to={open("duplicates")} className="hover:underline">{s.cloneGroups}</Link>} hint={`${s.duplicatedLines} duplicated lines`} />
             <StatTile label="Top hotspot" info={TIP.hotspot} value={<Link to={open("hotspots")} className="break-all text-sm hover:underline">{s.topHotspot}</Link>} />
             <StatTile label="Modules" info={TIP.modules} value={<Link to={open("modules")} className="hover:underline">{s.modules}</Link>} />
-            <StatTile label="Most unstable file" info={TIP.instability} value={<span className="break-all text-sm">{s.mostUnstable}</span>} />
+            <StatTile label="Most dependent file" info={TIP.instability} value={<span className="break-all text-sm">{s.mostUnstable}</span>} />
           </div>
         </div>
       )}
@@ -71,7 +71,7 @@ const SECTIONS: { id: DeadSection; label: string }[] = [
 ];
 const DEAD_SORTS = ["file", "confidence", "name"] as const;
 const chip = (on: boolean) =>
-  `rounded-md border px-3 py-1 text-xs transition-colors ${on ? "border-accent bg-accent-soft text-accent" : "border-line text-slate-300 hover:border-slate-400"}`;
+  `rounded-md border px-3 py-1 text-xs transition-colors ${on ? "border-accent bg-accent-soft text-accent" : "border-line text-fg-2 hover:border-muted"}`;
 
 function DeadCodeTab() {
   const { openFunction } = useApp();
@@ -88,8 +88,8 @@ function DeadCodeTab() {
 
   return (
     <div className="space-y-4">
-      <Explainer finds="Candidates: functions, imports and files that appear unused. Function results are unproven." matters="Dead code costs upkeep and hides the logic that matters." todo="Check each candidate for outside or dynamic use before you delete it." />
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <Explainer finds="Functions, imports and files that appear unused." matters="They cost upkeep and hide the code that matters." todo="check that nothing outside this project uses it, then delete it." />
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <div role="group" aria-label="Kind of dead code" className="flex flex-wrap gap-2">
           {SECTIONS.map((s) => (
             <button key={s.id} type="button" aria-pressed={section === s.id} onClick={() => patch({ sec: s.id === "functions" ? null : s.id, page: null })} className={chip(section === s.id)}>
@@ -98,7 +98,7 @@ function DeadCodeTab() {
             </button>
           ))}
         </div>
-        <div role="group" aria-label="Minimum confidence" className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+        <div role="group" aria-label="Minimum confidence" className="flex flex-wrap items-center gap-2 text-sm text-fg-2">
           At least
           <span className="inline-flex items-center gap-2">
             {(["high", "medium", "low"] as const).map((c) => (
@@ -109,9 +109,9 @@ function DeadCodeTab() {
             <InfoTip label="confidence">{TIP.confidence}</InfoTip>
           </span>
         </div>
-        <label className="flex items-center gap-2 text-sm text-slate-300">
+        <label className="flex items-center gap-2 text-sm text-fg-2">
           Sort by
-          <select value={sort} onChange={(e) => patch({ sort: e.target.value === "file" ? null : e.target.value, page: null })} className="h-9 rounded-md border border-line bg-ink-850 px-2 text-sm text-slate-200">
+          <select value={sort} onChange={(e) => patch({ sort: e.target.value === "file" ? null : e.target.value, page: null })} className="h-9 rounded-md border border-line bg-ink-850 px-2 text-sm text-fg">
             <option value="file">File</option>
             <option value="confidence">Confidence</option>
             <option value="name">Name</option>
@@ -131,26 +131,26 @@ function DeadCodeTab() {
           const label = SECTIONS.find((s) => s.id === section)?.label;
           return (
             <section aria-label={label} className="space-y-3">
-              <h2 className="text-sm font-medium text-slate-100">
+              <h2 className="text-sm font-medium text-fg">
                 {label} ({d.total[section]})
               </h2>
-              {d.total[section] === 0 && <div className="rounded-xl border border-dashed border-ink-600 px-4 py-6 text-center text-xs text-slate-400">None at this confidence.</div>}
+              {d.total[section] === 0 && <div className="rounded-xl border border-dashed border-ink-600 px-4 py-6 text-center text-xs text-muted">None at this confidence</div>}
               {section === "functions" &&
                 groups.map(([file, fns]) => (
                   <div key={`${file}:${fns[0].line}`} data-testid="dead-group" className="rounded-xl border border-line bg-ink-900">
-                    <button type="button" aria-expanded={!closed.has(file)} onClick={() => toggle(file)} className="flex h-10 w-full items-center gap-2 px-4 text-left font-mono text-xs text-slate-200">
+                    <button type="button" aria-expanded={!closed.has(file)} onClick={() => toggle(file)} className="flex h-10 w-full items-center gap-2 px-4 text-left font-mono text-xs text-fg">
                       {closed.has(file) ? <CaretRightIcon size={12} /> : <CaretDownIcon size={12} />}
                       {file}
-                      <span className="text-slate-400">({fns.length})</span>
+                      <span className="text-muted">({fns.length})</span>
                     </button>
                     {!closed.has(file) && (
                       <ul className="divide-y divide-line border-t border-line">
                         {fns.map((f) => (
                           <li key={f.id || `${f.name}:${f.line}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
                             <button type="button" onClick={() => openFunction(f.id)} className="flex min-w-0 flex-1 items-baseline gap-3 text-left text-xs">
-                              <span className="font-mono text-slate-100">{f.name}</span>
-                              <span className="tabular-nums text-slate-400">line {f.line}</span>
-                              <span className={`font-medium ${CONF_CLS[f.confidence]}`}>candidate, {f.confidence} confidence</span>
+                              <span className="font-mono text-fg">{f.name}</span>
+                              <span className="tabular-nums text-muted">line {f.line}</span>
+                              <span className={`font-medium ${CONF_CLS[f.confidence]}`}>{f.confidence} confidence</span>
                             </button>
                             <Why reason={f.reason} confidence={f.confidence} action={f.confidence === "high" ? "Check, then delete this function." : "Search for dynamic use (reflection, plugins, tests), then delete if none."} />
                           </li>
@@ -163,8 +163,8 @@ function DeadCodeTab() {
                 <ul className="divide-y divide-line rounded-xl border border-line bg-ink-900 text-xs">
                   {d.unusedImports.map((i) => (
                     <li key={`${i.file_path}:${i.line}:${i.name}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
-                      <span className="font-mono text-slate-100">{i.name}</span>
-                      <span className="flex-1 font-mono text-slate-400">
+                      <span className="font-mono text-fg">{i.name}</span>
+                      <span className="flex-1 font-mono text-muted">
                         {i.file_path}:{i.line}
                       </span>
                       <Why reason={`${i.name} is imported but never referenced in this file.`} confidence={i.confidence} action="Remove the import line." />
@@ -176,8 +176,8 @@ function DeadCodeTab() {
                 <ul className="divide-y divide-line rounded-xl border border-line bg-ink-900 text-xs">
                   {d.deadFiles.map((f) => (
                     <li key={f.file_path} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
-                      <span className="font-mono text-slate-100">{f.file_path}</span>
-                      <span className="flex-1 tabular-nums text-slate-400">{f.functions} functions</span>
+                      <span className="font-mono text-fg">{f.file_path}</span>
+                      <span className="flex-1 tabular-nums text-muted">{f.functions} functions</span>
                       <Why reason={f.reason} action="Delete the file, or import it where it is meant to be used." />
                     </li>
                   ))}
@@ -206,56 +206,52 @@ function CyclesTab() {
         const edges = cycleEdges(c.path, c.suggestions);
         return (
           <div className="space-y-6">
-          <Explainer finds="Files whose functions call each other in a loop." matters="Cycles make changes ripple and can break builds." todo="Cut the highlighted call by moving the shared code into a new module." />
+          <Explainer finds="Files whose functions call each other in a circle." matters="A change in one can affect all of them." todo="remove the marked call, usually by moving the shared code into a new file." />
           <div className="grid gap-6 lg:grid-cols-3">
             <ul aria-label="Cycles" className="space-y-2 lg:col-span-1">
               {cycles.map((x, i) => (
                 <li key={i}>
-                  <button type="button" data-testid="cycle-item" aria-current={i === idx} onClick={() => patch({ c: i || null })} className={`w-full rounded-lg border px-3 py-3 text-left text-xs transition-colors ${i === idx ? "border-accent bg-accent-soft" : "border-line hover:border-slate-400"}`}>
-                    <span className="font-mono tabular-nums text-slate-100">{x.size} nodes</span>
-                    <span className="ml-2 tabular-nums text-slate-400">{x.edges} edges</span>
-                    <div className="mt-0.5 truncate font-mono text-slate-400">{x.path.slice(0, 3).join(" > ")}</div>
+                  <button type="button" data-testid="cycle-item" aria-current={i === idx} onClick={() => patch({ c: i || null })} className={`w-full rounded-lg border px-3 py-3 text-left text-xs transition-colors ${i === idx ? "border-accent bg-accent-soft" : "border-line hover:border-muted"}`}>
+                    <span className="font-mono tabular-nums text-fg">{x.size} files</span>
+                    <span className="ml-2 tabular-nums text-muted">{x.edges} calls</span>
+                    <div className="mt-0.5 truncate font-mono text-muted">{x.path.slice(0, 3).join(" > ")}</div>
                   </button>
                 </li>
               ))}
             </ul>
             <div className="space-y-6 lg:col-span-2">
               <section aria-label="Suggested cuts" className="rounded-xl border border-risk-crit/40 bg-ink-900 p-5">
-                <h2 className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-100">
+                <h2 className="mb-3 flex items-center gap-2 text-sm font-medium text-fg">
                   <ScissorsIcon size={16} weight="bold" className="text-risk-crit" aria-hidden /> Break this cycle
                 </h2>
                 <CutsNote minimal={c.minimal} />
                 {c.suggestions.length === 0 ? (
-                  <div className="text-xs text-slate-400">No single edge removal is suggested for this cycle.</div>
+                  <div className="text-xs text-muted">No single call breaks this circle.</div>
                 ) : (
                   <ul className="space-y-2">
                     {c.suggestions.map((s) => (
                       <li key={`${s.source}>${s.target}`} data-testid="cut-suggestion" className="text-sm">
-                        <span className="font-mono text-risk-crit">{s.source} {"->"} {s.target}</span>
-                        {s.hint && <div className="mt-0.5 text-xs text-slate-300">{s.hint}</div>}
+                        <span className="font-mono text-risk-crit">{s.source} → {s.target}</span>
+                        {s.hint && <div className="mt-0.5 text-xs text-fg-2">{s.hint}</div>}
                       </li>
                     ))}
                   </ul>
                 )}
               </section>
               <section aria-label="Cycle path" className="rounded-xl border border-line bg-ink-900 p-5">
-                <h2 className="mb-3 text-sm font-medium text-slate-100">Path <span className="text-xs font-normal text-slate-400">({c.size} nodes)</span></h2>
+                <h2 className="mb-3 text-sm font-medium text-fg">Path <span className="text-xs font-normal text-muted">({c.size} files)</span></h2>
                 <ol className="space-y-1 font-mono text-xs">
                   {edges.map((e, i) => (
-                    <li key={i} data-testid="cycle-edge" data-cut={e.cut} className={`flex items-center gap-2 rounded-md px-2 py-1 ${e.cut ? "border border-risk-crit bg-risk-crit/10 text-risk-crit" : "text-slate-300"}`}>
+                    <li key={i} data-testid="cycle-edge" data-cut={e.cut} className={`flex items-center gap-2 rounded-md px-2 py-1 ${e.cut ? "border border-risk-crit bg-risk-crit/10 text-risk-crit" : "text-fg-2"}`}>
                       <span>{e.from}</span>
-                      <span aria-hidden>{"->"}</span>
+                      <span aria-hidden>→</span>
                       <span>{e.to}</span>
-                      {e.cut && <span className="ml-auto rounded-sm bg-risk-crit px-1.5 py-0.5 text-[10px] font-semibold text-ink-950">cut here</span>}
+                      {e.cut && <span className="ml-auto rounded-sm bg-risk-crit px-1.5 py-0.5 text-[12px] font-semibold text-ink-950">cut here</span>}
                     </li>
                   ))}
                 </ol>
-                {c.nodes.length > c.path.length && <div className="mt-2 text-xs text-slate-400">Example path; the cycle spans {c.nodes.length} nodes.</div>}
+                {c.nodes.length > c.path.length && <div className="mt-2 text-xs text-muted">Example path; the circle has {c.nodes.length} files.</div>}
               </section>
-              <div className="flex flex-wrap gap-2 rounded-xl border border-line bg-ink-900 p-4">
-                <span className="text-sm text-slate-100">Why is this a problem?</span>
-                <Why reason={`${c.size} files call each other, so a change in any of them can affect all the others.`} confidence={c.suggestions.length ? "High: a single edge cut breaks the loop" : "Medium: no single cut found"} action={c.suggestions[0]?.hint ?? "Move shared code into a new module that both sides import."} />
-              </div>
             </div>
           </div>
           <Pager total={d.total} page={page} size={size} label="Cycles" onChange={(p) => patch({ ...p, c: null })} />
@@ -268,7 +264,7 @@ function CyclesTab() {
 
 const SORT_KEYS = ["score", "pagerank", "betweenness", "risk_score", "fan_in", "fan_out"] as const;
 type SortKey = (typeof SORT_KEYS)[number];
-const BAR = { pagerank: "bg-accent", betweenness: "bg-risk-med", risk: "bg-risk-crit" } as const;
+const BAR = { pagerank: "bg-accent", betweenness: "bg-fill-med", risk: "bg-fill-crit" } as const;
 
 function HotspotsTab() {
   const { openFunction } = useApp();
@@ -283,7 +279,7 @@ function HotspotsTab() {
   const head = (k: SortKey, label: string, tip: string) => (
     <th aria-sort={key === k ? (order === "asc" ? "ascending" : "descending") : "none"} className="px-3 py-3 text-right font-normal">
       <span className="inline-flex items-center justify-end gap-2">
-        <button type="button" onClick={() => sortBy(k)} className="transition-colors hover:text-slate-100">
+        <button type="button" onClick={() => sortBy(k)} className="transition-colors hover:text-fg">
           {label}
         </button>
         <InfoTip label={label}>{tip}</InfoTip>
@@ -292,45 +288,45 @@ function HotspotsTab() {
   );
   return (
     <div className="space-y-4">
-      <Explainer finds="Functions that many others depend on." matters="A bug in a hotspot spreads far, so these deserve tests and review first." todo="Start at the top of the list; use Why? to see what makes each one a hotspot." />
+      <Explainer finds="Functions that much of your code relies on." matters="A mistake in one of them spreads far." todo="start at the top, and make sure each has good tests." />
       <Filter label="Filter by name or path" />
       <QueryView q={q} icon={ICON} notAnalyzed={NOT_ANALYZED} empty={(d) => d.total === 0 && !search} emptyHint="No function is called often enough to be a hotspot.">
         {(d) => (
         <div className="space-y-4">
-        <div className="overflow-x-auto rounded-xl border border-line bg-ink-900">
-          <div className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line px-4 py-3 text-xs text-slate-300">
-            <span className="inline-flex items-center gap-2"><span className={`inline-block h-2 w-2 rounded-full ${BAR.pagerank}`} />Importance (pagerank)</span>
-            <span className="inline-flex items-center gap-2"><span className={`inline-block h-2 w-2 rounded-full ${BAR.betweenness}`} />Bridge role (betweenness)</span>
+        <div className="relative overflow-x-auto rounded-xl border border-line bg-ink-900">
+          <div className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line px-4 py-3 text-xs text-fg-2">
+            <span className="inline-flex items-center gap-2"><span className={`inline-block h-2 w-2 rounded-full ${BAR.pagerank}`} />Importance</span>
+            <span className="inline-flex items-center gap-2"><span className={`inline-block h-2 w-2 rounded-full ${BAR.betweenness}`} />Link between others</span>
             <span className="inline-flex items-center gap-2"><span className={`inline-block h-2 w-2 rounded-full ${BAR.risk}`} />Risk</span>
           </div>
           <table aria-label="Hotspots" className="w-full text-left text-xs">
-            <thead className="border-b border-line text-slate-300">
+            <thead className="border-b border-line text-fg-2">
               <tr>
                 <th className="px-3 py-3 font-normal">Function</th>
                 {head("score", "Score", TIP.hotspot)}
                 <th className="px-3 py-3 font-normal">Parts</th>
-                {head("pagerank", "PageRank", TIP.pagerank)}
-                {head("betweenness", "Betweenness", TIP.betweenness)}
+                {head("pagerank", "Importance", TIP.pagerank)}
+                {head("betweenness", "Link", TIP.betweenness)}
                 {head("risk_score", "Risk", TIP.risk)}
-                {head("fan_in", "In", TIP.fanIn)}
-                {head("fan_out", "Out", TIP.fanOut)}
+                {head("fan_in", "Callers", TIP.fanIn)}
+                {head("fan_out", "Calls", TIP.fanOut)}
                 <th className="px-3 py-3 font-normal"><span className="sr-only">Details</span></th>
               </tr>
             </thead>
             <tbody>
               {d.items.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-3 py-4 text-slate-400">No hotspot matches this filter.</td>
+                  <td colSpan={9} className="px-3 py-4 text-muted">No hotspot matches this filter.</td>
                 </tr>
               )}
               {d.items.map((h) => (
                 <Fragment key={h.id || h.name}>
                 <tr data-testid="hotspot-row" className="border-b border-line/60 align-top">
                   <td className="px-3 py-3">
-                    <button type="button" onClick={() => openFunction(h.id)} className="text-left font-mono text-slate-100 transition-colors hover:text-accent">{h.name}</button>
-                    <div className="font-mono text-[11px] text-slate-400">{h.file_path}</div>
+                    <button type="button" onClick={() => openFunction(h.id)} className="text-left font-mono text-fg transition-colors hover:text-accent">{h.name}</button>
+                    <div className="font-mono text-[12px] text-muted">{h.file_path}</div>
                   </td>
-                  <td className="px-3 py-3 text-right font-mono tabular-nums text-slate-100">{h.score.toFixed(2)}</td>
+                  <td className="px-3 py-3 text-right font-mono tabular-nums text-fg">{h.score.toFixed(2)}</td>
                   <td className="px-3 py-3">
                     <div role="img" aria-label={`pagerank ${h.parts.pagerank.toFixed(2)}, betweenness ${h.parts.betweenness.toFixed(2)}, risk ${h.parts.risk.toFixed(2)}`} className="flex h-2 w-28 overflow-hidden rounded-sm bg-ink-800">
                       {/* widths are runtime data */}
@@ -378,12 +374,12 @@ function ModulesTab() {
   const q = useQuery(`modules|${search}|${page}|${size}`, (p) => api.modules(p, { sort: "coupling", q: search, limit: size, offset }));
   return (
     <div className="space-y-4">
-      <Explainer finds="How files depend on each other, as a grid: each row calls the columns it marks." matters="Dense columns of unstable files are where changes ripple through the project." todo="Split or stabilize files with many incoming marks and high instability." />
+      <Explainer finds="Which file uses which. Each row is a file, and its marks are the files it calls." matters="A column with many marks is a file that much of the project relies on." todo="keep those files small and change them carefully." />
       <Filter label="Filter by path" />
       <QueryView q={q} icon={ICON} notAnalyzed={NOT_ANALYZED} empty={(d) => d.total === 0 && !search}>
         {(d) => (
           <div className="space-y-4">
-            {d.total > d.nodes.length && <p className="text-xs text-slate-400">Most connected files first. The grid shows dependencies among the files on this page.</p>}
+            {d.total > d.nodes.length && <p className="text-xs text-muted">Most connected files first. The grid shows dependencies among the files on this page.</p>}
             <ModuleMatrix nodes={d.nodes} edges={d.edges} />
             <Pager total={d.total} page={page} size={size} sizes={[50, 100, 200]} label="Modules" onChange={patch} />
           </div>
@@ -400,7 +396,7 @@ function DuplicatesTab() {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   return (
     <div className="space-y-4">
-      <Explainer finds="Groups of near-identical functions." matters="A bug fixed in one copy stays broken in the others." todo="Pick two copies to compare, then merge them into one shared function." />
+      <Explainer finds="Functions that are almost the same." matters="A bug fixed in one copy stays in the others." todo="tick two copies to compare them, then keep one shared function." />
       <Filter label="Filter by name or path" />
       <QueryView q={q} icon={ICON} notAnalyzed={NOT_ANALYZED} empty={(d) => d.total === 0 && !search}>
       {(d) => (
@@ -412,29 +408,29 @@ function DuplicatesTab() {
             const mid = (m: (typeof g.members)[number]) => m.id || `${m.file_path}:${m.start_line}`;
             return (
               <li key={g.id} data-testid="clone-group" className="rounded-xl border border-line bg-ink-900 p-5">
-                <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-slate-300">
-                  <span className="font-medium text-slate-100">{g.memberCount} copies</span>
-                  {g.memberCount > g.members.length && <span className="text-slate-400">first {g.members.length} listed</span>}
-                  <span className="tabular-nums">{(g.similarity * 100).toFixed(0)}% similar, {g.tokens} tokens ({g.kind} clone). Pick two to compare.</span>
+                <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-fg-2">
+                  <span className="font-medium text-fg">{g.memberCount} copies</span>
+                  {g.memberCount > g.members.length && <span className="text-muted">first {g.members.length} listed</span>}
+                  <span className="tabular-nums">{(g.similarity * 100).toFixed(0)}% the same</span>
                   <span className="flex-1" />
-                  <Why reason={`These ${g.memberCount} functions share ${(g.similarity * 100).toFixed(0)}% of their code (${g.kind} clone).`} confidence={`${(g.similarity * 100).toFixed(0)}% similarity`} action="Extract the shared logic into one function and call it from each place." />
+                  <Why reason={`These ${g.memberCount} functions share ${(g.similarity * 100).toFixed(0)}% of their code.`} confidence={`${(g.similarity * 100).toFixed(0)}% similarity`} action="Extract the shared logic into one function and call it from each place." />
                 </div>
                 <ul className="space-y-2">
                   {g.members.map((m) => (
                     <li key={mid(m)}>
-                      <label className="flex items-center gap-2 font-mono text-xs text-slate-300">
+                      <label className="flex items-center gap-2 font-mono text-xs text-fg-2">
                         <input
                           type="checkbox"
                           checked={sel.includes(mid(m))}
                           onChange={(e) => setPicked((p) => ({ ...p, [g.id]: e.target.checked ? [...sel, mid(m)].slice(-2) : sel.filter((x) => x !== mid(m)) }))}
                         />
-                        {m.name} <span className="text-slate-400">{m.file_path}:{m.start_line}-{m.end_line}</span>
+                        {m.name} <span className="text-muted">{m.file_path}:{m.start_line}-{m.end_line}</span>
                       </label>
                     </li>
                   ))}
                 </ul>
                 {a && b && (
-                  <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-slate-400">
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-[12px] text-muted">
                     <div className="font-mono">{a.file_path}:{a.start_line}</div>
                     <div className="font-mono">{b.file_path}:{b.start_line}</div>
                     <div className="col-span-2">
@@ -442,10 +438,10 @@ function DuplicatesTab() {
                         unifiedDiff(a.source, b.source, a.file_path, b.file_path) ? (
                           <DiffView diff={unifiedDiff(a.source, b.source, a.file_path, b.file_path)} />
                         ) : (
-                          <div className="text-slate-300">The two copies are identical.</div>
+                          <div className="text-fg-2">The two copies are identical.</div>
                         )
                       ) : (
-                        <div className="text-slate-300">Source text is not included in this response, so there is no diff to show.</div>
+                        <div className="text-fg-2">Source text is not included in this response, so there is no diff to show.</div>
                       )}
                     </div>
                   </div>
@@ -481,14 +477,14 @@ export default function Insights() {
 
   return (
     <>
-      <PageHeader title="Insights" description="Structural problems in your code, what they mean and how to fix them." />
+      <PageHeader title="Insights" description="Code you can delete, untangle or test first" />
       {!projectId ? (
         <EmptyState icon={ICON} title="Add your first project" hint="Give AXIOM a folder on the machine running the server. Insights appear here. Or use VS Code: AXIOM: Scan workspace." action={<AddProject />} />
       ) : (
         <div className="space-y-6">
           <div role="tablist" aria-label="Insight categories" onKeyDown={onArrows} className="flex gap-1 overflow-x-auto border-b border-line">
             {TABS.map((t) => (
-              <button key={t.id} id={`tab-${t.id}`} role="tab" type="button" aria-selected={tab === t.id} aria-controls="insight-panel" tabIndex={tab === t.id ? 0 : -1} onClick={() => setTab(t.id)} className={`-mb-px h-10 shrink-0 border-b-2 px-4 text-sm transition-colors ${tab === t.id ? "border-accent text-slate-100" : "border-transparent text-slate-300 hover:text-slate-100"}`}>
+              <button key={t.id} id={`tab-${t.id}`} role="tab" type="button" aria-selected={tab === t.id} aria-controls="insight-panel" tabIndex={tab === t.id ? 0 : -1} onClick={() => setTab(t.id)} className={`-mb-px h-10 shrink-0 border-b-2 px-4 text-sm transition-colors ${tab === t.id ? "border-accent text-fg" : "border-transparent text-fg-2 hover:text-fg"}`}>
                 {t.label}
               </button>
             ))}

@@ -37,7 +37,7 @@ test("info tooltips open with the keyboard and close with Escape", async ({ page
   await tip.focus();
   await page.keyboard.press("Enter");
   await expect(tip).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("tooltip")).toContainText("Above 0.9 is healthy; below 0.7 needs attention");
+  await expect(page.getByRole("tooltip")).toContainText("Above 90 is healthy; below 70 needs attention");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("tooltip")).toHaveCount(0);
 });
@@ -76,8 +76,8 @@ test("security page: scan a file, see what it fixes and the verified diff", asyn
   await page.goto("/security");
   await expect(page.getByTestId("security-file").first()).toContainText("/src/pay.py");
   const findings = page.getByTestId("security-file").first().getByTestId("file-findings");
-  await expect(findings).toContainText("shell_injection");  // shown before any scan
-  await expect(findings).toContainText("top finding: process_payment, risk 0.91");
+  await expect(findings).toContainText("Shell command injection");  // shown before any scan
+  await expect(findings).toContainText("Worst in process_payment");
   await page.getByTestId("security-file").first().getByRole("button", { name: "Scan for fixes" }).click();
   const patch = page.getByTestId("patch").first();
   await expect(patch).toContainText("verified");

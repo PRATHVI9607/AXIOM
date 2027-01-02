@@ -46,10 +46,10 @@ export default function AddProject() {
   };
 
   const pct = socket.progress && socket.progress.total > 0 ? Math.round((socket.progress.done / socket.progress.total) * 100) : null;
-  const input = "h-10 w-full rounded-md border border-line bg-ink-850 px-3 text-sm text-slate-200 placeholder:text-slate-500";
+  const input = "h-10 w-full rounded-md border border-line bg-ink-850 px-3 text-sm text-fg placeholder:text-muted";
   return (
-    <form onSubmit={(e) => void submit(e)} aria-label="Add project" className="mx-auto mt-6 w-full max-w-sm space-y-3 text-left">
-      <label className="block text-xs text-slate-300">
+    <form onSubmit={(e) => void submit(e)} aria-label="Add project" className="w-full max-w-sm space-y-3 text-left">
+      <label className="block text-xs text-fg-2">
         Project name
         <input required value={name} onChange={(e) => {
           nameTyped.current = true;
@@ -57,7 +57,7 @@ export default function AddProject() {
         }} placeholder="my-service" className={`mt-1 ${input}`} />
       </label>
       <div>
-        <label className="block text-xs text-slate-300">
+        <label className="block text-xs text-fg-2">
           Absolute folder path
           <input required value={path} onChange={(e) => setPath(e.target.value)} placeholder="/home/you/code/my-service" className={`mt-1 font-mono ${input}`} />
         </label>
@@ -65,7 +65,7 @@ export default function AddProject() {
           ref={browseBtn}
           type="button"
           onClick={() => setPicking(true)}
-          className="mt-2 rounded-md border border-line bg-ink-850 px-3 py-1.5 text-xs text-slate-200 hover:border-accent"
+          className="mt-2 rounded-md border border-line bg-ink-850 px-3 py-1.5 text-xs text-fg hover:border-accent"
         >
           Browse…
         </button>
@@ -73,7 +73,7 @@ export default function AddProject() {
       {picking && <FolderPicker onSelect={pick} onClose={close} />}
       {error && <div role="alert" className="text-xs text-risk-crit">{error}</div>}
       {busy || socket.analyzing ? (
-        <div role="status" className="text-xs text-slate-300">
+        <div role="status" className="text-xs text-fg-2">
           {socket.analyzing ? `Analyzing${pct === null ? "" : ` ${pct}%`}...` : "Adding project..."}
         </div>
       ) : null}

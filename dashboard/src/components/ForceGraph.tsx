@@ -5,6 +5,7 @@ import { MinusIcon, PlusIcon, CornersOutIcon } from "@phosphor-icons/react";
 import type { GraphEdge, GraphNode } from "../api";
 import { HitGrid, Simulation } from "../lib/sim";
 import { riskBand } from "../lib/risk";
+import { token, useTheme } from "../lib/theme";
 
 interface Props {
   nodes: GraphNode[];
@@ -23,10 +24,14 @@ interface View {
   ty: number;
 }
 
-const NEUTRAL = "#a5a8c6";
-const NODE_COLOR = { low: NEUTRAL, med: "#fbbf24", high: "#f87171", crit: "#f87171" } as const;
-const ACCENT = "#38bdf8";
-const BROKEN = "#ef4444";
+const palette = () => ({
+  node: { low: token("node"), med: token("fill-med"), high: token("fill-high"), crit: token("fill-crit") },
+  accent: token("accent"),
+  broken: token("fill-crit"),
+  text: token("fg"),
+  textDim: token("fg-2"),
+  halo: token("ink-900"),
+});
 const FOCUS_FADE = 0.85; // non-neighbours drop to 15% opacity at full focus
 
 export const edgeKey = (a: string, b: string): string => `${a}>${b}`;
@@ -37,6 +42,8 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
   const movedRef = useRef(false); // the user panned/zoomed: don't re-frame under them
   const live = useRef({ selectedId, highlightNodes, highlightEdges, broken, onSelect });
   live.current = { selectedId, highlightNodes, highlightEdges, broken, onSelect };
+  const theme = useTheme();
+  const colors = useRef<ReturnType<typeof palette> | null>(null);
   const view = useRef<View>({ k: 1, tx: 0, ty: 0 });
   const drawRef = useRef<() => void>(() => undefined);
   const fitRef = useRef<() => void>(() => undefined);
@@ -75,6 +82,10 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
 
   // Redraw (cheap) when selection/highlight change; no simulation restart.
   useEffect(() => drawRef.current(), [selectedId, highlightNodes, highlightEdges, broken]);
+  useEffect(() => {
+    colors.current = palette();
+    drawRef.current();
+  }, [theme]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -96,7 +107,8 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
     let fitted = kept;
     let disposed = false;
 
-    const radius = (i: number) => 2.5 + Math.sqrt(model.deg[i]) * 1.5;
+    // zoomed in, nodes spread out instead of growing into each other
+    const radius = (i: number) => (2.5 + Math.sqrt(model.deg[i]) * 1.5) / Math.max(1, view.current.k / 1.8);
     const near = new Uint8Array(nodes.length);
     let focus = 0; // 0..1 eased strength of the hover neighbourhood focus
     let focusNode = -1;
@@ -105,7 +117,8 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
       raf = 0;
       const v = view.current;
       const { selectedId: sel, highlightNodes: hn, highlightEdges: he, broken: red } = live.current;
-      const mark = red ? BROKEN : ACCENT;
+      const ink = (colors.current ??= palette());
+      const mark = red ? ink.broken : ink.accent;
       const target = hover >= 0 ? 1 : 0;
       if (hover >= 0 && hover !== focusNode) {
         focusNode = hover;
@@ -126,7 +139,8 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
       const blast = hn.size > 0;
       const offscreen = (s: number, t: number) =>
         (sim.x[s] < x0 && sim.x[t] < x0) || (sim.x[s] > x1 && sim.x[t] > x1) || (sim.y[s] < y0 && sim.y[t] < y0) || (sim.y[s] > y1 && sim.y[t] > y1);
-      const stroke = (pred: (s: number, t: number) => boolean, color: string, width: number) => {
+      const stroke = (pred: (s: number, t: number) => boolean, color: string, width: number, alpha = 1) => {
+        ctx.globalAlpha = alpha;
         ctx.strokeStyle = color;
         ctx.lineWidth = width / v.k;
         for (const dashed of model.hasDashed ? [false, true] : [false]) {
@@ -142,11 +156,12 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
           ctx.stroke();
         }
         ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
       };
       const isFocusEdge = (s: number, t: number) => f > 0 && (s === focusNode || t === focusNode);
-      const baseA = (blast ? 0.05 : 0.28) * (1 - FOCUS_FADE * f);
-      stroke((s, t) => !isFocusEdge(s, t), `rgba(165,168,198,${baseA})`, 0.6);
-      if (f > 0) stroke(isFocusEdge, `rgba(226,232,240,${0.17 + 0.6 * f})`, 1);
+      const baseA = (blast ? 0.15 : 0.45) * (1 - FOCUS_FADE * f);
+      stroke((s, t) => !isFocusEdge(s, t), ink.node.low, 1, baseA);
+      if (f > 0) stroke(isFocusEdge, ink.text, 1, 0.17 + 0.6 * f);
       if (he.size > 0) stroke((s, t) => he.has(edgeKey(nodes[s].id, nodes[t].id)), mark, 2);
 
       const labels: number[] = [];
@@ -159,8 +174,8 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
         const emphasized = n.id === sel || hn.has(n.id);
         let alpha = blast && !emphasized ? 0.25 : 1;
         if (f > 0 && !near[i]) alpha *= 1 - FOCUS_FADE * f;
-        const r = radius(i) + (emphasized ? 1 : 0);
-        const color = NODE_COLOR[band];
+        const r = radius(i) + (emphasized ? 1.5 / v.k : 0);
+        const color = ink.node[band];
         const risky = band !== "low";
         ctx.fillStyle = color;
         ctx.globalAlpha = alpha * (risky ? 1 : 0.85);
@@ -169,10 +184,10 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
         ctx.fill();
         ctx.globalAlpha = alpha;
         if (n.id === sel) {
-          ctx.strokeStyle = ACCENT;
+          ctx.strokeStyle = ink.accent;
           ctx.lineWidth = 2 / v.k;
           ctx.beginPath();
-          ctx.arc(px, py, r + 3 / v.k + 1, 0, Math.PI * 2);
+          ctx.arc(px, py, r + 4 / v.k, 0, Math.PI * 2);
           ctx.stroke();
         } else if (hn.has(n.id)) {
           ctx.strokeStyle = mark;
@@ -181,7 +196,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
           ctx.arc(px, py, r + 1.5 / v.k, 0, Math.PI * 2);
           ctx.stroke();
         } else if (i === hover) {
-          ctx.strokeStyle = "#e2e8f0";
+          ctx.strokeStyle = ink.text;
           ctx.lineWidth = 1.5 / v.k;
           ctx.beginPath();
           ctx.arc(px, py, r + 1.5 / v.k, 0, Math.PI * 2);
@@ -199,21 +214,23 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
         }
       }
       ctx.globalAlpha = 1;
-      ctx.font = `${11 / v.k}px "Geist Sans", system-ui, sans-serif`;
+      // labels in screen pixels: text scaled by the zoom gets uneven letter spacing
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.font = '12px "Geist Sans", system-ui, sans-serif';
       ctx.lineJoin = "round";
-      ctx.lineWidth = 3 / v.k;
-      ctx.strokeStyle = "rgba(10,12,16,0.9)";
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = ink.halo;
       const placed: [number, number, number, number][] = [];
-      const lh = 12 / v.k;
+      const lh = 13;
       for (const i of labels) {
         const label = nodes[i].label;
-        const tx = sim.x[i] + radius(i) + 4 / v.k;
-        const ty = sim.y[i] + 3.5 / v.k;
+        const tx = sim.x[i] * v.k + v.tx + radius(i) * v.k + 8;
+        const ty = sim.y[i] * v.k + v.ty + 4;
         const tw = ctx.measureText(label).width;
         if (placed.some(([a, b, c, d]) => tx < c && tx + tw > a && ty - lh < d && ty > b)) continue;
         placed.push([tx, ty - lh, tx + tw, ty]);
         ctx.strokeText(label, tx, ty);
-        ctx.fillStyle = i === hover || nodes[i].id === sel ? "#f1f5f9" : "#b6bbd0";
+        ctx.fillStyle = i === hover || nodes[i].id === sel ? ink.text : ink.textDim;
         ctx.fillText(label, tx, ty);
       }
       if (f !== target) schedule(); // keep easing until the focus fade settles
@@ -228,14 +245,13 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
       // Frame the 2nd..98th percentile: a few far-flung nodes must not shrink everything else.
       const xs = Float64Array.from(sim.x).sort();
       const ys = Float64Array.from(sim.y).sort();
-      const q = (arr: Float64Array, p: number) => arr[Math.floor(p * (arr.length - 1))];
-      const pad = 30;
-      const a = q(xs, 0.02) - pad;
-      const c = q(xs, 0.98) + pad;
-      const b = q(ys, 0.02) - pad;
-      const d = q(ys, 0.98) + pad;
+      const q = (arr: Float64Array, p: number) => arr[p < 0.5 ? Math.floor(p * (arr.length - 1)) : Math.ceil(p * (arr.length - 1))];
+      const a = q(xs, 0.02);
+      const c = q(xs, 0.98);
+      const b = q(ys, 0.02);
+      const d = q(ys, 0.98);
       if (!isFinite(a)) return;
-      const k = Math.min(2, Math.max(0.05, 0.9 * Math.min(w / (c - a || 1), h / (d - b || 1))));
+      const k = Math.min(8, Math.max(0.05, Math.min(Math.max(w - 200, w / 2) / (c - a || 1), Math.max(h - 160, h / 2) / (d - b || 1))));
       view.current = { k, tx: w / 2 - ((a + c) / 2) * k, ty: h / 2 - ((b + d) / 2) * k };
       schedule();
     };
@@ -361,7 +377,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
   }, []);
 
   return (
-    <div ref={wrapRef} className="relative h-[640px] overflow-hidden rounded-xl border border-line bg-ink-900">
+    <div ref={wrapRef} className="relative h-[calc(100dvh-17rem)] min-h-[480px] overflow-hidden rounded-xl border border-line bg-ink-900">
       <canvas
         ref={canvasRef}
         data-testid="graph-canvas"
@@ -369,19 +385,20 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
         aria-label={`Intent graph with ${nodes.length} functions. Use the list in the side panel to select a function by keyboard.`}
         className="block h-full w-full cursor-grab touch-none"
       />
-      <ul aria-label="Graph legend" className="absolute bottom-3 left-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-ink-950/80 px-3 py-1.5 text-[11px] text-slate-300">
+      <ul aria-label="Graph legend" className="absolute bottom-3 left-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-ink-950/80 px-3 py-1.5 text-[12px] text-fg-2">
         {[
-          ["Low", "bg-[#a5a8c6]"],
-          ["Medium", "bg-risk-med"],
-          ["High", "bg-risk-crit"],
+          ["Low", "bg-node"],
+          ["Medium", "bg-fill-med"],
+          ["High", "bg-fill-high"],
+          ["Critical", "bg-fill-crit"],
         ].map(([label, bg]) => (
           <li key={label} className="inline-flex items-center gap-1.5">
             <span className={`h-2 w-2 rounded-full ${bg}`} aria-hidden />
             {label}
           </li>
         ))}
-        <li className="text-slate-400">size = connections</li>
-        <li className="text-slate-400">dashed = guessed call</li>
+        <li className="text-muted">Bigger: more connections</li>
+        <li className="text-muted">Dashed: guessed call</li>
       </ul>
       <div className="absolute right-3 top-3 flex flex-col gap-1">
         {[
@@ -395,7 +412,7 @@ export default function ForceGraph({ nodes, edges, selectedId, highlightNodes, h
             aria-label={b.label}
             title={b.label}
             onClick={b.act}
-            className="grid h-7 w-7 place-items-center rounded-md border border-line bg-ink-850 text-slate-300 hover:bg-ink-800"
+            className="grid h-8 w-8 place-items-center rounded-md border border-line bg-ink-850 text-fg-2 hover:bg-ink-800"
           >
             {b.icon}
           </button>

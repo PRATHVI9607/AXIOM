@@ -31,14 +31,14 @@ export default function Shortcuts({ open, setOpen, onClose }: { open: boolean; s
   }, [open]);
 
   return (
-    <dialog ref={dialog} onClose={() => setOpen(false)} aria-labelledby="keys-title" className="m-auto w-80 max-w-full rounded-xl border border-ink-600 bg-ink-900 p-5 text-slate-200 backdrop:bg-black/60">
-      <h2 id="keys-title" className="mb-3 text-sm font-medium text-slate-100">
+    <dialog ref={dialog} onClose={() => setOpen(false)} aria-labelledby="keys-title" className="m-auto w-80 max-w-full rounded-xl border border-ink-600 bg-ink-900 p-5 text-fg backdrop:bg-black/60">
+      <h2 id="keys-title" className="mb-3 text-sm font-medium text-fg">
         Keyboard shortcuts
       </h2>
       <dl className="space-y-2 text-sm">
         {[...Object.entries(GO_KEYS).map(([k, v]) => [["g", k], v.label] as const), [["?"], "This help"] as const, [["Esc"], "Close panel or dialog"] as const].map(([keys, label]) => (
           <div key={label} className="flex items-center justify-between gap-3">
-            <dt className="text-slate-300">{label}</dt>
+            <dt className="text-fg-2">{label}</dt>
             <dd className="flex gap-1">
               {keys.map((k) => (
                 <kbd key={k} className="rounded-md border border-line bg-ink-850 px-2 py-0.5 font-mono text-xs">
@@ -50,7 +50,7 @@ export default function Shortcuts({ open, setOpen, onClose }: { open: boolean; s
         ))}
       </dl>
       <form method="dialog" className="mt-4 flex justify-end">
-        <button type="submit" className="rounded-md border border-line px-3 py-1.5 text-xs transition-colors hover:border-slate-400">
+        <button type="submit" className="rounded-md border border-line px-3 py-1.5 text-xs transition-colors hover:border-muted">
           Close
         </button>
       </form>

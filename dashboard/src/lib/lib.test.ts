@@ -93,7 +93,7 @@ describe("explain helpers", () => {
     const rows = breakdownRows({ complexity: 0.15, sql_injection: 0.5, runtime: 0 }, 40, 9);
     expect(rows.map((r) => r.key)).toEqual(["sql_injection", "complexity"]);
     expect(rows[0].share).toBeCloseTo(0.5 / 0.65);
-    expect(rows[1].why).toContain("40 lines, 9 branches");
+    expect(rows[1].why).toContain("40 lines and 9 branches");
     expect(breakdownRows({ weird_thing: 0.2 }, 1)[0].title).toBe("weird thing");
   });
   it("basename handles slashes", () => {

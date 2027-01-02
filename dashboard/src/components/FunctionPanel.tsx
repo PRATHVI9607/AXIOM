@@ -5,10 +5,10 @@ import BreakIt from "./BreakIt";
 import PatchCard from "./PatchCard";
 import TestImpact from "./TestImpact";
 import { RuntimeSection } from "./Runtime";
-import { breakdownRows } from "../lib/explain";
-import { TAINT_TEXT, TIP } from "../lib/glossary";
+import { breakdownRows, functionReason } from "../lib/explain";
+import { signalTitle, TAINT_TEXT, TIP } from "../lib/glossary";
 import { RISK_LABEL, RISK_NOTE, RISK_RANGE, riskBand } from "../lib/risk";
-import { BAND_BG, BAND_TEXT, ErrorState, InfoTip, RiskBadge } from "./ui";
+import { BAND_BG, BAND_TEXT, BTN, ErrorState, PanelSection, RiskBadge } from "./ui";
 
 interface Props {
   projectId: string;
@@ -33,20 +33,16 @@ function RefList({ title, items, total, onSelect }: { title: string; items: FnRe
   const [limit, setLimit] = useState(STEP);
   return (
     <div>
-      <h3 className="mb-1 text-xs text-slate-400">
+      <h4 className="mb-2 text-xs text-muted">
         {title} ({total})
-      </h3>
+      </h4>
       {items.length === 0 ? (
-        <div className="text-xs text-slate-400">none</div>
+        <div className="text-xs text-muted">None found</div>
       ) : (
-        <ul className="flex flex-wrap gap-1">
+        <ul className="flex flex-wrap gap-1.5">
           {items.slice(0, limit).map((r) => (
             <li key={r.id}>
-              <button
-                type="button"
-                onClick={() => onSelect(r.id)}
-                className="rounded-md border border-line bg-ink-850 px-1.5 py-0.5 font-mono text-[11px] text-slate-300 hover:border-accent"
-              >
+              <button type="button" onClick={() => onSelect(r.id)} className="break-all rounded-md border border-line px-2 py-1 text-left font-mono text-xs text-fg transition-colors hover:border-muted hover:bg-ink-850">
                 {r.label}
               </button>
             </li>
@@ -54,7 +50,7 @@ function RefList({ title, items, total, onSelect }: { title: string; items: FnRe
         </ul>
       )}
       <MoreButton shown={Math.min(limit, items.length)} total={items.length} onMore={() => setLimit((n) => n + STEP)} />
-      {total > items.length && limit >= items.length && <p className="mt-1 text-xs text-slate-400">Only the first {items.length} are listed.</p>}
+      {total > items.length && limit >= items.length && <p className="mt-1 text-xs text-muted">Only the first {items.length} are listed</p>}
     </div>
   );
 }
@@ -65,44 +61,42 @@ function WhyScore({ detail }: { detail: FunctionDetail }) {
   const rows = breakdownRows(detail.risk_breakdown, lines, detail.metrics.branches);
   const taint = Object.entries(detail.taint);
   return (
-    <section aria-label="Why this score" className="space-y-3">
-      <h3 className="flex items-center gap-2 text-xs text-slate-300">
-        Why this score
-        <InfoTip label="Why this score">{TIP.risk}</InfoTip>
-      </h3>
-      <p className="text-xs text-slate-300">
+    <PanelSection label="Why this score" info={TIP.risk}>
+      <p className="text-sm text-fg-2">
         <span className={`font-medium ${BAND_TEXT[band]}`}>
           {detail.risk_score.toFixed(2)} {RISK_LABEL[band]}
         </span>{" "}
         ({RISK_RANGE[band]}). {RISK_NOTE[band]}
       </p>
-      {rows.length === 0 && <p className="text-xs text-slate-400">No score breakdown available for this function.</p>}
-      <ul className="space-y-2">
+      {rows.length === 0 && <p className="text-xs text-muted">This function has no score details.</p>}
+      <ul className="space-y-4">
         {rows.map((r) => (
           <li key={r.key} data-testid="breakdown-row">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-slate-100">{r.title}</span>
-              <span className="font-mono tabular-nums text-slate-300">+{r.value.toFixed(2)}</span>
+            <div className="flex items-baseline justify-between gap-2 text-sm">
+              <span className="text-fg">{r.title}</span>
+              <span className="tabular-nums text-fg-2">+{r.value.toFixed(2)}</span>
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-ink-800" aria-hidden>
+            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-ink-800" aria-hidden>
               {/* width is runtime data */}
               <div className={`h-full ${BAND_BG[band]}`} style={{ width: `${Math.round(r.share * 100)}%` }} />
             </div>
-            <p className="mt-1 text-[11px] text-slate-400">{r.why}</p>
-            <p className="text-[11px] text-slate-300">Fix: {r.fix}</p>
+            <p className="mt-2 text-xs text-fg-2">{r.why}</p>
+            <p className="mt-0.5 text-xs text-fg-2">
+              <span className="font-medium text-fg">Fix:</span> {r.fix}
+            </p>
           </li>
         ))}
       </ul>
       {taint.length > 0 && (
-        <ul aria-label="Taint" className="space-y-1 text-[11px] text-slate-300">
+        <ul aria-label="Taint" className="space-y-1 text-xs text-fg-2">
           {taint.map(([sink, v]) => (
             <li key={sink}>
-              <span className="font-mono text-slate-200">{sink}</span>: {v === "tainted" ? TAINT_TEXT.tainted : v === "constant" ? TAINT_TEXT.constant : v}
+              <span className="font-mono text-fg">{sink}</span>: {v === "tainted" ? TAINT_TEXT.tainted : v === "constant" ? TAINT_TEXT.constant : v}
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </PanelSection>
   );
 }
 
@@ -129,22 +123,20 @@ function RelatedFunctions({ projectId, fid, onSelect }: { projectId: string; fid
   const items = related?.results ?? [];
   if (items.length === 0 && !err) return null;
   return (
-    <section aria-label="Related functions" className="space-y-2">
-      <h3 className="text-xs text-slate-300">Related functions</h3>
-      {related && !related.semantic && <p className="text-[11px] text-slate-400">matches words only</p>}
+    <PanelSection label="Related functions" title="Similar code">
+      {related && !related.semantic && <p className="text-xs text-muted">Found by matching words only</p>}
       {err && <ErrorState message={err} />}
-      <ol className="space-y-1">
-        {items.map((s, rank) => (
+      <ol className="space-y-2">
+        {items.map((s) => (
           <li key={s.function_id} data-testid="similar-entry">
             <button
               type="button"
               onClick={() => onSelect(s.function_id)}
-              className="flex w-full items-center justify-between gap-2 rounded-md border border-line bg-ink-850 p-2 text-left hover:border-accent"
+              className="flex w-full items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-left transition-colors hover:border-muted hover:bg-ink-850"
             >
-              <span className="shrink-0 font-mono text-xs tabular-nums text-slate-400">{rank + 1}.</span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-mono text-xs text-slate-200">{s.label}</span>
-                <span className="block break-all font-mono text-[11px] text-slate-400">
+                <span className="block truncate font-mono text-xs text-fg">{s.label}</span>
+                <span className="block break-all font-mono text-[12px] text-muted">
                   {s.file_path}:{s.start_line}
                 </span>
               </span>
@@ -155,7 +147,7 @@ function RelatedFunctions({ projectId, fid, onSelect }: { projectId: string; fid
           </li>
         ))}
       </ol>
-    </section>
+    </PanelSection>
   );
 }
 
@@ -180,98 +172,86 @@ export default function FunctionPanel({ projectId, detail, analysis, error, onSe
 
   const name = detail?.label ?? analysis?.function_name ?? "";
   const risk = detail?.risk_score ?? analysis?.risk_score ?? 0;
-  const metrics = Object.entries(detail?.metrics ?? {});
+  const lines = detail ? (detail.metrics.loc ?? Math.max(1, detail.end_line - detail.start_line + 1)) : 0;
+  const branches = detail?.metrics.branches;
+  const blast = analysis?.blast_radius ?? [];
 
   return (
-    <div className="space-y-4" data-testid="function-panel">
+    <div className="space-y-5 pb-8" data-testid="function-panel">
       {error && <ErrorState message={error} />}
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="truncate font-mono text-sm text-slate-100">{name}</h2>
-        <RiskBadge score={risk} />
-      </div>
-      {detail && (
-        <div className="break-all font-mono text-[11px] text-slate-400">
-          {detail.file_path}:{detail.start_line}
-          {detail.end_line > detail.start_line ? `-${detail.end_line}` : ""}
+      <div className="space-y-2">
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="min-w-0 break-all font-mono text-base font-medium text-fg">{name}</h2>
+          <RiskBadge score={risk} />
         </div>
-      )}
-
-      {detail && (
-        <>
-          <RefList title="Callers" items={detail.callers} total={detail.caller_total} onSelect={onSelect} />
-          <RefList title="Callees" items={detail.callees} total={detail.callee_total} onSelect={onSelect} />
-          {detail.signals.length > 0 && (
-            <ul aria-label="Risk signals" className="flex flex-wrap gap-1">
-              {detail.signals.map((sig) => (
-                <li key={sig} className="rounded-md border border-risk-med/40 bg-ink-850 px-1.5 py-0.5 font-mono text-[11px] text-risk-med">
-                  {sig}
-                </li>
-              ))}
-            </ul>
-          )}
-          {metrics.length > 0 && (
-            <dl aria-label="Metrics" className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-              {metrics.map(([k, v]) => (
-                <div key={k} className="flex gap-1.5">
-                  <dt className="text-slate-400">{k}</dt>
-                  <dd className="font-mono text-slate-300">{Number.isInteger(v) ? v : v.toFixed(2)}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </>
-      )}
+        {detail && (
+          <>
+            <p className="break-all font-mono text-[12px] text-muted">
+              {detail.file_path}:{detail.start_line}
+              {detail.end_line > detail.start_line ? `-${detail.end_line}` : ""}
+            </p>
+            <p aria-label="Metrics" className="text-xs text-fg-2">
+              {functionReason([], lines, branches)}
+            </p>
+            {detail.signals.length > 0 && (
+              <ul aria-label="Risk signals" className="flex flex-wrap gap-1.5">
+                {detail.signals.map((sig) => (
+                  <li key={sig} className="rounded-md bg-risk-crit/10 px-2 py-0.5 text-xs text-risk-crit">
+                    {signalTitle(sig)}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
 
       {detail && <WhyScore detail={detail} />}
-      {detail && <RuntimeSection projectId={projectId} fid={detail.id} />}
-      {detail && <RelatedFunctions projectId={projectId} fid={detail.id} onSelect={onSelect} />}
 
-      <section aria-label="Blast radius">
-        <h3 className="mb-2 flex items-center gap-2 text-xs text-slate-300">
-          Blast radius ({analysis?.blast_radius.length ?? 0}){analysis ? ` · ${analysis.analysis_time_ms} ms` : ""}
-          <InfoTip label="Blast radius">{TIP.blast}</InfoTip>
-        </h3>
+      <PanelSection label="Blast radius" title={`If it fails, ${analysis ? blast.length : "…"} ${blast.length === 1 ? "caller is" : "callers are"} likely to break`} info={TIP.blast}>
         <ul className="space-y-2">
-          {analysis?.blast_radius.slice(0, blastShown).map((b) => (
-            <li key={b.function_id} className="rounded-md border border-line bg-ink-850 p-2" data-testid="blast-entry">
-              <div className="flex items-center justify-between gap-2">
-                <button type="button" onClick={() => onSelect(b.function_id)} className="truncate font-mono text-xs text-slate-200 hover:text-accent">
-                  {b.function_name}
-                </button>
+          {blast.slice(0, blastShown).map((b) => (
+            <li key={b.function_id} data-testid="blast-entry">
+              <button type="button" onClick={() => onSelect(b.function_id)} className="flex w-full items-start justify-between gap-3 rounded-md border border-line px-3 py-2 text-left transition-colors hover:border-muted hover:bg-ink-850">
+                <span className="min-w-0">
+                  <span className="block truncate font-mono text-xs text-fg">{b.function_name}</span>
+                  <span className="mt-0.5 block text-xs text-muted">{b.failure_reason}</span>
+                  {b.failure_path.length > 2 && <span className="mt-0.5 block break-words font-mono text-[12px] text-muted">{b.failure_path.join(" › ")}</span>}
+                </span>
                 <RiskBadge score={b.risk_score} />
-              </div>
-              <div className="mt-1 text-[11px] text-slate-400">{b.failure_reason}</div>
-              {b.failure_path.length > 1 && (
-                <div className="mt-1 break-words font-mono text-[11px] text-slate-400">{b.failure_path.join(" › ")}</div>
-              )}
+              </button>
             </li>
           ))}
-          {analysis && analysis.blast_radius.length === 0 && <li className="text-xs text-slate-400">Nothing upstream breaks.</li>}
+          {analysis && blast.length === 0 && <li className="text-xs text-muted">Nothing calls it, so nothing else breaks</li>}
         </ul>
-        {analysis && <MoreButton shown={Math.min(blastShown, analysis.blast_radius.length)} total={analysis.blast_radius.length} onMore={() => setBlastShown((n) => n + 50)} />}
-      </section>
+        {analysis && <MoreButton shown={Math.min(blastShown, blast.length)} total={blast.length} onMore={() => setBlastShown((n) => n + 50)} />}
+      </PanelSection>
 
       {detail?.file_path.endsWith(".py") && <BreakIt fid={detail.id} />}
 
-      {detail && <TestImpact projectId={projectId} fid={detail.id} />}
+      {detail && (
+        <PanelSection label="Connections">
+          <RefList title="Callers" items={detail.callers} total={detail.caller_total} onSelect={onSelect} />
+          <RefList title="Calls" items={detail.callees} total={detail.callee_total} onSelect={onSelect} />
+        </PanelSection>
+      )}
 
       {detail && (
-        <section aria-label="Patches" className="space-y-2">
-          <button
-            type="button"
-            onClick={() => void generate()}
-            disabled={busy}
-            className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg disabled:opacity-60"
-          >
-            {busy ? "Generating..." : "Generate patches"}
+        <PanelSection label="Patches" title="Fixes for this file">
+          <button type="button" onClick={() => void generate()} disabled={busy} className={BTN}>
+            {busy ? "Looking for fixes..." : "Generate patches"}
           </button>
           {patchError && <ErrorState message={patchError} />}
-          {patches && patches.length === 0 && <div className="text-xs text-slate-400">No patchable risk patterns found in this file.</div>}
+          {patches && patches.length === 0 && <p className="text-xs text-muted">No pattern here that AXIOM can fix</p>}
           {patches?.map((p) => (
             <PatchCard key={p.patch_id} patch={p} />
           ))}
-        </section>
+        </PanelSection>
       )}
+
+      {detail && <TestImpact projectId={projectId} fid={detail.id} />}
+      {detail && <RelatedFunctions projectId={projectId} fid={detail.id} onSelect={onSelect} />}
+      {detail && <RuntimeSection projectId={projectId} fid={detail.id} />}
     </div>
   );
 }

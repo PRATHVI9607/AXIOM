@@ -53,13 +53,12 @@ test("graph explorer: load, search, select, blast radius, patches", async ({ pag
   await page.getByRole("button", { name: /process_payment/ }).first().click();
   const panel = page.getByTestId("function-panel");
   await expect(panel).toContainText("/src/pay.py:10-40");
-  await expect(panel.getByTestId("blast-entry")).toContainText("process_payment › handler");
+  await expect(panel.getByTestId("blast-entry")).toContainText("handler calls process_payment directly");
   await expect(panel).toContainText("charge_card"); // callee
   const sim = panel.getByTestId("similar-entry");
   await expect(sim).toContainText("charge_card");
-  await expect(sim).toContainText("1.");
-  await expect(sim).not.toContainText("87%"); // a rank, not a score
-  await expect(panel.getByText("matches words only")).toHaveCount(0);
+  await expect(sim).not.toContainText("87%"); // no score that looks like a probability
+  await expect(panel.getByText("Found by matching words only")).toHaveCount(0);
   await sim.click();
   await expect(panel.getByRole("heading", { name: "charge_card" })).toBeVisible();
   await expect(panel.getByRole("region", { name: "Related functions" })).toHaveCount(0); // f2 has none
@@ -153,7 +152,7 @@ test("function panel explains the score: breakdown, fixes, taint, band", async (
   await expect(rows.first()).toContainText("Shell command injection");
   await expect(rows.first()).toContainText("+0.70");
   await expect(rows.first()).toContainText("Fix:");
-  await expect(why).toContainText("Size/branching: 31 lines, 4 branches");
+  await expect(why).toContainText("31 lines and 4 branches");
   await expect(why).toContainText("subprocess.run: reachable from request data");
   await expect(why).toContainText("os.system: constant arguments, lower risk");
 });
@@ -163,7 +162,7 @@ test("graph list is honest when nothing is risky", async ({ page }) => {
   mock.state.noRisks = true;
   await page.goto("/graph");
   await expect(page.getByRole("heading", { name: "Most complex functions" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Graph legend" })).toContainText("size = connections");
+  await expect(page.getByRole("list", { name: "Graph legend" })).toContainText("Bigger: more connections");
 });
 
 test("graph hover focus draws without errors and a node can be hovered then left", async ({ page }) => {
@@ -204,7 +203,7 @@ test("related functions: says when they only match words", async ({ page }) => {
   await page.goto("/graph");
   await page.getByRole("button", { name: /process_payment/ }).first().click();
   const related = page.getByTestId("function-panel").getByRole("region", { name: "Related functions" });
-  await expect(related).toContainText("matches words only");
+  await expect(related).toContainText("Found by matching words only");
   await expect(related.getByTestId("similar-entry")).toContainText("charge_card");
 });
 
@@ -283,11 +282,10 @@ test("break it: progress, what was seen to break, red in the graph, kept while l
   await expect(page.getByTestId("broken-legend")).toHaveCount(0);
 
   await page.goBack();
-  await expect(region.getByRole("list", { name: "Breaks with it (seen)" })).toContainText("handler");
-  await expect(region.getByRole("list", { name: "Calls it and copes (seen)" })).toContainText("charge_card");
+  await expect(region.getByRole("list", { name: "Broke with it" })).toContainText("handler");
+  await expect(region.getByRole("list", { name: "Called it and kept working" })).toContainText("charge_card");
   await expect(region.getByRole("alert")).toContainText("stopped after 12 broken runs");
-  await expect(page.getByTestId("broken-legend")).toHaveText("Red rings: 1 seen to break with process_payment");
-  await page.screenshot({ path: test.info().outputPath("broken.png") });
+  await expect(page.getByTestId("broken-legend")).toHaveText("Red: 1 broke with process_payment");
   await region.getByRole("button", { name: /handler/ }).click();
   await expect(page).toHaveURL(/fn=f6/);
 });

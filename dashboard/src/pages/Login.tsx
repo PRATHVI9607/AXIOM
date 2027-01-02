@@ -5,7 +5,7 @@ import { api, ApiError, describeError } from "../api";
 import { Card, PageHeader } from "../components/ui";
 import { useApp } from "../context";
 
-const INPUT = "mt-1 h-10 w-full rounded-md border border-line bg-ink-850 px-3 text-sm text-slate-200";
+const INPUT = "mt-1 h-10 w-full rounded-md border border-line bg-ink-850 px-3 text-sm text-fg";
 
 export default function Login() {
   const { signIn } = useApp();
@@ -34,11 +34,11 @@ export default function Login() {
       <PageHeader title="Sign in" description="With the account on this AXIOM server." />
       <Card title="Email and password" subtitle="The access token is kept for this browser tab only." className="max-w-md">
         <form onSubmit={(e) => void submit(e)} aria-label="Sign in" className="space-y-3">
-          <label className="block text-xs text-slate-300">
+          <label className="block text-xs text-fg-2">
             Email
             <input name="email" type="email" required autoComplete="username" className={INPUT} />
           </label>
-          <label className="block text-xs text-slate-300">
+          <label className="block text-xs text-fg-2">
             Password
             <input name="password" type="password" required autoComplete="current-password" className={INPUT} />
           </label>

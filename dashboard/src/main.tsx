@@ -11,6 +11,7 @@ import "@fontsource/geist-mono/400.css";
 import "@fontsource/geist-mono/500.css";
 import "./index.css";
 import { setProject, setToken } from "./lib/session";
+import { startTheme } from "./lib/theme";
 import { scrubbed } from "./lib/urlState";
 
 // Accept ?token=&project= or the OAuth redirect's #token= once (token -> sessionStorage,
@@ -25,6 +26,7 @@ if (urlToken || hash.has("refresh_token")) {
   window.history.replaceState({}, "", scrubbed(window.location.pathname, window.location.search));
 }
 
+startTheme();
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     {/* URL state drives controlled inputs: a transition would revert them for a frame */}
